@@ -143,5 +143,30 @@ namespace ImagineVR.Tests
             Transform banner = _hudObject.transform.Find("HudBanner");
             Assert.Less(Vector3.Distance(banner.position, rig.Head.position), 4f, "the banner came too");
         }
+
+        [UnityTest]
+        public IEnumerator NothingGrowsOnARoadOrAPavedPatchWhicheverComesFirst()
+        {
+            Play("{\"op\":\"road\",\"id\":\"first\",\"shape\":\"straight\",\"at\":[12,0,0],\"length\":60,\"width\":8}");
+            Play("{\"op\":\"terrain\",\"type\":\"rolling\",\"material\":\"grass\",\"regions\":[{\"material\":\"asphalt\",\"at\":[-14,0],\"size\":[10,50]}],\"t\":0.2}");
+            yield return Seconds(0.3f);
+            Assert.AreEqual(0, OnBare(), "laid after the road and the patch");
+            Play("{\"op\":\"road\",\"id\":\"second\",\"shape\":\"straight\",\"at\":[0,0,20],\"length\":60,\"width\":10}");
+            yield return null;
+            Assert.AreEqual(0, OnBare(), "taken up where a road came later");
+        }
+
+        int OnBare()
+        {
+            int bare = 0, all = 0;
+            foreach (string id in new[] { "near", "far", "extra", "stones" })
+            {
+                Group g = _world.Objects.Get(ImagineVR.World.Cover + id);
+                Assert.IsNotNull(g, id);
+                foreach (Placement p in g.Items) { all++; if (_world.Bare(p.Position)) bare++; }
+            }
+            Assert.Greater(all, 100, "the grass still grows elsewhere");
+            return bare;
+        }
     }
 }
