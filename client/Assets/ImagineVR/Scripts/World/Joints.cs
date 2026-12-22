@@ -87,6 +87,16 @@ namespace ImagineVR
             return true;
         }
 
+        /// <summary>A rule lets go of it (a latch): it holds nothing, as if snapped, until a `reset` makes it again. False when there is none.</summary>
+        public bool LetGo(string id)
+        {
+            Entry e = Find(id);
+            if (e == null) return false;
+            Undo(e);
+            e.Built = true;      // done with, not still waiting for its ends
+            return true;
+        }
+
         /// <summary>`remove`: a joint by its id, or every joint on the thing of that id.</summary>
         public void Remove(string id)
         {

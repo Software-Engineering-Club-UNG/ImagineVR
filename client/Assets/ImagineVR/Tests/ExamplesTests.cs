@@ -113,8 +113,13 @@ namespace ImagineVR.Tests
             yield return Win(8f);
             yield return Seconds(4f);
             Press("again");
-            yield return Seconds(2f);
-            Assert.AreEqual(0, Tipped("blocks"), "stood up again, with the ball latched");
+            yield return Seconds(5f);
+            Assert.AreEqual(0, Tipped("blocks"), "stood up again");
+            Assert.AreEqual(1, _world.Joints.Holding("latch"), "the latch holds again");
+            Assert.Less(Only("ball").transform.position.x, -3f, "and the ball waits in it");
+            Press("lever");
+            for (float s = 0f; s < 8f && Tipped("blocks") < 3; s += Frame) yield return null;
+            Assert.GreaterOrEqual(Tipped("blocks"), 3, "a second go works as the first did");
         }
 
         [UnityTest]
