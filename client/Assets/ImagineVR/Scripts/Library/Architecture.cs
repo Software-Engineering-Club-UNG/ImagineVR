@@ -26,6 +26,9 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>Above this a window sill is a line too thin to see from the street.</summary>
+        const float SillsUpTo = 10f;
+
         /// <summary>The `building` shape of a `make` part.</summary>
         public static void Facade(MeshBuilder mb, Vector3 size, Statement part)
         {
@@ -72,11 +75,19 @@ namespace ImagineVR
                         float y = storey * f + storey * 0.55f;
                         float ww = span / columns * (glass ? 0.9f : 0.55f), wh = storey * (glass ? 0.82f : 0.55f);
                         Vector3 at = turn * new Vector3(x, y, depth * 0.5f + 0.02f);
-                        Vector3 sizeW = turn * new Vector3(ww, wh, 0.06f);
-                        sizeW = new Vector3(Mathf.Abs(sizeW.x), Mathf.Abs(sizeW.y), Mathf.Abs(sizeW.z));
-                        if (!glass) mb.Emit(0f).Col(trim).Box(at - turn * new Vector3(0f, wh * 0.5f + 0.05f, -0.03f), Abs(turn * new Vector3(ww + 0.18f, 0.1f, 0.14f)));   // sill
+                        // One face each, the one that can be seen: a pane was a whole box, six faces of
+                        // it, five of them in the wall or a few centimetres wide, and a street of towers
+                        // came to half a million triangles. Sills only where they can be made out.
+                        Vector3 out_ = turn * Vector3.forward, across = turn * new Vector3(ww * 0.5f, 0f, 0f), up = new Vector3(0f, wh * 0.5f, 0f);
+                        if (!glass && y < SillsUpTo)
+                        {
+                            Vector3 sill = at - up - new Vector3(0f, 0.05f, 0f) + out_ * 0.08f, wide = turn * new Vector3(ww * 0.5f + 0.09f, 0f, 0f), thick = new Vector3(0f, 0.05f, 0f), back = out_ * -0.1f;
+                            mb.Emit(0f).Col(trim).Quad(sill - wide - thick, sill + wide - thick, sill + wide + thick, sill - wide + thick, out_);
+                            mb.Quad(sill - wide + thick, sill + wide + thick, sill + wide + thick + back, sill - wide + thick + back, Vector3.up);
+                        }
                         if (dark) mb.Emit(0f).Col(Pal.Dark(pane, 0.4f)); else mb.Col(pane).Window();
-                        mb.Box(at, sizeW);
+                        Vector3 face_ = at + out_ * 0.03f;
+                        mb.Quad(face_ - across - up, face_ + across - up, face_ + across + up, face_ - across + up, out_);
                         mb.Emit(0f);
                     }
                 }

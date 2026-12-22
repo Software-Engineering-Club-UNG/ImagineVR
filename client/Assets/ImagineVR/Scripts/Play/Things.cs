@@ -14,6 +14,9 @@ namespace ImagineVR
         public Color Color = new Color(1f, 0.85f, 0.63f);
         public float Range = 8f, Intensity = 1f;
         public Vector3 Offset = Vector3.up;
+        bool? _flickers;
+        /// <summary>A flame by its name. Read once: asking an object its name makes a new string each time.</summary>
+        public bool Flickers => _flickers ?? (_flickers = name.Contains("fire") || name.Contains("torch")).Value;
         void OnEnable() { All.Add(this); }
         void OnDisable() { All.Remove(this); }
     }
