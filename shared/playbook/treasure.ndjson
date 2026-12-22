@@ -1,0 +1,23 @@
+{"playbook":"digging for treasure","ask":"a treasure hunt where I dig for buried gold","tags":["treasure","dig","digging","bury","buried","shovel","spade","excavate","gold","map","hunt","island","hidden","fossil","archaeology","clues"]}
+{"op":"think","text":"A beach: a sailor's clue, a shovel that digs, warm and cold, and a chest under the tall palm."}
+{"op":"sky","preset":"clear_noon"}
+{"op":"terrain","type":"flat","material":"sand"}
+{"op":"sculpt","mode":"raise","at":[-9,0,17],"radius":5,"depth":2}
+{"op":"sculpt","mode":"raise","at":[11,0,24],"radius":7,"depth":3}
+{"op":"spawn","id":"sailor","asset":"pirate","at":[-2,0,4.5],"rot_y":160,"name":"Old Finch","persona":"An old sailor who saw the captain bury gold at the foot of the tall palm, right of the red rock.","voice":"gruff","says":["Tall palm, I tell ye. Start digging!"]}
+{"op":"spawn","id":"sign","asset":"cube","at":[-3.4,1,4.2],"rot_y":180,"scale":[1.5,0.6,0.08],"tint":"#7A5A32","sign":"UNDER THE TALL PALM"}
+{"op":"spawn","id":"sign_post","asset":"cube","at":[-3.4,0,4.2],"scale":[0.12,1,0.08],"tint":"#5A3F20"}
+{"op":"spawn","id":"tall_palm","asset":"palm_tree","at":[5,0,13],"scale":1.6}
+{"op":"spawn","id":"red_rock","asset":"boulder","at":[1.5,0,13],"scale":0.6,"tint":"#B0402A"}
+{"op":"scatter","id":"palms","asset":"palm_tree","count":20,"area":"edges","radius":[20,45],"clusters":5}
+{"op":"spawn","id":"wreck","asset":"boat","at":[-7,0,10],"rot_y":60}
+{"op":"scatter","id":"shells","asset":"seashell","count":8,"area":"front","radius":[2,9],"physics":true}
+{"op":"scatter","id":"crabs","asset":"crab","count":5,"area":"front","radius":[6,16],"behavior":"flee"}
+{"op":"give","asset":"shovel"}
+{"op":"zone","id":"spot","at":[4,0,12],"radius":2}
+{"op":"var","name":"found","value":0,"label":"Digs on the spot","max":3}
+{"op":"hud","objective":"Dig where the sailor's clue points"}
+{"op":"when","id":"dig","event":"use","target":"shovel","cooldown":0.8,"do":[{"act":"sculpt","mode":"dig","radius":1.2,"depth":0.4},{"act":"burst","kind":"dust","color":"#D9C08A"},{"act":"sound","name":"thud"},{"act":"add","var":"found","if":"dist(shovel, spot) < 3"},{"act":"banner","text":"Something hard down there!","if":"dist(shovel, spot) < 3"},{"act":"banner","text":"Warmer...","if":"dist(shovel, spot) >= 3 and dist(shovel, spot) < 8"},{"act":"banner","text":"Cold. Nothing here.","if":"dist(shovel, spot) >= 8"}]}
+{"op":"when","id":"unearthed","event":"becomes","test":"found >= 3","once":true,"do":[{"act":"spawn","asset":"treasure_chest","at":[4,0,12]},{"act":"fx","kind":"sparkles","seconds":30},{"act":"win","text":"The captain's gold!"}]}
+{"op":"ambience","loop":"ocean_waves"}
+{"op":"say","text":"Grip the shovel and pull the trigger to dig. Ask Finch where to look, or follow the sign."}

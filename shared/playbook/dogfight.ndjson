@@ -4,9 +4,9 @@
 {"op":"terrain","type":"archipelago","material":"sand","patches":"grass","size":"vast","height":0.5}
 {"op":"player","health":100}
 {"op":"ride","asset":"fighter_jet","drive":"plane","altitude":220,"speed":1.4}
-{"op":"spawn","id":"bandit_1","asset":"fighter_jet","tint":"#703030","path":[[-200,240,500],[200,260,700],[420,220,300],[100,200,60],[-300,250,200]],"speed":46,"health":6,"team":"red","solid":true}
-{"op":"spawn","id":"bandit_2","asset":"fighter_jet","tint":"#703030","path":[[300,300,400],[-100,280,650],[-400,240,300],[-100,260,-50],[320,280,80]],"speed":42,"health":6,"team":"red","solid":true}
-{"op":"spawn","id":"bandit_3","asset":"fighter_jet","tint":"#703030","path":[[0,200,800],[350,210,560],[150,190,200],[-250,220,420]],"speed":50,"health":6,"team":"red","solid":true}
+{"op":"spawn","id":"bandit_1","asset":"fighter_jet","tint":"#703030","path":[[-30,228,120],[200,260,700],[420,220,300],[100,200,60],[-300,250,200]],"speed":46,"health":6,"team":"red","solid":true}
+{"op":"spawn","id":"bandit_2","asset":"fighter_jet","tint":"#703030","path":[[38,236,170],[-100,280,650],[-400,240,300],[-100,260,-50],[320,280,80]],"speed":42,"health":6,"team":"red","solid":true}
+{"op":"spawn","id":"bandit_3","asset":"fighter_jet","tint":"#703030","path":[[4,218,240],[350,210,560],[150,190,200],[-250,220,420]],"speed":50,"health":6,"team":"red","solid":true}
 {"op":"spawn","id":"ace","asset":"fighter_jet","tint":"#101010","path":[[0,340,600],[400,320,400],[0,300,100],[-400,330,380]],"speed":55,"health":14,"team":"red","solid":true,"label":"THE BARON"}
 {"op":"scatter","id":"flak_clouds","asset":"cloud","count":40,"area":"sky","radius":[80,900]}
 {"op":"var","name":"kills","value":0,"label":"Kills"}

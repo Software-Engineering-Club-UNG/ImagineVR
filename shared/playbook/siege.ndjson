@@ -1,0 +1,21 @@
+{"playbook":"a siege between two armies","ask":"a castle siege with a catapult","tags":["siege","catapult","trebuchet","cannon","army","armies","castle","walls","fortress","attack","breach","storm","medieval","battle","knights","defenders","soldiers"]}
+{"op":"think","text":"Ride a catapult: break the gate, then our knights charge the skeletons inside."}
+{"op":"sky","preset":"golden_hour"}
+{"op":"terrain","type":"flat","material":"grass","patches":"dirt"}
+{"op":"make","name":"war_catapult","kind":"vehicle","drive":"tank","seat":[0,2.7,-1.8],"fires":{"sound":"thud","every":1.6,"speed":24,"size":2,"shoots":"rock","blast":3,"damage":4},"parts":[{"shape":"cube","position":[0,0.6,0],"scale":[1.6,0.3,3],"color":"#6B4226","finish":"wood"},{"shape":"cylinder","position":[0.9,0.4,1],"rotation":[0,0,90],"scale":[0.8,0.2,0.8],"color":"#3B2A1A","role":"wheel","mirror":"x"},{"shape":"cylinder","position":[0.9,0.4,-1],"rotation":[0,0,90],"scale":[0.8,0.2,0.8],"color":"#3B2A1A","role":"wheel","mirror":"x"},{"shape":"cube","position":[0,0.9,0.1],"scale":[0.9,0.3,0.9],"color":"#8A5A2B","role":"turret"},{"shape":"cylinder","position":[0,1.05,1],"rotation":[90,0,0],"scale":[0.25,1.2,0.25],"color":"#8A5A2B","role":"gun"}],"refine":"a medieval wooden catapult on four spoked wheels, rope-bound timbers, a long throwing arm with a sling"}
+{"op":"spawn","id":"wall_l","asset":"cube","at":[-7,0,22],"scale":[2,3,1],"repeat":3,"step":[2,0,0],"tint":"#9A958A","pattern":"bricks","solid":true,"breaks":"stone","health":4}
+{"op":"spawn","id":"wall_r","asset":"cube","at":[3,0,22],"scale":[2,3,1],"repeat":3,"step":[2,0,0],"tint":"#9A958A","pattern":"bricks","solid":true,"breaks":"stone","health":4}
+{"op":"spawn","id":"gate","asset":"cube","at":[0,0,22],"scale":[4,2.8,0.5],"tint":"#7A4A22","pattern":"planks","solid":true,"breaks":"wood","health":6,"label":"THE GATE"}
+{"op":"spawn","id":"towers","asset":"castle_tower","at":[-12,0,23],"repeat":2,"step":[24,0,0],"solid":true}
+{"op":"spawn","id":"keep","asset":"castle_gate","at":[0,0,42],"solid":true}
+{"op":"scatter","id":"foes","asset":"skeleton","count":4,"area":"front","radius":[25,30],"behavior":"guard","team":"red","health":2,"damage":4,"sight":6}
+{"op":"scatter","id":"knights","asset":"knight","count":6,"area":"front","radius":[8,13],"behavior":"guard","team":"player","health":6,"damage":10,"sight":6}
+{"op":"spawn","id":"fires","asset":"campfire","at":[-9,0,9],"repeat":2,"step":[18,0,0],"light":"#FF9A40"}
+{"op":"scatter","id":"pines","asset":"pine_tree","count":30,"area":"edges","radius":[35,55],"clusters":5}
+{"op":"ride","asset":"war_catapult"}
+{"op":"stage","id":"breach","goal":"Break down the gate","first":true,"next":"charge"}
+{"op":"stage","id":"charge","goal":"Charge! Clear the courtyard","enter":[{"act":"modify","target":"knights","behavior":"attack","sight":60},{"act":"sound","name":"horn"}]}
+{"op":"when","id":"breached","event":"die","target":"gate","stage":"breach","do":[{"act":"banner","text":"The gate is down!"},{"act":"stage","go":"next","delay":1}]}
+{"op":"when","id":"taken","event":"becomes","test":"alive(foes) == 0","stage":"charge","do":[{"act":"win","text":"The castle is yours!"}]}
+{"op":"music","mood":"heroic"}
+{"op":"say","text":"Your catapult: point your right hand to aim, press B to hurl. Break the gate and your knights will charge."}
