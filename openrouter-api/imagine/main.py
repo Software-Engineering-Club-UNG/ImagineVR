@@ -277,11 +277,12 @@ async def speak(request: Request, x_app_token: str | None = Header(default=None)
         raise HTTPException(status_code=400, detail="nothing to say")
     if not tts.enabled():
         return {"audio": None}
-    session = state.sessions.get(x_session_id or "speech")
-    if not session.allow_turn():
+    voice = pick(payload.get("voice"), v3.VOICES)
+    # a line said before costs nothing, and does not use up what the user may ask
+    if not tts.made(line, voice) and not state.sessions.get(x_session_id or "speech").allow_turn():
         raise HTTPException(status_code=429, detail="too many requests, slow down")
     base_url = config.PUBLIC_URL or str(request.base_url).rstrip("/")
-    return {"audio": f"{base_url}/v1/audio/{tts.start(line, pick(payload.get('voice'), v3.VOICES))}"}
+    return {"audio": f"{base_url}/v1/audio/{tts.start(line, voice)}"}
 
 
 @app.get("/v1/gen/{key}")

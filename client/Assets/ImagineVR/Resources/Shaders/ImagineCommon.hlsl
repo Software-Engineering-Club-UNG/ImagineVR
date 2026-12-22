@@ -7,7 +7,9 @@ float4 _ImSunDir;     // xyz: direction towards the light
 float4 _ImSunColor;   // rgb: colour * intensity
 float4 _ImAmbSky;     // rgb: ambient from above
 float4 _ImAmbGround;  // rgb: ambient from below
-float4 _ImFogColor;   // rgb
+float4 _ImFogColor;   // rgb: what far ground and far things fade into
+float4 _ImAirColor;   // rgb: the sky at the horizon, a shade lighter (see SkyGuard)
+float _ImBright;      // 0 under a dark sky .. 1 under a bright one
 float4 _ImFogParams;  // x: density, y: world-edge fade start (m), z: world-edge fade end (m)
 float4 _ImWind;       // xy: direction on the ground plane, z: strength
 float4 _ImGround;     // x: how wet the ground is, y: how snowed on. Zero unless the weather did it
@@ -48,6 +50,21 @@ float ImFbm(float2 p)
     v += 0.125 * ImNoise(p * 4.01 + 43.7);
     return v / 0.875;
 }
+
+// Bright light rolls off instead of clipping: sun glow, clouds, stars and painted skies add up.
+half3 ImShoulder(half3 c)
+{
+    return c < 0.6 ? c : 0.6 + 0.36 * (1.0 - exp(-(c - 0.6) / 0.36));
+}
+
+// The haze of the sky: air above the horizon, the far ground's colour below it.
+half3 ImHorizonHaze(float y)
+{
+    return lerp(_ImFogColor.rgb, _ImAirColor.rgb, smoothstep(-0.006, 0.002, y));
+}
+
+// What glows keeps its colour against a bright sky, and shines on a dark one.
+half ImGlowGain() { return lerp(1.5, 1.0, _ImBright); }
 
 // Overshooting ease used when things pop into the world.
 float ImBackOut(float t)

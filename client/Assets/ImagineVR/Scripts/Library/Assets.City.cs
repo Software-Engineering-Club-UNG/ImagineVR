@@ -345,7 +345,13 @@ namespace ImagineVR
                     mb.Window().Col(Pal.Cream).Box(V(-0.6f, 0.62f, 2.11f), V(0.32f, 0.16f, 0.04f)).Box(V(0.6f, 0.62f, 2.11f), V(0.32f, 0.16f, 0.04f));
                     mb.Emit(0.5f).Col(Pal.Red).Box(V(-0.6f, 0.62f, -2.11f), V(0.32f, 0.14f, 0.04f)).Box(V(0.6f, 0.62f, -2.11f), V(0.32f, 0.14f, 0.04f));
                     mb.Emit().Glow(V(-0.6f, 0.62f, 2.2f), 0.7f, new Color(1f, 0.95f, 0.75f) * 0.7f, true).Glow(V(0.6f, 0.62f, 2.2f), 0.7f, new Color(1f, 0.95f, 0.75f) * 0.7f, true);
-                });
+                    // what the driver sees: faces inside the cabin's shell are not drawn, so these are all there is of it
+                    mb.Col(Pal.MetalDark).Box(V(0, 0.84f, 0.6f), V(1.64f, 0.16f, 0.34f));
+                    foreach (float x in new[] { -0.82f, 0.82f }) mb.Rod(V(x, 0.88f, 0.9f), V(x * 0.93f, 1.38f, 0.84f), 0.035f, 0.035f, 4);
+                    mb.Col(Pal.White).Box(V(0, 1.375f, -0.2f), V(1.62f, 0.03f, 2.15f));
+                    mb.Col(Pal.Cream).Box(V(0.4f, 0.98f, -0.75f), V(0.5f, 0.65f, 0.12f));
+                    Cockpit(mb, V(-0.4f, 0.94f, 0.3f), 0.17f, V(-0.4f, 0.94f, 0.43f));
+                }).SeatAt(V(-0.4f, 1.17f, -0.3f));
             Add("bus", "vehicles", 3.1f, "City bus", "vehicle,city,road,transport", "coach,school bus,transit",
                 mb =>
                 {
@@ -357,7 +363,17 @@ namespace ImagineVR
                     foreach (float x in new[] { -1.2f, 1.2f }) foreach (float z in new[] { -3.2f, 3.4f }) Wheel(mb, V(x, 0.48f, z), 0.48f, 0.3f);
                     mb.Window().Col(Pal.Cream).Box(V(-0.85f, 0.8f, 5.02f), V(0.4f, 0.2f, 0.04f)).Box(V(0.85f, 0.8f, 5.02f), V(0.4f, 0.2f, 0.04f));
                     mb.Emit();
-                });
+                    // the driver's place: dash, windscreen posts, the window frames down each side, a floor
+                    mb.Col(Pal.MetalDark).Box(V(0, 0.95f, 0.2f), V(2.4f, 0.06f, 9.6f)).Box(V(0, 1.6f, 4.75f), V(2.4f, 0.56f, 0.4f));
+                    foreach (float x in new[] { -1.18f, 0.1f, 1.18f }) mb.Rod(V(x, 1.7f, 4.92f), V(x, 2.92f, 4.92f), 0.04f, 0.04f, 4);
+                    mb.Box(V(0, 2.95f, 4.9f), V(2.42f, 0.14f, 0.1f));
+                    foreach (float x in new[] { -1.21f, 1.21f })
+                    {
+                        mb.Box(V(x, 1.65f, 0f), V(0.04f, 0.1f, 9.9f)).Box(V(x, 2.75f, 0f), V(0.04f, 0.1f, 9.9f));
+                        for (float z = -3.3f; z < 4f; z += 1.8f) mb.Box(V(x, 2.2f, z), V(0.05f, 1.1f, 0.1f));
+                    }
+                    Cockpit(mb, V(-0.62f, 1.9f, 4.4f), 0.24f, V(-0.62f, 1.86f, 4.58f));
+                }).SeatAt(V(-0.62f, 2.25f, 3.85f));
 
             // ---- golf and flags
             Add("flag", "props", 4f, "Flag flying on a tall pole", "pole,banner,marker", "flagpole,banner,pennant",
@@ -385,7 +401,21 @@ namespace ImagineVR
                     mb.Col(Pal.MetalDark);
                     foreach (float x in new[] { -0.58f, 0.58f }) { mb.Rod(V(x, 0.7f, 0.75f), V(x, 1.78f, 0.7f), 0.025f, 0.025f, 4); mb.Rod(V(x, 0.7f, -0.9f), V(x, 1.78f, -0.95f), 0.025f, 0.025f, 4); }
                     foreach (float x in new[] { -0.62f, 0.62f }) foreach (float z in new[] { -0.8f, 0.85f }) Wheel(mb, V(x, 0.22f, z), 0.22f, 0.16f);
-                });
+                    mb.Col(Pal.MetalDark).Box(V(0, 0.95f, 0.66f), V(1.12f, 0.16f, 0.1f));
+                    Cockpit(mb, V(-0.28f, 1.07f, 0.42f), 0.15f, V(-0.28f, 0.98f, 0.6f));
+                }).SeatAt(V(-0.28f, 1.48f, -0.3f));
+        }
+
+        /// <summary>A steering wheel on its column, tipped towards the driver. It is the part their hand can take hold of.</summary>
+        static void Cockpit(MeshBuilder mb, Vector3 wheel, float radius, Vector3 dash)
+        {
+            mb.Col(Pal.MetalDark).Rod(wheel, dash, 0.025f, 0.025f, 4);
+            mb.BeginPart("steer", wheel);
+            mb.Push(wheel, new Vector3(-72f, 0f, 0f));
+            mb.Torus(Vector3.zero, radius, 0.022f, 12, 4);
+            mb.Box(Vector3.zero, V(radius * 2f, 0.025f, 0.035f));
+            mb.Pop();
+            mb.EndPart();
         }
     }
 }

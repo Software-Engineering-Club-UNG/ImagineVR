@@ -114,7 +114,8 @@ class Catalog:
 
     def resolve(self, kind: str, name: str) -> tuple[str | None, bool]:
         """Return (catalog id, was_substituted). id is None when nothing is close enough."""
-        raw = str(name).strip().lower().replace(" ", "_").replace("-", "_")
+        # no name is this long; a list or a paragraph given as one must not be compared letter by letter
+        raw = str(name)[:60].strip().lower().replace(" ", "_").replace("-", "_")
         if raw in self._entries[kind]:
             return raw, False
         # An asset name of several words is a thing with a describer in front ("red car",
@@ -123,7 +124,7 @@ class Catalog:
         return match, match is not None
 
     def nearest(self, kind: str, name: str, holdable_only: bool = False, head_only: bool = False) -> str | None:
-        raw = name.strip().lower().replace(" ", "_").replace("-", "_")
+        raw = name[:60].strip().lower().replace(" ", "_").replace("-", "_")
         named = [_stem(w) for w in words(raw)]
         query = set(named)
         if not query:

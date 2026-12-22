@@ -30,6 +30,7 @@ log = logging.getLogger("imagine.tts")
 
 _KEEP_SECONDS = 5 * 60
 _clips: dict[str, tuple[float, asyncio.Task]] = {}
+_said: dict[tuple[str, str | None, str], str] = {}      # (how, voice, text) -> its clip, so that a line said again is not made again
 
 # the language's voices as (voice of an OpenAI-style speech model, how to deliver the line)
 OPENROUTER_VOICES = {
@@ -164,8 +165,24 @@ async def _synthesise(text: str, voice: str | None = None) -> bytes:
 def start(text: str, voice: str | None = None) -> str:
     """Begin synthesising and return the clip id. Its ending says what kind of sound file it will be."""
     _sweep()
+    again = made(text, voice)
+    if again:
+        _clips[again] = (time.monotonic(), _clips[again][1])
+        return again
     clip_id = uuid.uuid4().hex + (".wav" if mode() == "local" else ".mp3")
     _clips[clip_id] = (time.monotonic(), asyncio.create_task(_synthesise(text, voice)))
+    _said[(mode(), voice, text)] = clip_id
+    return clip_id
+
+
+def made(text: str, voice: str | None = None) -> str | None:
+    """The clip this line already has, unless it has been let go or its making failed."""
+    clip_id = _said.get((mode(), voice, text))
+    if clip_id not in _clips:
+        return None
+    task = _clips[clip_id][1]
+    if task.done() and (task.cancelled() or task.exception() is not None):
+        return None
     return clip_id
 
 
@@ -188,3 +205,5 @@ def _sweep() -> None:
     cutoff = time.monotonic() - _KEEP_SECONDS
     for clip_id in [c for c, (made, _task) in _clips.items() if made < cutoff]:
         _clips.pop(clip_id, None)
+    for line in [k for k, clip_id in _said.items() if clip_id not in _clips]:
+        _said.pop(line, None)

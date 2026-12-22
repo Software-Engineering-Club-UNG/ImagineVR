@@ -133,12 +133,12 @@ Shader "ImagineVR/Lit"
                 // which glows warm regardless of the glass colour.
                 half night = saturate(v.uv.y) * _ImNight;
                 half emit = saturate(v.uv.x + night);
-                half3 lit = ImInteriorLight(albedo, nws, ws);
+                half3 lit = ImShoulder(ImInteriorLight(albedo, nws, ws));
                 // window light is warm; brighter glass makes a brighter window, so rooms differ
                 half3 warm = half3(1.25, 0.95, 0.5) * (0.35 + v.color.g * 1.1);
-                half3 glowCol = lerp(albedo * 1.5, warm, step(1.5, v.uv.y) * night);
+                half3 glowCol = lerp(albedo * ImGlowGain(), warm, step(1.5, v.uv.y) * night);
                 half3 col = lerp(lit, glowCol, emit);
-                half fog = ImFog(ws, _WorldSpaceCameraPos) * (1.0 - 0.6 * emit);
+                half fog = ImFog(ws, _WorldSpaceCameraPos) * (1.0 - 0.8 * emit);
                 o.color = half4(col, fog);
                 return o;
             }

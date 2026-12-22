@@ -10,7 +10,7 @@ namespace ImagineVR
     /// size the thing really is (a cockpit, a classroom, a hangar), may have windows to see out of,
     /// an arched roof, and a floor high in the air. Static room meshes and exact wall colliders.
     /// </summary>
-    public sealed class StructureSystem
+    public sealed partial class StructureSystem
     {
         public const int MaxZones = 15;
         readonly World world;

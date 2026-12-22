@@ -15,7 +15,7 @@ namespace ImagineVR
     /// (`if`) on any rule and on any action; rules scoped to a stage; and the actions that keep
     /// score, move the story on and win or lose. See openrouter-api/imagine/v3.py for every field.
     /// </summary>
-    public sealed class Rules
+    public sealed partial class Rules
     {
         sealed class Rule
         {
@@ -48,6 +48,10 @@ namespace ImagineVR
         readonly List<Rule> _rules = new List<Rule>();
         readonly List<Pending> _pending = new List<Pending>();
         int _spawned;
+        // rules and stages can set themselves off (a stage that goes to itself, a `hurt` rule that hurts):
+        // only so deep and so many at once, the rest waits for the next frame, and only so much can wait
+        const int MaxDepth = 6, MaxAtOnce = 200, MaxPending = 256;
+        int _depth, _acted, _actedFrame;
         float _testAt;
         bool _changed;
 
@@ -74,7 +78,7 @@ namespace ImagineVR
             _rules.Add(rule);
             SessionLog.Write("rule", "id", id, "event", rule.Event, "target", rule.Target, "zone", rule.Zone, "actions", rule.Do.Count,
                 "test", rule.Test != null ? rule.Test.Source : null, "valid", rule.Test == null || rule.Test.Valid);
-            if (rule.Event == "start") { Run(rule, Nearest(rule.Target)); rule.Spent = true; }
+            if (rule.Event == "start") { if (!_world.Restoring) Run(rule, Nearest(rule.Target)); rule.Spent = true; }
             // something a rule is about can be struck, pressed and counted even when it is plain scenery
             if (rule.Event == "hit" || rule.Event == "press" || rule.Event == "die" || rule.Event == "hurt") _world.Play.MakeHittable(rule.Target);
         }
@@ -154,6 +158,7 @@ namespace ImagineVR
         public bool Fire(string ev, in Subject subject, string zone = null, string with = null)
         {
             bool took = false;
+            if (_world.Restoring) return false;      // things being put back as a save left them: nothing has happened to them
             // a blow to something with health is damage before it is anything else
             if (ev == "hit" && !subject.Player) took |= Health.Strike(_world, subject);
             for (int i = 0; i < _rules.Count; i++)
@@ -183,6 +188,7 @@ namespace ImagineVR
         /// <summary>The checks every rule passes before it runs: its stage, its cooldown, how often, its condition.</summary>
         bool Ready(Rule rule)
         {
+            if (_world.Restoring) return false;
             if (rule.Stage != null && rule.Stage != _world.Play.Stage) return false;
             if (rule.Cooldown > 0f && Time.time - rule.LastFired < rule.Cooldown) return false;
             if (rule.Times > 0 && rule.Fired >= rule.Times) return false;
@@ -230,20 +236,28 @@ namespace ImagineVR
             string act = a.Str("act", "");
             bool took = act == "remove" || act == "respawn" || act == "explode" || act == "launch";
             float delay = a.Num("delay", 0f);
-            if (delay > 0.01f)
+            if (_actedFrame != Time.frameCount) { _actedFrame = Time.frameCount; _acted = 0; }
+            if (delay > 0.01f || _depth >= MaxDepth || _acted >= MaxAtOnce)
             {
-                _pending.Add(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
+                if (_pending.Count < MaxPending) _pending.Add(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
                 if (act == "respawn" && !a.Has("target") && subject.Creature != null) subject.Creature.Awaited = true;
             }
-            else Act(a, subject, frame);
+            else
+            {
+                _acted++;
+                _depth++;
+                try { Act(a, subject, frame); }
+                finally { _depth--; }
+            }
             return took && !a.Has("target");
         }
 
         public void Tick(float dt)
         {
+            // (an action may clear the list, or add to the end of it)
             for (int i = _pending.Count - 1; i >= 0; i--)
             {
-                if (Time.time < _pending[i].At) continue;
+                if (i >= _pending.Count || Time.time < _pending[i].At) continue;
                 Pending p = _pending[i];
                 _pending.RemoveAt(i);
                 Act(Statement.Wrap(p.Action), p.Subject, p.Frame);
@@ -385,6 +399,7 @@ namespace ImagineVR
                 case "respawn":
                     if (subject.Creature != null) subject.Creature.Respawn();
                     else if (subject.Prop != null) { string id = subject.Prop.GroupId; _world.Props.Destroy(subject.Prop); play.Reset(id, 1.5f); }
+                    else if (subject.Group != null && !subject.Player) play.Reset(subject.Group, 0.1f);     // scenery: stood up again as it was
                     break;
                 case "spawn": Spawn(a, at, frame); break;
                 case "tint":
@@ -396,7 +411,13 @@ namespace ImagineVR
                     }
                     break;
                 case "scale":
-                    if (subject.Object != null)
+                    if (subject.Object == null || subject.Hit != null && subject.Hit.GetComponent<Mover>() == null)
+                    {
+                        // still scenery: the one that was hit, or the whole group named
+                        Group still = subject.Group != null && !subject.Player ? _world.Objects.Get(subject.Group) : null;
+                        if (still != null) _world.Objects.Scale(still, Mathf.Clamp(a.Num("by", 1.5f), 0.1f, 10f), subject.Hit != null ? subject.Hit.transform.position : (Vector3?)null);
+                    }
+                    else
                     {
                         Vector3 s = subject.Object.transform.localScale * Mathf.Clamp(a.Num("by", 1.5f), 0.1f, 10f);
                         float biggest = Mathf.Max(s.x, s.y, s.z);

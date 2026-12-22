@@ -13,7 +13,7 @@ import math
 
 from . import air, joints, v3
 from .catalog import Catalog
-from .fix import color, flag, name_of, num, pick, points, size3, text_of, vec  # noqa: F401  (re-exported)
+from .fix import color, flag, name_of, num, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
 
 STREAM_OPS = ("transcript", "status", "note", "think", "say", "error", "done")
 
@@ -229,6 +229,10 @@ class WorldState:
                 if target["op"] == "scatter" and changed.get("count") == 0:
                     self.things.pop(stmt["id"])
                 else:
+                    # a number on a thing stretched [w,h,d] multiplies it (as the headset does): it keeps its shape
+                    was, to = target.get("scale"), changed.get("scale")
+                    if isinstance(was, list) and len(was) == 3 and isinstance(to, (int, float)):
+                        changed["scale"] = [round(v * to, 3) for v in was]
                     self.things[stmt["id"]] = {**target, **changed}
             elif stmt["id"] == "ride" and "ride" in self.globals:
                 self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t")}}
@@ -277,15 +281,10 @@ class WorldState:
 
 def parse_line(line: str) -> dict | None:
     """One line of model output as a statement, or None. Tolerates code fences and trailing commas."""
-    import json
-
     text = line.strip().rstrip(",")
     if text.startswith("```") or not text.startswith("{"):
         return None
-    try:
-        stmt = json.loads(text)
-    except json.JSONDecodeError:
-        return None
+    stmt = read_json(text)
     return stmt if isinstance(stmt, dict) and isinstance(stmt.get("op"), str) else None
 
 
