@@ -187,10 +187,9 @@ namespace ImagineVR
                     break;
                 case "remove":
                 {
-                    Objects.Remove(s);
                     string gone = s.Str("id");
                     if (string.IsNullOrEmpty(gone)) break;      // nothing named
-                    Joints.Remove(gone); Structures.Remove(gone); Props.Remove(gone); Rules.Remove(gone);
+                    Joints.Remove(gone); Structures.Remove(gone); Objects.Remove(s); Props.Remove(gone); Rules.Remove(gone);
                     Emitters.Remove(gone); Play.Remove(gone); if (Roads != null) Roads.Remove(gone);
                     break;
                 }
