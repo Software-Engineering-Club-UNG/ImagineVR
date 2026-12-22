@@ -38,7 +38,6 @@ python3 ../scripts/catalog.py check                 # catalog is written exactly
 - `tests/test_gen.py` not written (fake `httpx.AsyncClient`; `gen.join_ends`; `tts.mode()` table).
 - `tests/test_catalog_v3.py` not written: assert every id in `scripts/catalog_additions.json` has an `Add("id", "category", ...)` of the same category in the C# library, in the same order (model: `tests/test_held_catalog.py`).
 - `.env.example`, `openrouter-api/README.md`, root `README.md` not updated for the new env vars (`IMAGINE_DEPTH`, `IMAGINE_CRAFTS`, `IMAGINE_EXAMPLES`, `IMAGINE_CRAFT_MODEL`, `IMAGINE_PASS_MODEL`, `IMAGINE_NPC_MODEL`, `IMAGINE_TURN_SECONDS`, `IMAGINE_IMAGES`, `IMAGINE_IMAGE_MODEL`, `IMAGINE_GEN_CACHE`, `IMAGINE_TTS=off|on|openrouter|elevenlabs|local`, `IMAGINE_TTS_MODEL`, `IMAGINE_TTS_VOICES`, `IMAGINE_TTS_LOCAL_MODEL`, `IMAGINE_TTS_LOCAL_VOICES`, `IMAGINE_PLAYBOOK`).
-- `infra/deploy/openrouter-api.service`: add `Environment=IMAGINE_GEN_CACHE=/var/cache/openrouter-api/gen` (the only writable path). The provision workflow writes a fixed env file; new keys are optional and default sensibly.
 - OpenRouter request shapes in `gen.py`/`tts.py` come from their docs (`POST /api/v1/images` with `model, prompt, aspect_ratio, resolution` returning `data[0].b64_json`; `POST /api/v1/audio/speech` with `model, input, voice, response_format, instructions` returning raw audio). Voice names in `tts.OPENROUTER_VOICES` are the OpenAI ones and are a guess for the default model; check `GET /api/v1/models?output_modalities=speech`.
 
 ## 2. What the user decided
@@ -46,7 +45,7 @@ python3 ../scripts/catalog.py check                 # catalog is written exactly
 - General purpose, never tailored: no kits, no game modes in the client. Bowling, golf, racing come from general pieces.
 - All AI generation through the one OpenRouter key, or local/on-device on consumer hardware. No fal.ai, no new ElevenLabs dependence. OpenRouter has no 3D or sound-effect models, so: meshes come from a dedicated LLM modelling call; sound effects and music are synthesised on the headset from specs the LLM writes.
 - "Balanced" budget: Haiku 5.5 for every call (`IMAGINE_DEPTH=2` default).
-- One PR against `main`; no Unity, no headset; a later agent does QA. Merging `main` auto-deploys the server, so only open the PR.
+- One PR against `main`; no Unity, no headset; a later agent does QA. (Nothing is deployed any more: merging only runs the tests.)
 - "Without using too much space": no Unity install, no binary assets, scratch tooling outside the repo.
 - Most recently: spend effort on the parts that need a strong model; tests are secondary but still wanted.
 
