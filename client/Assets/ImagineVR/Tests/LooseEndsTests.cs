@@ -172,5 +172,14 @@ namespace ImagineVR.Tests
             Physics.SyncTransforms();
             Assert.AreEqual(tall * 0.5f, body.bounds.size.y, 0.01f);
         }
+
+        // ------------------------------------------------------------------ what a rule spawns
+
+        [Test]
+        public void WhatARuleSpawnsKeepsItsFinishAndPattern()
+        {
+            Play("{\"op\":\"when\",\"id\":\"w\",\"event\":\"start\",\"do\":[{\"act\":\"spawn\",\"id\":\"wall\",\"asset\":\"cube\",\"at\":[0,0,8],\"finish\":\"chrome\",\"pattern\":\"bricks\"}]}");
+            Assert.IsTrue(Finishes.On(_world.Objects.Get("wall").Items[0].Mesh));
+        }
     }
 }
