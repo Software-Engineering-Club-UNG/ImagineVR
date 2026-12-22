@@ -34,6 +34,14 @@ def name_of(value, fallback: str = "") -> str:
     return text[:40] or fallback
 
 
+def finite(value) -> bool:
+    """A number a float can hold: not NaN, not infinite, and not a whole number hundreds of digits long."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def num(value, lo: float, hi: float, default: float | None = None) -> float | None:
     if isinstance(value, bool):
         return default
@@ -42,7 +50,7 @@ def num(value, lo: float, hi: float, default: float | None = None) -> float | No
             value = float(value)
         except ValueError:
             return default
-    if not isinstance(value, (int, float)) or math.isnan(value) or math.isinf(value):
+    if not isinstance(value, (int, float)) or not finite(value):
         return default
     return round(min(max(float(value), lo), hi), 4)
 
