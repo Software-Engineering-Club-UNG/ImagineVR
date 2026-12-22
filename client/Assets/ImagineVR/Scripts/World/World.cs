@@ -311,7 +311,7 @@ namespace ImagineVR
             Props.ClearLoose();
             // A new place is a new start on foot. (The ride used to survive: asked for a maze after a
             // drive round New York, the user found themselves still sitting in the taxi.)
-            if (Vehicle != null) Vehicle.Dismount();
+            if (Vehicle != null) { Vehicle.Dismount(); Vehicle.ForgetAbilities(); }
             if (!keep.Contains("weather")) Weather.Stop();
             if (!keep.Contains("ambience")) Ambience.Stop(t);
             Props.SetGravity(1f);
@@ -358,7 +358,7 @@ namespace ImagineVR
             Terrain.Clear(seconds);
             Sky.Reset(seconds);
             _clearGroundAtTurnEnd = _clearSkyAtTurnEnd = false;
-            if (Vehicle != null) { Vehicle.Dismount(); Vehicle.Resize(1f); Vehicle.Home(); }
+            if (Vehicle != null) { Vehicle.Dismount(); Vehicle.ForgetAbilities(); Vehicle.Resize(1f); Vehicle.Home(); }
         }
 
         /// <summary>

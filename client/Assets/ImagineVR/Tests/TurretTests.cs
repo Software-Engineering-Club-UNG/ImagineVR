@@ -147,6 +147,19 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator AFriendlyTurretAndAWreckLeaveTheUserAlone()
+        {
+            Play("{\"op\":\"spawn\",\"id\":\"ally\",\"asset\":\"tank\",\"path\":[[30,0,-10],[30,0,40]],\"speed\":1,\"behavior\":\"shoot\",\"sight\":100,\"health\":5,\"team\":\"player\"}");
+            Play("{\"op\":\"spawn\",\"id\":\"foe\",\"asset\":\"tank\",\"path\":[[-30,0,-10],[-30,0,40]],\"speed\":1,\"behavior\":\"shoot\",\"sight\":100,\"health\":5}");
+            yield return null;
+            foreach (Gunner g in _root.GetComponentsInChildren<Gunner>()) if (g.GetComponent<Health>().Team != "player") g.GetComponent<Health>().Dead = true;
+            for (int i = 0; i < 72 * 3; i++) yield return null;
+            Gunner[] all = _root.GetComponentsInChildren<Gunner>();
+            Assert.AreEqual(2, all.Length);
+            foreach (Gunner g in all) Assert.IsFalse(g.GetComponent<Articulated>().Aiming, g.name);
+        }
+
+        [UnityTest]
         public IEnumerator SomethingThatShootsTurnsItsTurretOnTheUser()
         {
             Play("{\"op\":\"spawn\",\"id\":\"foe\",\"asset\":\"tank\",\"path\":[[30,0,-10],[30,0,40]],\"speed\":1,\"behavior\":\"shoot\",\"sight\":100,\"health\":5}");

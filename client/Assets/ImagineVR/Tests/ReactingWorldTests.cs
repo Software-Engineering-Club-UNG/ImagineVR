@@ -177,5 +177,34 @@ namespace ImagineVR.Tests
             yield return null;
             Assert.LessOrEqual(_world.Props.Debris.Count, Debris.MaxPieces);
         }
+
+        [UnityTest]
+        public IEnumerator AShellBeyondTheSolidGroundStillExplodes()
+        {
+            yield return Ground("{\"op\":\"terrain\",\"type\":\"flat\",\"size\":\"wide\"}");
+            Play("{\"op\":\"make\",\"name\":\"mortar\",\"kind\":\"tool\",\"fires\":{\"blast\":5,\"damage\":20,\"speed\":10},\"parts\":[{\"shape\":\"cube\"}]}");
+            Play("{\"op\":\"spawn\",\"id\":\"far\",\"asset\":\"crate\",\"physics\":true,\"at\":[102,0,0],\"health\":3,\"breaks\":\"wood\"}");
+            yield return new WaitForSeconds(1f);
+            Assert.IsFalse(_world.Terrain.Covers(100f, 0f));
+            Assert.IsNotNull(Only("far"));
+            _world.Props.Fire(new Vector3(100f, 3f, 0f), Vector3.down, Color.red, Library.Asset("mortar"));
+            yield return new WaitForSeconds(1.5f);
+            Assert.IsNull(Only("far"), "broken by the blast, not by being hit");
+            Assert.IsNull(Only("shot"));
+        }
+
+        [UnityTest]
+        public IEnumerator AnAreaHealHealsAndDoesNotHurt()
+        {
+            yield return Ground("{\"op\":\"terrain\",\"type\":\"flat\"}");
+            Play("{\"op\":\"spawn\",\"id\":\"box\",\"asset\":\"crate\",\"physics\":true,\"at\":[4,0,0],\"health\":10}");
+            yield return null;
+            Health h = Only("box").GetComponent<Health>();
+            Health.Area(_world, new Vector3(4f, 0f, 0f), 5f, 4f);
+            float hurt = h.Hp;
+            Assert.Less(hurt, 10f);
+            Health.Area(_world, new Vector3(4f, 0f, 0f), 5f, -2f);
+            Assert.Greater(h.Hp, hurt);
+        }
     }
 }

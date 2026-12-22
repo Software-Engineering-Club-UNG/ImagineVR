@@ -66,6 +66,14 @@ namespace ImagineVR
             return f;
         }
 
+        /// <summary>Whether a zone could set something moving that lies here at rest.</summary>
+        public bool Moves(Vector3 at)
+        {
+            if (_acting == 0) return false;
+            Field f = At(at, at);
+            return f.Water || f.HasGravity;
+        }
+
         static float Top(Zone z, Vector3 p)
         {
             if (!z.Sphere) return z.Centre.y + z.Size.y * 0.5f;
@@ -121,7 +129,12 @@ namespace ImagineVR
         /// <summary>A thing asleep where a zone has just come or gone does not know it: what it rested on may have been the zone.</summary>
         void WakeLoose()
         {
-            foreach (Prop p in _world.Props.All) if (p != null && p.Body != null && !p.Body.isKinematic) p.Body.WakeUp();
+            foreach (Prop p in _world.Props.All)
+            {
+                if (p == null || p.Body == null) continue;
+                p.Unpark();     // at rest far from the user, it is held still and would feel nothing
+                if (!p.Body.isKinematic) p.Body.WakeUp();
+            }
         }
     }
 }

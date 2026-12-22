@@ -71,7 +71,9 @@ namespace ImagineVR
             h.Hp = Mathf.Min(h.Max, h.Hp + amount);
         }
 
-        /// <summary>Everything with health within a radius takes the blow, falling off towards the edge. The user too, if they can be hurt.</summary>
+        static void Blow(World world, Rules.Subject s) { if (s.Amount < 0f) Heal(s, -s.Amount); else Strike(world, s); }
+
+        /// <summary>Everything with health within a radius takes the blow, falling off towards the edge, or is healed by a negative one. The user too, if they can be hurt.</summary>
         public static void Area(World world, Vector3 at, float radius, float amount, GameObject except = null)
         {
             foreach (Creature c in new List<Creature>(Creature.All))
@@ -81,7 +83,7 @@ namespace ImagineVR
                 if (d > radius) continue;
                 Rules.Subject s = Rules.Of(c);
                 s.Amount = amount * (1f - 0.6f * d / radius);
-                if (c.GetComponent<Health>() != null) Strike(world, s); else c.Knock(c.transform.position - at);
+                if (c.GetComponent<Health>() != null) Blow(world, s); else if (amount > 0f) c.Struck(c.transform.position - at);
             }
             foreach (Prop p in new List<Prop>(world.Props.All))
             {
@@ -90,7 +92,7 @@ namespace ImagineVR
                 if (d > radius) continue;
                 Rules.Subject s = Rules.Of(p);
                 s.Amount = amount * (1f - 0.6f * d / radius);
-                Strike(world, s);
+                Blow(world, s);
             }
             foreach (Hittable h in new List<Hittable>(Hittable.All))
             {
@@ -99,7 +101,7 @@ namespace ImagineVR
                 if (d > radius) continue;
                 Rules.Subject s = Rules.Of(h);
                 s.Amount = amount * (1f - 0.6f * d / radius);
-                Strike(world, s);
+                Blow(world, s);
             }
             if (world.Head != null)
             {

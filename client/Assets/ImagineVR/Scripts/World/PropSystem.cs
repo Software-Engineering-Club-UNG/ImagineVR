@@ -167,6 +167,7 @@ namespace ImagineVR
             Vector3 v = p.Body.linearVelocity;
             float ground = terrain.SolidHeightAt(at.x, at.z), low = shape.bounds.min.y;
             if (low + v.y * dt > ground + 0.01f) { p.Still = 0f; return; }
+            if (p.Blast > 0f) { Explode(p, new Vector3(at.x, ground, at.z)); return; }
 
             const float e = 1.25f;
             Vector3 up = new Vector3(terrain.SolidHeightAt(at.x - e, at.z) - terrain.SolidHeightAt(at.x + e, at.z), 2f * e,
@@ -193,7 +194,7 @@ namespace ImagineVR
             }
             p.Body.linearVelocity = v;
             if (v.sqrMagnitude > 0.01f) p.Still = 0f;
-            else if ((p.Still += dt) > 0.4f && _gravity > 0.05f) p.Park();
+            else if ((p.Still += dt) > 0.4f && _gravity > 0.05f && !_world.Play.Zones.Moves(at)) p.Park();
         }
 
         /// <summary>
@@ -664,7 +665,13 @@ namespace ImagineVR
             Prop source = collision.collider.GetComponentInParent<Prop>();
             if (prop.GroupId == "shot" && prop.Blast > 0f)
             {
-                if (source == null || source.GroupId != "shot") Explode(prop, collision.contactCount > 0 ? collision.GetContact(0).point : prop.transform.position);
+                if (source == null || source.GroupId != "shot") 
+                {
+                    // what it struck takes the hit itself, by its own account of the collision: the blast is for the rest
+                    Component struck = source != null ? source : (Component)collision.collider.GetComponentInParent<Creature>();
+                    if (struck == null) struck = collision.collider.GetComponentInParent<Hittable>();
+                    Explode(prop, collision.contactCount > 0 ? collision.GetContact(0).point : prop.transform.position, struck != null ? struck.gameObject : null);
+                }
                 return;
             }
             if (prop.Parked && speed > 0.7f && source != null && !source.Parked)
@@ -727,8 +734,8 @@ namespace ImagineVR
             }
         }
 
-        /// <summary>A shell goes off where it lands: half its damage to everything near, on top of the hit itself, and loose things thrown clear.</summary>
-        void Explode(Prop shell, Vector3 at)
+        /// <summary>A shell goes off where it lands: half its damage to everything near but what it struck (`hit`), which has had it all, and loose things thrown clear.</summary>
+        void Explode(Prop shell, Vector3 at, GameObject hit = null)
         {
             float radius = shell.Blast;
             shell.Blast = 0f;       // once, however many things it touched
@@ -741,7 +748,7 @@ namespace ImagineVR
                 p.Unpark();
                 if (!p.Body.isKinematic) p.Body.AddExplosionForce(8f, at, radius, 0.4f, ForceMode.VelocityChange);
             }
-            Health.Area(_world, at, radius, shell.Damage * 0.5f, shell.gameObject);
+            Health.Area(_world, at, radius, shell.Damage * 0.5f, hit);
             Object.Destroy(shell.gameObject);
         }
 

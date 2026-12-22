@@ -77,6 +77,7 @@ namespace ImagineVR
 
             Vector3 start = rig.position;
             Vector3 pull = Climber.Pull(out Vector3 carried);
+            _room += carried;       // on something that travels, the way back travels too
             bool slides = false;
             if (!_rig.XrActive && input != Vector2.zero)
             {

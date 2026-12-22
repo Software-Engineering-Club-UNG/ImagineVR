@@ -81,6 +81,13 @@ namespace ImagineVR
             if (s.Has("speed")) _walkScale = Mathf.Clamp(s.Num("speed"), 0.3f, 4f);
         }
 
+        /// <summary>A new place: what the last one let them do is over.</summary>
+        public void ForgetAbilities()
+        {
+            _canJump = _canFly = Climber.Anything = false;
+            _walkScale = 1f;
+        }
+
         /// <summary>`modify id:"ride"`.</summary>
         public void Tune(Statement s)
         {
