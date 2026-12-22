@@ -21,7 +21,8 @@ namespace ImagineVR
             "spawn", "scatter", "give", "ride", "player", "modify", "remove", "ambience",
             "make", "when", "structure", "door",
             // the third version (play-v1)
-            "road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story", "joint",
+            "road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story",
+            "joint", "saves",
         };
 
         public bool IsStream => StreamOps.Contains(Op);
@@ -269,6 +270,7 @@ namespace ImagineVR
                 case "scatter":
                 case "give": return "asset";
                 case "ambience": return "loop";
+                case "saves": return "act";
                 default: return null;
             }
         }

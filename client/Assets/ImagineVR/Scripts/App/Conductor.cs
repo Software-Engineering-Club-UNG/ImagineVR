@@ -16,6 +16,7 @@ namespace ImagineVR
         public Terminal Terminal;
         public TurnClient Client;
         public Rig Rig;
+        public Saves Saves;
 
         /// <summary>Seconds between world statements, so each one can be seen landing.</summary>
         public float Pace = 0.34f;
@@ -149,6 +150,7 @@ namespace ImagineVR
 
         void Update()
         {
+            if (Saves != null && Saves.Loading) return;   // a saved place is going back up: what follows waits for it
             if (_current == null)
             {
                 if (_turns.Count == 0) return;
@@ -158,7 +160,7 @@ namespace ImagineVR
                 if (Terminal.State != TerminalState.Listening) Terminal.SetState(TerminalState.Thinking);
             }
 
-            while (_current != null && _current.Incoming.Count > 0)
+            while (_current != null && _current.Incoming.Count > 0 && (Saves == null || !Saves.Loading))
             {
                 Statement next = _current.Incoming.Peek();
                 bool world = next.IsWorld && next.Op != "say";
@@ -203,6 +205,7 @@ namespace ImagineVR
                 case "done":
                     if (_current != null && _current.IsEvent) _eventWaiting = false;
                     World.EndTurn();
+                    if (Saves != null) Saves.TurnEnded();
                     if (!_problem)
                     {
                         if (Terminal.State != TerminalState.Listening) Terminal.SetState(TerminalState.Ready);
@@ -218,12 +221,20 @@ namespace ImagineVR
                     return;
             }
             if (!world) return;   // unknown operation from a newer server: skip it
+            if (s.Op == "saves")
+            {
+                Showing?.Invoke();
+                Terminal.Tool(s);
+                if (Saves != null) Saves.Handle(s);
+                return;
+            }
 
             if (Terminal.State != TerminalState.Listening && Terminal.State != TerminalState.Building) Terminal.SetState(TerminalState.Building);
             bool firstLight = s.Op == "sky" && World.IsDark && _firstLight;
             Showing?.Invoke();
             Terminal.Tool(s);
             World.Apply(s);
+            if (Saves != null) Saves.Record(s);
             _worldStatements++;
             _nextAt = Time.time + (firstLight ? 1.1f : Pace);
 
