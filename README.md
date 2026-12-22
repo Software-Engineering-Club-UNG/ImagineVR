@@ -28,7 +28,7 @@ built around you as you watch. Then you poke at it: hold it, throw it, ride it, 
 The headset is thin. It records push-to-talk audio, sends it to the server, and plays what
 comes back.
 
-1. The server transcribes the audio (faster-whisper, on the VM).
+1. The server transcribes the audio (faster-whisper, on its own CPU).
 2. It sends the text, the current world and what the user is holding to a model through OpenRouter.
 3. It repairs the reply and streams it back as **ImagineScript**: one JSON statement per line.
 4. The headset plays each statement into the terminal and the world as it arrives.
@@ -37,37 +37,9 @@ comes back.
 client/           Unity 6000.3.26f1 project (Quest 3S, plus a desktop mode for working without one)
 openrouter-api/   FastAPI server: speech to text, the model call, the language, streaming
 shared/           catalog.json: exported from Unity, read by the server. Do not edit by hand.
-infra/, .github/  The Vultr VM (Terraform) and the workflow that deploys the server on every merge to main
+.github/          The workflow that tests the server. Nothing is deployed.
 scripts/          headset_log.py (pull and read session logs), unity.ps1 (Windows wrapper)
 ```
-
-## Running on Vultr
-
-Everything behind the headset runs on one Vultr cloud compute instance in Atlanta, the same
-city as the hackathon: 4 vCPUs, 8 GB of RAM, Ubuntu 26.04, about $40 a month. There is no GPU
-and no second service.
-
-- **Speech never leaves the VM.** faster-whisper (`base.en`, int8, four threads) runs on the
-  Vultr CPU, loaded at startup and primed with the names of what is in the speaker's world.
-  There is no speech provider, no key for one and no charge per transcription. Only the
-  resulting text goes on to OpenRouter.
-- **One hop from the headset.** The same box transcribes, calls the model, repairs the reply
-  and streams it back, so a spoken sentence makes a single round trip to Atlanta and the world
-  starts building as the first line arrives.
-- **The infrastructure is code.** `infra/vultr` is Terraform on the Vultr provider: the
-  instance, its SSH key, and a firewall group that opens only 22, 80 and 443. `imports.tf`
-  adopts the live resources, so a fresh checkout plans no new VM, and `prevent_destroy` guards
-  the one we have. It was resized in place and kept its ID and address.
-- **Merge to deploy.** A backend merge to `main` runs the tests, then ships that exact commit
-  to the VM over a restricted deploy key with a pinned host key. `deploy.sh` builds a fresh
-  venv per release, switches a symlink, restarts the service and checks that `/health` reports
-  the new revision; if it does not, the previous release is put back. The workflow then checks
-  the public URL the same way.
-- **HTTPS without buying a domain.** nginx serves `https://64.177.52.162.sslip.io` with a
-  renewing certificate in front of Uvicorn, and systemd keeps the service up.
-
-Details: [`infra/vultr/README.md`](infra/vultr/README.md) for the VM,
-[`openrouter-api/README.md`](openrouter-api/README.md) for deployment and operations.
 
 ## The language
 
@@ -82,9 +54,17 @@ Details: [`infra/vultr/README.md`](infra/vultr/README.md) for the VM,
 | reactions | `when`: an event (`hit`, `near`, `grab`, `use`, `every`, `start`), a target, and a list of actions |
 | talk | `think`, `say` |
 
-There are no scenario features: no kits, no game modes, no scoring system. Bowling is loose
-pins and a ball; a city to drive through is rows of solid buildings, traffic on paths and a
-ride; a shooting gallery is things that are alive and a `when hit` rule.
+There are no scenario features: no kits, no game modes. Bowling is loose pins on a slippery
+lane, a zone behind them and a rule about what is still standing; a city to drive through is a
+`road` grid with buildings and traffic and a `ride`; a shooting gallery is targets on paths and a
+`when hit` rule that adds to a counter.
+
+**Language v3** (headsets that send `play-v1`; see [docs/OVERHAUL.md](docs/OVERHAUL.md)) adds
+counters, zones, stages, health, a HUD, roads, drive models for anything ridden, parts that move,
+people who answer when spoken to, synthesised sound and music; and builds a new place with several
+model calls at once (a director, modellers, a detail pass, a play pass), shown worked examples of
+requests like the one made (`shared/playbook`). The reference is `openrouter-api/imagine/v3.py`
+and `openrouter-api/imagine/prompts/`. Older headsets get the language above, unchanged.
 
 ## Lessons from the first version (read before changing how things work)
 
@@ -124,12 +104,12 @@ uv run --with httpx python scripts/smoke.py          # against a running server 
 ```
 
 Routes: `POST /v1/turn` (audio or text in, streamed NDJSON out), `POST /v1/session/reset`,
-`GET /v1/health`, `GET /health` (deployed revision). Headers: `X-App-Token`, `X-Session-Id`,
+`GET /v1/health`, `GET /health`. Headers: `X-App-Token`, `X-Session-Id`,
 `X-User-Pose` (`x,z,yaw` or `home`), `X-User-State` (what they hold and ride).
 
-The hosted server is `https://64.177.52.162.sslip.io`. It is deployed by the workflow
-`Test and deploy openrouter-api` on every push to `main`; see `openrouter-api/README.md`. Sessions live in memory, so a deploy makes the server forget the world it was
-told about (the headset keeps it; the model just starts from "empty" for that session).
+There is no hosted server: run it on a machine the headset can reach and point the headset at it.
+Sessions live in memory, so a restart makes the server forget the world it was told about (the
+headset keeps it; the model just starts from "empty" for that session).
 
 ## Client
 
