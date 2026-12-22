@@ -306,5 +306,27 @@ namespace ImagineVR.Tests
             yield return SaveClearLoad();
             Assert.AreEqual(120f, _world.Sky.DayLength, 0.1f, "the clock stopped");
         }
+
+        [UnityTest]
+        public IEnumerator ASaveHoldingNonsenseLoadsWithoutPuttingThingsNowhere()
+        {
+            Directory.CreateDirectory(_folder);
+            File.WriteAllText(Path.Combine(_folder, "w-odd.ndjson"), "{\"imagine_save\":1,\"name\":\"odd\",\"count\":6}\n" +
+                "{\"op\":\"terrain\",\"type\":\"flat\"}\n{\"op\":\"var\",\"name\":\"n\",\"value\":1}\n" +
+                "{\"op\":\"spawn\",\"id\":\"a\",\"asset\":\"crate\",\"at\":[0,0,8],\"physics\":true}\n" +
+                "{\"op\":\"state\",\"k\":\"thing\",\"id\":\"a\",\"p\":[[1e999,-1e999,\"x\",0,0,0,0,1e999,-5,null,0]],\"c\":[]}\n" +
+                "{\"op\":\"state\",\"k\":\"game\",\"vars\":{\"n\":1e999,\"m\":[1]},\"spent\":7}\n" +
+                "{\"op\":\"state\",\"k\":\"ground\",\"edits\":[[99,1e999,0,1e999,1e999],[0]]}\n");
+            Assert.IsTrue(_saves.Load("odd"));
+            for (int i = 0; i < 2000 && _saves.Loading; i++) yield return null;
+            Assert.IsFalse(_saves.Loading);
+            Assert.IsFalse(_world.Restoring);
+            Assert.LessOrEqual(_world.Play.Number("n"), 1e11);
+            foreach (Prop p in _world.Props.All)
+            {
+                Assert.LessOrEqual(p.transform.position.magnitude, 2e4f);
+                Assert.LessOrEqual(p.transform.localScale.x, 100f);
+            }
+        }
     }
 }

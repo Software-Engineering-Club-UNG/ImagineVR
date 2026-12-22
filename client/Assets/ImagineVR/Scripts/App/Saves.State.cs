@@ -193,10 +193,15 @@ namespace ImagineVR
             if (ground == null || !(ground.Fields.TryGetValue("edits", out object v) && v is List<object> edits)) return;
             foreach (object item in edits)
                 if (item is List<object> e && e.Count >= 5)
-                    _world.Terrain.Redo((GroundEdit)(int)N(e, 0), N(e, 1), N(e, 2), N(e, 3), N(e, 4));
+                    _world.Terrain.Redo((GroundEdit)Mathf.Clamp((int)N(e, 0), 0, 4), N(e, 1), N(e, 2), N(e, 3), N(e, 4));
         }
 
-        static float N(List<object> list, int i, float fallback = 0f) => i < list.Count && list[i] is double d ? (float)d : fallback;
+        // a damaged or hand-made save may hold anything: only finite numbers, and none too big to do sums with
+        static float N(List<object> list, int i, float fallback = 0f) =>
+            i < list.Count && list[i] is double d && !double.IsNaN(d) ? Mathf.Clamp((float)d, -1e6f, 1e6f) : fallback;
+        /// <summary>A position: held within ten kilometres, as a statement's is.</summary>
+        static Vector3 Place(List<object> r) => new Vector3(Mathf.Clamp(N(r, 0), -1e4f, 1e4f), Mathf.Clamp(N(r, 1), -1e4f, 1e4f), Mathf.Clamp(N(r, 2), -1e4f, 1e4f));
+        static float Size(List<object> r, int i) => Mathf.Clamp(N(r, i, 1f), 0.01f, 100f);
         static string T(List<object> list, int i) => i < list.Count ? list[i] as string : null;
 
         static List<List<object>> Rows(Statement s, string key)
@@ -217,7 +222,7 @@ namespace ImagineVR
             {
                 AssetDef def = Library.FindAsset(s.Str("asset", ""));
                 if (def == null || !s.Fields.TryGetValue("park", out object v) || !(v is List<object> at) || at.Count < 4) return;
-                _world.Objects.Park(def, new Vector3(N(at, 0), N(at, 1), N(at, 2)), N(at, 3), s.TryColor("tint", out Color paint) ? paint : Color.white);
+                _world.Objects.Park(def, Place(at), N(at, 3), s.TryColor("tint", out Color paint) ? paint : Color.white);
                 return;
             }
 
@@ -265,9 +270,9 @@ namespace ImagineVR
             for (int i = 0; i < rows.Count; i++)
             {
                 List<object> r = rows[i];
-                var at = new Vector3(N(r, 0), N(r, 1), N(r, 2));
+                var at = Place(r);
                 var turn = new Quaternion(N(r, 3), N(r, 4), N(r, 5), N(r, 6, 1f)).normalized;
-                var size = new Vector3(N(r, 7, 1f), N(r, 8, 1f), N(r, 9, 1f));
+                var size = new Vector3(Size(r, 7), Size(r, 8), Size(r, 9));
                 int flags = (int)N(r, 10);
                 Prop p = i < there.Count ? there[i] : null;
                 if (p == null)
@@ -314,7 +319,7 @@ namespace ImagineVR
             for (int i = 0; i < rows.Count; i++)
             {
                 List<object> r = rows[i];
-                var at = new Vector3(N(r, 0), N(r, 1), N(r, 2));
+                var at = Place(r);
                 Creature c = i < there.Count ? there[i] : null;
                 if (c == null)
                 {

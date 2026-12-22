@@ -197,6 +197,9 @@ namespace ImagineVR
             if (!point && e.To != null && e.To != e.A && others.Count == 0 && post == null) return;
             List<Prop> pieces = Loose(e.A);
             if (pieces.Count == 0) pieces = Loosen(e.A);
+            // a part joined to the whole it belongs to (a door to its car): no piece is on both ends
+            if (Mine(e.A, e.To)) others.RemoveAll(p => Mine(p.GroupId, e.A));
+            else if (Mine(e.To, e.A)) pieces.RemoveAll(p => Mine(p.GroupId, e.To));
             if (pieces.Count == 0) return;
             e.Built = true;
             e.Made = 0;

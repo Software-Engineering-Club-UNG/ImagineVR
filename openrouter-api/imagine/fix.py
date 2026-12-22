@@ -6,6 +6,7 @@ left. None of them raises: a wrong value is never a reason to turn a statement a
 
 from __future__ import annotations
 
+import json
 import math
 import re
 
@@ -13,9 +14,32 @@ _ID = re.compile(r"[^a-z0-9_]+")
 _COLOR = re.compile(r"^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$")
 
 
+def read_json(text: str):
+    """One line of JSON as something that can be written out again, or None when it cannot be read.
+
+    Python reads more than it can safely write back: NaN and Infinity become nothing, half of a
+    surrogate pair becomes `?`, and a number or a nesting too big to hold costs the line.
+    """
+    try:
+        value = json.loads(text, parse_constant=lambda _token: None)
+        if "\\u" in text or not text.isascii():
+            value = json.loads(json.dumps(value, ensure_ascii=False).encode("utf-8", "replace"))
+    except (ValueError, RecursionError):
+        return None
+    return value
+
+
 def name_of(value, fallback: str = "") -> str:
     text = _ID.sub("_", str(value or "").strip().lower()).strip("_")
     return text[:40] or fallback
+
+
+def finite(value) -> bool:
+    """A number a float can hold: not NaN, not infinite, and not a whole number hundreds of digits long."""
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def num(value, lo: float, hi: float, default: float | None = None) -> float | None:
@@ -26,7 +50,7 @@ def num(value, lo: float, hi: float, default: float | None = None) -> float | No
             value = float(value)
         except ValueError:
             return default
-    if not isinstance(value, (int, float)) or math.isnan(value) or math.isinf(value):
+    if not isinstance(value, (int, float)) or not finite(value):
         return default
     return round(min(max(float(value), lo), hi), 4)
 

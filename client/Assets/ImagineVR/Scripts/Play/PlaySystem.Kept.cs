@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -24,8 +25,11 @@ namespace ImagineVR
             if (vars != null)
                 foreach (KeyValuePair<string, object> pair in vars)
                 {
+                    object value = pair.Value;
+                    if (value is double n) value = double.IsNaN(n) ? 0.0 : Math.Min(Math.Max(n, -1e11), 1e11);     // as Set holds it
+                    else if (!(value is string || value is bool)) continue;
                     if (!_vars.ContainsKey(pair.Key)) _order.Add(pair.Key);
-                    _vars[pair.Key] = pair.Value;
+                    _vars[pair.Key] = value;
                 }
             string stage = s.Str("stage");
             if (stage != null && _stages.ContainsKey(stage)) { Stage = stage; _stageStarted = Time.time - s.Num("elapsed"); }
