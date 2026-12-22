@@ -48,6 +48,10 @@ namespace ImagineVR
         readonly List<Rule> _rules = new List<Rule>();
         readonly List<Pending> _pending = new List<Pending>();
         int _spawned;
+        // rules and stages can set themselves off (a stage that goes to itself, a `hurt` rule that hurts):
+        // only so deep and so many at once, the rest waits for the next frame, and only so much can wait
+        const int MaxDepth = 6, MaxAtOnce = 200, MaxPending = 256;
+        int _depth, _acted, _actedFrame;
         float _testAt;
         bool _changed;
 
@@ -230,20 +234,28 @@ namespace ImagineVR
             string act = a.Str("act", "");
             bool took = act == "remove" || act == "respawn" || act == "explode" || act == "launch";
             float delay = a.Num("delay", 0f);
-            if (delay > 0.01f)
+            if (_actedFrame != Time.frameCount) { _actedFrame = Time.frameCount; _acted = 0; }
+            if (delay > 0.01f || _depth >= MaxDepth || _acted >= MaxAtOnce)
             {
-                _pending.Add(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
+                if (_pending.Count < MaxPending) _pending.Add(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
                 if (act == "respawn" && !a.Has("target") && subject.Creature != null) subject.Creature.Awaited = true;
             }
-            else Act(a, subject, frame);
+            else
+            {
+                _acted++;
+                _depth++;
+                try { Act(a, subject, frame); }
+                finally { _depth--; }
+            }
             return took && !a.Has("target");
         }
 
         public void Tick(float dt)
         {
+            // (an action may clear the list, or add to the end of it)
             for (int i = _pending.Count - 1; i >= 0; i--)
             {
-                if (Time.time < _pending[i].At) continue;
+                if (i >= _pending.Count || Time.time < _pending[i].At) continue;
                 Pending p = _pending[i];
                 _pending.RemoveAt(i);
                 Act(Statement.Wrap(p.Action), p.Subject, p.Frame);
