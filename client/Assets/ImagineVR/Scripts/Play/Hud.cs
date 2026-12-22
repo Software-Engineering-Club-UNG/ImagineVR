@@ -36,15 +36,33 @@ namespace ImagineVR
 
         // the strip: its size, and in a ride, where it stands in the ride's own frame
         const float Reading = 1.25f, BelowAhead = 16f, Widest = 0.9f;
-        const float Instrument = 0.8f, Narrow = 0.75f;      // in a ride it is smaller and narrower, to leave the way ahead clear
+        const float Instrument = 0.8f, Narrow = 0.75f, Closest = 0.45f;      // in a ride it is smaller and narrower, to leave the way ahead clear
         Vector2 _stripSize = new Vector2(0.6f, 0.2f);
         float _bannerAway = 2.2f, _subtitleAway = 1.8f;
         Transform _body;
         RideView _view;
-        Vector3 _eye, _spot;
-        float _spotAway, _lookedAt;
+        Vector3 _eye, _seen, _spot;       // the eye in the rig; over the body at rest; and from there to the strip
+        float _spotAway, _lookedAt, _shrink = 1f, _free = 1f, _clear = 1f;
+        Vector3 _checkedEye, _checkedAt;
+        Quaternion _checkedTurn;
         bool _respot, _riding;
         Vector3 _rode;
+
+        /// <summary>True while the strip is drawn over the ride, whose body is right up in the rider's face. For checks.</summary>
+        public bool OnTop { get; private set; }
+        static readonly int PanelDepth = Shader.PropertyToID("_ZTest"), TextDepth = Shader.PropertyToID("unity_GUIZTestMode");
+
+        void DrawOnTop(bool on)
+        {
+            if (on == OnTop) return;
+            OnTop = on;
+            var test = (float)(on ? UnityEngine.Rendering.CompareFunction.Always : UnityEngine.Rendering.CompareFunction.LessEqual);
+            Material text = _stripText.fontMaterial;      // its own copy, made once
+            _stripPanel.SetFloat(PanelDepth, test);
+            text.SetFloat(TextDepth, test);
+            _stripPanel.renderQueue = on ? 4000 : -1;
+            text.renderQueue = on ? 4001 : -1;
+        }
 
         /// <summary>The strip of counters. For checks.</summary>
         public Transform Strip => _strip.transform;
@@ -272,10 +290,12 @@ namespace ImagineVR
             {
                 _body = body;
                 _view = null;
+                _free = _clear = 1f;
+                DrawOnTop(false);
                 _dirty = true;      // the width differs
                 if (body == null) Settle();
             }
-            if (body != null) Mounted(ride.transform, body, Time.time);
+            if (body != null) Mounted(ride.transform, body, ride.BodyRest, ride.Def != null ? ride.Def.Parts : null, Time.time);
             else Drift(Time.time);
         }
 
@@ -294,26 +314,78 @@ namespace ImagineVR
             _rode = at;
         }
 
-        /// <summary>In a ride: the strip is part of it, standing where nothing of it is in the way.</summary>
-        public void Mounted(Transform frame, Transform body, float now)
+        /// <summary>In a ride: the strip stands still beside the rider, where nothing of the body is in the way however it leans.</summary>
+        public void Mounted(Transform frame, Transform body, Vector3 rest, IReadOnlyList<PartDef> parts, float now)
         {
             Vector3 eye = frame.InverseTransformPoint(Head.position);
             if (_view == null || (eye - _eye).sqrMagnitude > 0.015f && now - _lookedAt > 1f)
             {
                 _eye = eye;
+                _seen = eye - rest;
                 _lookedAt = now;
-                _view = RideView.Of(frame, body, eye);
+                Lean(out float pitch, out float roll);
+                _view = RideView.Of(body, _seen, parts, pitch, roll);
                 _respot = true;
             }
             if (_respot)
             {
                 _respot = false;
-                _view.Find(_stripSize * Instrument, Reading, out Quaternion facing, out _spotAway);
+                _checkedAt = Vector3.positiveInfinity;      // a new spot is checked wherever it is
+                _view.Find(_stripSize * Instrument, Reading, out Quaternion facing, out _spotAway, out _shrink);
                 _spot = facing * Vector3.forward * _spotAway;
             }
             Vector3 at = frame.TransformPoint(_eye + _spot);
             _strip.transform.SetPositionAndRotation(at, Quaternion.LookRotation(at - frame.TransformPoint(_eye), frame.up));
-            _strip.transform.localScale = Vector3.one * (Instrument * _spotAway / Reading);
+            _strip.transform.localScale = Vector3.one * (Instrument * _shrink * _spotAway / Reading);
+            KeepClear(body);
+        }
+
+        /// <summary>
+        /// A body can swing further than any one spot allows for (a helicopter putting its nose
+        /// down). Then the strip comes nearer along the same line of sight, so it looks the same and
+        /// stays in front, and goes back as the body does. When that would bring it too near to
+        /// read, it stays where it is and is drawn over the body instead.
+        /// </summary>
+        void KeepClear(Transform body)
+        {
+            Vector3 eye = body.InverseTransformPoint(Head.position);
+            Vector3 middle = body.InverseTransformPoint(_stripBack.position);
+            Vector3 across = body.InverseTransformVector(_stripBack.TransformVector(Vector3.right * 0.5f));
+            Vector3 up = body.InverseTransformVector(_stripBack.TransformVector(Vector3.up * 0.5f));
+            // looked at again only when the eye and the panel have moved against the body
+            if ((eye - _checkedEye).sqrMagnitude > 0.000025f || (middle - _checkedAt).sqrMagnitude > 0.000025f || Quaternion.Angle(body.localRotation, _checkedTurn) > 0.3f)
+            {
+                _checkedEye = eye;
+                _checkedAt = middle;
+                _checkedTurn = body.localRotation;
+                // (never nearer than can still be looked at)
+                float away = Vector3.Distance(_strip.transform.position, Head.position);
+                // a little more than the panel, so a body creeping up on a corner is caught in time
+                // just inside the corners as well as just beyond them: an antler's tip is thin
+                float free = Mathf.Min(_view.Free(eye, middle, across * 0.98f, up * 0.98f), _view.Free(eye, middle, across * 1.08f, up * 1.12f));
+                DrawOnTop(free * away < Closest && free < 1f);
+                _free = OnTop ? 1f : free;
+            }
+            // in at once, out gently
+            _clear = Mathf.Min(_free, Mathf.MoveTowards(_clear, 1f, Time.deltaTime));
+            if (_clear >= 1f) return;
+            _strip.transform.position = Head.position + (_strip.transform.position - Head.position) * _clear;
+            _strip.transform.localScale *= _clear;
+        }
+
+        /// <summary>How far what is ridden pitches and leans as it is driven (see Drive.cs).</summary>
+        void Lean(out float pitch, out float roll)
+        {
+            DriveModel model = World != null && World.Vehicle != null ? World.Vehicle.Model : null;
+            pitch = 4f;
+            roll = 7f;
+            if (model == null) return;
+            if (model.Kind == "bike") roll = 35f;
+                        else if (model.Flies)
+            {
+                pitch = 16f;
+                roll = 22f;
+            }
         }
 
         /// <summary>How far off a message can stand in a ride without going into its body.</summary>
