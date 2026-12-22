@@ -26,7 +26,7 @@ namespace ImagineVR
         public static void Apply(World world, Statement s, string id, bool hittable)
         {
             bool solid = s.Flag("solid");
-            bool wantsHealth = s.Has("health") || s.Has("breaks");
+            bool wantsHealth = s.Has("health") || BreakKind(s) != null;
             string team = s.Str("team");
             string surface = s.Str("surface");
 
@@ -49,7 +49,7 @@ namespace ImagineVR
             foreach (Creature c in Creature.All)
             {
                 if (c == null || !Mine(c.GroupId, id)) continue;
-                if (s.Has("health")) Health.Give(c.gameObject, s.Num("health", 1f), team);
+                if (wantsHealth) Health.Give(c.gameObject, s.Num("health", 1f), team).Breaks = BreakKind(s);
                 else if (team != null) Health.Give(c.gameObject, 1f, team).Hp = 1f;
                 c.Configure(s);
                 Look(world, s, c.gameObject, c.Height);
@@ -112,7 +112,8 @@ namespace ImagineVR
                 }
         }
 
-        static string BreakKind(Statement s) => s.Has("breaks") ? (s.Str("breaks") == "true" || s.Flag("breaks") ? "crate" : s.Str("breaks")) : null;
+        /// <summary>What it breaks as: glass, wood, stone, metal, crate, or `any` for a plain `true`. Null for what does not break.</summary>
+        static string BreakKind(Statement s) => s.Flag("breaks") ? "any" : s.Str("breaks") == "false" ? null : s.Str("breaks");
 
         static readonly Dictionary<long, PhysicsMaterial> Materials = new Dictionary<long, PhysicsMaterial>();
 

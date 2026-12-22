@@ -35,21 +35,23 @@ namespace ImagineVR
         /// <summary>
         /// A blow to something. True when its health took it (it flinched, or died and is dealt
         /// with here), so that whatever would ordinarily happen to a struck thing does not.
+        /// `from` is where a creature stood that struck it: a battle between two armies is not
+        /// told to the user blow by blow, in numbers and lines of text.
         /// </summary>
-        public static bool Strike(World world, Rules.Subject subject)
+        public static bool Strike(World world, Rules.Subject subject, Vector3? from = null)
         {
             GameObject go = subject.Object;
             Health h = go != null ? go.GetComponent<Health>() : null;
             if (h == null || h.Dead) return false;
             float amount = subject.Amount > 0f ? subject.Amount : 1f;
             h.Hp = Mathf.Max(0f, h.Hp - amount);
-            Number(world, go.transform.position + Vector3.up * Height(go), amount, false);
+            if (!from.HasValue) Number(world, go.transform.position + Vector3.up * Height(go), amount, false);
             h._flashUntil = Time.time + 0.12f;
             world.Rules.Changed();
             if (h.Hp > 0f)
             {
                 Sfx.Play("thunk", go.transform.position, 0.6f, Random.Range(0.9f, 1.15f));
-                if (subject.Creature != null) subject.Creature.Flinch();
+                if (subject.Creature != null) subject.Creature.Flinch(from);
                 world.Rules.Fire("hurt", subject);
                 return true;
             }
@@ -57,8 +59,8 @@ namespace ImagineVR
             SessionLog.Write("die", "asset", subject.Asset, "group", subject.Group);
             world.Rules.Fire("die", subject);
             if (go == null) return true;      // a `die` rule removed it
-            if (subject.Creature != null) { subject.Creature.StayDown = true; subject.Creature.Knock(go.transform.position - (world.Head != null ? world.Head.position : Vector3.zero)); }
-            else if (!string.IsNullOrEmpty(h.Breaks)) Shatter(world, go, h.Breaks, subject);
+            if (!string.IsNullOrEmpty(h.Breaks)) Shatter(world, go, h.Breaks, subject);
+            else if (subject.Creature != null) { subject.Creature.StayDown = true; subject.Creature.Knock(go.transform.position - (from ?? (world.Head != null ? world.Head.position : Vector3.zero)), from.HasValue); }
             return true;
         }
 
@@ -131,25 +133,71 @@ namespace ImagineVR
             go.AddComponent<Rise>();
         }
 
+        // ---- things that break
+
+        /// <summary>How fast something must land, or be struck by something loose, to break outright, in metres a second.</summary>
+        static float Toughness(string kind)
+        {
+            switch (kind)
+            {
+                case "glass": return 2.5f;
+                case "stone": return 6f;
+                case "metal": return 8f;
+                default: return 4.5f;
+            }
+        }
+
+        public static bool Breakable(GameObject go) => go != null && go.TryGetComponent(out Health h) && !h.Dead && !string.IsNullOrEmpty(h.Breaks);
+
+        /// <summary>Is it something that breaks, going fast enough to?</summary>
+        public static bool Shatters(GameObject go, float speed) => speed >= 2.5f && Breakable(go) && speed >= Toughness(go.GetComponent<Health>().Breaks);
+
+        /// <summary>What a knock at this speed takes from something: a whole point or more from what breaks, once it is hard enough.</summary>
+        public static float Impact(GameObject go, float speed)
+        {
+            float knock = speed * 0.25f;
+            return Shatters(go, speed) ? Mathf.Max(knock, speed / Toughness(go.GetComponent<Health>().Breaks)) : knock;
+        }
+
+        /// <summary>A blast or a crash: what can break nearby is struck, as if hit at this speed; less further off. What cannot is left to whoever calls.</summary>
+        public static void Smash(World world, Vector3 at, float radius, float speed, GameObject except = null)
+        {
+            if (speed < 0.5f) return;
+            List<Rules.Subject> near = null;
+            void Offer(GameObject go, Collider body, in Rules.Subject s)
+            {
+                if (go == except || body == null || !Breakable(go)) return;
+                float d = Mathf.Sqrt(body.bounds.SqrDistance(at));      // to its nearest side: a wall is as near as its face
+                if (d > radius) return;
+                Rules.Subject struck = s;
+                struck.Amount = Impact(go, speed * (1f - 0.6f * d / radius));
+                (near ??= new List<Rules.Subject>()).Add(struck);
+            }
+            foreach (Prop p in world.Props.All) if (p != null && !p.Held) Offer(p.gameObject, p.Shape, Rules.Of(p));
+            foreach (Hittable h in Hittable.All) if (h != null) Offer(h.gameObject, h.GetComponent<Collider>(), Rules.Of(h));
+            if (near != null) foreach (Rules.Subject s in near) if (s.Object != null) world.Rules.Fire("hit", s);
+        }
+
         /// <summary>Breaks into pieces that tumble away: a crate into planks, a window into shards, a wall into rubble.</summary>
         static void Shatter(World world, GameObject go, string kind, Rules.Subject subject)
         {
-            Bounds b = new Bounds(go.transform.position, Vector3.one);
-            foreach (Collider c in go.GetComponentsInChildren<Collider>()) b.Encapsulate(c.bounds);
-            Color tint = kind == "glass" ? new Color(0.75f, 0.9f, 1f) : kind == "stone" ? new Color(0.6f, 0.58f, 0.55f) : kind == "metal" ? new Color(0.55f, 0.58f, 0.62f) : new Color(0.6f, 0.42f, 0.25f);
-            int pieces = Mathf.Clamp(Mathf.RoundToInt(b.size.magnitude * 3f), 4, 10);
-            AssetDef chunk = Library.Asset("cube");
-            for (int i = 0; i < pieces && chunk != null; i++)
+            bool any = false;
+            Bounds b = new Bounds(go.transform.position, Vector3.zero);
+            foreach (Collider c in go.GetComponentsInChildren<Collider>())
             {
-                Vector3 p = b.center + Vector3.Scale(Random.insideUnitSphere * 0.5f, b.size);
-                float s = Mathf.Clamp(b.size.magnitude * Random.Range(0.08f, 0.18f), 0.05f, 0.8f);
-                Prop piece = world.Props.SpawnLoose("debris", chunk, p, Random.rotation, new Vector3(s, s * (kind == "glass" ? 0.15f : 0.6f), s), tint);
-                if (piece != null && piece.Body != null) piece.Body.linearVelocity = (p - b.center).normalized * Random.Range(2f, 5f) + Vector3.up * 2f;
-                if (piece != null) Destroy(piece.gameObject, 8f);
+                if (!any) b = c.bounds; else b.Encapsulate(c.bounds);
+                any = true;
+                c.enabled = false;      // the pieces fly from where it stood, not into it
             }
-            Rules.Burst("dust", b.center);
-            Sfx.Play(kind == "glass" ? "glass" : "crash", b.center, 0.9f);
-            if (subject.Hit != null) subject.Hit.Remove();
+            if (!any || b.size.sqrMagnitude < 0.0001f) b = new Bounds(go.transform.position + Vector3.up * 0.25f, Vector3.one * 0.5f);
+            Group g = world.Objects.Get(subject.Group);
+            Color tint = subject.Prop != null ? subject.Prop.Tint : g != null ? g.Tint : Color.white;
+            AssetDef def = subject.Prop != null ? subject.Prop.Def : subject.Creature != null ? subject.Creature.Def : Library.FindAsset(subject.Asset);
+            Vector3 push = subject.Prop != null && subject.Prop.Body != null ? subject.Prop.Body.linearVelocity * 0.4f : Vector3.zero;
+            world.Props.Debris.Break(subject.Group, kind, b, def, tint, push);
+            Sfx.Play(kind == "glass" ? "glass" : "crash", b.center, 0.9f, Mathf.Clamp(1.3f - b.size.magnitude * 0.12f, 0.6f, 1.3f));
+            if (subject.Creature != null) Destroy(go);
+            else if (subject.Hit != null) subject.Hit.Remove();
             else if (subject.Prop != null) world.Props.Destroy(subject.Prop);
         }
     }
@@ -179,6 +227,7 @@ namespace ImagineVR
         public static readonly List<Hittable> All = new List<Hittable>();
         public string Group, Asset;
         float _last = -1f;
+        bool _gone;
 
         void OnEnable() { All.Add(this); }
         void OnDisable() { All.Remove(this); }
@@ -190,9 +239,10 @@ namespace ImagineVR
             float speed = collision.relativeVelocity.magnitude;
             bool shot = source.GroupId == "shot";
             if (!shot && speed < 2.5f && !source.Held) return;
+            if (!shot && speed < 1.2f && Health.Breakable(gameObject)) return;      // brushed by what is in the hand
             _last = Time.time;
             Rules.Subject s = Rules.Of(this);
-            s.Amount = shot ? source.Damage : source.Held ? Mathf.Max(1f, speed * 0.4f) : speed * 0.25f;
+            s.Amount = shot ? source.Damage : source.Held ? Mathf.Max(1f, speed * 0.4f) : Health.Impact(gameObject, speed);
             World.Instance.Rules.Fire("hit", s);
             if (shot && source != null) Destroy(source.gameObject);
         }
@@ -200,6 +250,8 @@ namespace ImagineVR
         /// <summary>This one thing goes, not the whole group it was drawn with.</summary>
         public void Remove()
         {
+            if (_gone) return;      // broken, and then a rule said `remove`: once is enough, or its neighbour goes too
+            _gone = true;
             World world = World.Instance;
             if (world != null)
             {
@@ -210,11 +262,13 @@ namespace ImagineVR
                     if (GetComponent<Mover>() != null) { g.Extras.Remove(gameObject); Destroy(gameObject); return; }
                     Vector3 here = transform.position;
                     int best = -1;
-                    float bestD = 0.25f;
+                    float bestD = float.MaxValue;
                     for (int i = 0; i < g.Items.Count; i++)
                     {
                         Vector3 p = g.Items[i].Position;
                         float d = new Vector2(p.x - here.x, p.z - here.z).magnitude;
+                        if (d > 0.25f) continue;
+                        d += Mathf.Abs(world.SurfaceHeight(p.x, p.z) + p.y - here.y);      // one of a stack: this one, not the one under it
                         if (d < bestD) { bestD = d; best = i; }
                     }
                     if (best >= 0) { world.Objects.Take(g, best); return; }

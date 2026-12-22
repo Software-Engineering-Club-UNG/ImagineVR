@@ -516,6 +516,7 @@ namespace ImagineVR
             _crashedAt = Time.time;
             at.y = _rig.transform.position.y - _seat + 0.5f;
             Sfx.Play("thud", at, 1f, 0.55f);
+            Health.Smash(_world, at, 1.8f, 12f);      // what breaks gives way
             Fx.Burst(at, new Color(1f, 0.85f, 0.5f), new Color(0.6f, 0.6f, 0.6f), 18, 3.5f, 0.05f, 0.5f, 0.6f, false);
             _rig.Haptic(true, 1f, 0.18f);
             _rig.Haptic(false, 1f, 0.18f);

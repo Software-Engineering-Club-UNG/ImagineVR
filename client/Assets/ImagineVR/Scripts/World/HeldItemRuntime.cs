@@ -295,6 +295,7 @@ namespace ImagineVR
             foreach (Prop p in prop.System.All)
             {
                 if (p == null || p == prop || p.Held || p.Body == null || Vector3.Distance(p.Body.position, at) > profile.Radius || !BlastVisible(at, p.Body.position)) continue;
+                p.Unpark();
                 if (effect == "paint") p.SetTint(profile.Color);
                 else if (effect == "freeze" || effect == "stun") HeldStasis.Apply(p, effect == "freeze" ? 4 : 2);
                 else if (force && !p.Body.isKinematic) p.Body.AddExplosionForce(8, at, profile.Radius, 0.4f, ForceMode.VelocityChange);
@@ -306,6 +307,7 @@ namespace ImagineVR
                 if (effect == "freeze" || effect == "stun") creature.Stasis(effect == "freeze" ? 4 : 2);
                 else if (force) creature.Knock(creature.transform.position - at);
             }
+            if (force) Health.Smash(World, at, profile.Radius, 9f, prop.gameObject);
             SessionLog.Write("item_detonated", "asset", prop.Def.Id, "effect", effect);
             prop.System.Destroy(prop);
         }
