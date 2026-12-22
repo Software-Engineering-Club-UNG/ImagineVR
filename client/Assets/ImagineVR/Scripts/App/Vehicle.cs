@@ -449,7 +449,7 @@ namespace ImagineVR
             }
 
             // stand (or sit) on whatever ground is here; away from the middle that is not y = 0
-            bool moved = Riding || new Vector2(p.x, p.z).sqrMagnitude > 0.01f;
+            bool moved = Riding || _world.Terrain.Sculpted || new Vector2(p.x, p.z).sqrMagnitude > 0.01f;
             float target = 0f;
             if (moved)
             {

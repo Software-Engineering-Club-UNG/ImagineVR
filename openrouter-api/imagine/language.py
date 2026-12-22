@@ -368,7 +368,7 @@ class Checker(v3.V3):
             return "on" not in stmt
         if op in ("when", "stage"):
             return any(isinstance(a.get(k), list) for a in stmt.get("do", []) + stmt.get("enter", []) for k in ("to", "at"))
-        return (op == "terrain" and "regions" in stmt) or (op == "player" and "at" in stmt) or (op == "hud" and "board" in stmt)
+        return op == "sculpt" or (op == "terrain" and "regions" in stmt) or (op == "player" and "at" in stmt) or (op == "hud" and "board" in stmt)
 
     # ---- talk
 

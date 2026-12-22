@@ -145,6 +145,7 @@ namespace ImagineVR
             SetGravity(1f);
             Debris = new Debris(world);
             world.Terrain.ColliderMoved += OnGroundMoved;
+            world.Terrain.Reshaped += OnGroundReshaped;
         }
 
         /// <summary>The pieces of whatever has been broken.</summary>
@@ -215,6 +216,28 @@ namespace ImagineVR
                 }
                 if (p.Body.isKinematic || !terrain.HasGround || terrain.Covers(at.x, at.z) || _gravity <= 0.05f || p.Body.linearVelocity.sqrMagnitude > 0.04f) continue;
                 if (float.IsNaN(_world.Structures.FloorAt(at)) && Mathf.Abs(p.Shape.bounds.min.y - terrain.SolidHeightAt(at.x, at.z)) < 0.08f) p.Park();
+            }
+        }
+
+        /// <summary>The ground was dug or raised here: what lay on it is loose again, and nothing is left under it.</summary>
+        void OnGroundReshaped(Rect area)
+        {
+            TerrainSystem terrain = _world.Terrain;
+            foreach (Prop p in _props)
+            {
+                if (p == null || p.Held || p.Floating || p.Body == null || p.Shape == null) continue;
+                Vector3 at = p.Body.position;
+                if (!area.Contains(new Vector2(at.x, at.z)) || !float.IsNaN(_world.Structures.FloorAt(at))) continue;
+                p.Unpark();
+                if (p.Body.isKinematic) continue;
+                float under = terrain.SolidHeightAt(at.x, at.z) - p.Shape.bounds.min.y;
+                if (under > 0.01f)
+                {
+                    p.Body.position = p.transform.position = at + Vector3.up * (under + 0.02f);
+                    Vector3 v = p.Body.linearVelocity;
+                    p.Body.linearVelocity = new Vector3(v.x, Mathf.Max(v.y, 0f), v.z);
+                }
+                p.Body.WakeUp();
             }
         }
 
@@ -742,6 +765,7 @@ namespace ImagineVR
                 if (!p.Body.isKinematic) p.Body.AddExplosionForce(8f, at, radius, 0.4f, ForceMode.VelocityChange);
             }
             Health.Area(_world, at, radius, shell.Damage * 0.5f, shell.gameObject);
+            _world.Terrain.Crater(at, radius);
             Object.Destroy(shell.gameObject);
         }
 

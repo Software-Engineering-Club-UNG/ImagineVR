@@ -291,6 +291,7 @@ namespace ImagineVR
             else Rules.Burst(effect == "explosion" ? "fire" : effect == "stun" ? "sparkles" : effect == "freeze" ? "splash" : effect == "paint" ? "splash" : effect.Length == 0 ? "sparks" : effect, at, profile.Color);
             bool force = effect == "explosion" || effect == "fire";
             if (force) Sfx.Play("boom", at, 0.8f);
+            if (effect == "explosion") World.Terrain.Crater(at, profile.Radius);
             else Sfx.Play("pop", at, 0.6f);
             foreach (Prop p in prop.System.All)
             {

@@ -97,6 +97,8 @@ namespace ImagineVR
             Play = new PlaySystem(this);
             Rules = new Rules(this);
             Terrain.Changed += OnGroundChanged;
+            Terrain.Editing += area => GroundSettle.Note(this, area);
+            Terrain.Edited += area => GroundSettle.Settle(this, area);
         }
 
         void OnGroundChanged()
@@ -152,6 +154,7 @@ namespace ImagineVR
                     if (type != null && type.Shape == TerrainShape.None) Terrain.Clear(s.T(2f));
                     else { Terrain.Apply(s); DressGround(); }
                     break;
+                case "sculpt": Terrain.Sculpt(s); break;
                 case "weather": Weather.Apply(s); break;
                 case "physics": Props.SetGravity(s.Num("gravity", 1f)); break;
                 case "make": Maker.Make(s); break;
@@ -302,6 +305,7 @@ namespace ImagineVR
                 return;
             }
             List<string> keep = s.StrList("keep");
+            Terrain.Restore();      // holes and mounds go even where the ground itself is kept
             Rules.Clear();
             Play.Clear();
             Emitters.Clear();
