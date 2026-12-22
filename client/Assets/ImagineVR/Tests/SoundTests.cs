@@ -44,8 +44,8 @@ namespace ImagineVR.Tests
             Assert.AreEqual(Stuff.Wood, StuffSense.Of(Library.Asset("crate")));
             Assert.AreEqual(Stuff.Rubber, StuffSense.Of(Library.Asset("tire")));
             Assert.AreEqual(Stuff.Stone, StuffSense.Of(Library.Asset("bowling_ball")));
-            Play("{\"op\":\"make\",\"name\":\"blob\",\"parts\":[{\"shape\":\"cube\",\"finish\":\"metal\",\"position\":[0,0.5,0]}]}");
-            Assert.AreEqual(Stuff.Metal, StuffSense.Of(Library.FindAsset("blob")));
+            Play("{\"op\":\"make\",\"name\":\"zorblatt\",\"parts\":[{\"shape\":\"cube\",\"finish\":\"metal\",\"position\":[0,0.5,0]}]}");
+            Assert.AreEqual(Stuff.Metal, StuffSense.Of(Library.FindAsset("zorblatt")));
             Assert.AreEqual(Stuff.Soft, StuffSense.Rubbing(Stuff.Metal, Stuff.Soft));
         }
 

@@ -126,11 +126,23 @@ The headset reads its server URL and token from `imagine.json` in the app's file
 
 ### From the command line (macOS; the editor must be closed)
 
+Everyday checks need no headset and no build:
+
+```
+scripts/check.sh play                 # every play mode test, about a minute
+scripts/check.sh play "PlayTests"     # only some of them
+scripts/check.sh look a.ndjson        # play a script and save a picture, about 25 seconds
+scripts/check.sh server               # server tests, a few seconds
+```
+
+`scripts/check.sh apk` makes the headset build. It is slow and large: use it only to put the app
+on a headset. The commands underneath:
+
 ```
 UNITY=/Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Unity
 
-# compile and run the play mode tests
-$UNITY -batchmode -projectPath client -runTests -testPlatform PlayMode -testResults out.xml -logFile log
+# compile and run the play mode tests (name the target: after a headset build the project stays set to Android)
+$UNITY -batchmode -projectPath client -buildTarget StandaloneOSX -runTests -testPlatform PlayMode -testResults out.xml -logFile log
 
 # play scripts and save pictures (no -quit, no -nographics)
 $UNITY -batchmode -projectPath client -executeMethod ImagineVR.EditorTools.Snapshot.Run \

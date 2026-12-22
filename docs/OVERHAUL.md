@@ -1,6 +1,6 @@
 # ImagineVR overhaul (language v3): what changed, and how to check it
 
-Branch `overhaul-v3`. Written without Unity or a headset: **the C# type-checks against the Unity 6000.3.26 reference assemblies but has not been run in Unity, no shader change has been compiled, and the OpenRouter image and speech calls have never been made for real.** The server half is covered by 184 pytest tests. This page is the QA agent's starting point; `docs/OVERHAUL_HANDOFF.md` has the deeper design notes.
+Branch `overhaul-v3`. **Unity 6000.3.26f1 compiles it and all 162 play-mode tests pass (`scripts/check.sh play`), but it has not been tried on a headset, and the OpenRouter image and speech calls have never been made for real.** The server half is covered by 225 pytest tests. This page is the QA agent's starting point; `docs/OVERHAUL_HANDOFF.md` has the deeper design notes.
 
 ## 1. What a user gets
 
@@ -11,6 +11,11 @@ Branch `overhaul-v3`. Written without Unity or a headset: **the C# type-checks a
 - **Roads, cities and big ground**: street grids with buildings facing the streets, traffic that brakes, pedestrians, lamps, circuits with lap times; ground up to 1.2 km across with painted, levelled regions (greens, bunkers, runways).
 - **People who talk**: anyone with a `persona` answers when the user looks at them and holds talk; a story can call the director back (`direct`).
 - **Sound**: synthesised effects from recipes the model writes, and a generative score in a mood.
+- **Things that swing, hang and move**: `joint` (rope, spring, hinge, slider, weld), with motors, limits and a breaking strength (`snap`).
+- **Ground that can be dug**: `sculpt`, as a statement or a rule's action; shells leave craters.
+- **Weather that does something**: wind that pushes and sways, storms that strike, a running day (`dawn`, `dusk`), wet and snowy ground.
+- **Worlds that are kept**: `saves` keeps, loads, lists and deletes them by name; the last one is offered after a restart.
+- **Living things** herd, flock, startle and look up at the user without being asked. Knocks, scrapes and footsteps follow the materials, and indoors, caves and water change the sound.
 - **56 new library assets**: 23 articulated vehicles, 12 buildings, 21 game props.
 
 Old headsets (no `play-v1` in `X-Client-Capabilities`) get exactly the old prompt, catalog and language: `tests/test_fanout.py::test_an_older_headset_is_one_call_with_the_prompt_it_always_had`.
@@ -63,20 +68,21 @@ Old headsets (no `play-v1` in `X-Client-Capabilities`) get exactly the old promp
    - Moving: climb a `ladder` and a `climbing_wall`, fling off, get up over the top; swim in a `water` zone; low `gravity`. Watch for comfort, and for ending up inside anything.
    - Turret: ride the `tank`; the guns follow the right hand, the reticle marks the landing point, shells explode (and hurt whoever is near, the user included).
    - Armies: two `team`s of twenty with `attack`; frame rate, and that allies never hurt the user.
+   - New this time: a rope swing and a motorised drawbridge; dig a hole and walk into it; a storm (the flashes must be comfortable); save, restart, "bring back my last world"; a herd of twenty and the frame rate; volumes, and the echo in a cave.
    - Big ground: drop balls 300 m out on `vast` terrain. Look for hitches as the solid ground follows.
    - Talking: stand in front of a character with a persona, hold A, ask something. The voice needs `IMAGINE_TTS` set on the server.
 
 ## 4. Known gaps (deliberately not done, or not verifiable here)
 
-- **Generated pictures are not shown.**
-  - The client does not send `gen-v1`, so the server never sends `image_url`.
-  - Showing one needs a shader that samples a texture, plus loading through `UnityWebRequestTexture`. Proposed: copies named `SkyPano.shader` and `Picture.shader`.
-  - The server side (`gen.py`, `GET /v1/gen/{key}`) is written and unit-tested only through `turn.py`.
+- **Generated pictures** (off unless `IMAGINE_IMAGES=on`; each costs money) show as the sky or on the largest face of a plain shape, at most 12 at once. Not on other assets, though the server still makes one for them. No real picture has been fetched yet.
+- **Saved worlds** keep what the model built, not what was moved, broken or scored by hand. At most 30, of 512 KB each. The server must be as new as the headset (`POST /v1/session/restore`).
+- **Sculpted ground** is solid on a 2.5 m grid, coarser than it is drawn, so things may float or sink a little in a small crater. `vast` ground gets no craters from explosions.
+- **Joints** do not hold creatures or things on a path. 24 pieces to a chain, 64 links in all.
+- **The clock** (`sky` with `cycle`) replaces the sky's own colours while it runs.
+- **`modify` ignores** `bounce`, `mass`, `friction`, `surface`, `label`, `light` and `sign`. Vehicle guns ignore `ammo`, `reload` and `recoil`.
 - **Talking to a character** works only for live creatures. A persona makes a still person into a `guard` creature (`ObjectSystem.Spawn`).
-- **Finishes and patterns** are drawn by `LitPlus.shader` from a value packed in UV1.y (`Library/Finishes.cs`). Glass is opaque. Patterns show seams on curved shapes. Rule-triggered spawns do not copy them.
-- **Turrets** (`App/Gunnery.cs`, `World/Turret.cs`): walking creatures do not aim one, being drawn as one mesh. `hitscan` on `fires` is stored but not used.
-- **Zone `push`** moves loose things, not the user.
-- **`respawn` in a `die` rule** does not bring back a creature that has `health`.
+- **Finishes and patterns** are drawn by `LitPlus.shader` from a value packed in UV1.y (`Library/Finishes.cs`). Glass is opaque. Patterns show seams on curved shapes.
+- **Turrets** (`App/Gunnery.cs`, `World/Turret.cs`): walking creatures do not aim one, being drawn as one mesh.
 - **The model's control descriptions in `prompts/ride.md` must match `Vehicle.ReadDrive`.** Change both together.
 
 ## 5. Server settings (all optional)
