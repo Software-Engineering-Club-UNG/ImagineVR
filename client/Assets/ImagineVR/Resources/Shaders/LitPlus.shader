@@ -169,7 +169,7 @@ Shader "ImagineVR/LitPlus"
                 half3 albedo = v.color.rgb * _Tint.rgb * vary;
                 half night = saturate(v.uv.y) * _ImNight;
                 half emit = saturate(v.uv.x + night);
-                half fog = ImFog(ws, _WorldSpaceCameraPos) * (1.0 - 0.6 * emit);
+                half fog = ImFog(ws, _WorldSpaceCameraPos) * (1.0 - 0.8 * emit);
 
                 // finish + 16 * (pattern + 16 * (step + 60 * ink)): see Finishes.cs
                 uint code = (uint)(v.uv2.y + 0.5);
@@ -315,7 +315,7 @@ Shader "ImagineVR/LitPlus"
 
                 float3 n = normalize(i.normal.xyz);
                 float3 v = normalize(i.view);
-                half3 col = base * i.light.rgb;
+                half3 col = ImShoulder(base * i.light.rgb);
 
                 if (i.look.x > 0.0)
                 {
@@ -335,7 +335,7 @@ Shader "ImagineVR/LitPlus"
                 }
 
                 half3 warm = half3(1.25, 0.95, 0.5) * (0.35 + base.g * 1.1);
-                col = lerp(col, lerp(base * 1.5, warm, window), emit);
+                col = lerp(col, lerp(base * ImGlowGain(), warm, window), emit);
                 return half4(lerp(col, _ImFogColor.rgb, i.albedo.a), 1.0);
             }
             ENDHLSL
