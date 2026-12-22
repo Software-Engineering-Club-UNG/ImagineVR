@@ -12,7 +12,7 @@ namespace ImagineVR
     ///   flee    wanders, and runs when the user comes close
     /// One with a `team` also fights creatures of other teams (Seek), beside the user or without them.
     /// </summary>
-    public sealed class Creature : MonoBehaviour
+    public sealed partial class Creature : MonoBehaviour
     {
         public const int MaxLive = 32;
         const float RiseSeconds = 1.6f, FallSeconds = 0.4f, LieSeconds = 1.1f, SinkSeconds = 0.8f;
@@ -72,6 +72,7 @@ namespace ImagineVR
         /// <summary>Hit, but not finished: it reels back a step and is slowed a moment.</summary>
         public void Flinch(Vector3? from = null)
         {
+            if (Ordinary) Scare(from ?? User, 3f);
             _flinchUntil = Time.time + 0.35f;
             _windupUntil = -1f;
             Vector3 away = transform.position - (from ?? User);
@@ -296,6 +297,7 @@ namespace ImagineVR
             c._fourLegs = legged && def.Category == "animals" && b.extents.z > b.extents.x * 1.25f ? 1f : 0f;
             c._legs = legged ? b.max.y * (c._fourLegs > 0f ? 0.42f : 0.47f) : 0f;
             c._stride = c._legs * 0.2f;
+            c.Quicken(b);
 
             Vector2 flat = new Vector2(position.x, position.z);
             if (flat.sqrMagnitude < 0.01f) flat = Vector2.up;
@@ -333,6 +335,7 @@ namespace ImagineVR
             _nextSound = Random.Range(2f, 9f);
             _renderer.enabled = true;
             _collider.enabled = true;
+            Settle();
             _visual.localRotation = Quaternion.identity;
             _visual.localPosition = _rises ? Vector3.down * _height : Vector3.zero;
             _visual.localScale = _rises ? Vector3.one * _size : Vector3.zero;
@@ -367,6 +370,7 @@ namespace ImagineVR
                 {
                     float pace = 0f;
                     if (Time.time >= _seekAt) Seek(p, user);
+                    if (Time.time >= _thinkAt) Think(p, user);
                     if (_foe != null && !_foe.Up) { Target(null); _seekAt = 0f; }
                     bool battle = _foe != null;
                     Vector3 toFoe = battle ? _foe.transform.position - p : Vector3.zero;
@@ -379,6 +383,7 @@ namespace ImagineVR
                         if (!_still && d > (_role == "shoot" ? _stop : _radius + _foe._radius + 0.35f)) pace = _speed * (_paced ? 1f : d > 6f ? 2f : 1.4f);
                         _pause = 0.5f;
                     }
+                    else if (Time.time < _scaredUntil && Live(p, user, dt, ref heading, ref pace)) { }
                     else if (_still) { if (_role == "guard" && toUser.magnitude < _sight) heading = toUser; }
                     else if (_mode == Mode.Chase)
                     {
@@ -391,29 +396,11 @@ namespace ImagineVR
                         pace = _speed * 2.4f;
                         _goal = p;
                         _pause = 0.5f;
+                        _drift = heading.normalized * pace;
+                        if (Ordinary) Scare(user, 1.2f);
                     }
-                    else
-                    {
-                        Vector3 toGoal = _goal - p;
-                        if (toGoal.magnitude < 0.3f)
-                        {
-                            // stand a while, then pick somewhere new nearby
-                            _pause -= dt;
-                            if (_pause <= 0f)
-                            {
-                                Vector2 r = Random.insideUnitCircle * 9f;
-                                Vector3 next = _centre + new Vector3(r.x, 0f, r.y);
-                                Vector3 fromUser = next - new Vector3(user.x, 0f, user.z);
-                                if (fromUser.magnitude > World.SafeRadius + _radius && next.magnitude < World.Radius - 6f) _goal = next;
-                                _pause = Random.Range(1f, 5f);
-                            }
-                        }
-                        else
-                        {
-                            heading = toGoal;
-                            pace = _speed * 0.7f;
-                        }
-                    }
+                    else if (!Live(p, user, dt, ref heading, ref pace)) Roam(p, user, _centre, 9f, dt, ref heading, ref pace);
+                    if (!battle && pace <= 0f && Time.time >= _flinchUntil) { _drift = Vector3.zero; Idle(toUser, ref heading); }
                     if (pace > 0f && heading.sqrMagnitude > 0.0001f) p += Steer(p, heading.normalized) * (pace * dt);
                     if (!_still) p += _apart * dt;
                     if (battle) Fight(toFoe, _foe);
@@ -421,15 +408,7 @@ namespace ImagineVR
                     if (p.magnitude > World.Radius - 4f) p = p.normalized * (World.Radius - 4f);
                     if (_mode == Mode.Flee) _centre = Vector3.Lerp(_centre, p, dt * 0.5f);
 
-                    // Legs step in time with the ground covered, so feet do not slide; the body rises on
-                    // each step and rocks a little. Standing still, the legs settle and it only sways.
-                    _pace = Mathf.MoveTowards(_pace, pace > 0f ? 1f : 0f, dt * 4f);
-                    if (_stride > 0f) _gait += dt * Mathf.PI * pace / (2f * _stride * _size);
-                    else _gait += dt * _speed * 5f;
-                    float step = _gait + _phase, moving = Mathf.Lerp(0.25f, 1f, _pace);
-                    _visual.localPosition = Vector3.up * (Mathf.Abs(Mathf.Cos(step)) * 0.035f * _pace * _size);
-                    _visual.localRotation = Quaternion.Euler((_rises ? 8f : 2f) + Mathf.Sin(_t * 1.3f + _phase) * 3f * moving, 0f, Mathf.Sin(step) * (_rises ? 5f : 2.5f) * moving);
-                    Stride(step, _pace * (pace > _speed * 1.5f ? 1.5f : 1f));
+                    Animate(pace, dt);
                     if (_rises && _t > _nextSound)
                     {
                         _nextSound = _t + Random.Range(5f, 12f);
@@ -503,7 +482,7 @@ namespace ImagineVR
         /// </summary>
         Vector3 Steer(Vector3 p, Vector3 heading)
         {
-            Vector3 eye = p + Vector3.up * Mathf.Clamp(_height * 0.5f, 0.3f, 2f);
+            Vector3 eye = p + Vector3.up * (Mathf.Clamp(_height * 0.5f, 0.3f, 2f) + _lift);      // a flyer looks where it flies
             float reach = _radius + 1.2f;
             if (!Blocked(eye, heading, reach)) return heading;
             Vector3 left = Quaternion.Euler(0f, -50f, 0f) * heading, right = Quaternion.Euler(0f, 50f, 0f) * heading;
@@ -533,8 +512,9 @@ namespace ImagineVR
         /// <summary>Poses the legs: where in the step they are, and how far they reach (0 stands still).</summary>
         void Stride(float phase, float reach)
         {
-            if (_stride <= 0f) return;
+            if (_stride <= 0f && _wing <= 0f && _wave <= 0f) return;
             _props.SetVector(GaitId, new Vector4(phase, _stride * reach, _legs, _fourLegs));
+            _props.SetVector(FlexId, Flex());
             _renderer.SetPropertyBlock(_props);
         }
 
@@ -609,6 +589,9 @@ namespace ImagineVR
             _t = 0f;
             _collider.enabled = false;
             _pace = 0f;
+            _sit = _graze = 0f;
+            _drift = Vector3.zero;
+            _mood = Mood.Stand;
             Stride(0f, 0f);
             Vector3 chest = transform.position + Vector3.up * (_height * 0.7f);
             Color a = _rises ? new Color(0.55f, 0.85f, 0.3f) : new Color(1f, 0.9f, 0.5f), b = _rises ? new Color(0.25f, 0.4f, 0.15f) : Color.white;
