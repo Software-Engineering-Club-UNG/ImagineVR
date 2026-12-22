@@ -51,6 +51,10 @@ namespace ImagineVR
         readonly List<Capture> _captures = new List<Capture>();
         readonly List<KeyValuePair<string, Vector3>> _marks = new List<KeyValuePair<string, Vector3>>();
         Capture _open;
+        /// <summary>The turret the pieces being drawn turn with, if they do (see TurretParts), and whether they tilt with its guns.</summary>
+        public TurretDef Turret;
+        public bool OnBarrel;
+        public Vector3 Here(Vector3 local) => _xf.MultiplyPoint3x4(local);
 
         /// <summary>The moving pieces captured by the last Build, each with its own mesh around its pivot. Empty when there are none.</summary>
         public List<PartDef> Parts { get; private set; } = new List<PartDef>();
@@ -72,6 +76,7 @@ namespace ImagineVR
                 Role = role ?? "",
                 Pivot = pivot ?? _xf.MultiplyPoint3x4(Vector3.zero),
                 Axis = _xf.MultiplyVector(Vector3.up).normalized,
+                Turret = Turret, Barrel = OnBarrel,
             };
             if (part.Axis.sqrMagnitude < 0.5f) part.Axis = Vector3.up;
             _open = new Capture { Part = part, VertStart = _verts.Count };
@@ -92,6 +97,7 @@ namespace ImagineVR
         /// <summary>Remembers where something is (a lamp, a seat, a muzzle) without drawing anything.</summary>
         public MeshBuilder Mark(string role, Vector3 local)
         {
+            if (Turret != null && role == "gun") return this;     // its turret knows its guns
             _marks.Add(new KeyValuePair<string, Vector3>(role, _xf.MultiplyPoint3x4(local)));
             return this;
         }

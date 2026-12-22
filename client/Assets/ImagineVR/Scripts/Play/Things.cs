@@ -73,6 +73,7 @@ namespace ImagineVR
                 Hittable h = extra.GetComponent<Hittable>() ?? extra.AddComponent<Hittable>();
                 h.Group = g.Id;
                 h.Asset = g.Asset;
+                Gunner.Tell(world, extra, def, s);
                 if (wantsHealth) Health.Give(extra, s.Num("health", 1f), team).Breaks = BreakKind(s);
                 Look(world, s, extra, b.size.y);
             }
