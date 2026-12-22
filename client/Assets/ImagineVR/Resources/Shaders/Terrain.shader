@@ -76,7 +76,10 @@ Shader "ImagineVR/Terrain"
 
                 float3 nws = TransformObjectToWorldNormal(v.normalOS);
                 o.positionCS = TransformWorldToHClip(ws);
-                o.color = half4(ImInteriorLight(v.color.rgb * _Tint.rgb, nws, ws), max(ImFog(ws, _WorldSpaceCameraPos), ImEdge(ws)));
+                // rain darkens the ground, snow settles on what is not steep
+                half3 albedo = v.color.rgb * _Tint.rgb * (1.0 - 0.35 * _ImGround.x);
+                albedo = lerp(albedo, half3(0.8, 0.83, 0.9), _ImGround.y * 0.85 * saturate(nws.y * 2.5 - 1.25));
+                o.color = half4(ImInteriorLight(albedo, nws, ws), max(ImFog(ws, _WorldSpaceCameraPos), ImEdge(ws)));
                 o.ground = float3(ws.xz, dist);
                 return o;
             }

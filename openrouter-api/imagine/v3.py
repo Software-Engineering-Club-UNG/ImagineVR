@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from . import expr, joints, sculpt, turret
+from . import air, expr, joints, sculpt, turret
 from .fix import color, flag, ground, name_of, num, pick, points, text_of, vec
 
 CAPABILITY = "play-v1"
@@ -22,7 +22,7 @@ GENERATED = "gen-v1"        # the headset can fetch a generated picture, panoram
 OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story", "sculpt", "joint")
 OP_ALIASES = {**dict.fromkeys(sculpt.NAMES, "sculpt"), "variable": "var", "counter": "var", "timer": "var", "trigger": "zone", "area": "zone", "emitter": "fx",
               "particles": "fx", "objective": "hud", "banner": "hud", "scoreboard": "hud", "quest": "stage", "chapter": "stage",
-              "synth": "sfx", "npc": "spawn", "say_as": "speak", "narration": "narrate", "street": "road", "track": "road", **joints.OPS}
+              "synth": "sfx", "npc": "spawn", "say_as": "speak", "narration": "narrate", "street": "road", "track": "road", **joints.OPS, **air.OP_ALIASES}
 
 MAX_PARTS = 120
 ROLES = ("wheel", "steer", "spinner", "door", "lamp", "seat", "thruster", "gun", "flap", "turret")
@@ -54,7 +54,7 @@ SOUNDS = ("gunshot", "zap", "boom", "pop", "whoosh", "sparkle", "bell", "drum", 
           "heartbeat", "thunder", "gust", "magic", "score", "step", "engine")
 
 EVENTS = ("hit", "near", "grab", "use", "every", "start", "enter", "exit", "press", "tip", "rest", "die", "collide", "drop",
-          "becomes", "stage", "hurt", "strike", "lap", "snap")
+          "becomes", "stage", "hurt", "strike", "lap", "snap", *air.EVENTS)
 EVENT_ALIASES = {"shot": "hit", "struck": "hit", "touch": "near", "reach": "near", "timer": "every", "trigger": "use", "fire": "use",
                  "enters": "enter", "inside": "enter", "entered": "enter", "leave": "exit", "leaves": "exit", "left": "exit",
                  "interact": "press", "click": "press", "point": "press", "pressed": "press", "open": "press",
@@ -64,15 +64,15 @@ EVENT_ALIASES = {"shot": "hit", "struck": "hit", "touch": "near", "reach": "near
                  "when": "becomes", "if": "becomes", "test": "becomes", "reaches": "becomes", "condition": "becomes",
                  "touches": "collide", "collides": "collide", "collision": "collide", "pickup": "grab", "dropped": "drop",
                  "release": "drop", "thrown": "drop", "damage": "hurt", "damaged": "hurt", "enter_stage": "stage",
-                 "swing": "strike", "stroke": "strike", "putt": "strike", "batted": "strike", "laps": "lap", "finish": "lap", "snaps": "snap", "snapped": "snap"}
+                 "swing": "strike", "stroke": "strike", "putt": "strike", "batted": "strike", "laps": "lap", "finish": "lap", "snaps": "snap", "snapped": "snap", **air.EVENT_ALIASES}
 LEGACY_ACTIONS = ("burst", "sound", "remove", "spawn", "tint", "scale", "say", "score", "explode", "launch", "respawn")
 ACTIONS = LEGACY_ACTIONS + ("set", "add", "banner", "objective", "reset", "teleport", "give", "take", "stage", "damage", "heal",
                             "enable", "disable", "speak", "narrate", "music", "fade", "slowmo", "shake", "door", "modify",
-                            "win", "lose", "checkpoint", "direct", "fx", "ride", "sculpt")
+                            "win", "lose", "checkpoint", "direct", "fx", "ride", "sculpt", *air.ACTIONS)
 ACTION_ALIASES = {**dict.fromkeys(sculpt.NAMES, "sculpt"), "increment": "add", "inc": "add", "increase": "add", "message": "banner", "announce": "banner", "show": "banner",
                   "goto": "stage", "next_stage": "stage", "advance": "stage", "kill": "damage", "tp": "teleport",
                   "move": "teleport", "play": "sound", "talk": "speak", "story": "direct", "continue": "direct", "particles": "fx",
-                  "heal_player": "heal", "restart": "reset", "rerack": "reset", "unlock": "door", "open": "door"}
+                  "heal_player": "heal", "restart": "reset", "rerack": "reset", "unlock": "door", "open": "door", **air.ACTION_ALIASES}
 
 # Made things that are for climbing whether or not the model remembers to say so.
 _CLIMBS = frozenset("ladder ladders rope ropes rung rungs vine vines trellis scaffold scaffolding net climb climbing climber beanstalk".split())
@@ -249,6 +249,7 @@ class V3:
     def _sky_v3(self, raw: dict, out: dict) -> None:
         if "cycle" in raw:
             out["cycle"] = num(raw.get("cycle"), 0, 3600)
+        air.clock(raw, out)
         if self.gen:
             out["image"] = text_of(raw.get("image") or raw.get("panorama"), 240)
 
@@ -653,6 +654,8 @@ class V3:
                 out["seconds"] = num(raw.get("seconds"), 0.5, 120, 6.0)
                 out["size"] = num(raw.get("size"), 0.1, 40)
                 out["color"] = color(raw.get("color"))
+            elif act == "lightning":
+                air.strike_action(raw, out)
             elif act == "ride":
                 wanted = str(raw.get("asset", "")).strip().lower()
                 if wanted in ("none", "", "off"):

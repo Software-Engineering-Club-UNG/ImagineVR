@@ -99,6 +99,7 @@ namespace ImagineVR
             Play = new PlaySystem(this);
             Rules = new Rules(this);
             Joints = new Joints(this);
+            Sky.Turned += turn => Rules.Fire(turn, Rules.OfPlayer());
             Terrain.Changed += OnGroundChanged;
             Terrain.Editing += area => GroundSettle.Note(this, area);
             Terrain.Edited += area => GroundSettle.Settle(this, area);

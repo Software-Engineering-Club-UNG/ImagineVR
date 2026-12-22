@@ -369,6 +369,7 @@ namespace ImagineVR
             PlaySystem play = _world.Play;
             switch (a.Str("act", ""))
             {
+                case "lightning": _world.Weather.Strike(subject); break;
                 case "burst": Burst(a.Str("kind", "confetti"), at, a.TryColor("color", out Color bc) ? bc : (Color?)null); break;
                 case "sound": if (a.Str("name", "pop") != "none") Sfx.Play(a.Str("name", "pop"), at, 0.9f); break;
                 case "remove":

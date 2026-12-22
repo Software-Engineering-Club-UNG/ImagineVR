@@ -192,11 +192,18 @@ namespace ImagineVR
             public WeatherDef Def;
             public ParticleSystem System;
             public float Rate, Target;
+            public Vector3 Home, Drift;     // where it is born in still air, and how the wind carries it now
         }
 
         readonly World _world;
         readonly Transform _root;
         readonly List<Live> _live = new List<Live>();
+        static readonly int GGround = Shader.PropertyToID("_ImGround");
+
+        public Storm Storm { get; }
+        /// <summary>How wet and how snowed-on the ground is, 0..1. It builds up and dries off over a minute or two.</summary>
+        public float Wet { get; private set; }
+        public float Snow { get; private set; }
 
         public bool IsActive
         {
@@ -212,19 +219,51 @@ namespace ImagineVR
             _world = world;
             _root = new GameObject("Weather").transform;
             _root.SetParent(world.transform, false);
+            Storm = new Storm(world);
+            Wind.Reset();
+            Shader.SetGlobalVector(GGround, Vector4.zero);
         }
 
         public void Apply(Statement s)
         {
+            // `wind`, `lightning` or `strike` with no `type` changes only that: the rain goes on
+            bool only = !s.Has("type") && (s.Has("wind") || s.Has("wind_dir") || s.Has("gusts") || s.Has("lightning") || s.Has("strike"));
+            if (!only) ApplyFalling(s);
+            Wind.Apply(s);
+            if (s.Has("lightning")) Storm.Set(s.Num("lightning"));
+            if (s.Has("strike"))
+            {
+                Rules.Subject on = _world.Rules.Nearest(s.Str("strike"), out bool found);
+                Strike(found ? on : (Rules.Subject?)null);
+            }
+        }
+
+        /// <summary>Lightning, on a thing or wherever. It is never aimed at the user.</summary>
+        public void Strike(Rules.Subject? on)
+        {
+            if (on != null && (on.Value.Player || on.Value.Group == null && on.Value.Object == null)) on = null;
+            Storm.Strike(on);
+        }
+
+        void ApplyFalling(Statement s)
+        {
             Library.EnsureLoaded();
             WeatherDef def = Library.Resolve(Library.WeatherList, s.Str("type", "none"));
-            if (def == null || def.Id == "none") { Stop(); return; }
+            if (def == null || def.Id == "none")
+            {
+                Storm.Stop();
+                foreach (Live l in _live) l.Target = 0f;
+                Wind.Clear();
+                return;
+            }
+            if (def.Id != "rain") Storm.Stop();     // heavier rain is the same storm; snow is not
             float intensity = Mathf.Clamp(s.Num("intensity", 0.5f), 0.02f, 1f);
             foreach (Live l in _live) if (l.Def != def) l.Target = 0f;
             Live live = _live.Find(l => l.Def == def);
             if (live == null)
             {
                 live = new Live { Def = def, System = Create(def) };
+                live.Home = live.System.transform.localPosition;
                 _live.Add(live);
             }
             live.Target = def.Rate * Mathf.Lerp(0.15f, 1.6f, intensity);
@@ -236,9 +275,14 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>All of it gone, for a new place: nothing falls, no storm, the sky's own breeze, dry ground.</summary>
         public void Stop()
         {
             foreach (Live l in _live) l.Target = 0f;
+            Storm.Stop();
+            Wind.Clear();
+            Wet = Snow = 0f;
+            Shader.SetGlobalVector(GGround, Vector4.zero);
         }
 
         ParticleSystem Create(WeatherDef def)
@@ -322,9 +366,21 @@ namespace ImagineVR
                 Vector3 p = _world.Head.position;
                 _root.position = new Vector3(p.x, 0f, p.z);
             }
+            Wind.Tick(dt);
+            Storm.Tick(dt);
+            _world.Sky.Flash = Storm.Flash;
+            float rain = 0f, snow = 0f;
+            foreach (Live l in _live)
+            {
+                if (l.Target <= 0f) continue;
+                if (l.Def.Id == "rain") rain = 1f;
+                else if (l.Def.Id == "snow") snow = 1f;
+            }
+            Settle(rain, snow, dt);
             for (int i = _live.Count - 1; i >= 0; i--)
             {
                 Live l = _live[i];
+                Carry(l);
                 l.Rate = Mathf.MoveTowards(l.Rate, l.Target, Mathf.Max(l.Def.Rate, 10f) * dt);
                 ParticleSystem.EmissionModule em = l.System.emission;
                 bool sheltered = _world.Head != null && _world.Structures.Active && _world.Structures.Contains(_world.Head.position);
@@ -336,6 +392,31 @@ namespace ImagineVR
                     _live.RemoveAt(i);
                 }
             }
+        }
+
+        void Settle(float rain, float snow, float dt)
+        {
+            float wet = Mathf.MoveTowards(Wet, rain, dt / (rain > Wet ? 30f : 90f));
+            float white = Mathf.MoveTowards(Snow, snow, dt / (snow > Snow ? 60f : rain > 0f ? 20f : 120f));
+            if (wet == Wet && white == Snow) return;
+            Wet = wet;
+            Snow = white;
+            Shader.SetGlobalVector(GGround, new Vector4(wet, white, 0f, 0f));
+        }
+
+        /// <summary>The wind carries what is in the air, and it is born upwind so that it still passes over the user.</summary>
+        static void Carry(Live l)
+        {
+            Vector3 drift = Wind.Velocity * (l.Def.Drift || l.Def.Up ? 0.5f : 0.8f);
+            if ((drift - l.Drift).sqrMagnitude < 0.01f && !(drift == Vector3.zero && l.Drift != Vector3.zero)) return;
+            l.Drift = drift;
+            ParticleSystem.VelocityOverLifetimeModule v = l.System.velocityOverLifetime;
+            v.enabled = true;
+            v.space = ParticleSystemSimulationSpace.World;
+            v.x = drift.x;
+            v.y = 0f;
+            v.z = drift.z;
+            l.System.transform.localPosition = l.Home - Vector3.ClampMagnitude(drift * (l.Def.Life * 0.5f), l.Def.Spread * 0.6f);
         }
     }
 }
