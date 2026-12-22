@@ -185,6 +185,8 @@ namespace ImagineVR
         float _elapsed, _duration = 1f;
         float _worldRadius = 120f;
 
+        /// <summary>The skybox's material: a painted panorama changes its shader (see Pictures).</summary>
+        public Material Material => _material;
         public SkyState Current => _now;
         public SkyState Target => _to;
         public bool IsDark { get; private set; } = true;
