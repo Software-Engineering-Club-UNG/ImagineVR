@@ -281,7 +281,7 @@ namespace ImagineVR
             Vector3 stand = -(turned * offset);
             rig.SetPositionAndRotation(new Vector3(stand.x, _height, stand.z), turned);
             float turn = Mathf.DeltaAngle(wasYaw, -lookYaw);
-            _terminal.Carry(rig.position - was, turn, rig.position);
+            if (_terminal != null) _terminal.Carry(rig.position - was, turn, rig.position);
             _world.Props.Carry(was, rig.position, Quaternion.Euler(0f, turn, 0f));
             _lastYaw = rig.eulerAngles.y;
             _speed = 0f;

@@ -855,7 +855,7 @@ namespace ImagineVR
                 shot.Blast = gun != null ? gun.Blast : 0f;
                 if (gun != null && gun.Held != null && gun.Held.Effect.Length > 0)
                 {
-                    var payload = shot.GetComponent<HeldItemRuntime>() ?? shot.gameObject.AddComponent<HeldItemRuntime>();
+                    var payload = shot.gameObject.Ensure<HeldItemRuntime>();
                     payload.Init(shot, new HeldProfile("payload", color, gun.Held.Effect) { Radius = 2.5f });
                     payload.Released(true, aim * speed, null);
                 }

@@ -25,7 +25,7 @@ namespace ImagineVR
 
         public static Health Give(GameObject go, float hp, string team = null)
         {
-            Health h = go.GetComponent<Health>() ?? go.AddComponent<Health>();
+            Health h = go.Ensure<Health>();
             h.Max = h.Hp = Mathf.Max(hp, 0.01f);
             h.Dead = false;
             if (team != null) h.Team = team;

@@ -40,7 +40,7 @@ namespace ImagineVR
                     PhysicsMaterial m = Material(s.Num("bounce", p.Def.Bounce), s.Has("friction") ? s.Num("friction") : Surfaces.Friction(surface, 0.5f));
                     foreach (Collider c in p.GetComponentsInChildren<Collider>()) c.sharedMaterial = m;
                 }
-                if (surface != null) (p.GetComponent<SurfaceTag>() ?? p.gameObject.AddComponent<SurfaceTag>()).Name = surface;
+                if (surface != null) (p.gameObject.Ensure<SurfaceTag>()).Name = surface;
                 if (wantsHealth) Health.Give(p.gameObject, s.Num("health", 1f), team).Breaks = BreakKind(s);
                 Look(world, s, p.gameObject, p.Def.Bounds.size.y * p.transform.localScale.y);
             }
@@ -64,13 +64,13 @@ namespace ImagineVR
                 if (extra == null || extra.GetComponent<Mover>() == null || def == null) continue;
                 // traffic, rivals, a goalie, targets on a track: they can be hit, and things bounce off them
                 Bounds b = def.Bounds;
-                BoxCollider box = extra.GetComponent<BoxCollider>() ?? extra.AddComponent<BoxCollider>();
+                BoxCollider box = extra.Ensure<BoxCollider>();
                 box.center = b.center;
                 box.size = Vector3.Max(b.size, Vector3.one * 0.1f);
-                Rigidbody body = extra.GetComponent<Rigidbody>() ?? extra.AddComponent<Rigidbody>();
+                Rigidbody body = extra.Ensure<Rigidbody>();
                 body.isKinematic = true;
                 body.interpolation = RigidbodyInterpolation.Interpolate;
-                Hittable h = extra.GetComponent<Hittable>() ?? extra.AddComponent<Hittable>();
+                Hittable h = extra.Ensure<Hittable>();
                 h.Group = g.Id;
                 h.Asset = g.Asset;
                 Gunner.Tell(world, extra, def, s);
@@ -94,7 +94,7 @@ namespace ImagineVR
             foreach (GameObject extra in g.Extras)
             {
                 if (extra == null || extra.name != "Solid") continue;
-                if (surface != null) (extra.GetComponent<SurfaceTag>() ?? extra.AddComponent<SurfaceTag>()).Name = surface;
+                if (surface != null) (extra.Ensure<SurfaceTag>()).Name = surface;
                 if (surface != null || s.Has("bounce") || s.Has("friction"))
                 {
                     PhysicsMaterial m = Material(s.Num("bounce", 0.2f), s.Has("friction") ? s.Num("friction") : Surfaces.Friction(surface, 0.5f));
@@ -149,7 +149,7 @@ namespace ImagineVR
             foreach (GameObject extra in g.Extras)
             {
                 if (extra == null || extra.name != "Solid") continue;
-                Hittable h = extra.GetComponent<Hittable>() ?? extra.AddComponent<Hittable>();
+                Hittable h = extra.Ensure<Hittable>();
                 h.Group = g.Id;
                 h.Asset = g.Asset;
             }
@@ -181,7 +181,7 @@ namespace ImagineVR
             Dictionary<string, object> lightObj = s.Obj("light");
             if (lightObj != null || s.Has("light"))
             {
-                LightSource l = host.GetComponent<LightSource>() ?? host.AddComponent<LightSource>();
+                LightSource l = host.Ensure<LightSource>();
                 Statement light = lightObj != null ? Statement.Wrap(lightObj) : s;
                 l.Color = light.TryColor(lightObj != null ? "color" : "light", out Color c) ? c : new Color(1f, 0.85f, 0.63f);
                 l.Range = lightObj != null ? light.Num("range", 8f) : 8f;

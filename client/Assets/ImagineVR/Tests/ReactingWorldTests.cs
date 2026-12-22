@@ -86,7 +86,7 @@ namespace ImagineVR.Tests
             yield return MoveUser(0f, 0f);
             Assert.IsFalse(box.Parked, "loose again");
             yield return new WaitForSeconds(0.5f);
-            Assert.Less(Vector3.Distance(lay, box.transform.position), 0.05f, "neither dropped nor popped");
+            Assert.Less(Vector3.Distance(lay, box.transform.position), 0.05f, "neither dropped nor popped: " + lay.ToString("F3") + " to " + box.transform.position.ToString("F3"));
         }
 
         [UnityTest]

@@ -215,7 +215,9 @@ namespace ImagineVR
             ThrottleLever = Mathf.Clamp01(ThrottleLever + input.ThrottleAxis * 0.5f * dt + (input.Throttle - input.Brake) * 0.6f * dt);
             float takeoff = Top * 0.42f, stall = Top * 0.32f;
             float thrust = Kind == "glider" ? 0f : Accel * ThrottleLever * 1.6f;
-            float drag = 0.012f * Speed * Speed * (Airborne ? 1f : 1.6f) + (Airborne ? 0f : 0.4f);
+            // air drag balances full throttle at top speed, whatever that is here; on its wheels it must still get past takeoff
+            float air = Kind == "glider" ? 0.012f : _baseAccel * 1.6f / (Top * Top);
+            float drag = air * Speed * Speed * (Airborne ? 1f : 1.6f) + (Airborne ? 0f : 0.4f);
             if (!Airborne && input.Brake > 0.02f && Speed > 0.3f) drag += 8f * input.Brake;
             Speed += (thrust - drag - (Airborne ? 9.81f * Mathf.Sin(_pitch * Mathf.Deg2Rad) : 0f)) * dt;
             Speed = Mathf.Clamp(Speed, 0f, Top * 1.25f);
