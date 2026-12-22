@@ -430,6 +430,7 @@ namespace ImagineVR
                     _visual.localPosition = Vector3.up * (Mathf.Abs(Mathf.Cos(step)) * 0.035f * _pace * _size);
                     _visual.localRotation = Quaternion.Euler((_rises ? 8f : 2f) + Mathf.Sin(_t * 1.3f + _phase) * 3f * moving, 0f, Mathf.Sin(step) * (_rises ? 5f : 2.5f) * moving);
                     Stride(step, _pace * (pace > _speed * 1.5f ? 1.5f : 1f));
+                    _world.Ambience.Sound.CreatureStep(this, step, _pace);
                     if (_rises && _t > _nextSound)
                     {
                         _nextSound = _t + Random.Range(5f, 12f);

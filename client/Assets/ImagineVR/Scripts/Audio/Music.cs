@@ -42,6 +42,8 @@ namespace ImagineVR
                 s.playOnAwake = false;
                 s.spatialBlend = 0f;
                 s.volume = 0f;
+                s.bypassReverbZones = true;
+                s.bypassListenerEffects = true;     // the score is not under the water with the user
                 _sources[i] = s;
             }
         }
