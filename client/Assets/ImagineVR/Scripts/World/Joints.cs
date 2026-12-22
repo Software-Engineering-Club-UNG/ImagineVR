@@ -21,6 +21,7 @@ namespace ImagineVR
         {
             public Prop A, B;            // B is null for a fixed point in the world
             public bool Loose;           // B is a prop, so its going takes the link with it
+            public bool Posted;          // the far end is on scenery, and goes if that does
             public Joint Joint;
             public string Kind;
             public Vector3 Anchor, Far;  // on A, and on B (or in the world)
@@ -173,6 +174,7 @@ namespace ImagineVR
                 _world.Props.SpawnLoose(g.Id, def, at, p.Rotation, p.Scale * g.Scale, g.Tint);
             }
             _world.Play.Dress(id);
+            if (g.Source != null) _world.Pictures.Hang(_world, g.Source, null);    // a painting stays painted
             return Loose(id);
         }
 
@@ -260,7 +262,7 @@ namespace ImagineVR
             Free(a);
             if (b != null) Free(b);
 
-            var link = new Link { A = a, B = b, Loose = b != null, Kind = kind };
+            var link = new Link { A = a, B = b, Loose = b != null, Posted = post != null, Kind = kind };
             Vector3 near, far;
             if (cord)
             {
@@ -416,6 +418,12 @@ namespace ImagineVR
                 {
                     Link link = e.Links[i];
                     if (link.A == null || link.Loose && link.B == null) Drop(e, i);
+                    else if (link.Posted && PostGone(e.To))
+                    {
+                        // made loose by another joint: tied to it anew. Removed or broken: let go.
+                        if (Loose(e.To).Count == 0) Drop(e, i);
+                        else { Undo(e); e.Built = false; e.GiveUp = Time.time + Wait; break; }
+                    }
                     else if (link.Joint == null)
                     {
                         Vector3 at = (NearEnd(link) + FarEnd(link)) * 0.5f;
@@ -429,6 +437,12 @@ namespace ImagineVR
                 }
             }
             Draw();
+        }
+
+        bool PostGone(string id)
+        {
+            Group g = _world.Objects.Get(id);
+            return g == null || g.Items.Count == 0;
         }
 
         static Vector3 NearEnd(Link link) => link.A.transform.TransformPoint(link.Anchor);
