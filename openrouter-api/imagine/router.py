@@ -24,7 +24,7 @@ _WORDS = {
         die survive survival defend defense attack sport sports ball throw catch challenge level levels timer countdown puzzle
         maze escape lock key code hunt collect coins race lap tournament match duel arena dodge tag laser turret gun guns weapon
         weapons sword swords knockdown knock stack tower obstacle course parkour climb jump trampoline skiing slalom curling
-        carnival fair arcade pinball whack darts quiz""",
+        carnival fair arcade pinball whack darts quiz swim swimming dive diving underwater ladder gravity weightless""",
     "story": """story stories tale adventure quest mission mystery murder detective clue clues investigate rescue save heist
         robbery treasure talk talking speak conversation ask tell shopkeeper barkeep bartender customer customers interview
         courtroom lawyer judge host guide teacher wizard knight princess king queen villain hero captain crew pirate pirates

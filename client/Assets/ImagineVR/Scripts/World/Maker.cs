@@ -46,6 +46,7 @@ namespace ImagineVR
             def.Drive = s.Str("drive", "");
             if (s.TryVec3("seat", out Vector3 seat)) def.SeatAt(seat);
             def.Health = s.Num("health", 0f);
+            def.Climb = s.Flag("climb");
             Dictionary<string, object> strike = s.Obj("strike");
             if (strike != null) { Statement k = Statement.Wrap(strike); def.Strikes(k.Num("power", 1.2f), k.Num("loft", 0f)); }
 
@@ -122,7 +123,8 @@ namespace ImagineVR
             foreach (Dictionary<string, object> part in parts)
                 if (part.TryGetValue("id", out object id) && id is string key && !byId.ContainsKey(key)) byId[key] = part;
 
-            foreach (Dictionary<string, object> part in parts)
+            // `only`: 0 or 1 draws just that side of a mirrored part, -1 whatever sides it has
+            void Piece(MeshBuilder to, Dictionary<string, object> part, int only)
             {
                 // what it hangs from, outermost first; a loop or a missing parent just ends the chain
                 var chain = new List<Dictionary<string, object>> { part };
@@ -134,19 +136,23 @@ namespace ImagineVR
                     mirror |= Statement.Wrap(up).Has("mirror");
                     at = up;
                 }
-                for (int side = 0; side < (mirror ? 2 : 1); side++)
+                for (int side = Mathf.Max(only, 0); side < (mirror && only != 0 ? 2 : 1); side++)
                 {
-                    int before = mb.TriangleCount, depth = mb.Depth;
-                    try { One(mb, chain, side == 1); }
+                    int before = to.TriangleCount, depth = to.Depth;
+                    try { One(to, chain, side == 1); }
                     catch (System.Exception e)
                     {
                         // one bad part must not cost the user the whole thing
-                        mb.PopTo(depth);
-                        mb.Emit(0f);
+                        to.PopTo(depth);
+                        to.Emit(0f).Look(0f);
                         SessionLog.Write("made_part_skipped", "shape", Statement.Wrap(part).Str("shape"), "why", e.GetType().Name, "kept_triangles", before);
                     }
                 }
             }
+
+            TurretParts turrets = TurretParts.Sort(mb, parts, byId);
+            foreach (Dictionary<string, object> part in parts) if (turrets == null || !turrets.Owns(part)) Piece(mb, part, -1);
+            turrets?.Build(mb, Piece);
         }
 
         static void One(MeshBuilder mb, List<Dictionary<string, object>> chain, bool mirrored)
@@ -176,7 +182,7 @@ namespace ImagineVR
             }
             s = new Vector3(Mathf.Max(Mathf.Abs(s.x), 0.001f), Mathf.Max(Mathf.Abs(s.y), 0.001f), Mathf.Max(Mathf.Abs(s.z), 0.001f));
 
-            mb.Emit(Mathf.Clamp(p.Num("emission"), 0f, 3f));
+            mb.Emit(Finishes.Emission(p)).Look(Finishes.Of(p, Mathf.Max(s.x, Mathf.Max(s.y, s.z))));
             Color color = p.TryColor("color", out Color given) ? given : new Color(0.78f, 0.78f, 0.82f);
             if (p.TryColor("color_top", out Color top))
             {
@@ -217,11 +223,13 @@ namespace ImagineVR
                     }
                 }
                 else if (role == "lamp" || role == "seat" || role == "gun" || role == "thruster") mb.Mark(role, Vector3.zero);
+                int first = mb.VertexCount;
                 Shape(mb, p, part, shape, s);
+                if (p.Flag("climb") || shape == "asset" && Library.Asset(p.Str("asset", ""))?.Climb == true) mb.Hold(first);
                 if (moves) mb.EndPart();
                 mb.Pop();
             }
-            mb.Emit(0f);
+            mb.Emit(0f).Look(0f);
             for (int i = 0; i < pushed; i++) mb.Pop();
         }
 

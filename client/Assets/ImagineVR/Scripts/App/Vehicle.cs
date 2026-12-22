@@ -10,7 +10,7 @@ namespace ImagineVR
     /// Whenever the
     /// user is being moved the edge of their view darkens a little (see <see cref="Comfort"/>).
     /// </summary>
-    public sealed class Vehicle : MonoBehaviour
+    public sealed partial class Vehicle : MonoBehaviour
     {
         const float Cruise = 12f;   // metres above the ground, for things that fly, when nothing stands taller
         float _cruise = Cruise, _skylineAt;
@@ -46,6 +46,7 @@ namespace ImagineVR
         // ---- the third version: things that drive and fly as what they are (see Drive.cs)
         DriveModel _model;
         Articulated _parts;
+        Gunnery _guns;          // what it has on a turret, aimed by the user (see Gunnery.cs)
         Transform _wheel;
         PartDef _wheelPart;
         float _wheelHeld = -999f, _wheelStart, _wheelSteer, _gaugeAt, _gunAt;
@@ -76,7 +77,15 @@ namespace ImagineVR
         {
             if (s.Has("jump")) _canJump = s.Flag("jump");
             if (s.Has("fly")) _canFly = s.Flag("fly");
+            if (s.Has("climb")) Climber.Anything = s.Flag("climb");
             if (s.Has("speed")) _walkScale = Mathf.Clamp(s.Num("speed"), 0.3f, 4f);
+        }
+
+        /// <summary>A new place: what the last one let them do is over.</summary>
+        public void ForgetAbilities()
+        {
+            _canJump = _canFly = Climber.Anything = false;
+            _walkScale = 1f;
         }
 
         /// <summary>`modify id:"ride"`.</summary>
@@ -112,6 +121,7 @@ namespace ImagineVR
         public void Init(Rig rig, World world, Terminal terminal)
         {
             _rig = rig;
+            Climber = new Climber(rig, this);
             walker = rig.gameObject.AddComponent<CharacterController>();
             walker.radius = 0.3f; walker.height = 1.6f; walker.center = Vector3.up * 0.8f;
             walker.skinWidth = 0.03f; walker.stepOffset = 0.15f; walker.slopeLimit = 50; walker.enabled = false;
@@ -185,6 +195,7 @@ namespace ImagineVR
             _visual.transform.localPosition = seated ? new Vector3(-seatAt.x, -_seat, -seatAt.z) : new Vector3(-b.center.x, -_seat, -b.center.z + b.extents.z * (enclosed ? 0.12f : 0.2f));
             // the body, and whatever moves on it: wheels that roll and steer, rotors, a steering wheel to hold
             _parts = Articulated.Attach(_visual, def, tint);
+            _guns = Gunnery.For(_rig, _world, def, _parts);
             MeshRenderer mr = _visual.GetComponent<MeshRenderer>();
             var props = new MaterialPropertyBlock();
             props.SetColor("_Tint", tint);
@@ -241,9 +252,12 @@ namespace ImagineVR
             _route = null;
             _model = null;
             _parts = null;
+            _guns?.Dispose();
+            _guns = null;
             _wheel = null;
             if (_world != null && _world.Play != null) _world.Play.Gauge = "";
             _speed = 0f;
+            Halt();
             rideVelocity = Vector3.zero;
             _altitude = _railHeight = 0;
             grappleUntil = 0;
@@ -258,6 +272,7 @@ namespace ImagineVR
         public void Home()
         {
             if (walker != null) walker.enabled = false;
+            if (!Riding) Halt();
             Transform rig = _rig.transform, head = _rig.Head;
             Vector3 was = rig.position;
             float wasYaw = rig.eulerAngles.y;
@@ -273,7 +288,7 @@ namespace ImagineVR
             Vector3 stand = -(turned * offset);
             rig.SetPositionAndRotation(new Vector3(stand.x, _height, stand.z), turned);
             float turn = Mathf.DeltaAngle(wasYaw, -lookYaw);
-            _terminal.Carry(rig.position - was, turn, rig.position);
+            if (_terminal != null) _terminal.Carry(rig.position - was, turn, rig.position);
             _world.Props.Carry(was, rig.position, Quaternion.Euler(0f, turn, 0f));
             _lastYaw = rig.eulerAngles.y;
             _speed = 0f;
@@ -290,7 +305,7 @@ namespace ImagineVR
         /// </summary>
         Vector3 Blocked(Vector3 rigPosition, Vector3 step)
         {
-            if (step.sqrMagnitude < 1e-8f || _altitude > 3f) return step;
+            if (step.sqrMagnitude < 1e-8f || _altitude + _hoist > 3f) return step;
             float radius = Riding ? Mathf.Clamp(_def.Bounds.extents.x, 0.5f, 1.4f) : 0.3f;
             Vector3 body = Riding ? rigPosition : new Vector3(_rig.Head.position.x, rigPosition.y, _rig.Head.position.z);
             body.y = _world.Terrain.HeightAt(body.x, body.z) + radius + 0.45f;
@@ -334,13 +349,14 @@ namespace ImagineVR
             Vector3 turned = p;      // where the rig is once it has turned, before it travels
             float turn = 0f, dt = Time.deltaTime;
             bool xr = _rig.XrActive, snapped = false;
+            Field field = RideField(dt);
 
             if (_route != null)
             {
                 _snapArmed = Mathf.Abs(_rig.TurnStick.x) < 0.35f;
                 rideVelocity = Vector3.zero;
                 _speed = Mathf.MoveTowards(_speed, _top * 0.7f, 5f * dt);
-                _travelled += _speed * dt;
+                _travelled += _speed * _pace * dt;
                 Vector3 at = _route.At(_travelled, out Vector3 heading);
                 heading.y = 0f;
                 if (heading.sqrMagnitude > 0.0001f) rig.rotation = Quaternion.Slerp(rig.rotation, Quaternion.LookRotation(heading), 1f - Mathf.Exp(-dt * 4f));
@@ -365,6 +381,7 @@ namespace ImagineVR
                     if (_world.Weather.IsActive) grip *= 0.9f;      // wet or snowy air: a little less grip
                 }
                 _model.Step(dt, input, fwd, grip, slope, out float yawStep, out Vector3 travel);
+                travel *= _pace;
                 if (yawStep != 0f)
                 {
                     rig.RotateAround(centre, Vector3.up, yawStep);
@@ -381,7 +398,7 @@ namespace ImagineVR
                 if (_model.LastLanding == DriveModel.Landing.Hard) { Crash(p); _model.LastLanding = DriveModel.Landing.None; }
                 else if (_model.LastLanding == DriveModel.Landing.Soft) { Sfx.Play("thud", p, 0.5f, 0.7f); _model.LastLanding = DriveModel.Landing.None; }
                 p += step;
-                _speed = Mathf.Abs(_model.Speed);
+                _speed = Mathf.Abs(_model.Speed) * _pace;
                 Bump(p, _model.Speed >= 0f ? rig.forward : -rig.forward);
                 FireMounted(input, xr);
 
@@ -413,13 +430,13 @@ namespace ImagineVR
                 float acceleration = wanted.magnitude > rideVelocity.magnitude ? 6f : 10f;
                 rideVelocity = Vector3.MoveTowards(rideVelocity, wanted, acceleration * dt);
                 Vector3 forward = rideVelocity.sqrMagnitude > 0.01f ? rideVelocity.normalized : rig.forward;
-                Vector3 step = Blocked(p, rideVelocity * dt);
+                Vector3 step = Blocked(p, rideVelocity * (_pace * dt));
                 if (step == Vector3.zero && rideVelocity.sqrMagnitude > 0.01f)
                 {
                     if (rideVelocity.magnitude > 4f && Time.time - _crashedAt > 0.5f) Crash(p + forward * _def.Bounds.extents.z);
                     rideVelocity *= rideVelocity.magnitude > 4f ? -0.25f : 0.5f;
                 }
-                else if (dt > 0) rideVelocity = step / dt;
+                else if (dt > 0) rideVelocity = step / (_pace * dt);
                 p += step;
                 _speed = rideVelocity.magnitude;
                 Bump(p, forward);
@@ -455,11 +472,17 @@ namespace ImagineVR
             if (_model != null && _route == null) _altitude = _model.Altitude;
             else _altitude = Mathf.MoveTowards(_altitude, Riding && _def.FliesRidden ? _cruise : 0f, Mathf.Max(4f, _cruise / 8f) * dt);
             if (_route == null) _railHeight = Mathf.MoveTowards(_railHeight, 0f, 6f * dt);
-            target += _altitude + _railHeight + (Riding ? _seat : 0f);
+            _carried = Mathf.Abs(_hoistSpeed);
+            target += Hoist(field, target, dt) + _altitude + _railHeight + (Riding ? _seat : 0f);
             _lastYaw = rig.eulerAngles.y;
             _height = Mathf.Lerp(_height, target, 1f - Mathf.Exp(-dt * 8f));
             p.y = _height;
             rig.position = p;
+            if (_guns != null)
+            {
+                _guns.Aim(dt, _model != null && _model.Flies);
+                if (_model == null) FireMounted(default, xr);     // carried along a route, the gun is still theirs
+            }
 
             if (_terminal != null && (p != before || turn != 0f)) _terminal.Carry(p - turned, turn, centre + (p - turned));
 
@@ -516,6 +539,7 @@ namespace ImagineVR
             _crashedAt = Time.time;
             at.y = _rig.transform.position.y - _seat + 0.5f;
             Sfx.Play("thud", at, 1f, 0.55f);
+            Health.Smash(_world, at, 1.8f, 12f);      // what breaks gives way
             Fx.Burst(at, new Color(1f, 0.85f, 0.5f), new Color(0.6f, 0.6f, 0.6f), 18, 3.5f, 0.05f, 0.5f, 0.6f, false);
             _rig.Haptic(true, 1f, 0.18f);
             _rig.Haptic(false, 1f, 0.18f);
@@ -598,11 +622,20 @@ namespace ImagineVR
             Vector3 turned = rig.position;
             Vector2 input = _world.IsDark ? Vector2.zero : MovementInput();
             Vector3 forward = MovementForward();
-            Vector3 movement = WalkDirection(forward, input) * WalkSpeed * _walkScale * Mathf.Clamp(_size, 0.25f, 6) * dt;
+            if (Climb(dt, turn != 0, input)) { Settle(before, turned, pivot, turn, dt); return; }
+            Field field = FieldAt(rig.position.y);
+            _pace = Mathf.MoveTowards(_pace, field.Pace, 4f * dt);
+            float tall = Mathf.Max(_rig.Head.position.y - rig.position.y, 0.3f * _size);
+            float deep = field.Water ? Mathf.Clamp01((field.Surface - rig.position.y) / (0.85f * tall)) : 0f;
+            bool weightless = !field.Water && field.HasGravity && Mathf.Abs(field.Gravity) < 0.15f, wasAfloat = _afloat;
+            _afloat = deep > 0.55f || weightless;
+            if (_afloat && !wasAfloat && field.Water) Sfx.Play("splash", _rig.Head.position + Vector3.down, Mathf.Clamp01(0.25f + Mathf.Abs(falling) / 10f));
+            Vector3 movement = WalkDirection(forward, input) * WalkSpeed * _walkScale * _pace * Mathf.Lerp(1f, 0.6f, deep) * Mathf.Clamp(_size, 0.25f, 6) * dt;
+            movement += _drift * dt;
             // `player.jump`: the right stick clicked (desktop: J); `player.fly`: the right hand points, the trigger carries them
             var keys = Keyboard.current;
             bool jump = _canJump && (_rig.XrActive ? _rig.StickClicked : keys != null && !ImagineApp.Typing && keys.jKey.wasPressedThisFrame);
-            if (jump && rig.position.y <= _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z) + 0.1f) { falling = 5.2f; _jumpUntil = Time.time + 0.2f; Sfx.Play("whoosh", rig.position, 0.3f, 1.4f); }
+            if (jump && (_footed || rig.position.y <= _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z) + 0.1f)) { falling = 5.2f; _jumpUntil = Time.time + 0.2f; Sfx.Play("whoosh", rig.position, 0.3f, 1.4f); }
             bool flyingNow = _canFly && (_rig.XrActive ? _rig.Trigger(true) > 0.5f && (_rig.RightGrabber == null || _rig.RightGrabber.Held == null) : keys != null && !ImagineApp.Typing && keys.leftShiftKey.isPressed);
             if (flyingNow)
             {
@@ -625,23 +658,52 @@ namespace ImagineVR
             walker.stepOffset = Mathf.Min(0.15f, walker.height / 3);
             walker.enabled = true;
             float ground = _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z);
+            // Water with nothing said of it is walked on. In a zone of `water` it is not: they swim down through
+            // it, and coming out of the zone's side below the surface they rise to it, and are not thrown up to it.
             float water = _world.Terrain.WaterY;
+            if (float.IsNaN(water)) _surfacing = false;
+            else
+            {
+                if (field.Water) _surfacing = rig.position.y < water - 0.05f;
+                else if (rig.position.y >= water - 0.05f) _surfacing = false;
+                if (field.Water) water = float.NaN;
+                else if (_surfacing) water = Mathf.Min(water, rig.position.y + 3f * dt);
+            }
             if (!float.IsNaN(water)) ground = Mathf.Max(ground, water);
-            if (Time.time >= _jumpUntil) falling = rig.position.y <= ground + 0.08f ? -0.5f : Mathf.Max(falling - 9.81f * dt * Mathf.Abs(Physics.gravity.y / 9.81f), -20);
-            else falling -= 9.81f * dt;
+            float pull = field.Pull(Mathf.Abs(Physics.gravity.y));
+            bool down = _footed || rig.position.y <= ground + 0.08f;
+            if (_afloat && Time.time >= _jumpUntil || field.Water && !down) Swim(field, pull, tall, deep, input, dt);
+            else if (Time.time < _jumpUntil) falling -= (field.HasGravity ? pull : 9.81f) * dt;
+            else if (pull < 0f) falling = Lifted(falling, pull, 6f, dt);
+            else falling = down ? -0.5f : Mathf.Max(falling - pull * dt, -20);
             if (rig.position.y < ground - 0.05f) movement.y = ground - rig.position.y;
             else movement.y = falling * dt;
             Physics.SyncTransforms();
-            walker.Move(movement);
+            CollisionFlags touched = walker.Move(movement);
+            _footed = (touched & CollisionFlags.Below) != 0;
+            if ((touched & CollisionFlags.Above) != 0) falling = Mathf.Min(falling, 0f);
+            if (_drift != Vector3.zero)
+                _drift = (touched & CollisionFlags.Sides) != 0 ? Vector3.zero
+                    : down && !_afloat ? Vector3.MoveTowards(_drift, Vector3.zero, 12f * dt) : _drift * Mathf.Exp(-(field.Water ? 2f : 0.3f) * dt);
+            // moved by something other than their own stick: a fall, a fling, a lift
+            _carried = _drift.magnitude + (falling < -3f || pull < 0f ? Mathf.Abs(falling) : 0f);
             // Terrain is also an analytic surface when no terrain collider has finished generating.
             ground = _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z);
             if (!float.IsNaN(water)) ground = Mathf.Max(ground, water);
             if (rig.position.y < ground) { rig.position += Vector3.up * (ground - rig.position.y); falling = 0; }
+            Settle(before, turned, pivot, turn, dt);
+        }
+
+        /// <summary>However they moved on foot: kept inside the world, the terminal brought along, and what tells them they moved.</summary>
+        void Settle(Vector3 before, Vector3 turned, Vector3 pivot, float turn, float dt)
+        {
+            Transform rig = _rig.transform;
             Vector3 headNow = _rig.Head.position;
             Vector2 edge = new Vector2(headNow.x, headNow.z);
             if (edge.magnitude > World.Radius - 8) { Vector2 safe = edge.normalized * (World.Radius - 8); rig.position += new Vector3(safe.x - headNow.x, 0, safe.y - headNow.z); }
             _height = rig.position.y;
-            _speed = dt > 0 ? new Vector2(rig.position.x - turned.x, rig.position.z - turned.z).magnitude / dt : 0;
+            // hauled along by their own hands is not being moved: no steps, no wind, no narrowed view
+            _speed = dt > 0 && !_climbing ? new Vector2(rig.position.x - turned.x, rig.position.z - turned.z).magnitude / dt : 0;
             if (_terminal != null && (rig.position != before || turn != 0)) _terminal.Carry(rig.position - turned, turn, pivot + rig.position - turned);
             _comfort.Fade(_world.Structures.HeadBlocked(_rig.Head.position) ? 1 : 0);
             if (dt > 0) Liven(dt, 0, _rig.XrActive);
@@ -660,7 +722,7 @@ namespace ImagineVR
             bool rails = Riding && _route != null;
             bool flying = Riding && _def.FliesRidden;
             bool machine = Riding && _def.Category == "vehicles";
-            bool grounded = _altitude < 0.5f && _railHeight < 0.5f && (_world.Terrain.HasGround || _world.Structures.Contains(_rig.Head.position));
+            bool grounded = _altitude < 0.5f && _railHeight < 0.5f && _hoist < 0.5f && (Riding || !_afloat) && (_world.Terrain.HasGround || _world.Structures.Contains(_rig.Head.position));
 
             // comfort: the faster the user is carried or turned, the narrower their view
             float narrow = 0f;
@@ -671,6 +733,7 @@ namespace ImagineVR
                 else if (Riding) narrow = 0.3f * pace + 0.4f * turning;
                 else narrow = 0.5f * pace + 0.45f * turning;
             }
+            if (xr) narrow = Mathf.Max(narrow, 0.5f * Mathf.Clamp01(_carried / 6f));
             _comfort.Set(narrow, dt);
 
             // the air going past, once there is enough speed to hear it
@@ -754,6 +817,7 @@ namespace ImagineVR
             _visual.transform.localPosition = _visualHome + Vector3.up * bob;
             if (_model != null && _route == null) _visual.transform.localRotation = Quaternion.Euler(_model.VisualPitch + _tilt * 0.3f, 0f, _model.VisualRoll);
             else _visual.transform.localRotation = Quaternion.Euler(_tilt, 0f, _roll);
+            if (_guns != null) _visual.transform.localRotation *= _guns.Rock;
 
             // dust from the ground, or spray from the water, behind anything moving along it
             _dustDue -= dt;
@@ -863,7 +927,9 @@ namespace ImagineVR
             return Mathf.Clamp(_wheelSteer - Mathf.DeltaAngle(_wheelStart, angle) / 120f, -1f, 1f);
         }
 
-        /// <summary>A vehicle that `fires` shoots from its guns: B on anything that drives, the right trigger on anything that flies.</summary>
+        static readonly System.Collections.Generic.List<Vector3> FixedGuns = new System.Collections.Generic.List<Vector3>();
+
+        /// <summary>A vehicle that `fires` shoots from its guns, those on a turret the way it points and the rest along the nose: B on anything that drives, the right trigger on anything that flies.</summary>
         void FireMounted(in DriveInput input, bool xr)
         {
             if (_def == null || !_def.HasMuzzle) return;
@@ -874,12 +940,15 @@ namespace ImagineVR
             if (!pressed || Time.time - _gunAt < Mathf.Max(_def.FireEvery, 0.05f)) return;
             _gunAt = Time.time;
             Transform v = _visual.transform;
-            var guns = new System.Collections.Generic.List<Vector3>();
+            Color shot = _def.ShotColored ? _def.ShotColor : Pal.Neon;
+            var guns = FixedGuns;
+            guns.Clear();
             foreach (var mark in _def.Marks) if (mark.Key == "gun") guns.Add(mark.Value);
-            if (guns.Count == 0) guns.Add(new Vector3(0f, _def.Bounds.center.y, _def.Bounds.max.z + 0.3f));
+            if (guns.Count == 0 && _guns == null) guns.Add(new Vector3(0f, _def.Bounds.center.y, _def.Bounds.max.z + 0.3f));
             Vector3 aim = v.forward;
-            foreach (Vector3 g in guns) _world.Props.Fire(v.TransformPoint(g) + aim * 0.4f, aim, _def.ShotColored ? _def.ShotColor : Pal.Neon, _def, null);
-            _rig.Haptic(true, 0.6f, 0.05f);
+            foreach (Vector3 g in guns) _world.Props.Fire(v.TransformPoint(g) + aim * 0.4f, aim, shot, _def, null);
+            if (_guns != null) _guns.Fire(shot);
+            else _rig.Haptic(true, 0.6f, 0.05f);
         }
 
         /// <summary>The dashboard: speed and gear on the ground; airspeed, height and throttle in the air.</summary>
@@ -887,7 +956,7 @@ namespace ImagineVR
         {
             if (Time.time < _gaugeAt || _world.Play == null) return;
             _gaugeAt = Time.time + 0.2f;
-            int kmh = Mathf.RoundToInt(Mathf.Abs(_model.Speed) * 3.6f);
+            int kmh = Mathf.RoundToInt(Mathf.Abs(_model.Speed) * _pace * 3.6f);
             _world.Play.Gauge = _model.Flies
                 ? kmh + " km/h   alt " + Mathf.RoundToInt(_model.Altitude) + " m" + (_model.Kind == "plane" ? "   thr " + Mathf.RoundToInt(_model.ThrottleLever * 100f) + "%" : "")
                 : kmh + " km/h   " + _model.Gear;

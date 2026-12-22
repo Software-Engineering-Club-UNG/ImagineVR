@@ -19,7 +19,8 @@ import numpy as np
 
 SIZE = 420          # pixels per view
 ROLE_TINT = {"wheel": (40, 220, 255), "steer": (255, 80, 220), "spinner": (255, 200, 40), "lamp": (255, 255, 120),
-             "seat": (120, 255, 120), "gun": (255, 90, 60), "thruster": (255, 140, 40), "door": (150, 150, 255), "flap": (200, 120, 255)}
+             "seat": (120, 255, 120), "gun": (255, 90, 60), "thruster": (255, 140, 40), "door": (150, 150, 255), "flap": (200, 120, 255),
+             "turret": (120, 200, 120)}
 
 
 def rot(euler) -> np.ndarray:

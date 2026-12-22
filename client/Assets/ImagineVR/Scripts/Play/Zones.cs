@@ -7,8 +7,9 @@ namespace ImagineVR
     /// `zone`: a place that notices what goes into it. A cup on a green, the pit behind the pins, a
     /// finish line, the mouth of a goal, a ring in the sky, lava. Unseen unless `show` marks it.
     /// What crosses its edge raises `enter` and `exit` for the rules; an `effect` works on what stays.
+    /// The effects on movement (slow, boost, gravity, water) are in Fields.cs.
     /// </summary>
-    public sealed class Zones
+    public sealed partial class Zones
     {
         sealed class Zone
         {
@@ -24,6 +25,13 @@ namespace ImagineVR
             public float NextEffect;
             public GameObject Marker;
             public Transform Anchor;      // what an `on` zone is fixed to, once found
+            public Vector3 Centre;        // where it was found to be this frame
+
+            // how it changes movement (see Fields.cs)
+            public float Slow = 1f, Boost = 1f, Gravity = float.NaN;
+            public bool Water;
+            public int Order;
+            public bool Acts => Slow < 1f || Boost > 1f || Water || !float.IsNaN(Gravity);
         }
 
         readonly World _world;
@@ -61,9 +69,16 @@ namespace ImagineVR
                 z.Damage = e.Num("damage", 0f);
                 z.Heal = e.Num("heal", 0f);
                 z.Kill = e.Flag("kill") ? 1f : 0f;
+                z.Slow = Mathf.Clamp(e.Num("slow", 1f), 0.05f, 1f);
+                z.Boost = Mathf.Clamp(e.Num("boost", 1f), 1f, 5f);
+                z.Gravity = e.Has("gravity") ? Mathf.Clamp(e.Num("gravity"), -1f, 3f) : float.NaN;
+                z.Water = e.Flag("water");
                 if (e.TryVec3("push", out Vector3 push)) { z.PushDir = frame.rotation * push; z.Push = 1f; }
             }
             _zones[id] = z;
+            z.Order = ++_defined;
+            z.Centre = CentreOf(z);
+            if (z.Acts) { _acting++; WakeLoose(); }
             if (z.Show != "none") z.Marker = Marker(z);
             SessionLog.Write("zone", "id", id, "on", z.On, "at", z.At, "sphere", z.Sphere, "radius", z.Radius, "size", z.Size);
         }
@@ -73,12 +88,15 @@ namespace ImagineVR
             if (!_zones.TryGetValue(id, out Zone z)) return;
             if (z.Marker != null) Object.Destroy(z.Marker);
             _zones.Remove(id);
+            if (z.Acts) { _acting--; WakeLoose(); }
         }
 
         public void Clear()
         {
             foreach (Zone z in _zones.Values) if (z.Marker != null) Object.Destroy(z.Marker);
             _zones.Clear();
+            if (_acting > 0) WakeLoose();
+            _acting = 0;
         }
 
         Vector3 CentreOf(Zone z)
@@ -128,7 +146,7 @@ namespace ImagineVR
             bool effects = false;
             foreach (Zone z in _zones.Values)
             {
-                Vector3 centre = CentreOf(z);
+                Vector3 centre = z.Centre = CentreOf(z);
                 if (z.Marker != null) z.Marker.transform.position = centre;
                 // the user: their head on foot; what they ride carries them in
                 Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;

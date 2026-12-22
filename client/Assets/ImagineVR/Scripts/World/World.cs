@@ -168,7 +168,7 @@ namespace ImagineVR
                     break;
                 case "modify":
                     if (s.Str("id") == "ride") { if (Vehicle != null) Vehicle.Tune(s); break; }
-                    Objects.Modify(s); Props.Modify(s); ModifyLiving(s);
+                    Objects.Modify(s); Props.Modify(s); ModifyLiving(s); Climbable.Modify(this, s);
                     break;
                 case "remove":
                     Structures.Remove(s.Str("id")); Objects.Remove(s); Props.Remove(s.Str("id")); Rules.Remove(s.Str("id"));
@@ -311,7 +311,7 @@ namespace ImagineVR
             Props.ClearLoose();
             // A new place is a new start on foot. (The ride used to survive: asked for a maze after a
             // drive round New York, the user found themselves still sitting in the taxi.)
-            if (Vehicle != null) Vehicle.Dismount();
+            if (Vehicle != null) { Vehicle.Dismount(); Vehicle.ForgetAbilities(); }
             if (!keep.Contains("weather")) Weather.Stop();
             if (!keep.Contains("ambience")) Ambience.Stop(t);
             Props.SetGravity(1f);
@@ -358,7 +358,7 @@ namespace ImagineVR
             Terrain.Clear(seconds);
             Sky.Reset(seconds);
             _clearGroundAtTurnEnd = _clearSkyAtTurnEnd = false;
-            if (Vehicle != null) { Vehicle.Dismount(); Vehicle.Resize(1f); Vehicle.Home(); }
+            if (Vehicle != null) { Vehicle.Dismount(); Vehicle.ForgetAbilities(); Vehicle.Resize(1f); Vehicle.Home(); }
         }
 
         /// <summary>
@@ -470,6 +470,7 @@ namespace ImagineVR
         void OnDestroy()
         {
             Structures?.Dispose();
+            Terrain?.Dispose();
             if (Instance == this) Instance = null;
         }
     }

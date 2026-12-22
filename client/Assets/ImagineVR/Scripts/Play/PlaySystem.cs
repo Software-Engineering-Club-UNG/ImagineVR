@@ -61,6 +61,8 @@ namespace ImagineVR
         public float PlayerHealth { get; private set; }
         public float PlayerMax { get; private set; }
         public Vector3 Checkpoint = Vector3.zero;
+        /// <summary>Whose side the user is on: `player`, unless a `player` statement gives them a `team`.</summary>
+        public string Team { get; private set; } = "player";
         public bool Active => _order.Count > 0 || Stage != null || PlayerMax > 0f || Objective.Length > 0 || _zones.Count > 0;
 
         public PlaySystem(World world)
@@ -257,6 +259,7 @@ namespace ImagineVR
 
         public void SetPlayer(Statement s)
         {
+            if (s.Has("team")) Team = s.Str("team", "player");
             if (s.Has("health"))
             {
                 PlayerMax = Mathf.Max(0f, s.Num("health"));
@@ -398,6 +401,7 @@ namespace ImagineVR
             if (ids.Count > 0) SessionLog.Write("reset", "target", target, "groups", ids.Count);
         }
 
+        public Zones Zones => _zones;
         public bool ZoneCentre(string id, out Vector3 at) => _zones.Centre(id, out at);
 
         /// <summary>`remove` of a zone, a stage, or a counter.</summary>
@@ -613,6 +617,7 @@ namespace ImagineVR
             Objective = "";
             PlayerMax = PlayerHealth = 0f;
             Checkpoint = Vector3.zero;
+            Team = "player";
             _deadUntil = -1f;
             if (_slowUntil > 0f) { Time.timeScale = 1f; Time.fixedDeltaTime = _baseFixed; _slowUntil = -1f; }
             if (Hud != null) Hud.Clear();

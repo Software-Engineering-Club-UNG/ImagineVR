@@ -43,6 +43,7 @@ namespace ImagineVR
                         case "solid": def.Solid(e.Num("mass", 5f), e.Num("bounce", 0.2f), e.Str("collider") == "sphere" ? ColliderShape.Sphere : e.Str("collider") == "capsule" ? ColliderShape.Capsule : ColliderShape.Box); break;
                         case "floats": def.Floats(); break;
                         case "flies": def.Flies(); break;
+                        case "climb": def.Climb = true; break;
                     }
                 }
                 if (e.Has("drive")) def.Drives(e.Str("drive"));

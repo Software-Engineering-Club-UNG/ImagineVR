@@ -26,7 +26,7 @@ namespace ImagineVR
         public static void Apply(World world, Statement s, string id, bool hittable)
         {
             bool solid = s.Flag("solid");
-            bool wantsHealth = s.Has("health") || s.Has("breaks");
+            bool wantsHealth = s.Has("health") || BreakKind(s) != null;
             string team = s.Str("team");
             string surface = s.Str("surface");
 
@@ -40,7 +40,7 @@ namespace ImagineVR
                     PhysicsMaterial m = Material(s.Num("bounce", p.Def.Bounce), s.Has("friction") ? s.Num("friction") : Surfaces.Friction(surface, 0.5f));
                     foreach (Collider c in p.GetComponentsInChildren<Collider>()) c.sharedMaterial = m;
                 }
-                if (surface != null) (p.GetComponent<SurfaceTag>() ?? p.gameObject.AddComponent<SurfaceTag>()).Name = surface;
+                if (surface != null) (p.gameObject.Ensure<SurfaceTag>()).Name = surface;
                 if (wantsHealth) Health.Give(p.gameObject, s.Num("health", 1f), team).Breaks = BreakKind(s);
                 Look(world, s, p.gameObject, p.Def.Bounds.size.y * p.transform.localScale.y);
             }
@@ -49,7 +49,7 @@ namespace ImagineVR
             foreach (Creature c in Creature.All)
             {
                 if (c == null || !Mine(c.GroupId, id)) continue;
-                if (s.Has("health")) Health.Give(c.gameObject, s.Num("health", 1f), team);
+                if (wantsHealth) Health.Give(c.gameObject, s.Num("health", 1f), team).Breaks = BreakKind(s);
                 else if (team != null) Health.Give(c.gameObject, 1f, team).Hp = 1f;
                 c.Configure(s);
                 Look(world, s, c.gameObject, c.Height);
@@ -64,18 +64,20 @@ namespace ImagineVR
                 if (extra == null || extra.GetComponent<Mover>() == null || def == null) continue;
                 // traffic, rivals, a goalie, targets on a track: they can be hit, and things bounce off them
                 Bounds b = def.Bounds;
-                BoxCollider box = extra.GetComponent<BoxCollider>() ?? extra.AddComponent<BoxCollider>();
+                BoxCollider box = extra.Ensure<BoxCollider>();
                 box.center = b.center;
                 box.size = Vector3.Max(b.size, Vector3.one * 0.1f);
-                Rigidbody body = extra.GetComponent<Rigidbody>() ?? extra.AddComponent<Rigidbody>();
+                Rigidbody body = extra.Ensure<Rigidbody>();
                 body.isKinematic = true;
                 body.interpolation = RigidbodyInterpolation.Interpolate;
-                Hittable h = extra.GetComponent<Hittable>() ?? extra.AddComponent<Hittable>();
+                Hittable h = extra.Ensure<Hittable>();
                 h.Group = g.Id;
                 h.Asset = g.Asset;
+                Gunner.Tell(world, extra, def, s);
                 if (wantsHealth) Health.Give(extra, s.Num("health", 1f), team).Breaks = BreakKind(s);
                 Look(world, s, extra, b.size.y);
             }
+            Climbable.Apply(world, s, g, def);
             if (g.Items.Count == 0) return;
             // pieces that turn on their own (a windmill's sails) are drawn apart from the combined scenery, turning
             if (def != null && def.Animated && g.Items.Count <= 24)
@@ -92,7 +94,7 @@ namespace ImagineVR
             foreach (GameObject extra in g.Extras)
             {
                 if (extra == null || extra.name != "Solid") continue;
-                if (surface != null) (extra.GetComponent<SurfaceTag>() ?? extra.AddComponent<SurfaceTag>()).Name = surface;
+                if (surface != null) (extra.Ensure<SurfaceTag>()).Name = surface;
                 if (surface != null || s.Has("bounce") || s.Has("friction"))
                 {
                     PhysicsMaterial m = Material(s.Num("bounce", 0.2f), s.Has("friction") ? s.Num("friction") : Surfaces.Friction(surface, 0.5f));
@@ -112,7 +114,8 @@ namespace ImagineVR
                 }
         }
 
-        static string BreakKind(Statement s) => s.Has("breaks") ? (s.Str("breaks") == "true" || s.Flag("breaks") ? "crate" : s.Str("breaks")) : null;
+        /// <summary>What it breaks as: glass, wood, stone, metal, crate, or `any` for a plain `true`. Null for what does not break.</summary>
+        static string BreakKind(Statement s) => s.Flag("breaks") ? "any" : s.Str("breaks") == "false" ? null : s.Str("breaks");
 
         static readonly Dictionary<long, PhysicsMaterial> Materials = new Dictionary<long, PhysicsMaterial>();
 
@@ -146,7 +149,7 @@ namespace ImagineVR
             foreach (GameObject extra in g.Extras)
             {
                 if (extra == null || extra.name != "Solid") continue;
-                Hittable h = extra.GetComponent<Hittable>() ?? extra.AddComponent<Hittable>();
+                Hittable h = extra.Ensure<Hittable>();
                 h.Group = g.Id;
                 h.Asset = g.Asset;
             }
@@ -178,7 +181,7 @@ namespace ImagineVR
             Dictionary<string, object> lightObj = s.Obj("light");
             if (lightObj != null || s.Has("light"))
             {
-                LightSource l = host.GetComponent<LightSource>() ?? host.AddComponent<LightSource>();
+                LightSource l = host.Ensure<LightSource>();
                 Statement light = lightObj != null ? Statement.Wrap(lightObj) : s;
                 l.Color = light.TryColor(lightObj != null ? "color" : "light", out Color c) ? c : new Color(1f, 0.85f, 0.63f);
                 l.Range = lightObj != null ? light.Num("range", 8f) : 8f;

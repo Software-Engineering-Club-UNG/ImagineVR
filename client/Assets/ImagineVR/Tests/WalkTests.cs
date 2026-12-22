@@ -78,7 +78,8 @@ namespace ImagineVR.Tests
             Assert.Less(Mathf.Abs(_walked.z), 0.2f);
         }
 
-        void Ride(string asset, string extra = "")
+        // `simple` is the ride that goes where the stick points; cars and the like steer as what they are (see PlayTests)
+        void Ride(string asset, string extra = ",\"drive\":\"simple\"")
         {
             Assert.IsTrue(Statement.TryParse("{\"op\":\"ride\",\"asset\":\"" + asset + "\"" + extra + "}", out Statement ride));
             _world.Apply(ride);

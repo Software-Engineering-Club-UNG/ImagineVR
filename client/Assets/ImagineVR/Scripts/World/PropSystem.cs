@@ -14,6 +14,7 @@ namespace ImagineVR
         public AssetDef Def;
         public string GroupId;
         public Rigidbody Body;
+        public Collider Shell;      // its collider, once something has asked for it (see Fields.cs)
         public Transform Visual;
         public PropSystem System;
         public Color Tint = Color.white;
@@ -27,7 +28,12 @@ namespace ImagineVR
         public float RuledAt = -1f;     // when a rule last fired for it being hit, so one knock is one hit
         public float AwaySince = -1f;   // when it was first found waiting out of the user's reach; negative while in reach
         public float Damage = 1f;       // for a shot: what it takes from something with health
+        public float Blast;             // for a shot: how far round it goes off where it lands, or 0
         public bool Hostile;            // a shot fired at the user, which hurts them when it reaches them
+        public string Side = "";        // the team of the creature that fired this shot: it strikes only their enemies
+        /// <summary>Come to rest on ground too far from the user to be solid: held still until it is again.</summary>
+        public bool Parked { get; private set; }
+        public float Still;             // seconds it has lain still out there
 
         Vector3 _floatAnchor;
         float _lastSound;
@@ -35,6 +41,8 @@ namespace ImagineVR
         Renderer _renderer;
 
         public bool Held => Holder != null;
+        Collider _shape;
+        public Collider Shape => _shape != null ? _shape : _shape = GetComponent<Collider>();
 
         public void SetTint(Color c)
         {
@@ -54,6 +62,22 @@ namespace ImagineVR
             transform.position = position;
         }
 
+        public void Park()
+        {
+            if (Parked || Held || Floating || Body.isKinematic) return;
+            Body.linearVelocity = Body.angularVelocity = Vector3.zero;
+            Body.isKinematic = true;
+            Parked = true;
+        }
+
+        public void Unpark()
+        {
+            Still = 0f;
+            if (!Parked) return;
+            Parked = false;
+            if (!Held && !Floating) Body.isKinematic = false;
+        }
+
         public void Drop()
         {
             if (!Floating) return;
@@ -69,15 +93,19 @@ namespace ImagineVR
                 Body.MovePosition(_floatAnchor + Vector3.up * (Mathf.Sin(t * 1.6f) * 0.03f));
                 // a gun hangs level, grip down, as it will sit in the hand; other tools lean back a little
                 Body.MoveRotation(Quaternion.Euler(0f, t * 25f, 0f) * Quaternion.Euler(Def != null && Def.HasMuzzle ? 90f : Def != null && Def.Tool ? -20f : 0f, 0f, 0f));
+                Parked = false;
                 return;
             }
+            if (Held) Parked = false;
             if (Held || Body.isKinematic) return;
+            System.Support(this, Time.fixedDeltaTime);
             if (Def != null && Def.Behavior == "balloon")
             {
                 // lighter than air: push up against gravity, with a little drift
                 Body.AddForce(-Physics.gravity * 1.25f * Body.mass + new Vector3(Mathf.Sin(Time.time * 0.7f + Born), 0f, Mathf.Cos(Time.time * 0.5f + Born)) * 0.02f);
                 if (transform.position.y > 35f) System.Pop(this);
             }
+            else if (System != null && System.World.Play != null) System.World.Play.Zones.Act(this, Time.fixedDeltaTime);
         }
 
         void OnCollisionEnter(Collision collision)
@@ -115,6 +143,80 @@ namespace ImagineVR
             _root = new GameObject("Props").transform;
             _root.SetParent(world.transform, false);
             SetGravity(1f);
+            Debris = new Debris(world);
+            world.Terrain.ColliderMoved += OnGroundMoved;
+        }
+
+        /// <summary>The pieces of whatever has been broken.</summary>
+        public Debris Debris { get; }
+
+        // ---- ground that is not solid
+        //
+        // Physics has ground only for some way round the user (see TerrainSystem.Covers). A ball
+        // driven down a fairway goes further than that, and a town's worth of crates is left behind
+        // when the user drives off. Those are held up here, by the shape of the ground itself.
+
+        /// <summary>One physics step for a loose thing beyond the solid ground: it lands, bounces, rolls or slides, and comes to rest.</summary>
+        public void Support(Prop p, float dt)
+        {
+            TerrainSystem terrain = _world.Terrain;
+            Vector3 at = p.Body.position;
+            if (terrain.Covers(at.x, at.z) || !terrain.HasGround || !float.IsNaN(_world.Structures.FloorAt(at))) return;
+            Collider shape = p.Shape;
+            if (shape == null) return;
+            Vector3 v = p.Body.linearVelocity;
+            float ground = terrain.SolidHeightAt(at.x, at.z), low = shape.bounds.min.y;
+            if (low + v.y * dt > ground + 0.01f) { p.Still = 0f; return; }
+            if (p.Blast > 0f) { Explode(p, new Vector3(at.x, ground, at.z)); return; }
+
+            const float e = 1.25f;
+            Vector3 up = new Vector3(terrain.SolidHeightAt(at.x - e, at.z) - terrain.SolidHeightAt(at.x + e, at.z), 2f * e,
+                terrain.SolidHeightAt(at.x, at.z - e) - terrain.SolidHeightAt(at.x, at.z + e)).normalized;
+            p.Body.position = at + Vector3.up * (ground - low);
+            float into = Vector3.Dot(v, up);
+            if (into < -0.5f)
+            {
+                HeldItemRuntime item = p.GetComponent<HeldItemRuntime>();
+                if (item != null && item.Profile != null && item.Profile.Action == "payload" && item.Armed) { item.Detonate(); return; }
+                if (Dashed(p, -into)) return;
+            }
+            if (into < 0f)
+            {
+                PhysicsMaterial material = shape.sharedMaterial;
+                v -= up * (into * (1f + (into < -1f && material != null ? material.bounciness : 0f)));
+            }
+            Vector3 along = v - up * Vector3.Dot(v, up);
+            if (p.Def.Shape == ColliderShape.Sphere) p.Body.angularVelocity = Vector3.Cross(up, along) / Mathf.Max(shape.bounds.extents.y, 0.02f);
+            else
+            {
+                v += Vector3.MoveTowards(along, Vector3.zero, 5f * Mathf.Abs(_gravity) * dt) - along;
+                p.Body.angularVelocity *= Mathf.Clamp01(1f - 4f * dt);
+            }
+            p.Body.linearVelocity = v;
+            if (v.sqrMagnitude > 0.01f) p.Still = 0f;
+            else if ((p.Still += dt) > 0.4f && _gravity > 0.05f && !_world.Play.Zones.Moves(at)) p.Park();
+        }
+
+        /// <summary>
+        /// The solid ground went somewhere else, in this very frame. What it now reaches is loose
+        /// again; what lay at rest on the part that is gone is held where it is before it can drop.
+        /// </summary>
+        void OnGroundMoved()
+        {
+            TerrainSystem terrain = _world.Terrain;
+            foreach (Prop p in _props)
+            {
+                if (p == null || p.Held || p.Floating) continue;
+                Vector3 at = p.transform.position;
+                if (p.Parked)
+                {
+                    // also when the ground itself changed under it: it finds its own level again
+                    if (!terrain.HasGround || terrain.Covers(at.x, at.z) || Mathf.Abs(p.Shape.bounds.min.y - terrain.SolidHeightAt(at.x, at.z)) > 0.08f) p.Unpark();
+                    continue;
+                }
+                if (p.Body.isKinematic || !terrain.HasGround || terrain.Covers(at.x, at.z) || _gravity <= 0.05f || p.Body.linearVelocity.sqrMagnitude > 0.04f) continue;
+                if (float.IsNaN(_world.Structures.FloorAt(at)) && Mathf.Abs(p.Shape.bounds.min.y - terrain.SolidHeightAt(at.x, at.z)) < 0.08f) p.Park();
+            }
         }
 
         public static PhysicsMaterial Bouncy(float bounce)
@@ -136,7 +238,7 @@ namespace ImagineVR
         {
             _gravity = Mathf.Clamp(g, -0.5f, 2f);
             Physics.gravity = new Vector3(0f, -9.81f * _gravity, 0f);
-            foreach (Prop p in _props) if (p != null && !p.Body.isKinematic) p.Body.WakeUp();
+            foreach (Prop p in _props) if (p != null) { p.Unpark(); if (!p.Body.isKinematic) p.Body.WakeUp(); }
         }
 
         // ------------------------------------------------------------------ creation
@@ -156,8 +258,8 @@ namespace ImagineVR
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             mr.sharedMaterials = mesh.subMeshCount > 1
-                ? new[] { _world.Objects.LitMaterial, _world.Objects.GlowMaterial }
-                : new[] { _world.Objects.LitMaterial };
+                ? new[] { _world.Objects.LitFor(mesh), _world.Objects.GlowMaterial }
+                : new[] { _world.Objects.LitFor(mesh) };
 
             Bounds b = def.Bounds;
             switch (def.Shape)
@@ -335,6 +437,7 @@ namespace ImagineVR
             AssetDef def = Library.FindAsset(name);
             bool standIn = def == null;
             if (standIn) def = Library.Asset("cube");
+            def = Finishes.Dress(def, s);
             string id = s.Str("id") ?? NextId("give");
             Remove(id);
 
@@ -428,6 +531,7 @@ namespace ImagineVR
 
         public void Remove(string id)
         {
+            Debris.Sweep(id);
             foreach (Prop p in Matching(id))
             {
                 if (p.Holder != null) p.Holder.ForceRelease();
@@ -460,6 +564,7 @@ namespace ImagineVR
         /// <summary>Removes loose physics props. Things the user was given stay.</summary>
         public void ClearLoose()
         {
+            Debris.Clear();
             for (int i = _props.Count - 1; i >= 0; i--)
             {
                 Prop p = _props[i];
@@ -474,6 +579,10 @@ namespace ImagineVR
 
         public void Tick(float dt)
         {
+            Debris.Tick(dt);
+            // how far out and how far down is out of the world: wide ground and deep ground are still in it
+            _world.Terrain.Span(out float deepest, out _);
+            float rim = Mathf.Max(250f, World.Radius * 1.5f), bottom = Mathf.Min(-30f, deepest - 20f);
             for (int i = _props.Count - 1; i >= 0; i--)
             {
                 Prop p = _props[i];
@@ -526,7 +635,7 @@ namespace ImagineVR
                         continue;
                     }
                 }
-                if (pos.y < -30f || pos.sqrMagnitude > 250f * 250f)
+                if (pos.y < bottom || pos.sqrMagnitude > rim * rim)
                 {
                     if (p.Given)
                     {
@@ -554,6 +663,24 @@ namespace ImagineVR
         {
             // struck by a shot or by something thrown hard: that is a hit, and rules may have something to say
             Prop source = collision.collider.GetComponentInParent<Prop>();
+            if (prop.GroupId == "shot" && prop.Blast > 0f)
+            {
+                if (source == null || source.GroupId != "shot") 
+                {
+                    // what it struck takes the hit itself, by its own account of the collision: the blast is for the rest
+                    Component struck = source != null ? source : (Component)collision.collider.GetComponentInParent<Creature>();
+                    if (struck == null) struck = collision.collider.GetComponentInParent<Hittable>();
+                    Explode(prop, collision.contactCount > 0 ? collision.GetContact(0).point : prop.transform.position, struck != null ? struck.gameObject : null);
+                }
+                return;
+            }
+            if (prop.Parked && speed > 0.7f && source != null && !source.Parked)
+            {
+                // held still a long way off, and knocked: it goes the way it was hit, as if it had been loose all along
+                prop.Unpark();
+                float share = source.Body.mass / Mathf.Max(source.Body.mass + prop.Body.mass, 0.01f);
+                prop.Body.linearVelocity = (prop.transform.position - source.transform.position).normalized * (speed * share);
+            }
             // the third version: struck with something swung (a club, a bat, a cue), and touching what a rule names
             if (prop.GroupId != "shot" && source != null && source.Held && speed > 0.6f && Time.time - prop.RuledAt > 0.25f)
             {
@@ -572,7 +699,7 @@ namespace ImagineVR
             {
                 prop.RuledAt = Time.time;
                 Rules.Subject struck = Rules.Of(prop);
-                struck.Amount = source.GroupId == "shot" ? source.Damage : speed * 0.25f;
+                struck.Amount = source.GroupId == "shot" ? source.Damage : Health.Impact(prop.gameObject, speed);
                 bool taken = _world.Rules.Fire("hit", struck);
                 if (source.GroupId == "shot")
                 {
@@ -582,6 +709,7 @@ namespace ImagineVR
                 }
                 if (taken) return;
             }
+            else if (source == null && Dashed(prop, speed)) return;
             Vector3 point = collision.contactCount > 0 ? collision.GetContact(0).point : prop.transform.position;
             float volume = Mathf.Clamp01(speed / 8f);
             switch (prop.Def.Behavior)
@@ -604,6 +732,35 @@ namespace ImagineVR
                     Sfx.Play(light ? "tap" : "thud", point, volume * 0.8f, Mathf.Clamp(1.4f - prop.Body.mass * 0.1f, 0.6f, 1.6f) * prop.Def.Pitch);
                     break;
             }
+        }
+
+        /// <summary>A shell goes off where it lands: half its damage to everything near but what it struck (`hit`), which has had it all, and loose things thrown clear.</summary>
+        void Explode(Prop shell, Vector3 at, GameObject hit = null)
+        {
+            float radius = shell.Blast;
+            shell.Blast = 0f;       // once, however many things it touched
+            Rules.Burst("fire", at);
+            Fx.Burst(at, new Color(0.4f, 0.4f, 0.45f, 0.7f), new Color(0.7f, 0.7f, 0.7f, 0.3f), 24, 1.5f, 0.5f, 3f, -0.05f, false);
+            Sfx.Play("boom", at, 1f);
+            foreach (Prop p in _props)
+            {
+                if (p == null || p == shell || p.Held || p.Body == null || p.GroupId == "shot" || (p.transform.position - at).sqrMagnitude > radius * radius) continue;
+                p.Unpark();
+                if (!p.Body.isKinematic) p.Body.AddExplosionForce(8f, at, radius, 0.4f, ForceMode.VelocityChange);
+            }
+            Health.Area(_world, at, radius, shell.Damage * 0.5f, hit);
+            Object.Destroy(shell.gameObject);
+        }
+
+        /// <summary>A vase dropped on the floor, a crate thrown at a wall: a hit, for what breaks when it lands this hard. (Not for one just set down by its own spawn.)</summary>
+        bool Dashed(Prop prop, float speed)
+        {
+            if (prop.GroupId == "shot" || prop.Held || !Health.Shatters(prop.gameObject, speed)) return false;
+            if (prop.LetGoAt <= prop.Born && Time.time - prop.Born < 1.5f || Time.time - prop.RuledAt < 0.25f) return false;
+            prop.RuledAt = Time.time;
+            Rules.Subject dashed = Rules.Of(prop);
+            dashed.Amount = Health.Impact(prop.gameObject, speed);
+            return _world.Rules.Fire("hit", dashed);
         }
 
         public void Pop(Prop prop)
@@ -670,7 +827,7 @@ namespace ImagineVR
         /// a made gun's muzzle is the very end of its barrel, so every shot began inside the gun's
         /// own body, counted as a hit on it and was gone before it had moved.
         /// </summary>
-        public void Fire(Vector3 position, Vector3 direction, Color color, AssetDef gun = null, Prop from = null, float damage = -1f, bool hostile = false)
+        public void Fire(Vector3 position, Vector3 direction, Color color, AssetDef gun = null, Prop from = null, float damage = -1f, bool hostile = false, Creature by = null)
         {
             // a gun may throw anything: fish, arrows, a cow. Whatever it is, it is still a shot, and what it strikes is hit.
             AssetDef thrown = gun != null && gun.ShotAsset.Length > 0 ? Library.FindAsset(gun.ShotAsset) : null;
@@ -690,13 +847,22 @@ namespace ImagineVR
                     Collider own = shot.GetComponent<Collider>();
                     foreach (Collider c in from.GetComponentsInChildren<Collider>()) Physics.IgnoreCollision(own, c);
                 }
-                shot.Body.useGravity = !hostile;      // a shot at the user flies straight, so it can be seen coming and dodged
-                shot.Body.linearVelocity = aim * (hostile ? 14f : speed);
+                bool level = hostile || by != null;
+                if (by != null)
+                {
+                    // one side of a battle shooting at another: over in a few seconds, or a long one would be all shots
+                    shot.Side = by.Side;
+                    Physics.IgnoreCollision(shot.Shape, by.GetComponent<Collider>());
+                    life = 3f;
+                }
+                shot.Body.useGravity = !level;      // a shot at the user flies straight, so it can be seen coming and dodged
+                shot.Body.linearVelocity = aim * (level ? 14f : speed);
                 shot.Damage = damage >= 0f ? damage : gun != null ? Mathf.Max(gun.Damage, 0.1f) : 1f;
                 shot.Hostile = hostile;
+                shot.Blast = gun != null ? gun.Blast : 0f;
                 if (gun != null && gun.Held != null && gun.Held.Effect.Length > 0)
                 {
-                    var payload = shot.GetComponent<HeldItemRuntime>() ?? shot.gameObject.AddComponent<HeldItemRuntime>();
+                    var payload = shot.gameObject.Ensure<HeldItemRuntime>();
                     payload.Init(shot, new HeldProfile("payload", color, gun.Held.Effect) { Radius = 2.5f });
                     payload.Released(true, aim * speed, null);
                 }

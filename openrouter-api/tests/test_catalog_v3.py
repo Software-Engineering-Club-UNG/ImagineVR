@@ -38,7 +38,7 @@ def test_the_new_ground_materials_are_registered_by_the_headset():
 
 def test_parts_use_only_what_make_knows():
     shapes = {"cube", "sphere", "blob", "cylinder", "cone", "capsule", "pyramid", "wedge", "dome", "torus", "disc", "lathe", "slab", "tube", "building", "stairs", "arch", "asset"}
-    roles = {"wheel", "steer", "spinner", "door", "lamp", "seat", "thruster", "gun", "flap"}
+    roles = {"wheel", "steer", "spinner", "door", "lamp", "seat", "thruster", "gun", "flap", "turret"}
     for row in LIBRARY:
         for part in row["parts"]:
             assert part["shape"] in shapes, (row["id"], part["shape"])

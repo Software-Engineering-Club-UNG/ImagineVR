@@ -626,8 +626,6 @@ namespace ImagineVR
         Statement _jobStatement;
         TerrainType _jobType;
         float _ring = -1f, _ringDuration = 3f;
-        MeshCollider _collider;
-        Mesh _colliderMesh;
 
         // remembered so a partial statement (just a tint, say) can rebuild with the rest unchanged
         TerrainType _type;
@@ -663,10 +661,13 @@ namespace ImagineVR
             _safeRadius = safeRadius;
             _terrainShader = Shader.Find("ImagineVR/Terrain");
             _waterShader = Shader.Find("ImagineVR/Water");
-            var go = new GameObject("TerrainCollider");
-            go.transform.SetParent(parent, false);
-            _collider = go.AddComponent<MeshCollider>();
-            _collider.enabled = false;
+            for (int i = 0; i < _colliders.Length; i++)
+            {
+                var go = new GameObject("TerrainCollider");
+                go.transform.SetParent(parent, false);
+                _colliders[i] = go.AddComponent<MeshCollider>();
+                _colliders[i].enabled = false;
+            }
         }
 
         /// <summary>What the ground is made of at a point: a painted region there, or the ground's own material.</summary>
@@ -806,7 +807,7 @@ namespace ImagineVR
             _current = null;
             _old.Mat.SetFloat(ModeId, 1f);
             if (_old.WaterMat != null) _old.WaterMat.SetFloat(ModeId, 1f);
-            _collider.enabled = false;
+            RemoveCollider();
             StartRing(seconds);
             Changed?.Invoke();
         }
@@ -904,20 +905,75 @@ namespace ImagineVR
             return layer;
         }
 
-        void BuildCollider(TerrainData data)
+        // ---- the ground things land on
+        //
+        // One collider for all of a 2.4 km ground would be coarse and slow to make, so there is a
+        // 100 m square of it that goes where the user goes. There are two, used in turn: while the
+        // user crosses one, the next is sampled and baked on a worker thread, and they change places
+        // in a single frame. Every square is cut from the same 2.5 m grid, so where the old and the
+        // new overlap they are the same triangles and what lies on them does not notice. Beyond the
+        // square, PropSystem.Support holds things up with the same heights (SolidHeightAt).
+
+        const int SolidN = 41;
+        const float SolidCell = 2.5f, SolidHalf = SolidCell * (SolidN - 1) * 0.5f, SolidStep = 25f, SolidSlack = 17f;
+
+        readonly MeshCollider[] _colliders = new MeshCollider[2];
+        readonly Mesh[] _colliderMeshes = new Mesh[2];
+        readonly Vector3[] _solidVerts = new Vector3[SolidN * SolidN];
+        TerrainData _solid;         // what the colliders are cut from; null with no ground
+        int _live = -1;             // the collider in use, or -1
+        Vector2 _centre, _nextCentre;
+        Task _solidWork;            // sampling, then baking, the next one
+        bool _baking;
+
+        /// <summary>The square of solid ground moved, was made anew, or was taken away.</summary>
+        public event Action ColliderMoved;
+
+        /// <summary>Is there solid ground for physics at this point?</summary>
+        public bool Covers(float x, float z)
         {
-            if (data.Shape == TerrainShape.None) { _collider.enabled = false; return; }
-            const int n = 41;
-            const float half = 50f;
-            var verts = new Vector3[n * n];
-            for (int j = 0; j < n; j++)
+            const float inside = SolidHalf - 0.6f;
+            return _live >= 0 && Mathf.Abs(x - _centre.x) <= inside && Mathf.Abs(z - _centre.y) <= inside;
+        }
+
+        /// <summary>The height of the ground as the collider has it, or would have it here: the same triangles, wherever the collider is.</summary>
+        public float SolidHeightAt(float x, float z)
+        {
+            float x0 = Mathf.Floor(x / SolidCell) * SolidCell, z0 = Mathf.Floor(z / SolidCell) * SolidCell;
+            float fx = (x - x0) / SolidCell, fz = (z - z0) / SolidCell;
+            float h00 = HeightAt(x0, z0), h11 = HeightAt(x0 + SolidCell, z0 + SolidCell);
+            if (fz >= fx)
             {
-                for (int i = 0; i < n; i++)
+                float h01 = HeightAt(x0, z0 + SolidCell);
+                return h00 + (h11 - h01) * fx + (h01 - h00) * fz;
+            }
+            float h10 = HeightAt(x0 + SolidCell, z0);
+            return h00 + (h10 - h00) * fx + (h11 - h10) * fz;
+        }
+
+        static Vector2 UserAt()
+        {
+            Transform head = World.Instance != null ? World.Instance.Head : null;
+            return head != null ? new Vector2(head.position.x, head.position.z) : Vector2.zero;
+        }
+
+        static void Sample(TerrainData data, Vector2 centre, Vector3[] verts)
+        {
+            for (int j = 0; j < SolidN; j++)
+            {
+                for (int i = 0; i < SolidN; i++)
                 {
-                    float x = -half + i * (2f * half / (n - 1)), z = -half + j * (2f * half / (n - 1));
-                    verts[j * n + i] = new Vector3(x, data.HeightAt(x, z), z);
+                    float x = centre.x - SolidHalf + i * SolidCell, z = centre.y - SolidHalf + j * SolidCell;
+                    verts[j * SolidN + i] = new Vector3(x, data.HeightAt(x, z), z);
                 }
             }
+        }
+
+        static int[] SolidTriangles;
+
+        static int[] MakeSolidTriangles()
+        {
+            const int n = SolidN;
             var tris = new int[(n - 1) * (n - 1) * 6];
             int ti = 0;
             for (int j = 0; j < n - 1; j++)
@@ -929,13 +985,104 @@ namespace ImagineVR
                     tris[ti++] = a; tris[ti++] = d; tris[ti++] = b;
                 }
             }
-            if (_colliderMesh == null) _colliderMesh = new Mesh { name = "TerrainCollider" };
-            _colliderMesh.Clear();
-            _colliderMesh.vertices = verts;
-            _colliderMesh.triangles = tris;
-            _collider.sharedMesh = null;
-            _collider.sharedMesh = _colliderMesh;
-            _collider.enabled = true;
+            return tris;
+        }
+
+        /// <summary>Puts the sampled heights into the mesh of the collider that is not in use.</summary>
+        int LayMesh()
+        {
+            int k = _live == 0 ? 1 : 0;
+            _colliders[k].enabled = false;
+            _colliders[k].sharedMesh = null;
+            // a new mesh each time: one that has been baked before and is given new corners bakes to nothing, and the ground is gone
+            if (_colliderMeshes[k] != null) UnityEngine.Object.Destroy(_colliderMeshes[k]);
+            Mesh mesh = _colliderMeshes[k] = new Mesh { name = "TerrainCollider" };
+            mesh.vertices = _solidVerts;
+            mesh.triangles = SolidTriangles ?? (SolidTriangles = MakeSolidTriangles());
+            mesh.RecalculateBounds();
+            return k;
+        }
+
+        void Swap(int k, Vector2 centre)
+        {
+            _colliders[k].sharedMesh = _colliderMeshes[k];
+            _colliders[k].enabled = true;
+            if (_live >= 0 && _live != k) _colliders[_live].enabled = false;
+            _live = k;
+            _centre = centre;
+            ColliderMoved?.Invoke();
+        }
+
+        /// <summary>Waits out whatever a worker is still doing with the spare collider: a few milliseconds at most.</summary>
+        void StopSolidWork()
+        {
+            if (_solidWork != null) { try { _solidWork.Wait(); } catch (AggregateException) { } }
+            _solidWork = null;
+            _baking = false;
+        }
+
+        /// <summary>The world is going: nothing may still be reading the meshes.</summary>
+        public void Dispose()
+        {
+            StopSolidWork();
+            foreach (Mesh m in _colliderMeshes) if (m != null) UnityEngine.Object.Destroy(m);
+        }
+
+        /// <summary>New ground: solid at once, round the user.</summary>
+        void BuildCollider(TerrainData data)
+        {
+            StopSolidWork();
+            if (data.Shape == TerrainShape.None) { RemoveCollider(); return; }
+            _solid = data;
+            Vector2 centre = Lattice(UserAt());
+            Sample(data, centre, _solidVerts);
+            Swap(LayMesh(), centre);
+        }
+
+        void RemoveCollider()
+        {
+            StopSolidWork();
+            _solid = null;
+            _live = -1;
+            foreach (MeshCollider c in _colliders) c.enabled = false;
+            ColliderMoved?.Invoke();
+        }
+
+        static Vector2 Lattice(Vector2 at) => new Vector2(Mathf.Round(at.x / SolidStep) * SolidStep, Mathf.Round(at.y / SolidStep) * SolidStep);
+
+        /// <summary>Has the next square made when the user nears the edge of this one, a step of the work at a time.</summary>
+        void Follow()
+        {
+            if (_solid == null || _live < 0) return;
+            if (_solidWork != null)
+            {
+                if (!_solidWork.IsCompleted) return;
+                Task done = _solidWork;
+                _solidWork = null;
+                if (done.IsFaulted)
+                {
+                    Debug.LogError("ImagineVR: ground collider failed on a worker: " + done.Exception);
+                    BuildCollider(_solid);
+                    return;
+                }
+                int spare = _live == 0 ? 1 : 0;
+                if (_baking) { _baking = false; Swap(spare, _nextCentre); return; }
+                LayMesh();
+                _baking = true;
+                int id = _colliderMeshes[spare].GetInstanceID();
+                MeshColliderCookingOptions options = _colliders[spare].cookingOptions;
+                _solidWork = Task.Run(() => Physics.BakeMesh(id, false, options));
+                return;
+            }
+            // 25 m steps, taken only once well past half way, so that pacing about a boundary does not remake it over and over
+            Vector2 user = UserAt();
+            if (Mathf.Abs(user.x - _centre.x) <= SolidSlack && Mathf.Abs(user.y - _centre.y) <= SolidSlack) return;
+            Vector2 next = Lattice(user);
+            if (next == _centre) return;
+            _nextCentre = next;
+            TerrainData data = _solid;
+            Vector3[] verts = _solidVerts;
+            _solidWork = Task.Run(() => Sample(data, next, verts));
         }
 
         public void Tick(float dt)
@@ -965,6 +1112,7 @@ namespace ImagineVR
                     Changed?.Invoke();
                 }
             }
+            Follow();
 
             if (_ring >= 0f)
             {
