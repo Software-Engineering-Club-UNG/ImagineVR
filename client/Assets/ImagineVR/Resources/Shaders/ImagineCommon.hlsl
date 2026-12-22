@@ -65,6 +65,16 @@ void ImRotateY(inout float3 v, float angle)
     v.xz = float2(v.x * c + v.z * s, -v.x * s + v.z * c);
 }
 
+// Vertex alpha says what a tint does here (see Paintwork.cs): 1 multiplies, 0.95 is trim, which a
+// strong tint leaves alone, and below that is paint, holding half its brightness against the rest.
+half3 ImPaint(half4 c, half3 tint)
+{
+    half3 times = c.rgb * tint;
+    if (c.a > 0.98) return times;
+    half3 own = c.a > 0.92 ? c.rgb : tint * (c.a * 2.0);
+    return lerp(times, own, saturate((1.0 - min(tint.r, min(tint.g, tint.b))) * 3.33 - 1.67));
+}
+
 half3 ImLight(half3 albedo, float3 normalWS)
 {
     half ndl = saturate(dot(normalWS, _ImSunDir.xyz));

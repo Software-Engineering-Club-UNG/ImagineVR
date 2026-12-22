@@ -118,7 +118,7 @@ namespace ImagineVR
             }
             // "zombies" for zombie, "sheep" for a made "fluffy_sheep"
             AssetDef named = Named(target);
-            return named != null && named.Id == subject.Asset || subject.Asset != null && subject.Asset.Contains(target);
+            return named != null && Library.Answers(named, subject.Asset) || subject.Asset != null && subject.Asset.Contains(target);
         }
 
         // What asset a rule's target names, remembered for a few seconds. Looking a name up is a
@@ -131,7 +131,7 @@ namespace ImagineVR
         {
             if (NamesCache.TryGetValue(target, out var known) && Time.realtimeSinceStartup < known.until) return known.def;
             if (NamesCache.Count > 64) NamesCache.Clear();
-            AssetDef def = Library.FindAsset(target);
+            AssetDef def = Library.Meant(target);
             NamesCache[target] = (def, Time.realtimeSinceStartup + 3f);
             return def;
         }
@@ -177,7 +177,7 @@ namespace ImagineVR
             if (bar >= 0) return NamesThing(target, other.Substring(0, bar)) || NamesThing(target, other.Substring(bar + 1));
             if (other == target || other.StartsWith(target + "_", System.StringComparison.Ordinal) || other.StartsWith(target + ".", System.StringComparison.Ordinal)) return true;
             AssetDef named = Named(target);
-            return named != null && named.Id == other || other.Contains(target);
+            return named != null && Library.Answers(named, other) || other.Contains(target);
         }
 
         /// <summary>The checks every rule passes before it runs: its stage, its cooldown, how often, its condition.</summary>

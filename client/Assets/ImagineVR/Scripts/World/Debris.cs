@@ -97,7 +97,7 @@ namespace ImagineVR
                     case "metal": half = new Vector3(s, s * 0.15f, s * Random.Range(0.6f, 1f)); break;
                     default: half = new Vector3(s * Random.Range(0.6f, 1f), s * Random.Range(0.45f, 0.8f), s * Random.Range(0.6f, 1f)); break;
                 }
-                Color own = Paint.Count > 0 ? Paint[Random.Range(0, Paint.Count)] * tint : plain;
+                Color own = Paint.Count > 0 ? Paintwork.Tinted(Paint[Random.Range(0, Paint.Count)], tint) : plain;
                 Color c = Color.Lerp(own, plain, Paint.Count == 0 || kind == "any" ? 0f : kind == "glass" ? 0.6f : 0.3f) * Random.Range(0.85f, 1.1f);
                 c.a = 1f;
                 _pieces[_next] = new Piece

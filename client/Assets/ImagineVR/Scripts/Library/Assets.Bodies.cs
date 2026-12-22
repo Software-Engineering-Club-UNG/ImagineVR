@@ -51,6 +51,19 @@ namespace ImagineVR
 
         static bool IsBody(string id) => BodyRecipe(id, false) != null;
 
+        /// <summary>Is this asset one a rule about `named` means? Every body answers to "planet", and to its own name.</summary>
+        public static bool Answers(AssetDef named, string asset)
+        {
+            return named.Id == asset || named.Id == "planet" && asset != null && IsBody(asset);
+        }
+
+        /// <summary>The asset a rule's target names: "jupiter" is the body a `planet` called that stands as.</summary>
+        public static AssetDef Meant(string name)
+        {
+            AssetDef def = FindAsset(name);
+            return def != null && !def.Made && IsBody(def.Id) ? BodyNamed(name) ?? def : def;
+        }
+
         /// <summary>The whole name, else its last word that is one: "The Sun", "planet_mars", "Earth's moon".</summary>
         static AssetDef BodyNamed(string name)
         {
