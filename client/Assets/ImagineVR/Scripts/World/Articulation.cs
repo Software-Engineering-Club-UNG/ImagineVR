@@ -14,6 +14,8 @@ namespace ImagineVR
         public Vector3 Spin, Swing;      // `anim`: degrees a second about X, Y, Z; degrees either way
         public float Every = 2f, Bob;
         public string When = "always";   // always, moving, alive, throttle
+        public TurretDef Turret;         // the turret it turns with, if any (see Turret.cs)
+        public bool Barrel;              // and it tilts with the guns
     }
 
     /// <summary>
@@ -33,11 +35,17 @@ namespace ImagineVR
         public float Steer;
         /// <summary>0..1: how hard the engine is working. Spins rotors and propellers.</summary>
         public float Throttle = 1f;
+        /// <summary>Its turrets, and what they are told each frame: whether to aim, where (in the world), and how fast the shots fly.</summary>
+        public TurretRig[] Turrets = System.Array.Empty<TurretRig>();
+        public bool Aiming;
+        public Vector3 AimAt;
+        public float ShotSpeed;
         public bool Moving => Mathf.Abs(Speed) > 0.2f;
 
         Transform[] _pieces;
         PartDef[] _defs;
         float[] _angles;
+        Vector3[] _homes;       // where each piece sits on what carries it: the body, or a turret
         float _clock, _frontZ;
         MeshRenderer _body;
 
@@ -66,17 +74,29 @@ namespace ImagineVR
             a._pieces = new Transform[def.Parts.Count];
             a._defs = def.Parts.ToArray();
             a._angles = new float[def.Parts.Count];
+            a._homes = new Vector3[def.Parts.Count];
+            var turrets = new List<TurretRig>();
             Bounds b = def.Bounds;
             a._frontZ = b.center.z;
             for (int i = 0; i < def.Parts.Count; i++)
             {
                 PartDef part = def.Parts[i];
                 var go = new GameObject("Part_" + part.Role + i);
-                go.transform.SetParent(host.transform, false);
-                go.transform.localPosition = part.Pivot;
+                Transform on = host.transform;
+                a._homes[i] = part.Pivot;
+                if (part.Turret != null)
+                {
+                    TurretRig rig = turrets.Find(t => t.Def == part.Turret);
+                    if (rig == null) turrets.Add(rig = new TurretRig(host.transform, part.Turret, def));
+                    on = part.Barrel ? rig.Pitch : rig.Yaw;
+                    a._homes[i] -= part.Barrel ? part.Turret.Trunnion : part.Turret.Pivot;
+                }
+                go.transform.SetParent(on, false);
+                go.transform.localPosition = a._homes[i];
                 Renderer(go, part.Mesh, lit, glow, props);
                 a._pieces[i] = go.transform;
             }
+            a.Turrets = turrets.ToArray();
             return a;
         }
 
@@ -85,6 +105,7 @@ namespace ImagineVR
             MeshFilter mf = go.GetComponent<MeshFilter>() ?? go.AddComponent<MeshFilter>();
             mf.sharedMesh = mesh;
             MeshRenderer mr = go.GetComponent<MeshRenderer>() ?? go.AddComponent<MeshRenderer>();
+            if (World.Instance != null) lit = World.Instance.Objects.LitFor(mesh);
             mr.sharedMaterials = mesh.subMeshCount > 1 ? new[] { lit, glow } : new[] { lit };
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
@@ -107,6 +128,7 @@ namespace ImagineVR
             if (_pieces == null) return;
             float dt = Time.deltaTime;
             _clock += dt;
+            foreach (TurretRig turret in Turrets) turret.Step(dt, Aiming, AimAt, ShotSpeed);
             for (int i = 0; i < _pieces.Length; i++)
             {
                 Transform t = _pieces[i];
@@ -146,7 +168,7 @@ namespace ImagineVR
                 if (on && p.Spin != Vector3.zero) turn = turn * Quaternion.Euler(p.Spin * _clock);
                 if (on && p.Swing != Vector3.zero) turn = turn * Quaternion.Euler(p.Swing * Mathf.Sin(_clock * Mathf.PI * 2f / Mathf.Max(p.Every, 0.05f)));
                 t.localRotation = turn;
-                t.localPosition = p.Pivot + (on && p.Bob > 0f ? Vector3.up * Mathf.Sin(_clock * Mathf.PI * 2f / Mathf.Max(p.Every, 0.05f)) * p.Bob : Vector3.zero);
+                t.localPosition = _homes[i] + (on && p.Bob > 0f ? Vector3.up * Mathf.Sin(_clock * Mathf.PI * 2f / Mathf.Max(p.Every, 0.05f)) * p.Bob : Vector3.zero);
             }
         }
     }

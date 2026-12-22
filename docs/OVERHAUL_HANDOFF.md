@@ -6,7 +6,7 @@ The approved plan is at `~/.claude/plans/make-a-plan-i-elegant-lobster.md`. This
 
 ## Update (PR #17)
 
-The client work in §6 has since been written, by Opus 5.5, following §7's priorities: seams, the game layer, rules, combat, articulation, drive models, roads, terrain size and regions, lights, synth, music, and the 56 library assets. **It has not been compiled.** `docs/OVERHAUL.md` is now the current status and QA checklist. These were not done: `LitPlus.shader`, the picture and sky texture shaders (so the client does not send `gen-v1`), climbing, turret aim, and `tests/test_gen.py`. Read the rest of this file as design notes.
+The client work in §6 has since been written, by Opus 5.5, following §7's priorities: seams, the game layer, rules, combat, articulation, drive models, roads, terrain size and regions, lights, synth, music, and the 56 library assets. **It has not been compiled.** `docs/OVERHAUL.md` is now the current status and QA checklist. These were not done: the picture and sky texture shaders (so the client does not send `gen-v1`) and `tests/test_gen.py`. (`LitPlus.shader`, climbing and turret aim came later; finishes are packed in UV1.y, not in colour alpha as §6.5 says.) Read the rest of this file as design notes.
 
 ## 1. Where things stand (when the server was finished)
 

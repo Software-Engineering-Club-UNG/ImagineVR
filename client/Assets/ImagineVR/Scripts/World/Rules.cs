@@ -401,6 +401,7 @@ namespace ImagineVR
                         a.Num("damage", 0f), Mathf.Clamp(a.Num("radius", 6f), 0.5f, 40f));
                     break;
                 case "launch":
+                    if (subject.Prop != null) subject.Prop.Unpark();
                     if (subject.Prop != null && subject.Prop.Body != null && !subject.Prop.Body.isKinematic)
                         subject.Prop.Body.AddForce(Vector3.up * Mathf.Clamp(a.Num("force", 8f), 0f, 40f) + Random.insideUnitSphere * 2f, ForceMode.VelocityChange);
                     else if (subject.Creature != null) subject.Creature.Knock(Random.insideUnitSphere);
@@ -520,6 +521,7 @@ namespace ImagineVR
             else if (thing.Prop != null && thing.Prop.Body != null)
             {
                 if (thing.Prop.Holder != null) thing.Prop.Holder.ForceRelease();
+                thing.Prop.Unpark();
                 thing.Prop.Body.linearVelocity = Vector3.zero;
                 thing.Prop.Body.angularVelocity = Vector3.zero;
                 thing.Prop.Body.position = to + Vector3.up * 0.1f;
@@ -557,8 +559,9 @@ namespace ImagineVR
             Sfx.Play("boom", at, 1f, Random.Range(0.9f, 1.1f));
             foreach (Prop p in _world.Props.All)
             {
-                if (p == null || p.Body == null || p.Held || p.Body.isKinematic) continue;
-                if ((p.transform.position - at).magnitude < radius) p.Body.AddExplosionForce(force, at, radius, 0.6f, ForceMode.VelocityChange);
+                if (p == null || p.Body == null || p.Held || (p.transform.position - at).magnitude >= radius) continue;
+                p.Unpark();
+                if (!p.Body.isKinematic) p.Body.AddExplosionForce(force, at, radius, 0.6f, ForceMode.VelocityChange);
             }
             foreach (Creature c in new List<Creature>(Creature.All))
             {
@@ -567,6 +570,7 @@ namespace ImagineVR
                 if (away.magnitude < radius && (damage <= 0f || c.GetComponent<Health>() == null)) c.Knock(away);
             }
             if (damage > 0f) Health.Area(_world, at, radius, damage, source.Object);
+            else Health.Smash(_world, at, radius, force, source.Object);
             if (source.Creature != null) source.Creature.Vanish();
             else if (source.Prop != null) _world.Props.Destroy(source.Prop);
             ImagineApp app = ImagineApp.Instance;

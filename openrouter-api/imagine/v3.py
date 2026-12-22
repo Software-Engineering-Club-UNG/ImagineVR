@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from . import expr
+from . import expr, turret
 from .fix import color, flag, ground, name_of, num, pick, points, text_of, vec
 
 CAPABILITY = "play-v1"
@@ -25,7 +25,7 @@ OP_ALIASES = {"variable": "var", "counter": "var", "timer": "var", "trigger": "z
               "synth": "sfx", "npc": "spawn", "say_as": "speak", "narration": "narrate", "street": "road", "track": "road"}
 
 MAX_PARTS = 120
-ROLES = ("wheel", "steer", "spinner", "door", "lamp", "seat", "thruster", "gun", "flap")
+ROLES = ("wheel", "steer", "spinner", "door", "lamp", "seat", "thruster", "gun", "flap", "turret")
 FINISHES = ("matte", "metal", "chrome", "glass", "paint", "gloss", "wood", "rubber", "cloth", "stone", "skin", "glow")
 PATTERNS = ("stripes", "checker", "bricks", "planks", "tiles", "panels", "windows", "dots", "noise", "scales", "camo", "grid")
 STYLES = ("plain", "brick", "glass", "concrete", "stone", "wood", "plaster", "metal", "neon", "adobe")
@@ -165,8 +165,14 @@ class V3:
         part["role"] = pick(raw.get("role"), ROLES) or {"wheels": "wheel", "tyre": "wheel", "tire": "wheel", "propeller": "spinner",
                                                         "rotor": "spinner", "fan": "spinner", "steering_wheel": "steer",
                                                         "handlebar": "steer", "yoke": "steer", "headlight": "lamp", "light": "lamp",
-                                                        "engine": "thruster", "exhaust": "thruster", "cannon": "gun", "turret": "gun",
-                                                        "wing": "flap"}.get(name_of(raw.get("role")))
+                                                        "engine": "thruster", "exhaust": "thruster", "cannon": "gun",
+                                                        "wing": "flap", **turret.ALIASES}.get(name_of(raw.get("role")))
+        # which turret it turns with; a bare yes makes it part of one, and `none` keeps a gun fixed to the hull
+        which = raw.get("turret")
+        if flag(which):
+            part["role"] = part["role"] or "turret"
+        elif which is not None:
+            part["turret"] = "none" if which is False else name_of(which) or None
         part["finish"] = pick(raw.get("finish", raw.get("material")), FINISHES)
         part["pattern"] = pick(raw.get("pattern"), PATTERNS)
         if part["pattern"]:
@@ -218,6 +224,7 @@ class V3:
             sound = name_of(fires.get("sound"))
             if sound in SOUNDS or sound in self.world.sounds:
                 out["fires"]["sound"] = sound
+        turret.settle(out, raw.get("kind"), fires is False)
 
     # ---- ride, player, sky, terrain, modify
 

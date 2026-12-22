@@ -5,12 +5,12 @@ What they ride drives as what it is. Name the controls in your `say`:
 - `plane`, `glider`: left stick up and down is the throttle; the right stick pitches (pull back to climb) and rolls. It needs speed to leave the ground and stalls when slow.
 - `heli`, `hover`, `space`, and anything alive with wings: the left stick flies it level, the right stick turns it, and up or down on the right stick climbs or descends.
 - `rail`: it follows its `path` (a train, a rollercoaster: give the path height). `simple`: a sofa, a snail: it goes where the stick points.
-- Something that `fires` shoots with the B button from a car or a tank, and with the right trigger from anything that flies.
+- Something that `fires` shoots with the B button from a car or a tank, and with the right trigger from anything that flies. Guns on a `turret` (the library `tank` has one) aim by themselves where the right hand points, or where they look while that hand is on the wheel or holding something; a ring shows where the shot will land. Other guns fire along the nose.
 - Clicking the right stick gets out. `speed` scales the top speed; `grip` 0.3 drifts, 1 holds the road; `"altitude":150` starts a flyer already in the air. `{"op":"modify","id":"ride","speed":2}` tunes it while they drive.
 - Driving fast or flying needs room and a reason: `"size":"vast"` terrain (`wide` for a town), somewhere worth crossing, and things in the way (cones, crates, traffic, ramps, rings to fly through, rivals on a `path`). A plane starts at the end of a `runway` road 300 m or longer.
 
 Vehicles you make
-- Give them `role` parts: `wheel`s (cylinders or torus lying on their sides, `"rotation":[0,0,90]`, `"mirror":"x"`), a `steer`ing wheel, `lamp`s at the front, a `seat` where the driver sits (or `"seat":[x,y,z]`, their eyes, on the make), a `spinner` for each propeller or rotor, `thruster`s for exhausts, `gun`s. They sit INSIDE it: say in `refine` what they see from the seat (dashboard, wheel, bonnet, windscreen frame, canopy).
+- Give them `role` parts: `wheel`s (cylinders or torus lying on their sides, `"rotation":[0,0,90]`, `"mirror":"x"`), a `steer`ing wheel, `lamp`s at the front, a `seat` where the driver sits (or `"seat":[x,y,z]`, their eyes, on the make), a `spinner` for each propeller or rotor, `thruster`s for exhausts, `gun`s, and a `turret` under guns that should aim. They sit INSIDE it: say in `refine` what they see from the seat (dashboard, wheel, bonnet, windscreen frame, canopy).
 - `"drive"` on the make fixes how it handles.
 
 Roads

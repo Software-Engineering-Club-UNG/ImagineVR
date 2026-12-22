@@ -46,6 +46,7 @@ namespace ImagineVR
         // ---- the third version: things that drive and fly as what they are (see Drive.cs)
         DriveModel _model;
         Articulated _parts;
+        Gunnery _guns;          // what it has on a turret, aimed by the user (see Gunnery.cs)
         Transform _wheel;
         PartDef _wheelPart;
         float _wheelHeld = -999f, _wheelStart, _wheelSteer, _gaugeAt, _gunAt;
@@ -187,6 +188,7 @@ namespace ImagineVR
             _visual.transform.localPosition = seated ? new Vector3(-seatAt.x, -_seat, -seatAt.z) : new Vector3(-b.center.x, -_seat, -b.center.z + b.extents.z * (enclosed ? 0.12f : 0.2f));
             // the body, and whatever moves on it: wheels that roll and steer, rotors, a steering wheel to hold
             _parts = Articulated.Attach(_visual, def, tint);
+            _guns = Gunnery.For(_rig, _world, def, _parts);
             MeshRenderer mr = _visual.GetComponent<MeshRenderer>();
             var props = new MaterialPropertyBlock();
             props.SetColor("_Tint", tint);
@@ -243,6 +245,8 @@ namespace ImagineVR
             _route = null;
             _model = null;
             _parts = null;
+            _guns?.Dispose();
+            _guns = null;
             _wheel = null;
             if (_world != null && _world.Play != null) _world.Play.Gauge = "";
             _speed = 0f;
@@ -467,6 +471,11 @@ namespace ImagineVR
             _height = Mathf.Lerp(_height, target, 1f - Mathf.Exp(-dt * 8f));
             p.y = _height;
             rig.position = p;
+            if (_guns != null)
+            {
+                _guns.Aim(dt, _model != null && _model.Flies);
+                if (_model == null) FireMounted(default, xr);     // carried along a route, the gun is still theirs
+            }
 
             if (_terminal != null && (p != before || turn != 0f)) _terminal.Carry(p - turned, turn, centre + (p - turned));
 
@@ -523,6 +532,7 @@ namespace ImagineVR
             _crashedAt = Time.time;
             at.y = _rig.transform.position.y - _seat + 0.5f;
             Sfx.Play("thud", at, 1f, 0.55f);
+            Health.Smash(_world, at, 1.8f, 12f);      // what breaks gives way
             Fx.Burst(at, new Color(1f, 0.85f, 0.5f), new Color(0.6f, 0.6f, 0.6f), 18, 3.5f, 0.05f, 0.5f, 0.6f, false);
             _rig.Haptic(true, 1f, 0.18f);
             _rig.Haptic(false, 1f, 0.18f);
@@ -800,6 +810,7 @@ namespace ImagineVR
             _visual.transform.localPosition = _visualHome + Vector3.up * bob;
             if (_model != null && _route == null) _visual.transform.localRotation = Quaternion.Euler(_model.VisualPitch + _tilt * 0.3f, 0f, _model.VisualRoll);
             else _visual.transform.localRotation = Quaternion.Euler(_tilt, 0f, _roll);
+            if (_guns != null) _visual.transform.localRotation *= _guns.Rock;
 
             // dust from the ground, or spray from the water, behind anything moving along it
             _dustDue -= dt;
@@ -909,7 +920,9 @@ namespace ImagineVR
             return Mathf.Clamp(_wheelSteer - Mathf.DeltaAngle(_wheelStart, angle) / 120f, -1f, 1f);
         }
 
-        /// <summary>A vehicle that `fires` shoots from its guns: B on anything that drives, the right trigger on anything that flies.</summary>
+        static readonly System.Collections.Generic.List<Vector3> FixedGuns = new System.Collections.Generic.List<Vector3>();
+
+        /// <summary>A vehicle that `fires` shoots from its guns, those on a turret the way it points and the rest along the nose: B on anything that drives, the right trigger on anything that flies.</summary>
         void FireMounted(in DriveInput input, bool xr)
         {
             if (_def == null || !_def.HasMuzzle) return;
@@ -920,12 +933,15 @@ namespace ImagineVR
             if (!pressed || Time.time - _gunAt < Mathf.Max(_def.FireEvery, 0.05f)) return;
             _gunAt = Time.time;
             Transform v = _visual.transform;
-            var guns = new System.Collections.Generic.List<Vector3>();
+            Color shot = _def.ShotColored ? _def.ShotColor : Pal.Neon;
+            var guns = FixedGuns;
+            guns.Clear();
             foreach (var mark in _def.Marks) if (mark.Key == "gun") guns.Add(mark.Value);
-            if (guns.Count == 0) guns.Add(new Vector3(0f, _def.Bounds.center.y, _def.Bounds.max.z + 0.3f));
+            if (guns.Count == 0 && _guns == null) guns.Add(new Vector3(0f, _def.Bounds.center.y, _def.Bounds.max.z + 0.3f));
             Vector3 aim = v.forward;
-            foreach (Vector3 g in guns) _world.Props.Fire(v.TransformPoint(g) + aim * 0.4f, aim, _def.ShotColored ? _def.ShotColor : Pal.Neon, _def, null);
-            _rig.Haptic(true, 0.6f, 0.05f);
+            foreach (Vector3 g in guns) _world.Props.Fire(v.TransformPoint(g) + aim * 0.4f, aim, shot, _def, null);
+            if (_guns != null) _guns.Fire(shot);
+            else _rig.Haptic(true, 0.6f, 0.05f);
         }
 
         /// <summary>The dashboard: speed and gear on the ground; airspeed, height and throttle in the air.</summary>

@@ -1,6 +1,6 @@
 # ImagineVR overhaul (language v3): what changed, and how to check it
 
-Branch `overhaul-v3`. Written without Unity or a headset: **the C# type-checks against the Unity 6000.3.26 reference assemblies but has not been run in Unity, no shader change has been compiled, and the OpenRouter image and speech calls have never been made for real.** The server half is covered by 172 pytest tests. This page is the QA agent's starting point; `docs/OVERHAUL_HANDOFF.md` has the deeper design notes.
+Branch `overhaul-v3`. Written without Unity or a headset: **the C# type-checks against the Unity 6000.3.26 reference assemblies but has not been run in Unity, no shader change has been compiled, and the OpenRouter image and speech calls have never been made for real.** The server half is covered by 184 pytest tests. This page is the QA agent's starting point; `docs/OVERHAUL_HANDOFF.md` has the deeper design notes.
 
 ## 1. What a user gets
 
@@ -60,6 +60,10 @@ Old headsets (no `play-v1` in `X-Client-Capabilities`) get exactly the old promp
    - Flight: left stick Y is the throttle, the right stick flies. The horizon must stay level, with the craft banking around the user.
    - A rules game: bowling (`shared/playbook/bowling.ndjson`) and golf. Check that pins tip, the frame advances and the putt rolls.
    - Combat: zombie waves, where enemies attack and the user's health and death work.
+   - Moving: climb a `ladder` and a `climbing_wall`, fling off, get up over the top; swim in a `water` zone; low `gravity`. Watch for comfort, and for ending up inside anything.
+   - Turret: ride the `tank`; the guns follow the right hand, the reticle marks the landing point, shells explode (and hurt whoever is near, the user included).
+   - Armies: two `team`s of twenty with `attack`; frame rate, and that allies never hurt the user.
+   - Big ground: drop balls 300 m out on `vast` terrain. Look for hitches as the solid ground follows.
    - Talking: stand in front of a character with a persona, hold A, ask something. The voice needs `IMAGINE_TTS` set on the server.
 
 ## 4. Known gaps (deliberately not done, or not verifiable here)
@@ -68,17 +72,11 @@ Old headsets (no `play-v1` in `X-Client-Capabilities`) get exactly the old promp
   - The client does not send `gen-v1`, so the server never sends `image_url`.
   - Showing one needs a shader that samples a texture, plus loading through `UnityWebRequestTexture`. Proposed: copies named `SkyPano.shader` and `Picture.shader`.
   - The server side (`gen.py`, `GET /v1/gen/{key}`) is written and unit-tested only through `turn.py`.
-- **Not implemented:**
-  - climbing;
-  - the zone effects slow, boost and gravity;
-  - a turret that turns;
-  - enemies of `team:"player"` fighting other teams;
-  - a terrain collider beyond ±50 m (balls far out are rescued by `PropSystem.Tick`).
-
-  The prompts do not promise any of these.
 - **Talking to a character** works only for live creatures. A persona makes a still person into a `guard` creature (`ObjectSystem.Spawn`).
-- **`finish` and `pattern` are carried but not drawn.** They reach the client and are stored on parts, but `Lit.shader` ignores them. A `LitPlus.shader` (handoff §6.5) would draw specular, glass and procedural patterns from vertex-colour alpha.
-- **Vehicle guns.** Each `gun` part is marked, but tank and jet shots all leave from those points along the vehicle's nose. There is no turret aim.
+- **Finishes and patterns** are drawn by `LitPlus.shader` from a value packed in UV1.y (`Library/Finishes.cs`). Glass is opaque. Patterns show seams on curved shapes. Rule-triggered spawns do not copy them.
+- **Turrets** (`App/Gunnery.cs`, `World/Turret.cs`): walking creatures do not aim one, being drawn as one mesh. `hitscan` on `fires` is stored but not used.
+- **Zone `push`** moves loose things, not the user.
+- **`respawn` in a `die` rule** does not bring back a creature that has `health`.
 - **The model's control descriptions in `prompts/ride.md` must match `Vehicle.ReadDrive`.** Change both together.
 
 ## 5. Server settings (all optional)

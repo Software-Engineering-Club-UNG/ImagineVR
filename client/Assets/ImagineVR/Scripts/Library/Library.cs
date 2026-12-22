@@ -136,6 +136,15 @@ namespace ImagineVR
         public Bounds Bounds { get { Mesh m = Mesh; return m != null ? _bounds : default; } }
         /// <summary>Throw the built mesh away, after changing the recipe.</summary>
         public void Rebuild() { _mesh = null; }
+        /// <summary>The same thing with a finish or a pattern all over it (see Finishes).</summary>
+        public AssetDef WithLook(float look, float glow)
+        {
+            var copy = (AssetDef)MemberwiseClone();
+            Action<MeshBuilder> plain = Recipe;
+            copy._mesh = null;
+            copy.Recipe = mb => { mb.Look(look).Emit(glow); plain(mb); };
+            return copy;
+        }
 
         public AssetDef Hold() { Holdable = true; Prop = true; return this; }
         public AssetDef AsTool() { Holdable = true; Prop = true; Tool = true; return this; }
