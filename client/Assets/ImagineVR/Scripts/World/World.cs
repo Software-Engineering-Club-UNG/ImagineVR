@@ -470,6 +470,7 @@ namespace ImagineVR
         void OnDestroy()
         {
             Structures?.Dispose();
+            Terrain?.Dispose();
             if (Instance == this) Instance = null;
         }
     }

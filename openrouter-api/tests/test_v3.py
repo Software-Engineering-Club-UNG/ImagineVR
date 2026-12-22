@@ -245,3 +245,14 @@ def test_places_in_the_new_statements_follow_the_user():
     assert [round(v) for v in reframe(world.globals["terrain"], None)["regions"][0]["at"]] == [15, 0, 0]
     on_thing = c.check({"op": "zone", "id": "hoop", "on": "ring"})
     assert "frame" not in on_thing, "what is fixed to a thing is wherever that thing is"
+
+
+def test_what_breaks_and_whose_side_it_is_on():
+    c = play()
+    for said, kept in (("glass", "glass"), ("stone", "stone"), (True, True), ("porcelain", None), (False, None)):
+        out = c.check({"op": "scatter", "asset": "crate", "count": 3, "breaks": said})
+        assert out is not None and out.get("breaks") == kept, said
+    for side in ("red", "blue"):
+        out = c.check({"op": "scatter", "id": side, "asset": "knight", "count": 6, "behavior": "attack", "team": side, "health": 5, "damage": 10})
+        assert out["team"] == side and out["behavior"] == "attack"
+    assert c.check({"op": "player", "team": "Red"})["team"] == "red"

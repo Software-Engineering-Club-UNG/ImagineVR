@@ -10,6 +10,7 @@ namespace ImagineVR
     ///   chase   walks to the user and stops just out of reach
     ///   wander  strolls about near where it was put
     ///   flee    wanders, and runs when the user comes close
+    /// One with a `team` also fights creatures of other teams (Seek), beside the user or without them.
     /// </summary>
     public sealed class Creature : MonoBehaviour
     {
@@ -62,38 +63,136 @@ namespace ImagineVR
         {
             if (s.Has("persona") || s.Has("name")) Talks = true;
             if (s.Has("damage")) _damage = Mathf.Clamp(s.Num("damage"), 0f, 1000f);
-            if (s.Has("sight")) _sight = Mathf.Clamp(s.Num("sight"), 1f, 200f);
-            if (s.Has("speed")) _speed = Mathf.Clamp(s.Num("speed"), 0.1f, 6f);
+            if (s.Has("sight")) { _sight = Mathf.Clamp(s.Num("sight"), 1f, 200f); _sighted = true; }
+            if (s.Has("speed")) { _speed = Mathf.Clamp(s.Num("speed"), 0.1f, 6f); _paced = true; }
+            if (s.Has("team")) Join(s.Str("team"));
             if (s.Has("behavior")) SetBehavior(s.Str("behavior"));
         }
 
         /// <summary>Hit, but not finished: it reels back a step and is slowed a moment.</summary>
-        public void Flinch()
+        public void Flinch(Vector3? from = null)
         {
             _flinchUntil = Time.time + 0.35f;
             _windupUntil = -1f;
-            Vector3 away = transform.position - User;
+            Vector3 away = transform.position - (from ?? User);
             away.y = 0f;
             if (away.sqrMagnitude > 0.001f) transform.position += away.normalized * 0.25f;
             Fx.Burst(transform.position + Vector3.up * (_height * 0.6f), new Color(1f, 0.85f, 0.5f), Color.white, 8, 2f, 0.04f, 0.3f, 0.5f, true);
         }
 
-        /// <summary>Striking and shooting at the user, for `attack` and `shoot`. Telegraphed, so a quick user can step back or shoot first.</summary>
-        void Fight(Vector3 toUser)
+        // ---- teams
+
+        /// <summary>The team it fights for; empty for one with no team, which only ever minds the user.</summary>
+        public string Side { get; private set; } = "";
+        Creature _foe;               // the enemy it is after, when that is not the user
+        int _hunters;                // how many are after this one
+        float _seekAt;
+        Vector3 _apart, _asked;      // away from friends it is standing in; where it was first put
+        bool _ally, _sighted, _paced;
+        int _madeAt;
+
+        void Join(string team)
         {
-            if (_world.Play.PlayerMax <= 0f && _role != "shoot") return;     // nothing to hurt: it comes close and menaces, as before
-            float d = toUser.magnitude;
-            if (_role == "attack")
+            if (!TryGetComponent(out Health life)) life = Health.Give(gameObject, 1f);
+            life.Team = team ?? "";
+            Side = life.Team;
+            _seekAt = Time.time + Random.Range(0f, 0.5f);      // an army made in one frame does not think in one frame
+            if (_madeAt != Time.frameCount || Side.Length == 0) return;
+            // a lone monster is brought in close, to be met; an army stands where it was put
+            _centre = _goal = transform.position = _asked;
+        }
+
+        void Target(Creature foe)
+        {
+            if (foe == _foe) return;
+            if (_foe != null) _foe._hunters--;
+            _foe = foe;
+            if (_foe != null) _foe._hunters++;
+            _windupUntil = -1f;
+        }
+
+        /// <summary>Would someone of this team fight that creature? The user's own side also fights whatever attacks the user, team or none.</summary>
+        bool Opposed(string team, Creature other)
+        {
+            if (other.Side.Length > 0) return other.Side != team;
+            return team == _world.Play.Team && (other._role == "attack" || other._role == "shoot" || other._rises);
+        }
+
+        /// <summary>How far off it takes on an enemy: a soldier crosses the field, a companion stays by the user, a guard watches.</summary>
+        float Reach()
+        {
+            switch (_role)
             {
-                if (_windupUntil < 0f && d < _stop + 0.5f && Time.time >= _readyAt) { _windupUntil = Time.time + 0.45f; Sfx.Play("growl", transform.position + Vector3.up * _height, 0.6f, Random.Range(0.9f, 1.2f)); }
+                case "attack": case "shoot": case "chase": case "": return _sighted ? _sight : Mathf.Max(_sight, 60f);
+                case "guard": return _sight;
+                case "follow": case "patrol": return Mathf.Min(_sight, 12f);
+                default: return 0f;
+            }
+        }
+
+        /// <summary>
+        /// Chooses whom to fight: the nearest enemy, sooner one that is not already surrounded, and
+        /// not changing its mind for a step's difference. Looked at twice a second, each creature in
+        /// its own time; between looks it only follows the one it chose.
+        /// </summary>
+        void Seek(Vector3 p, Vector3 user)
+        {
+            _seekAt = Time.time + Random.Range(0.4f, 0.6f);
+            Side = TryGetComponent(out Health life) ? life.Team ?? "" : "";
+            _ally = Side.Length > 0 && Side == _world.Play.Team;
+            _apart = Vector3.zero;
+            float range = Side.Length > 0 ? Reach() : 0f;
+            if (range <= 0f) { Target(null); return; }
+            user.y = 0f;
+            Creature best = null;
+            float bestScore = float.MaxValue;
+            for (int i = 0; i < All.Count; i++)
+            {
+                Creature other = All[i];
+                if (other == null || other == this || !other.Up) continue;
+                Vector3 at = other.transform.position, to = new Vector3(at.x - p.x, 0f, at.z - p.z);
+                float d = to.magnitude, room = _radius + other._radius;
+                if (d < room) _apart -= d > 0.01f ? to / d * (1f - d / room) : transform.right * 0.5f;
+                if (d > range || !Opposed(Side, other)) continue;
+                if (_role == "follow" && (new Vector3(at.x, 0f, at.z) - user).magnitude > range) continue;
+                float score = d + 2f * other._hunters - (other == _foe ? 4f : 0f);
+                if (score < bestScore) { bestScore = score; best = other; }
+            }
+            // the user is one more enemy, when they can be hurt
+            if (best != null && !_ally && (_role == "attack" || _role == "shoot") && _world.Play.PlayerMax > 0f && (user - p).magnitude < bestScore) best = null;
+            Target(best);
+        }
+
+        /// <summary>
+        /// Struck by another creature. `damage` is out of the user's hundred, and `health` on a
+        /// creature is the hits it takes: a blow of 10 is one hit, or a tenth of someone sturdier.
+        /// </summary>
+        void Blow(float damage, Vector3 from)
+        {
+            if (!Up || damage <= 0f) return;
+            Rules.Subject hit = Rules.Of(this);
+            hit.Amount = damage * Mathf.Max(TryGetComponent(out Health life) ? life.Max : 1f, 10f) / 100f;
+            if (!Health.Strike(_world, hit, from)) Knock(transform.position - from, true);
+        }
+
+        /// <summary>Striking and shooting, at the user or (`foe`) at another creature. Telegraphed, so a quick user can step back or shoot first.</summary>
+        void Fight(Vector3 to, Creature foe)
+        {
+            if (foe == null && _world.Play.PlayerMax <= 0f && _role != "shoot") return;     // nothing to hurt: it comes close and menaces, as before
+            float d = to.magnitude;
+            if (_role != "shoot")
+            {
+                float near = foe != null ? _radius + foe._radius + 0.35f : _stop;
+                if (_windupUntil < 0f && d < near + 0.5f && Time.time >= _readyAt) { _windupUntil = Time.time + 0.45f; Sfx.Play("growl", transform.position + Vector3.up * _height, 0.6f, Random.Range(0.9f, 1.2f)); }
                 if (_windupUntil > 0f && Time.time >= _windupUntil)
                 {
                     _windupUntil = -1f;
                     _readyAt = Time.time + 1.2f;
-                    if (d < _stop + 1f) _world.Play.HurtPlayer(_damage, transform.position + Vector3.up * _height * 0.7f);
+                    if (d < near + 1f && foe != null) foe.Blow(_damage, transform.position);
+                    else if (d < near + 1f) _world.Play.HurtPlayer(_damage, transform.position + Vector3.up * _height * 0.7f);
                 }
             }
-            else if (_role == "shoot" && d < _sight && Time.time >= _readyAt)
+            else if (d < _sight && Time.time >= _readyAt)
             {
                 if (_windupUntil < 0f) { _windupUntil = Time.time + 0.4f; Fx.Burst(transform.position + Vector3.up * _height * 0.8f + transform.forward * _radius, new Color(1f, 0.3f, 0.2f), Color.white, 6, 0.6f, 0.05f, 0.4f, 0f, true); }
                 else if (Time.time >= _windupUntil)
@@ -101,9 +200,9 @@ namespace ImagineVR
                     _windupUntil = -1f;
                     _readyAt = Time.time + Random.Range(1.4f, 2.4f);
                     Vector3 from = transform.position + Vector3.up * (_height * 0.75f) + transform.forward * (_radius + 0.3f);
-                    Vector3 aim = (_world.Head != null ? _world.Head.position : User + Vector3.up * 1.5f) - from;
+                    Vector3 aim = foe != null ? foe.transform.position + Vector3.up * (foe._height * 0.6f) - from : (_world.Head != null ? _world.Head.position : User + Vector3.up * 1.5f) - from;
                     aim += Random.insideUnitSphere * aim.magnitude * 0.04f;      // not every shot finds its mark
-                    _world.Props.Fire(from, aim, new Color(1f, 0.3f, 0.2f), null, null, _damage, true);
+                    _world.Props.Fire(from, aim, new Color(1f, 0.3f, 0.2f), null, null, _damage, !_ally, Side.Length > 0 ? this : null);
                 }
             }
         }
@@ -124,6 +223,7 @@ namespace ImagineVR
             _renderer.enabled = false;
             _collider.enabled = false;
             _shadow.Fade = 0f;
+            Target(null);
         }
         float _t, _wait, _height, _radius, _speed, _stop, _home, _phase, _nextSound, _lift, _pause, _size;
         Vector3 _centre, _goal;
@@ -205,6 +305,8 @@ namespace ImagineVR
                 c._home = Mathf.Clamp(flat.magnitude, 6f, 22f);
                 flat = flat.normalized * Mathf.Clamp(flat.magnitude, World.SafeRadius + 1f + capsule.radius, 24f);
             }
+            c._asked = new Vector3(position.x, 0f, position.z);
+            c._madeAt = Time.frameCount;
             c._centre = new Vector3(flat.x, 0f, flat.y);
             go.transform.position = c._centre;
             go.transform.rotation = Quaternion.Euler(0f, Random.value * 360f, 0f);
@@ -213,7 +315,7 @@ namespace ImagineVR
         }
 
         void Awake() { _alive++; All.Add(this); }
-        void OnDestroy() { _alive--; All.Remove(this); }
+        void OnDestroy() { _alive--; All.Remove(this); Target(null); }
 
         Vector3 User
         {
@@ -264,12 +366,24 @@ namespace ImagineVR
                 case State.Walking:
                 {
                     float pace = 0f;
+                    if (Time.time >= _seekAt) Seek(p, user);
+                    if (_foe != null && !_foe.Up) { Target(null); _seekAt = 0f; }
+                    bool battle = _foe != null;
+                    Vector3 toFoe = battle ? _foe.transform.position - p : Vector3.zero;
+                    toFoe.y = 0f;
                     if (Time.time < _flinchUntil) { }
+                    else if (battle)
+                    {
+                        heading = toFoe;
+                        float d = toFoe.magnitude;
+                        if (!_still && d > (_role == "shoot" ? _stop : _radius + _foe._radius + 0.35f)) pace = _speed * (_paced ? 1f : d > 6f ? 2f : 1.4f);
+                        _pause = 0.5f;
+                    }
                     else if (_still) { if (_role == "guard" && toUser.magnitude < _sight) heading = toUser; }
                     else if (_mode == Mode.Chase)
                     {
                         heading = toUser;
-                        if (toUser.magnitude > _stop) pace = _speed;
+                        if (toUser.magnitude > (_ally ? _radius + 1.8f : _stop)) pace = _speed;
                     }
                     else if (_mode == Mode.Flee && toUser.magnitude < 7f + _radius)
                     {
@@ -301,7 +415,9 @@ namespace ImagineVR
                         }
                     }
                     if (pace > 0f && heading.sqrMagnitude > 0.0001f) p += Steer(p, heading.normalized) * (pace * dt);
-                    if (_role == "attack" || _role == "shoot") Fight(toUser);
+                    if (!_still) p += _apart * dt;
+                    if (battle) Fight(toFoe, _foe);
+                    else if (!_ally && (_role == "attack" || _role == "shoot")) Fight(toUser, null);
                     if (p.magnitude > World.Radius - 4f) p = p.normalized * (World.Radius - 4f);
                     if (_mode == Mode.Flee) _centre = Vector3.Lerp(_centre, p, dt * 0.5f);
 
@@ -451,6 +567,14 @@ namespace ImagineVR
         {
             if (_state != State.Arriving && _state != State.Walking) return;
             Prop prop = collision.collider.GetComponentInParent<Prop>();
+            if (prop != null && prop.Side.Length > 0 && prop.GroupId == "shot")
+            {
+                // fired by a creature with a team: it strikes that team's enemies and nobody else
+                if (!Opposed(prop.Side, this)) return;
+                Blow(prop.Damage, prop.transform.position - prop.Body.linearVelocity.normalized);
+                Destroy(prop.gameObject);
+                return;
+            }
             if (prop == null || collision.relativeVelocity.magnitude < 2f || prop.Hostile) return;   // its own side's shots pass it by
             HeldItemRuntime payload = prop.GetComponent<HeldItemRuntime>();
             if (payload != null && payload.Profile.Action == "payload" && payload.Armed) { payload.Detonate(); return; }
@@ -472,9 +596,10 @@ namespace ImagineVR
         }
 
         /// <summary>Knocks it flat, falling in the given direction.</summary>
-        public void Knock(Vector3 direction)
+        public void Knock(Vector3 direction, bool quiet = false)
         {
             if (_state != State.Arriving && _state != State.Walking) return;
+            Target(null);
             direction.y = 0f;
             if (direction.sqrMagnitude < 0.0001f) direction = -transform.forward;
             _fallAxis = Quaternion.Inverse(transform.rotation) * Vector3.Cross(Vector3.up, direction.normalized);
@@ -489,6 +614,7 @@ namespace ImagineVR
             Color a = _rises ? new Color(0.55f, 0.85f, 0.3f) : new Color(1f, 0.9f, 0.5f), b = _rises ? new Color(0.25f, 0.4f, 0.15f) : Color.white;
             Fx.Burst(chest, a, b, 22, 3f, 0.06f * Mathf.Clamp(_height, 0.6f, 3f), 0.6f, 0.8f, false);
             Sfx.Play("pop", chest, 0.8f, 0.7f);
+            if (quiet) return;      // brought down by another creature: not the user's to count
             _downed++;
             _world.Emit(_downed == 1 ? _def.Id.Replace('_', ' ') + " down" : _downed + " down");
         }

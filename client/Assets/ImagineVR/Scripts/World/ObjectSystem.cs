@@ -412,6 +412,12 @@ namespace ImagineVR
             return group != null;
         }
 
+        static bool Stacked(Group g, Vector3 at)
+        {
+            foreach (Placement other in g.Items) if (Flat(other.Position - at).sqrMagnitude < 0.01f) return true;
+            return false;
+        }
+
         /// <summary>Takes one standing thing out of the world (it is about to be ridden away), with the body it was given.</summary>
         public Placement Take(Group g, int index)
         {
@@ -421,7 +427,10 @@ namespace ImagineVR
             for (int i = g.Extras.Count - 1; i >= 0; i--)
             {
                 GameObject extra = g.Extras[i];
-                if (extra == null || extra.name != "Solid" || Flat(extra.transform.position - p.Position).sqrMagnitude > 0.01f) continue;
+                if (extra == null || extra.name != "Solid" && !extra.name.StartsWith("Look_", System.StringComparison.Ordinal) && !extra.name.StartsWith("Turning_", System.StringComparison.Ordinal)) continue;
+                if (Flat(extra.transform.position - p.Position).sqrMagnitude > 0.01f) continue;
+                // of a stack, only the one taken: its neighbours above and below keep their bodies
+                if (Mathf.Abs(extra.transform.position.y - _world.SurfaceHeight(p.Position.x, p.Position.z) - p.Position.y) > 0.05f && Stacked(g, p.Position)) continue;
                 UnityEngine.Object.Destroy(extra);
                 g.Extras.RemoveAt(i);
             }
