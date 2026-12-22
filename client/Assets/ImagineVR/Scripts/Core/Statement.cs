@@ -111,7 +111,7 @@ namespace ImagineVR
         public Pose Frame()
         {
             if (Fields.TryGetValue("frame", out object v) && v is List<object> f && f.Count == 3)
-                return new Pose(new Vector3(ToFloat(f[0], 0), 0f, ToFloat(f[1], 0)), Quaternion.Euler(0f, ToFloat(f[2], 0), 0f));
+                return new Pose(new Vector3(Coord(f[0]), 0f, Coord(f[1])), Quaternion.Euler(0f, Coord(f[2]), 0f));
             return Pose.identity;
         }
 
@@ -126,7 +126,7 @@ namespace ImagineVR
             Pose frame = Frame();
             foreach (object item in list)
             {
-                if (item is List<object> p && p.Count == 3) points.Add(InWorld(frame, new Vector3(ToFloat(p[0], 0), ToFloat(p[1], 0), ToFloat(p[2], 0))));
+                if (item is List<object> p && p.Count == 3) points.Add(InWorld(frame, new Vector3(Coord(p[0]), Coord(p[1]), Coord(p[2]))));
             }
             return points.Count >= 2;
         }
@@ -142,7 +142,7 @@ namespace ImagineVR
             value = Vector3.zero;
             if (Fields.TryGetValue(key, out object v) && v is List<object> list && list.Count == 3)
             {
-                value = new Vector3(ToFloat(list[0], 0), ToFloat(list[1], 0), ToFloat(list[2], 0));
+                value = new Vector3(Coord(list[0]), Coord(list[1]), Coord(list[2]));
                 return true;
             }
             return false;
@@ -160,9 +160,9 @@ namespace ImagineVR
                 if (min > max) { float swap = min; min = max; max = swap; }
                 return true;
             }
-            if (v is double d)
+            if (v is double)
             {
-                min = max = (float)d;
+                min = max = ToFloat(v, 0);
                 return true;
             }
             return false;
@@ -195,12 +195,18 @@ namespace ImagineVR
             return Fields.TryGetValue(key, out object v) ? v as Dictionary<string, object> : null;
         }
 
+        // NaN, infinity and numbers too big to do sums with are not numbers: one of them in a position or a
+        // force puts a thing nowhere, and PhysX carries that on to whatever it touches
         static float ToFloat(object v, float fallback)
         {
-            if (v is double d) return (float)d;
-            if (v is string s && float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out float f)) return f;
-            return fallback;
+            float f;
+            if (v is double d) f = (float)d;
+            else if (!(v is string s && float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out f))) return fallback;
+            return float.IsFinite(f) ? Mathf.Clamp(f, -1e9f, 1e9f) : fallback;
         }
+
+        /// <summary>One number of a position, a size or a turn: held within ten kilometres.</summary>
+        static float Coord(object v) => Mathf.Clamp(ToFloat(v, 0f), -1e4f, 1e4f);
 
         public static bool TryParseColor(string text, out Color color)
         {
