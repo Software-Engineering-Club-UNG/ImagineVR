@@ -181,8 +181,9 @@ def vehicles():
     tractor += wheel(0.75, -0.6, 0.78, 0.45, rim="#E8C020") + wheel(0.6, 1.2, 0.42, 0.25, rim="#E8C020")
     v["tractor"] = dict(kind="vehicle", drive="car", seat=[0, 2.1, -0.55], parts=tractor)
     tank = [P("cube", [0, 0.85, 0], [2.9, 0.75, 6.2], "#5A6640", bevel=0.2, finish="metal", taper=[0.92, 0.85]), P("cube", [1.25, 0.45, 0], [0.6, 0.75, 6.4], "#2E2E2A", pattern="grid", pattern_scale=0.25, mirror="x"),
-            P("cube", [0, 1.55, -0.3], [2.1, 0.6, 2.6], "#5A6640", bevel=0.4, finish="metal", taper=[0.85, 0.8]), P("cylinder", [0, 1.6, 2.4], [0.2, 3.2, 0.2], "#4A5434", rotation=[90, 0, 0], finish="metal", role="gun"),
-            P("cylinder", [0, 1.6, 4.0], [0.28, 0.3, 0.28], "#3A4228", rotation=[90, 0, 0]), P("cylinder", [0.4, 2.0, -0.6], [0.6, 0.2, 0.6], "#4A5434"),
+            P("cube", [0, 1.55, -0.3], [2.1, 0.6, 2.6], "#5A6640", bevel=0.4, finish="metal", taper=[0.85, 0.8], role="turret", turret="main"),
+            P("cylinder", [0, 1.6, 2.4], [0.2, 3.2, 0.2], "#4A5434", rotation=[90, 0, 0], finish="metal", role="gun", turret="main"),
+            P("cylinder", [0, 1.6, 4.0], [0.28, 0.3, 0.28], "#3A4228", rotation=[90, 0, 0], role="gun", turret="main"), P("cylinder", [0.4, 1.9, -0.6], [0.6, 0.2, 0.6], "#4A5434", role="turret", turret="main"),
             P("cube", [0, 1.1, 3.05], [0.5, 0.12, 0.1], LAMP, emission=1.2, role="lamp")]
     for z in (-2.2, -1.1, 0.0, 1.1, 2.2):
         tank += [P("cylinder", [1.25, 0.36, z], [0.62, 0.66, 0.62], "#3A3A34", rotation=[0, 0, 90], role="wheel", mirror="x")]
