@@ -27,7 +27,7 @@ namespace ImagineVR
             public List<Dictionary<string, object>> Enter;
         }
 
-        sealed class Track { public bool Tipped, Moved; public float Still; }
+        sealed class Track { public bool Tipped, Moved, Propped; public float Still; public Vector3 Up; }
 
         readonly World _world;
         readonly Dictionary<string, object> _vars = new Dictionary<string, object>();
@@ -537,7 +537,19 @@ namespace ImagineVR
             return found;
         }
 
-        static bool IsTipped(Prop p) => Vector3.Angle(p.transform.up, Vector3.up) > 55f;
+        /// <summary>Lying down, or come to rest leaning on something (dominoes hold one another up).</summary>
+        bool IsTipped(Prop p) => Vector3.Angle(p.transform.up, Vector3.up) > 55f || _tracks.TryGetValue(p, out Track t) && t.Propped;
+
+        /// <summary>Well off how it stood, and not because the ground under it slopes.</summary>
+        bool Leans(Prop p, Track t)
+        {
+            Vector3 up = p.transform.up;
+            if (Vector3.Angle(up, t.Up) < 15f) return false;
+            Vector3 at = p.transform.position;
+            float h = _world.SurfaceHeight(at.x, at.z);
+            var ground = new Vector3(h - _world.SurfaceHeight(at.x + 0.5f, at.z), 0.5f, h - _world.SurfaceHeight(at.x, at.z + 0.5f));
+            return Vector3.Angle(up, ground) > 15f;
+        }
 
         // ------------------------------------------------------------------ every frame
 
@@ -593,7 +605,8 @@ namespace ImagineVR
                 // a shot fired at the user reaches them: they are hurt (only when they can be)
                 if (p != null && p.Hostile && (p.transform.position - head).sqrMagnitude < 0.22f) { struck = p; continue; }
                 if (p == null || p.Body == null || p.GroupId == "shot" || p.Held || p.Floating) continue;
-                if (!_tracks.TryGetValue(p, out Track t)) { _tracks[p] = t = new Track { Tipped = IsTipped(p) }; continue; }
+                if (!_tracks.TryGetValue(p, out Track t)) { _tracks[p] = new Track { Tipped = IsTipped(p), Up = p.transform.up }; continue; }
+                if (t.Propped && !Leans(p, t)) t.Propped = false;      // stood up again
                 bool tipped = IsTipped(p);
                 if (tipped && !t.Tipped) { _world.Rules.Fire("tip", Rules.Of(p)); _world.Rules.Changed(); }
                 else if (!tipped && t.Tipped) _world.Rules.Changed();
@@ -603,7 +616,7 @@ namespace ImagineVR
                 else if (t.Moved && speed < 0.06f && p.Body.angularVelocity.magnitude < 0.5f)
                 {
                     t.Still += dt;
-                    if (t.Still > 0.5f) { t.Moved = false; t.Still = 0f; _world.Rules.Fire("rest", Rules.Of(p)); _world.Rules.Changed(); }
+                    if (t.Still > 0.5f) { t.Moved = false; t.Still = 0f; t.Propped = Leans(p, t); _world.Rules.Fire("rest", Rules.Of(p)); _world.Rules.Changed(); }
                 }
             }
             if (struck != null)
