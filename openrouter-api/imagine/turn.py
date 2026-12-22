@@ -254,6 +254,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
     changed = False
     building = False
     ignored = False
+    loading = False                         # a saved place replaces this one: nothing else of this turn is built
     laid_out = False                        # the director is building a new place: worth the extra calls
     placed = 0
     crafts: dict[str, dict] = {}            # name -> the rough version, for each asset being modelled in detail
@@ -273,7 +274,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         return stmt
 
     def play(raw: dict, strict: bool, source: tuple = ("director",)) -> list[dict]:
-        nonlocal changed, building, laid_out, placed, last_say, fallback_say
+        nonlocal changed, building, laid_out, placed, last_say, fallback_say, loading
         op = str(raw.get("op", "")).strip().lower()
         who = source[0]
         if who == "craft":
@@ -286,7 +287,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                 return []
             # two calls writing at once may pick the same id: the later one is a second thing, not a replacement
             identity = str(raw.get("id") or "")
-            if op in ("spawn", "scatter", "road", "zone", "fx", "when") and identity and owned.get(identity, source) != source:
+            if op in ("spawn", "scatter", "road", "zone", "fx", "when", "joint") and identity and owned.get(identity, source) != source:
                 raw = {**raw, "id": identity + "_" + who[0]}
         elif who == "talk" and op == "say":
             raw = {**raw, "op": "speak"}     # a character does not talk through the terminal
@@ -305,7 +306,15 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                 log.info("statement dropped: %.200s", raw)
             return []
         op = stmt["op"]
-        if op in ("spawn", "scatter", "road", "zone", "fx", "when") and stmt.get("id"):
+        if op == "saves":
+            if who != "director" or kind != "user":
+                return []      # only the user's own words keep, bring back or delete a place
+            loading = loading or stmt["act"] == "load"
+            said.append("(%s %s)" % (stmt["act"], stmt.get("name") or "the world"))
+            return [stmt]
+        if loading and op not in ("say", "think", "speak", "narrate"):
+            return []
+        if op in ("spawn", "scatter", "road", "zone", "fx", "when", "joint") and stmt.get("id"):
             owned.setdefault(stmt["id"], source)
 
         if op == "say":

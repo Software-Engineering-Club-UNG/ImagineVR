@@ -32,8 +32,21 @@ _WORDS = {
         tavern inn merchant trader villager villagers companion character characters npc people
         roleplay pretend scary horror spooky creepy secret spy agent""",
 }
+# its own section, on top of the others: changing the ground is rarely asked and costs nothing when it is not
+_GROUND = frozenset(_stem(w) for w in """dig digging dug hole holes pit crater craters trench ditch moat mound excavate excavation
+    raise flatten smooth sculpt shovel bulldozer earthworks bury buried terraform""".split())
+# asked for on top of whatever else the request is, so it does not take another section's place
+_JOINTS = """swing swings rope ropes hinge hinged weld spring springs slider chain chains drawbridge seesaw teeter pendulum catapult
+    trebuchet wrecking tie tied hang hanging dangle joint joints piston elevator lift windmill pulley trapdoor lever contraption
+    machine motor bungee slingshot"""
+_AIR = frozenset(_stem(w) for w in """weather wind windy breeze gust gusty gale storm stormy thunder thunderstorm lightning
+    hurricane tornado dawn dusk sunrise sunset nightfall daytime cycle timelapse clock hour""".split())
+# keeping a place and coming back to it (prompts/saves.md): asked for by name, and on top of the others
+_SAVES = frozenset(_stem(w) for w in "save saved saves saving load reload restore autosave delete erase forget".split())
+_RETURN = ("bring back", "go back to", "back to my", "take me back")
 _INDEX = {name: frozenset(_stem(w) for w in text.split()) for name, text in _WORDS.items()}
 # said alone, these ask for somewhere to be and something to do there, whatever it turns out to be
+_LINKED = frozenset(_stem(w) for w in _JOINTS.split())
 _OPEN = frozenset(_stem(w) for w in "surprise bored boring fun cool awesome something anything whatever random idea exciting".split())
 
 
@@ -51,6 +64,16 @@ def modules_for(text: str, world: WorldState | None = None, most: int = 3) -> li
             scores["story"] += 2
     chosen = [name for name, score in sorted(scores.items(), key=lambda item: -item[1]) if score > 0][:most]
     empty = world is None or (not world.things and not world.globals.get("terrain") and not world.structure)
-    if "play" not in chosen and (said & _OPEN or (empty and not chosen)):
+    keeping = bool(said & _SAVES) or any(phrase in (text or "").lower() for phrase in _RETURN)
+    if "play" not in chosen and (said & _OPEN or (empty and not chosen and not keeping)):
         chosen.append("play")     # a new place with nothing asked of it still gets something to do
-    return [name for name in ("play", "ride", "story") if name in chosen]
+    names = [name for name in ("play", "ride", "story") if name in chosen]
+    if said & _GROUND:
+        names.append("ground")
+    if said & _LINKED or (world is not None and any(k.startswith("joint:") for k in world.extras)):
+        names.append("joints")
+    if said & _AIR:
+        names.append("weather")
+    if keeping:
+        names.append("saves")
+    return names

@@ -23,6 +23,9 @@ namespace ImagineVR
             return h != null && h.Dead;
         }
 
+        /// <summary>As it was before anything struck it.</summary>
+        public void Revive() { Hp = Max; Dead = false; }
+
         public static Health Give(GameObject go, float hp, string team = null)
         {
             Health h = go.Ensure<Health>();
@@ -58,8 +61,8 @@ namespace ImagineVR
             h.Dead = true;
             SessionLog.Write("die", "asset", subject.Asset, "group", subject.Group);
             world.Rules.Fire("die", subject);
-            if (go == null) return true;      // a `die` rule removed it
-            if (!string.IsNullOrEmpty(h.Breaks)) Shatter(world, go, h.Breaks, subject);
+            if (go == null || !h.Dead) return true;      // a `die` rule removed it, or brought it back
+            if (!string.IsNullOrEmpty(h.Breaks) && !(subject.Creature != null && subject.Creature.Awaited)) Shatter(world, go, h.Breaks, subject);
             else if (subject.Creature != null) { subject.Creature.StayDown = true; subject.Creature.Knock(go.transform.position - (from ?? (world.Head != null ? world.Head.position : Vector3.zero)), from.HasValue); }
             return true;
         }
@@ -247,6 +250,16 @@ namespace ImagineVR
             s.Amount = shot ? source.Damage : source.Held ? Mathf.Max(1f, speed * 0.4f) : Health.Impact(gameObject, speed);
             World.Instance.Rules.Fire("hit", s);
             if (shot && source != null) Destroy(source.gameObject);
+        }
+
+        /// <summary>A shot that lands without flying there (see Hitscan.cs).</summary>
+        public void Shot(float damage)
+        {
+            if (World.Instance == null || Time.time - _last < 0.2f) return;
+            _last = Time.time;
+            Rules.Subject s = Rules.Of(this);
+            s.Amount = damage;
+            World.Instance.Rules.Fire("hit", s);
         }
 
         /// <summary>This one thing goes, not the whole group it was drawn with.</summary>

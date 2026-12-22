@@ -13,16 +13,16 @@ from __future__ import annotations
 
 import re
 
-from . import expr, turret
+from . import air, expr, joints, saves, sculpt, turret
 from .fix import color, flag, ground, name_of, num, pick, points, text_of, vec
 
 CAPABILITY = "play-v1"
 GENERATED = "gen-v1"        # the headset can fetch a generated picture, panorama or voice by URL
 
-OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story")
-OP_ALIASES = {"variable": "var", "counter": "var", "timer": "var", "trigger": "zone", "area": "zone", "emitter": "fx",
+OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story", "sculpt", "joint", "saves")
+OP_ALIASES = {**dict.fromkeys(sculpt.NAMES, "sculpt"), "save": "saves", "load": "saves", "variable": "var", "counter": "var", "timer": "var", "trigger": "zone", "area": "zone", "emitter": "fx",
               "particles": "fx", "objective": "hud", "banner": "hud", "scoreboard": "hud", "quest": "stage", "chapter": "stage",
-              "synth": "sfx", "npc": "spawn", "say_as": "speak", "narration": "narrate", "street": "road", "track": "road"}
+              "synth": "sfx", "npc": "spawn", "say_as": "speak", "narration": "narrate", "street": "road", "track": "road", **joints.OPS, **air.OP_ALIASES}
 
 MAX_PARTS = 120
 ROLES = ("wheel", "steer", "spinner", "door", "lamp", "seat", "thruster", "gun", "flap", "turret")
@@ -54,7 +54,7 @@ SOUNDS = ("gunshot", "zap", "boom", "pop", "whoosh", "sparkle", "bell", "drum", 
           "heartbeat", "thunder", "gust", "magic", "score", "step", "engine")
 
 EVENTS = ("hit", "near", "grab", "use", "every", "start", "enter", "exit", "press", "tip", "rest", "die", "collide", "drop",
-          "becomes", "stage", "hurt", "strike", "lap")
+          "becomes", "stage", "hurt", "strike", "lap", "snap", *air.EVENTS)
 EVENT_ALIASES = {"shot": "hit", "struck": "hit", "touch": "near", "reach": "near", "timer": "every", "trigger": "use", "fire": "use",
                  "enters": "enter", "inside": "enter", "entered": "enter", "leave": "exit", "leaves": "exit", "left": "exit",
                  "interact": "press", "click": "press", "point": "press", "pressed": "press", "open": "press",
@@ -64,15 +64,15 @@ EVENT_ALIASES = {"shot": "hit", "struck": "hit", "touch": "near", "reach": "near
                  "when": "becomes", "if": "becomes", "test": "becomes", "reaches": "becomes", "condition": "becomes",
                  "touches": "collide", "collides": "collide", "collision": "collide", "pickup": "grab", "dropped": "drop",
                  "release": "drop", "thrown": "drop", "damage": "hurt", "damaged": "hurt", "enter_stage": "stage",
-                 "swing": "strike", "stroke": "strike", "putt": "strike", "batted": "strike", "laps": "lap", "finish": "lap"}
+                 "swing": "strike", "stroke": "strike", "putt": "strike", "batted": "strike", "laps": "lap", "finish": "lap", "snaps": "snap", "snapped": "snap", **air.EVENT_ALIASES}
 LEGACY_ACTIONS = ("burst", "sound", "remove", "spawn", "tint", "scale", "say", "score", "explode", "launch", "respawn")
 ACTIONS = LEGACY_ACTIONS + ("set", "add", "banner", "objective", "reset", "teleport", "give", "take", "stage", "damage", "heal",
                             "enable", "disable", "speak", "narrate", "music", "fade", "slowmo", "shake", "door", "modify",
-                            "win", "lose", "checkpoint", "direct", "fx", "ride")
-ACTION_ALIASES = {"increment": "add", "inc": "add", "increase": "add", "message": "banner", "announce": "banner", "show": "banner",
+                            "win", "lose", "checkpoint", "direct", "fx", "ride", "sculpt", *air.ACTIONS)
+ACTION_ALIASES = {**dict.fromkeys(sculpt.NAMES, "sculpt"), "increment": "add", "inc": "add", "increase": "add", "message": "banner", "announce": "banner", "show": "banner",
                   "goto": "stage", "next_stage": "stage", "advance": "stage", "kill": "damage", "tp": "teleport",
                   "move": "teleport", "play": "sound", "talk": "speak", "story": "direct", "continue": "direct", "particles": "fx",
-                  "heal_player": "heal", "restart": "reset", "rerack": "reset", "unlock": "door", "open": "door"}
+                  "heal_player": "heal", "restart": "reset", "rerack": "reset", "unlock": "door", "open": "door", **air.ACTION_ALIASES}
 
 # Made things that are for climbing whether or not the model remembers to say so.
 _CLIMBS = frozenset("ladder ladders rope ropes rung rungs vine vines trellis scaffold scaffolding net climb climbing climber beanstalk".split())
@@ -134,15 +134,19 @@ class V3:
             out["says"] = [t for t in (text_of(v, 120) for v in lines[:6]) if t] or None
         out["light"] = self._light_of(raw.get("light"))
         # a plain shape may be given a look as a part is: a glossy lane, a brick wall, a glass pane
-        out["finish"] = pick(raw.get("finish", raw.get("material")), FINISHES)
-        out["pattern"] = pick(raw.get("pattern"), PATTERNS)
-        if out["pattern"]:
-            out["pattern_color"] = color(raw.get("pattern_color"))
-            out["pattern_scale"] = num(raw.get("pattern_scale"), 0.02, 20)
+        out.update(self._surface_look(raw))
         breaks = raw.get("breaks", raw.get("breakable"))
         out["breaks"] = pick(breaks, ("glass", "wood", "stone", "metal", "crate")) or (True if flag(breaks) else None)
         if self.gen:
             out["image"] = text_of(raw.get("image") or raw.get("picture"), 200)
+
+    @staticmethod
+    def _surface_look(raw: dict) -> dict:
+        out = {"finish": pick(raw.get("finish", raw.get("material")), FINISHES), "pattern": pick(raw.get("pattern"), PATTERNS)}
+        if out["pattern"]:
+            out["pattern_color"] = color(raw.get("pattern_color"))
+            out["pattern_scale"] = num(raw.get("pattern_scale"), 0.02, 20)
+        return {k: v for k, v in out.items() if v is not None}
 
     @staticmethod
     def _light_of(value) -> dict | None:
@@ -249,6 +253,7 @@ class V3:
     def _sky_v3(self, raw: dict, out: dict) -> None:
         if "cycle" in raw:
             out["cycle"] = num(raw.get("cycle"), 0, 3600)
+        air.clock(raw, out)
         if self.gen:
             out["image"] = text_of(raw.get("image") or raw.get("panorama"), 240)
 
@@ -289,6 +294,9 @@ class V3:
         out["light"] = self._light_of(raw.get("light"))
 
     # ---- new statements
+
+    def _joint(self, raw: dict) -> dict | None:
+        return joints.joint(self, raw)
 
     def _road(self, raw: dict) -> dict | None:
         limit = self.limit
@@ -437,6 +445,9 @@ class V3:
                 "next": name_of(raw.get("next")) or None, "timeout": num(raw.get("timeout", raw.get("seconds")), 1, 3600),
                 "fail": name_of(raw.get("fail")) or None, "first": True if flag(raw.get("first", raw.get("start"))) else None}
 
+    def _sculpt(self, raw: dict) -> dict:
+        return sculpt.statement(raw, self.limit)
+
     def _fx(self, raw: dict) -> dict | None:
         kind = pick(raw.get("kind", raw.get("type")), FX)
         if kind is None:
@@ -505,6 +516,9 @@ class V3:
                "goal": text_of(raw.get("goal"), 160)}
         return out if any(out.values()) else None
 
+    def _saves(self, raw: dict) -> dict:
+        return saves.check(raw)
+
     # ---- rules
 
     def _sound_name(self, value, default: str | None = "pop") -> str | None:
@@ -543,6 +557,7 @@ class V3:
                     "max": num(raw.get("max"), 1, 40), "id": name_of(raw.get("id")) or None,
                     "radius": num(raw.get("radius"), 0, 60),
                 }.items() if v is not None})
+                out.update(self._surface_look(raw))
             elif act == "explode":
                 out.update({k: v for k, v in {"damage": num(raw.get("damage"), 0, 100000), "radius": num(raw.get("radius"), 0.5, 40)}.items() if v is not None})
             if act not in ("spawn", "score", "say") and raw.get("target"):
@@ -633,6 +648,9 @@ class V3:
                 if not changed:
                     return None
                 out.update(changed)
+            elif act == "sculpt":
+                out.update(sculpt.shape({**raw, "act": said}))
+                out["at"] = self._where(raw.get("at"))
             elif act == "checkpoint":
                 out["at"] = vec(raw.get("at"), 3, -self.limit, self.limit)
             elif act == "direct":
@@ -644,6 +662,8 @@ class V3:
                 out["seconds"] = num(raw.get("seconds"), 0.5, 120, 6.0)
                 out["size"] = num(raw.get("size"), 0.1, 40)
                 out["color"] = color(raw.get("color"))
+            elif act == "lightning":
+                air.strike_action(raw, out)
             elif act == "ride":
                 wanted = str(raw.get("asset", "")).strip().lower()
                 if wanted in ("none", "", "off"):

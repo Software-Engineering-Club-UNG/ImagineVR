@@ -230,7 +230,11 @@ namespace ImagineVR
             string act = a.Str("act", "");
             bool took = act == "remove" || act == "respawn" || act == "explode" || act == "launch";
             float delay = a.Num("delay", 0f);
-            if (delay > 0.01f) _pending.Add(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
+            if (delay > 0.01f)
+            {
+                _pending.Add(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
+                if (act == "respawn" && !a.Has("target") && subject.Creature != null) subject.Creature.Awaited = true;
+            }
             else Act(a, subject, frame);
             return took && !a.Has("target");
         }
@@ -356,6 +360,8 @@ namespace ImagineVR
 
         void Act(Statement a, Subject subject, Pose frame)
         {
+            // a joint is not a thing that is anywhere: `remove` of one cuts it
+            if (a.Str("act") == "remove" && a.Has("target") && _world.Joints.Cut(a.Str("target"))) return;
             // `target`: done to that thing in place of the one the event happened to
             if (a.Has("target") && a.Str("act") != "reset" && a.Str("act") != "modify" && a.Str("act") != "teleport")
             {
@@ -367,6 +373,7 @@ namespace ImagineVR
             PlaySystem play = _world.Play;
             switch (a.Str("act", ""))
             {
+                case "lightning": _world.Weather.Strike(subject); break;
                 case "burst": Burst(a.Str("kind", "confetti"), at, a.TryColor("color", out Color bc) ? bc : (Color?)null); break;
                 case "sound": if (a.Str("name", "pop") != "none") Sfx.Play(a.Str("name", "pop"), at, 0.9f); break;
                 case "remove":
@@ -376,7 +383,7 @@ namespace ImagineVR
                     else if (subject.Group != null && !subject.Player) _world.Objects.Remove(subject.Group, 0.4f);
                     break;
                 case "respawn":
-                    if (subject.Creature != null) subject.Creature.Vanish();
+                    if (subject.Creature != null) subject.Creature.Respawn();
                     else if (subject.Prop != null) { string id = subject.Prop.GroupId; _world.Props.Destroy(subject.Prop); play.Reset(id, 1.5f); }
                     break;
                 case "spawn": Spawn(a, at, frame); break;
@@ -400,6 +407,13 @@ namespace ImagineVR
                     Explode(at, Mathf.Clamp(a.Num("force", 12f), 0f, 40f), a.TryColor("color", out Color ec) ? ec : new Color(1f, 0.6f, 0.2f), subject,
                         a.Num("damage", 0f), Mathf.Clamp(a.Num("radius", 6f), 0.5f, 40f));
                     break;
+                case "sculpt":
+                {
+                    Vector3 spot = at;
+                    if (a.Has("at") && !Where(a, "at", frame, out spot)) break;
+                    _world.Terrain.Sculpt(TerrainSystem.ModeOf(a.Str("mode")), spot.x, spot.z, a.Num("radius", 3f), a.Num("depth", 1f));
+                    break;
+                }
                 case "launch":
                     if (subject.Prop != null) subject.Prop.Unpark();
                     if (subject.Prop != null && subject.Prop.Body != null && !subject.Prop.Body.isKinematic)
@@ -606,7 +620,7 @@ namespace ImagineVR
                 string name = id != null && count == 1 ? id : (id ?? "rule_spawn") + "_" + (_spawned++ % 24);
                 Statement s = Statement.Make("spawn", "id", name, "asset", a.Str("asset", "cube"),
                     "at", new List<object> { (double)p.x, (double)(loose ? Mathf.Max(p.y - ground, 0.2f) : 0f), (double)p.z });
-                foreach (string key in new[] { "scale", "behavior", "tint", "health", "team", "speed", "damage", "sight" })
+                foreach (string key in new[] { "scale", "behavior", "tint", "health", "team", "speed", "damage", "sight", "finish", "pattern", "pattern_color", "pattern_scale" })
                     if (a.Fields.TryGetValue(key, out object v)) s.Fields[key] = v;
                 if (loose) s.Fields["physics"] = true;
                 _world.Apply(s);

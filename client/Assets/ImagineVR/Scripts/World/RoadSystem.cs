@@ -491,6 +491,22 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>The stretches of road within reach of a point (ends as x, z, x, z) and half the width of each.</summary>
+        public void Near(float x, float z, float reach, List<Vector4> segments, List<float> halfWidths)
+        {
+            foreach (Road r in _roads.Values)
+                foreach (List<Vector3> line in r.Lines)
+                    for (int i = 0; i + 1 < line.Count; i++)
+                    {
+                        Vector3 a = line[i], b = line[i + 1];
+                        float wide = r.Width * 0.5f;
+                        if (Mathf.Min(a.x, b.x) - wide > x + reach || Mathf.Max(a.x, b.x) + wide < x - reach
+                            || Mathf.Min(a.z, b.z) - wide > z + reach || Mathf.Max(a.z, b.z) + wide < z - reach) continue;
+                        segments.Add(new Vector4(a.x, a.z, b.x, b.z));
+                        halfWidths.Add(wide);
+                    }
+        }
+
         bool OnAnyRoad(Vector3 p, float radius)
         {
             foreach (Road r in _roads.Values)

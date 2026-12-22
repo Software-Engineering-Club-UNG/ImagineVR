@@ -24,6 +24,7 @@ namespace ImagineVR
         public TurnClient Client { get; private set; }
         public Voice Voice { get; private set; }
         public Hints Hints { get; private set; }
+        public Saves Saves { get; private set; }
         public bool Online { get; private set; }
 
         /// <summary>How long X (or R) is held before everything is reset, and how long before the countdown shows.</summary>
@@ -79,6 +80,7 @@ namespace ImagineVR
 
             Client = gameObject.AddComponent<TurnClient>();
             Client.Settings = _settings;
+            Pictures.Server = _settings;
             Client.Pose = UserPose;
             Client.UserState = UserState;
             Client.PlayState = World.Play.Header;
@@ -92,6 +94,10 @@ namespace ImagineVR
             Conductor.Terminal = Terminal;
             Conductor.Client = Client;
             Conductor.Rig = Rig;
+
+            Saves = gameObject.AddComponent<Saves>();
+            Saves.Init(World, Client, System.IO.Path.Combine(Application.persistentDataPath, "worlds"));
+            Conductor.Saves = Saves;
 
             Voice = gameObject.AddComponent<Voice>();
             Voice.Rig = Rig;
@@ -229,6 +235,7 @@ namespace ImagineVR
             if (World.Rules.Score != 0) parts.Add("score " + World.Rules.Score);
             string interior = World.Structures.Context(Rig.Head.position);
             if (interior.Length > 0) parts.Add(interior);
+            if (Saves != null && Saves.Summary != null) parts.Add(Saves.Summary);
             return string.Join("; ", parts);
         }
 
@@ -309,6 +316,7 @@ namespace ImagineVR
             Rig.Haptic(true, 0.3f, 0.5f);
             Rig.Haptic(false, 0.3f, 0.5f);
             Welcome();
+            Saves.Offer();
             NextIdea();
             Hints.Arm();
             yield return new WaitForSeconds(0.6f);

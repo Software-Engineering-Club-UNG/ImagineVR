@@ -1,0 +1,60 @@
+"""Keeping a world and coming back to it.
+
+The files are the headset's: the server only repairs the `saves` statement the model writes, and,
+when the headset loads a place, takes the statements that built it back as its memory of the world.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from .fix import pick, text_of
+
+log = logging.getLogger("imagine.saves")
+
+ACTS = ("save", "load", "list", "delete")
+_ALIASES = {"open": "load", "restore": "load", "show": "list", "forget": "delete", "erase": "delete", "remove": "delete",
+            "store": "save", "keep": "save"}
+MAX_BYTES = 600_000     # a little over what the headset will keep in one file
+MAX_STATEMENTS = 800
+# what may stand in a saved place: nothing said, nothing that happens only once
+KEPT = frozenset(("sky", "light", "fog", "terrain", "weather", "ambience", "physics", "player", "make", "structure", "door",
+                  "spawn", "scatter", "give", "ride", "modify", "remove", "when", "road", "zone", "var", "hud", "stage", "fx",
+                  "sfx", "music", "story"))
+
+
+def check(raw: dict) -> dict:
+    """`{"op":"saves","act":"save|load|list|delete","name":"..."}`. With nothing said about what to do, it lists."""
+    said = str(raw.get("act") or raw.get("do") or raw.get("action") or raw.get("op") or "").strip().lower()
+    act = pick(_ALIASES.get(said, said), ACTS, "list")
+    return {"act": act, "name": text_of(raw.get("name") or raw.get("id"), 40)}
+
+
+def restore(session, body: bytes) -> int:
+    """
+    The session's world, made again from the statements the headset is replaying (one JSON object a
+    line). A line that cannot be read, or that would upset the world's description, is left out.
+    """
+    from .language import WorldState
+
+    world = WorldState()
+    taken = 0
+    for line in body[:MAX_BYTES].decode("utf-8", errors="replace").split("\n"):
+        if taken >= MAX_STATEMENTS:
+            break
+        try:
+            stmt = json.loads(line)
+            if not isinstance(stmt, dict) or stmt.get("op") not in KEPT:
+                continue
+            probe = WorldState()
+            probe.apply(stmt)
+            probe.render([0.125, 0.0, 33.0])    # a place no statement was made from, so that each is moved
+            world.apply(stmt)
+        except Exception:  # noqa: BLE001 - a damaged line costs itself and nothing else
+            log.info("saved line left out: %.200s", line)
+            continue
+        taken += 1
+    session.world = world
+    session.talk.clear()
+    return taken

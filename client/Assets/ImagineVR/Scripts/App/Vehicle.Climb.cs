@@ -19,6 +19,7 @@ namespace ImagineVR
         bool _climbing, _rising;            // hanging by a hand; getting up onto something
         Vector3 _climbSpeed, _room, _onto;  // how fast they last moved; feet, where there was room to stand; where the rig is going
         Vector3 _drift;                     // momentum over the ground: from a fling, or a stroke through water
+        Vector3 _current;                   // over the ground: what a zone's `push` is carrying them at
         float _carried;                     // how fast they are moved by something other than their own stick or hands
         bool _footed, _afloat, _surfacing;
         float _pace = 1f, _hoist, _hoistSpeed;
@@ -31,7 +32,7 @@ namespace ImagineVR
         {
             Climber?.Drop();
             _climbing = _rising = _footed = _afloat = _surfacing = _stroking = false;
-            _drift = _climbSpeed = Vector3.zero;
+            _drift = _climbSpeed = _current = Vector3.zero;
             falling = _carried = _hoist = _hoistSpeed = 0f;
             _pace = 1f;
         }
@@ -41,6 +42,13 @@ namespace ImagineVR
         {
             Vector3 head = _rig.Head.position;
             return _world.Play != null ? _world.Play.Zones.At(new Vector3(head.x, low + 0.05f, head.z), head) : Field.None;
+        }
+
+        /// <summary>A current, a conveyor, wind: they are brought up to its speed over a moment, and let down from it the same way. Up and down is gravity's business.</summary>
+        Vector3 Carry(in Field field, float dt)
+        {
+            Vector3 to = new Vector3(field.Push.x, 0f, field.Push.z);
+            return _current = Vector3.MoveTowards(_current, Vector3.ClampMagnitude(to, 8f), 8f * dt);
         }
 
         // ------------------------------------------------------------------ hanging by a hand
@@ -64,7 +72,7 @@ namespace ImagineVR
             if (!_climbing)
             {
                 _climbing = true;
-                _climbSpeed = _drift = Vector3.zero;
+                _climbSpeed = _drift = _current = Vector3.zero;
                 // caught again while still getting up over an edge: the room there is, is on top of it
                 Vector3 feet = Feet();
                 _room = _rising && !HasRoom(feet) ? feet + _onto - rig.position : feet;

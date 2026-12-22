@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import LANGUAGE_VERSION, config, gen, stt, tts, llm, v3
+from . import LANGUAGE_VERSION, config, gen, stt, tts, llm, v3, saves
 from .catalog import Catalog
 from .fix import name_of, pick, text_of
 from .language import to_frame
@@ -220,6 +220,23 @@ async def reset(x_app_token: str | None = Header(default=None), x_session_id: st
     check_token(x_app_token)
     if x_session_id:
         await state.sessions.reset(x_session_id)
+    return Response(status_code=204)
+
+
+@app.post("/v1/session/restore", status_code=204)
+async def restore(request: Request, x_app_token: str | None = Header(default=None), x_session_id: str | None = Header(default=None)):
+    """The headset has loaded a saved place: remember it as this session's world, once any turn in hand is over."""
+    check_token(x_app_token)
+    if not x_session_id:
+        raise HTTPException(status_code=400, detail="missing X-Session-Id")
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > saves.MAX_BYTES:
+            raise HTTPException(status_code=413, detail="saved place too large")
+    session = state.sessions.get(x_session_id)
+    async with session.lock:
+        saves.restore(session, bytes(body))
     return Response(status_code=204)
 
 

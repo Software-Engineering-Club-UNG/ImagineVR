@@ -11,7 +11,7 @@ from __future__ import annotations
 import difflib
 import math
 
-from . import v3
+from . import air, joints, v3
 from .catalog import Catalog
 from .fix import color, flag, name_of, num, pick, points, size3, text_of, vec  # noqa: F401  (re-exported)
 
@@ -104,6 +104,12 @@ def reframe(stmt: dict, frame: list[float] | None) -> dict:
         out["regions"] = [{**r, "at": move(r["at"])} for r in out["regions"]]
     if isinstance(out.get("board"), dict) and "at" in out["board"]:
         out["board"] = {**out["board"], "at": move(out["board"]["at"])}
+    if out.get("op") == "joint":
+        if isinstance(out.get("to"), list):
+            out["to"] = move(out["to"])
+        if isinstance(out.get("axis"), list):
+            turn = [0, 0, (old[2] if old else 0) - (frame[2] if frame else 0)]
+            out["axis"] = [round(v, 2) for v in _to_world(turn, out["axis"])]
     for key in ("do", "enter"):
         if isinstance(out.get(key), list):
             out[key] = _moved_actions(out[key], move)
@@ -167,10 +173,10 @@ class WorldState:
             if op == "terrain" and "size" not in merged and self.globals.get(op, {}).get("size"):
                 merged = {**merged, "size": self.globals[op]["size"]}     # a new kind of ground keeps the size it had
             self.globals[op] = {k: v for k, v in merged.items() if k not in ("t", "image_url")}
-        elif op in ("weather", "ambience", "physics", "fog", "light"):
+        elif op == "weather":
+            air.remember(self.globals, stmt)
+        elif op in ("ambience", "physics", "fog", "light"):
             self.globals[op] = stmt
-            if op == "weather" and stmt.get("type") == "none":
-                self.globals.pop(op)
         elif op == "player":
             # where they were put is not a standing fact about them; the rest is
             self.globals[op] = {**self.globals.get(op, {}), **{k: v for k, v in stmt.items() if k not in ("at", "face", "frame")}}
@@ -179,7 +185,7 @@ class WorldState:
                 self.globals.pop("ride", None)
             else:
                 self.globals["ride"] = stmt
-        elif op in ("road", "zone", "fx"):
+        elif op in ("road", "zone", "fx", "joint"):
             self.extras[f"{op}:{stmt['id']}"] = stmt
         elif op == "var":
             self.extras[f"var:{stmt['name']}"] = stmt
@@ -232,6 +238,8 @@ class WorldState:
                 self.things = {k: v for k, v in self.things.items() if not v.get("room")}
             self.things.pop(stmt["id"], None)
             self.rules.pop(stmt["id"], None)
+            for key in [k for k, v in self.extras.items() if k.startswith("joint:") and stmt["id"] in joints.ends(v)]:
+                self.extras.pop(key)
             for key in [k for k in self.extras if k.split(":", 1)[1] == stmt["id"]]:
                 self.extras.pop(key)
         elif op == "when":
@@ -366,9 +374,11 @@ class Checker(v3.V3):
         """Does this statement of the third version say where something is? Then it needs to say where the user stood."""
         if op in ("road", "zone", "fx"):
             return "on" not in stmt
+        if op == "joint":     # an axis is written as the user faces too, even with no point given
+            return True
         if op in ("when", "stage"):
             return any(isinstance(a.get(k), list) for a in stmt.get("do", []) + stmt.get("enter", []) for k in ("to", "at"))
-        return (op == "terrain" and "regions" in stmt) or (op == "player" and "at" in stmt) or (op == "hud" and "board" in stmt)
+        return op == "sculpt" or (op == "terrain" and "regions" in stmt) or (op == "player" and "at" in stmt) or (op == "hud" and "board" in stmt)
 
     # ---- talk
 
@@ -421,7 +431,10 @@ class Checker(v3.V3):
 
     def _weather(self, raw):
         kind = self.catalog.resolve("weather", raw.get("type") or "none")[0] or "none"
-        return {"type": kind, "intensity": num(raw.get("intensity"), 0, 1), "color": color(raw.get("color"))}
+        out = {"type": kind, "intensity": num(raw.get("intensity"), 0, 1), "color": color(raw.get("color"))}
+        if self.play:
+            air.weather(raw, out, self.catalog)
+        return out
 
     def _ambience(self, raw):
         loop = self.catalog.resolve("ambience", raw.get("loop") or raw.get("type") or "")[0]

@@ -430,7 +430,7 @@ namespace ImagineVR
     }
 
     /// <summary>The result of generating one terrain: plain arrays, ready to become a mesh.</summary>
-    public sealed class TerrainData
+    public sealed partial class TerrainData
     {
         public TerrainShape Shape;
         public float[] Coords;      // N grid coordinates, shared by X and Z
@@ -600,7 +600,7 @@ namespace ImagineVR
     /// Owns the ground. A change spreads outward from the user as a glowing ring: inside it the
     /// new ground has risen, outside it the old ground remains.
     /// </summary>
-    public sealed class TerrainSystem
+    public sealed partial class TerrainSystem
     {
         static readonly int RevealId = Shader.PropertyToID("_Reveal"), ModeId = Shader.PropertyToID("_RevealMode");
         static readonly int TintId = Shader.PropertyToID("_Tint"), EdgeId = Shader.PropertyToID("_EdgeColor");
@@ -751,6 +751,7 @@ namespace ImagineVR
             }
 
             FinishTransition();
+            ForgetEdits();
             GroundMaterial mat = Library.Resolve(Library.GroundMaterials, _material) ?? Library.GroundMaterials[0];
             bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
             GroundMaterial patches = _patches != null ? Library.Resolve(Library.GroundMaterials, _patches) : null;
@@ -800,6 +801,7 @@ namespace ImagineVR
         public void Clear(float seconds)
         {
             _job = null;
+            ForgetEdits();
             FinishTransition();
             if (_current == null) return;
             _type = null;
@@ -1019,6 +1021,7 @@ namespace ImagineVR
             if (_solidWork != null) { try { _solidWork.Wait(); } catch (AggregateException) { } }
             _solidWork = null;
             _baking = false;
+            _solidDirty = _reshaping = false;
         }
 
         /// <summary>The world is going: nothing may still be reading the meshes.</summary>
@@ -1066,7 +1069,13 @@ namespace ImagineVR
                     return;
                 }
                 int spare = _live == 0 ? 1 : 0;
-                if (_baking) { _baking = false; Swap(spare, _nextCentre); return; }
+                if (_baking)
+                {
+                    _baking = false;
+                    Swap(spare, _nextCentre);
+                    if (_reshaping) { _reshaping = false; Reshaped?.Invoke(_sampled); }
+                    return;
+                }
                 LayMesh();
                 _baking = true;
                 int id = _colliderMeshes[spare].GetInstanceID();
@@ -1076,9 +1085,10 @@ namespace ImagineVR
             }
             // 25 m steps, taken only once well past half way, so that pacing about a boundary does not remake it over and over
             Vector2 user = UserAt();
-            if (Mathf.Abs(user.x - _centre.x) <= SolidSlack && Mathf.Abs(user.y - _centre.y) <= SolidSlack) return;
-            Vector2 next = Lattice(user);
-            if (next == _centre) return;
+            bool far = Mathf.Abs(user.x - _centre.x) > SolidSlack || Mathf.Abs(user.y - _centre.y) > SolidSlack;
+            Vector2 next = far ? Lattice(user) : _centre;
+            if (next == _centre && !_solidDirty) return;     // edited ground is made anew where it is
+            if (_solidDirty) { _solidDirty = false; _reshaping = true; _sampled = _waiting; }
             _nextCentre = next;
             TerrainData data = _solid;
             Vector3[] verts = _solidVerts;
@@ -1112,6 +1122,7 @@ namespace ImagineVR
                     Changed?.Invoke();
                 }
             }
+            FlushEdits();
             Follow();
 
             if (_ring >= 0f)

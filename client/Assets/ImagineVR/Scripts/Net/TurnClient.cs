@@ -57,11 +57,10 @@ namespace ImagineVR
         public Func<string> TalkTo;
 
         /// <summary>
-        /// What this headset plays: the third version of the language (play-v1). Not yet gen-v1: that
-        /// says it can show a generated picture on a wall or as the sky, which needs a shader that
-        /// samples a texture (see docs/OVERHAUL.md). Voices need only play-v1.
+        /// What this headset plays: the third version of the language (play-v1) and, where the two
+        /// picture shaders run, generated pictures (gen-v1). Voices need only play-v1.
         /// </summary>
-        public const string Capabilities = "structures-v1,structures-v2,play-v1";
+        public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,gen-v1" : "structures-v1,structures-v2,play-v1";
 
         readonly List<Turn> _open = new List<Turn>();
         int _count;
@@ -275,6 +274,26 @@ namespace ImagineVR
                 if (request.result == UnityWebRequest.Result.Success) result = MiniJson.ParseObject(request.downloadHandler.text);
                 callback(result);
             }
+        }
+
+        /// <summary>
+        /// A saved place was loaded: the server is given the statements that build it, so that what is
+        /// asked next is about this place. Turns wait for it, as they do for a reset.
+        /// </summary>
+        public IEnumerator RestoreSession(string statements)
+        {
+            string target = SessionId;
+            _resettingSession = target;
+            using (var request = new UnityWebRequest(Url("/v1/session/restore"), UnityWebRequest.kHttpVerbPOST))
+            {
+                request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(statements)) { contentType = "application/x-ndjson" };
+                request.downloadHandler = new DownloadHandlerBuffer();
+                Headers(request, target);
+                request.timeout = 40;   // the turn that asked for the load may still be finishing
+                yield return request.SendWebRequest();
+                SessionLog.Write("saves", "what", "server restore", "result", request.result.ToString(), "status", (int)request.responseCode);
+            }
+            if (_resettingSession == target) _resettingSession = null;
         }
 
         /// <summary>Tells the server to forget a conversation: this one, or an old one that was replaced.</summary>

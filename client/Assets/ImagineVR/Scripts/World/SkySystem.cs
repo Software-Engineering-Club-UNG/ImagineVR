@@ -178,16 +178,31 @@ namespace ImagineVR
         static readonly int GSunDir = Shader.PropertyToID("_ImSunDir"), GSunColor = Shader.PropertyToID("_ImSunColor");
         static readonly int GAmbSky = Shader.PropertyToID("_ImAmbSky"), GAmbGround = Shader.PropertyToID("_ImAmbGround");
         static readonly int GFogColor = Shader.PropertyToID("_ImFogColor"), GFogParams = Shader.PropertyToID("_ImFogParams");
-        static readonly int GWind = Shader.PropertyToID("_ImWind"), GNight = Shader.PropertyToID("_ImNight");
+        static readonly int GNight = Shader.PropertyToID("_ImNight");
 
         readonly Material _material;
         SkyState _from, _to, _now;
         float _elapsed, _duration = 1f;
         float _worldRadius = 120f;
 
+        /// <summary>The skybox's material: a painted panorama changes its shader (see Pictures).</summary>
+        public Material Material => _material;
         public SkyState Current => _now;
         public SkyState Target => _to;
         public bool IsDark { get; private set; } = true;
+
+        // the clock: `cycle` seconds a day (0: stopped), and the hour, once something set one
+        float _day, _hour = 12f;
+        bool _clock;
+
+        /// <summary>Seconds a whole day takes, or 0 while time stands still.</summary>
+        public float DayLength => _day;
+        /// <summary>0..24.</summary>
+        public float Hour => _clock ? _hour : DayCycle.HourOf(_to);
+        /// <summary>`dawn` or `dusk`, as running time passes them.</summary>
+        public event System.Action<string> Turned;
+        /// <summary>Lightning lighting up the sky, 0..1.</summary>
+        public float Flash { get; set; }
 
         public SkySystem()
         {
@@ -213,12 +228,19 @@ namespace ImagineVR
         public void Reset(float seconds)
         {
             IsDark = true;
+            StopClock();
             BlendTo(Library.SkyPresets[0].State, seconds);
         }
 
+        void StopClock() { _day = 0f; _clock = false; }
+
         public void ApplySky(Statement s)
         {
-            SkyState target = _to;
+            // `cycle` 0 stops time where it is; a preset or a sun put somewhere is a fixed sky
+            bool fixedSky = !s.Has("cycle") && !s.Has("hour") && (s.Has("preset") || s.Has("sun_elevation"));
+            float day = s.Has("cycle") ? s.Num("cycle") : fixedSky ? 0f : _day;
+            day = day <= 0f ? 0f : Mathf.Clamp(day, 30f, 3600f);
+            SkyState target = _day > 0f && day <= 0f ? _now : _to;
             if (s.Has("preset"))
             {
                 SkyPreset preset = Library.Resolve(Library.SkyPresets, s.Str("preset"));
@@ -229,6 +251,21 @@ namespace ImagineVR
                 }
             }
             else IsDark = false;
+
+            if (s.Has("hour"))
+            {
+                _hour = Mathf.Repeat(s.Num("hour"), 24f);
+                _clock = true;
+                IsDark = false;
+                if (day <= 0f) target = DayCycle.At(_hour, target);
+            }
+            else if (day > 0f && _day <= 0f)
+            {
+                _hour = DayCycle.HourOf(target);
+                _clock = true;
+            }
+            else if (fixedSky) _clock = false;
+            _day = day;
 
             bool recolour = false;
             if (s.TryColor("top", out Color c)) { target.Top = c; recolour = true; }
@@ -259,7 +296,8 @@ namespace ImagineVR
 
         public void ApplyLight(Statement s)
         {
-            SkyState target = _to;
+            SkyState target = _day > 0f ? _now : _to;
+            StopClock();     // a light asked for by hand is not the clock's to change
             if (s.Has("intensity")) target.LightIntensity = Mathf.Clamp(s.Num("intensity"), 0f, 2f);
             if (s.TryColor("color", out Color c)) target.LightColor = c;
             if (s.TryColor("ambient", out c)) { target.AmbSky = c; target.AmbGround = c * 0.6f; }
@@ -276,17 +314,41 @@ namespace ImagineVR
 
         public void Tick(float dt)
         {
+            string turned = null;
+            SkyState goal = _to;
+            if (_day > 0f)
+            {
+                float before = _hour;
+                _hour += dt * 24f / _day;
+                if (before < DayCycle.Dawn && _hour >= DayCycle.Dawn) turned = "dawn";
+                else if (before < DayCycle.Dusk && _hour >= DayCycle.Dusk) turned = "dusk";
+                _hour = Mathf.Repeat(_hour, 24f);
+                goal = DayCycle.At(_hour, _to);
+            }
             if (_elapsed < _duration)
             {
                 _elapsed += dt;
-                _now = SkyState.Lerp(_from, _to, Ease.InOutCubic(_elapsed / _duration));
+                _now = SkyState.Lerp(_from, goal, Ease.InOutCubic(_elapsed / _duration));
             }
+            else if (_day > 0f) _now = goal;
             Push();
+            if (turned != null) Turned?.Invoke(turned);
         }
 
         void Push()
         {
             SkyState s = _now;
+            if (Flash > 0f && !IsDark)
+            {
+                // a lift towards pale blue, never to white
+                var pale = new Color(0.7f, 0.75f, 0.95f);
+                float f = Mathf.Clamp01(Flash);
+                s.Top = Color.Lerp(s.Top, pale, f * 0.4f);
+                s.Horizon = Color.Lerp(s.Horizon, pale, f * 0.3f);
+                s.CloudColor = Color.Lerp(s.CloudColor, pale, f * 0.6f);
+                s.AmbSky += pale * (f * 0.3f);
+                s.AmbGround += pale * (f * 0.2f);
+            }
             _material.SetColor(TopId, s.Top);
             _material.SetColor(HorizonId, s.Horizon);
             _material.SetColor(BottomId, s.Bottom);
@@ -311,7 +373,7 @@ namespace ImagineVR
             float d = s.FogDensity;
             float k = 0.0035f * Mathf.Clamp01(d * 20f) + 0.12f * Mathf.Pow(d, 2.2f);
             Shader.SetGlobalVector(GFogParams, new Vector4(k, _worldRadius * 0.78f, _worldRadius * 0.98f, 0f));
-            Shader.SetGlobalVector(GWind, new Vector4(0.8f, 0.6f, 0.1f * s.Wind, 0f));
+            Wind.Publish(s.Wind);
             Shader.SetGlobalFloat(GNight, s.Night);
             RenderSettings.ambientLight = s.AmbSky;
         }

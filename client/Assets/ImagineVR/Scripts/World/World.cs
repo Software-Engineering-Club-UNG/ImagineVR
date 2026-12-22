@@ -30,8 +30,13 @@ namespace ImagineVR
         public WeatherSystem Weather { get; private set; }
         public AmbienceSystem Ambience { get; private set; }
         public Rules Rules { get; private set; }
+        /// <summary>Welds, hinges, ropes, springs and sliders between things.</summary>
+        public Joints Joints { get; private set; }
         /// <summary>Counters, stages, zones, the user's health: what makes a place a game (the third version of the language).</summary>
         public PlaySystem Play { get; private set; }
+
+        /// <summary>Generated pictures on shapes and as the sky (gen-v1).</summary>
+        public Pictures Pictures { get; private set; }
 
         /// <summary>The user's head. Used to place things in reach and to aim sounds.</summary>
         public Transform Head;
@@ -87,6 +92,7 @@ namespace ImagineVR
             Font = font;
             Library.EnsureLoaded();
             Sky = new SkySystem();
+            Pictures = gameObject.Ensure<Pictures>();
             Sky.SetWorldRadius(Radius);
             Terrain = new TerrainSystem(transform, SafeRadius);
             Objects = new ObjectSystem(this);
@@ -96,7 +102,11 @@ namespace ImagineVR
             Ambience = new AmbienceSystem(this);
             Play = new PlaySystem(this);
             Rules = new Rules(this);
+            Joints = new Joints(this);
+            Sky.Turned += turn => Rules.Fire(turn, Rules.OfPlayer());
             Terrain.Changed += OnGroundChanged;
+            Terrain.Editing += area => GroundSettle.Note(this, area);
+            Terrain.Edited += area => GroundSettle.Settle(this, area);
         }
 
         void OnGroundChanged()
@@ -132,6 +142,7 @@ namespace ImagineVR
                 case "sky":
                     if (Sky.IsDark && !s.Has("t")) s.Fields["t"] = 4.0;   // the first light takes its time
                     Sky.ApplySky(s);
+                    Pictures.ApplySky(s, Sky.Material);
                     if (s.Has("fog") || s.Has("fog_color"))
                     {
                         // `fog` on a sky is the same thing as a `fog` statement after it
@@ -152,13 +163,14 @@ namespace ImagineVR
                     if (type != null && type.Shape == TerrainShape.None) Terrain.Clear(s.T(2f));
                     else { Terrain.Apply(s); DressGround(); }
                     break;
+                case "sculpt": Terrain.Sculpt(s); break;
                 case "weather": Weather.Apply(s); break;
                 case "physics": Props.SetGravity(s.Num("gravity", 1f)); break;
                 case "make": Maker.Make(s); break;
                 case "structure": if (Structures.Build(s)) { EnsureLight(); _clearSkyAtTurnEnd = false; } break;
                 case "door": Structures.Door(s); break;
-                case "spawn": EnsureLight(); Objects.Spawn(s); Structures.TrackFurnishing(s); Play.AfterSpawn(s); break;
-                case "scatter": EnsureLight(); Objects.Scatter(s); Play.AfterSpawn(s); break;
+                case "spawn": EnsureLight(); Pictures.Hang(this, s, Objects.Spawn(s)); Structures.TrackFurnishing(s); Play.AfterSpawn(s); break;
+                case "scatter": EnsureLight(); Pictures.Hang(this, s, Objects.Scatter(s)); Play.AfterSpawn(s); break;
                 case "give": EnsureLight(); Props.Give(s); break;
                 case "ride": EnsureLight(); if (Vehicle != null) Vehicle.Apply(s); break;
                 case "player":
@@ -171,7 +183,7 @@ namespace ImagineVR
                     Objects.Modify(s); Props.Modify(s); ModifyLiving(s); Climbable.Modify(this, s);
                     break;
                 case "remove":
-                    Structures.Remove(s.Str("id")); Objects.Remove(s); Props.Remove(s.Str("id")); Rules.Remove(s.Str("id"));
+                    Joints.Remove(s.Str("id")); Structures.Remove(s.Str("id")); Objects.Remove(s); Props.Remove(s.Str("id")); Rules.Remove(s.Str("id"));
                     Emitters.Remove(s.Str("id")); Play.Remove(s.Str("id")); if (Roads != null) Roads.Remove(s.Str("id"));
                     break;
                 // the third version
@@ -183,6 +195,7 @@ namespace ImagineVR
                 case "ambience": Ambience.Apply(s); break;
                 case "clear": Clear(s); break;
                 case "when": Rules.Install(s); break;
+                case "joint": EnsureLight(); Joints.Apply(s); break;
             }
         }
 
@@ -302,6 +315,8 @@ namespace ImagineVR
                 return;
             }
             List<string> keep = s.StrList("keep");
+            Terrain.Restore();      // holes and mounds go even where the ground itself is kept
+            Joints.Clear();
             Rules.Clear();
             Play.Clear();
             Emitters.Clear();
@@ -320,7 +335,7 @@ namespace ImagineVR
             if (!keep.Contains("terrain")) _clearGroundAtTurnEnd = true;
             // Likewise the sky: it stays if anything is built under it this turn, and goes dark
             // (which is the user's own room again, in a headset that shows it) if nothing is.
-            if (!keep.Contains("sky")) _clearSkyAtTurnEnd = true;
+            if (!keep.Contains("sky")) { _clearSkyAtTurnEnd = true; Pictures.DropSky(); }
             if (Vehicle != null) Vehicle.Home();   // the next place is built around the middle of the world
         }
 
@@ -345,6 +360,7 @@ namespace ImagineVR
         public void ResetToDark(float seconds)
         {
             Structures.Clear();
+            Joints.Clear();
             Rules.Clear();
             Play.Clear();
             Emitters.Clear();
@@ -357,6 +373,7 @@ namespace ImagineVR
             Props.SetGravity(1f);
             Terrain.Clear(seconds);
             Sky.Reset(seconds);
+            Pictures.DropSky();
             _clearGroundAtTurnEnd = _clearSkyAtTurnEnd = false;
             if (Vehicle != null) { Vehicle.Dismount(); Vehicle.ForgetAbilities(); Vehicle.Resize(1f); Vehicle.Home(); }
         }
@@ -409,6 +426,7 @@ namespace ImagineVR
             Shader.SetGlobalFloat(RealId, _real);
             Rules.Tick(dt);
             Play.Tick(dt);
+            Joints.Tick();
             if (Roads != null) Roads.Tick(dt);
             if (Music != null) Music.Tick(dt);
             Lights.Publish(this);

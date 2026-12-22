@@ -12,6 +12,7 @@ Shader "ImagineVR/LitPlus"
         _Motion ("Motion (orbit, bob height, bob speed, spin)", Vector) = (0,0,0,0)
         _Sway ("Sway", Float) = 1
         _Gait ("Gait (phase, stride, leg height, four legs)", Vector) = (0,0,0,0)
+        _Flex ("Flex (beat, wing lift, tail wave, sit)", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -39,6 +40,7 @@ Shader "ImagineVR/LitPlus"
                 float _Appear;
                 float _Sway;
                 float4 _Gait;
+                float4 _Flex;
             CBUFFER_END
 
             struct Attributes
@@ -131,6 +133,10 @@ Shader "ImagineVR/LitPlus"
                 float legSide = sign(local.x) * lerp(1.0, sign(local.z), _Gait.w);
                 local.z += sin(_Gait.x) * legSide * _Gait.y * legWeight;
                 local.y += saturate(cos(_Gait.x) * legSide) * _Gait.y * 0.4 * legWeight * legWeight;
+                // Sitting folds the legs away; wings beat hardest at their tips; a tail swings most at its end.
+                local.y -= _Flex.w * clamp(local.y, 0.0, _Gait.z);
+                local.y += sin(_Flex.x) * _Flex.y * local.x * local.x;
+                local.x += sin(_Flex.x + local.z * _Flex.z) * saturate(0.5 - local.z * _Flex.z / 3.0) * 0.25 / max(_Flex.z, 0.001) * step(0.0001, _Flex.z);
 
                 float3 pos = local * grow;
                 float3 nrm = v.normalOS;

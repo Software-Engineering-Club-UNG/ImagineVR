@@ -347,9 +347,14 @@ namespace ImagineVR
                 src.playOnAwake = false;
                 src.spatialBlend = 0f;
                 src.volume = 0f;
+                src.bypassReverbZones = true;     // a background already has its own sense of place
                 _sources[i] = src;
             }
+            Sound = new Soundscape(world);
         }
+
+        /// <summary>Knocks, footsteps and the reverb of the place.</summary>
+        public Soundscape Sound { get; }
 
         // Loops are synthesised on a worker thread the first time they are wanted, so the
         // frame rate does not dip when a new place starts to sound.
@@ -410,6 +415,7 @@ namespace ImagineVR
 
         public void Tick(float dt)
         {
+            Sound.Tick(dt);
             if (_job != null && _job.IsCompleted)
             {
                 System.Threading.Tasks.Task<float[]> job = _job;

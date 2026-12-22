@@ -57,4 +57,4 @@ Run backend tests from the `openrouter-api` directory with `.venv/Scripts/python
 
 The normalized regression scenes are in `shared/interior-examples`: `dungeon.ndjson`, `house.ndjson`, and `sci_fi.ndjson`. Pass these to the snapshot runner's `-snapScripts` option to verify a real built player without an AI call.
 
-Deploy the capability-aware backend first, then install the updated client. Older clients do not receive new structure operations. Local implementation does not update a running backend or an installed APK until separately deployed/built.
+Update the server you run first, then install the updated client. Older clients do not receive new structure operations.
