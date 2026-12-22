@@ -551,17 +551,25 @@ namespace ImagineVR
             return result;
         }
 
-        public void Modify(Statement s)
+        /// <summary>A loose or held thing made bigger or smaller, its weight and reach with it, and not sunk into what it stands on.</summary>
+        public void Resize(Prop p, Vector3 by)
         {
-            foreach (Prop p in Matching(s.Str("id")))
-            {
-                if (s.TryColor("tint", out Color c)) p.SetTint(c);
-                if (s.Has("scale")) p.transform.localScale = Vector3.one * Mathf.Clamp(s.Num("scale", 1f), 0.05f, 20f);
-            }
+            Vector3 was = p.transform.localScale, to = Vector3.Scale(was, by);
+            float biggest = Mathf.Max(to.x, to.y, to.z);
+            if (biggest > 60f) to *= 60f / biggest;
+            else if (biggest < 0.02f) return;
+            p.transform.localScale = to;
+            float volume = to.x * to.y * to.z / Mathf.Max(was.x * was.y * was.z, 0.000001f);
+            p.Body.mass = Mathf.Clamp(p.Body.mass * Mathf.Pow(volume, 0.7f), 0.02f, 400f);
+            p.Length = Mathf.Max(0.1f, p.Def.Bounds.max.y * to.y);
+            float lift = -p.Def.Bounds.min.y * (to.y - was.y);
+            p.Unpark();
+            if (lift > 0f && !p.Held && !p.Floating) p.Body.position = p.transform.position = p.transform.position + Vector3.up * lift;
         }
 
         public void Remove(string id)
         {
+            _world.Objects.Forget(id);
             Debris.Sweep(id);
             foreach (Prop p in Matching(id))
             {

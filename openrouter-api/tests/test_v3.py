@@ -305,3 +305,19 @@ def test_the_headset_paces_every_operation_the_server_can_send():
     source = (Path(__file__).resolve().parents[2] / "client/Assets/ImagineVR/Scripts/Core/Statement.cs").read_text(encoding="utf-8")
     known = set(re.findall(r'"(\w+)"', source.split("WorldOps =", 1)[1].split("};", 1)[0]))
     assert set(v3.OPS) <= known
+
+
+def test_modify_keeps_every_field_a_thing_may_be_given():
+    c = play()
+    c.check({"op": "spawn", "id": "wall", "asset": "cube", "at": [0, 0, 8], "scale": [4, 2, 0.5]})
+    c.check({"op": "spawn", "id": "cars_1", "asset": "car", "path": [[0, 0, 5], [20, 0, 5]], "speed": 8})
+    fields = {"bounce": 0.9, "mass": 3, "friction": 0.1, "surface": "ice", "label": "Hi", "sign": "OPEN", "health": 5,
+              "says": "Hello!", "light": "#0000FF"}
+    for said in (c.check({"op": "modify", "id": "wall", **fields}), c.check({"op": "when", "event": "start", "do": [{"act": "modify", "target": "wall", **fields}]})["do"][0]):
+        assert {k for k in fields} <= set(said) and said["says"] == ["Hello!"] and said["light"]["color"] == "#0000FF"
+    assert c.check({"op": "modify", "id": "cars", "speed": 14})["speed"] == 14
+    assert c.check({"op": "modify", "id": "wall", "speed": 14})["speed"] == 6
+    assert c.check({"op": "modify", "id": "ride", "speed": 14})["speed"] == 4
+    assert c.check({"op": "modify", "id": "wall", "scale": 2})["scale"] == 2
+    assert c.world.things["wall"]["scale"] == [8, 4, 1], "a stretched thing keeps its shape"
+    assert c.check({"op": "modify", "id": "wall", "scale": [6, 3, 1]})["scale"] == [6, 3, 1]

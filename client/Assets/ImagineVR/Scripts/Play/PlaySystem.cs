@@ -374,6 +374,12 @@ namespace ImagineVR
             ThingSettings.Apply(_world, s, id, _hittable.Contains(id) || HittableByRule(id));
         }
 
+        /// <summary>The spawn or scatter that made a thing, where it is remembered.</summary>
+        public Statement Source(string id) => id != null && _sources.TryGetValue(id, out Statement s) ? s : null;
+
+        /// <summary>Lays on a thing what has been changed about it since.</summary>
+        public void Redress(string id, Statement changes) => ThingSettings.Apply(_world, changes, id, _hittable.Contains(id) || HittableByRule(id));
+
         /// <summary>What a spawn said of its things, laid on them again: scenery a joint made loose.</summary>
         public void Dress(string id)
         {

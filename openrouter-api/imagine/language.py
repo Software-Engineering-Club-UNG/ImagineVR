@@ -229,6 +229,10 @@ class WorldState:
                 if target["op"] == "scatter" and changed.get("count") == 0:
                     self.things.pop(stmt["id"])
                 else:
+                    # a number on a thing stretched [w,h,d] multiplies it (as the headset does): it keeps its shape
+                    was, to = target.get("scale"), changed.get("scale")
+                    if isinstance(was, list) and len(was) == 3 and isinstance(to, (int, float)):
+                        changed["scale"] = [round(v * to, 3) for v in was]
                     self.things[stmt["id"]] = {**target, **changed}
             elif stmt["id"] == "ride" and "ride" in self.globals:
                 self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t")}}

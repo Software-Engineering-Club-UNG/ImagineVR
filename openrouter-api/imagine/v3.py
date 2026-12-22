@@ -129,9 +129,7 @@ class V3:
         out["name"] = text_of(raw.get("name"), 30)
         out["persona"] = text_of(raw.get("persona"), 240)
         out["voice"] = pick(raw.get("voice"), VOICES)
-        if isinstance(raw.get("says"), (list, tuple, str)):
-            lines = [raw["says"]] if isinstance(raw["says"], str) else raw["says"]
-            out["says"] = [t for t in (text_of(v, 120) for v in lines[:6]) if t] or None
+        out["says"] = self._says_of(raw.get("says"))
         out["light"] = self._light_of(raw.get("light"))
         # a plain shape may be given a look as a part is: a glossy lane, a brick wall, a glass pane
         out.update(self._surface_look(raw))
@@ -147,6 +145,11 @@ class V3:
             out["pattern_color"] = color(raw.get("pattern_color"))
             out["pattern_scale"] = num(raw.get("pattern_scale"), 0.02, 20)
         return {k: v for k, v in out.items() if v is not None}
+
+    @staticmethod
+    def _says_of(value) -> list[str] | None:
+        lines = [value] if isinstance(value, str) else value if isinstance(value, (list, tuple)) else []
+        return [t for t in (text_of(v, 120) for v in lines[:6]) if t] or None
 
     @staticmethod
     def _light_of(value) -> dict | None:
@@ -280,7 +283,13 @@ class V3:
 
     def _modify_v3(self, raw: dict, out: dict) -> None:
         out["behavior"] = pick(raw.get("behavior"), BEHAVIORS)
-        for key, lo, hi in (("health", 1, 100000), ("speed", 0.1, 6), ("damage", 0, 1000), ("sight", 1, 200), ("bounce", 0, 1),
+        # how fast goes by what is meant: the ride takes a factor, a thing on a path metres a second (as its spawn
+        # did), anything else up to 6
+        name = name_of(raw.get("target") or raw.get("id"))
+        travels = any(t.get("path") and (i == name or i.startswith((name + "_", name + ".")) or t.get("asset") == name)
+                      for i, t in self.world.things.items())
+        slowest, fastest = (0.2, 4) if name == "ride" else (0.1, 40 if travels else 6)
+        for key, lo, hi in (("health", 1, 100000), ("speed", slowest, fastest), ("damage", 0, 1000), ("sight", 1, 200), ("bounce", 0, 1),
                             ("friction", 0, 2), ("mass", 0.01, 5000), ("grip", 0, 1), ("accel", 0.2, 3)):
             out[key] = num(raw.get(key), lo, hi)
         out["team"] = name_of(raw.get("team"))[:16] or None
@@ -292,6 +301,11 @@ class V3:
         out["surface"] = pick(raw.get("surface"), SURFACES)
         out["climb"] = climb_of(raw)
         out["light"] = self._light_of(raw.get("light"))
+        out["sign"] = text_of(raw.get("sign"), 40)
+        out["says"] = self._says_of(raw.get("says"))
+        # [w,h,d], as a plain shape may be spawned
+        if isinstance(raw.get("scale"), (list, tuple)):
+            out["scale"] = vec(raw["scale"], 3, 0.02, 200)
 
     # ---- new statements
 
