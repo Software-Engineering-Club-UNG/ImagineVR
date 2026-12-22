@@ -50,6 +50,7 @@ namespace ImagineVR
         Transform _wheel;
         PartDef _wheelPart;
         float _wheelHeld = -999f, _wheelStart, _wheelSteer, _gaugeAt, _gunAt;
+        Magazine _magazine = new Magazine();
         bool _canJump, _canFly;
         float _walkScale = 1f, _jumpUntil;
 
@@ -92,6 +93,12 @@ namespace ImagineVR
         public void Tune(Statement s)
         {
             if (!Riding) return;
+            if (s.TryColor("tint", out Color tint))
+            {
+                _tint = tint;
+                ObjectSystem.Paint(_visual.transform, tint);
+                _bodyProps?.SetColor("_Tint", tint);
+            }
             if (s.Has("drive") && _def != null) { _model = NewModel(s.Str("drive"), _def, 1f); }
             if (_model != null) _model.Tune(s);
             else if (s.Has("speed")) _top = (_def.FliesRidden ? 16f : _def.Category == "vehicles" ? 11f : 7f) * Mathf.Clamp(s.Num("speed"), 0.2f, 3f);
@@ -170,6 +177,7 @@ namespace ImagineVR
             Dismount();
             _def = def;
             _tint = tint;
+            _magazine = new Magazine();
             _offSince = -1f;
             Bounds b = def.Bounds;
             float top = b.max.y;
@@ -827,6 +835,7 @@ namespace ImagineVR
             if (_model != null && _route == null) _visual.transform.localRotation = Quaternion.Euler(_model.VisualPitch + _tilt * 0.3f, 0f, _model.VisualRoll);
             else _visual.transform.localRotation = Quaternion.Euler(_tilt, 0f, _roll);
             if (_guns != null) _visual.transform.localRotation *= _guns.Rock;
+            else if (_def.Recoil > 0f) _visual.transform.localRotation *= _magazine.Rock(_def);
 
             // dust from the ground, or spray from the water, behind anything moving along it
             _dustDue -= dt;
@@ -947,8 +956,9 @@ namespace ImagineVR
             bool pressed = xr ? (flying ? _rig.Trigger(true) > 0.6f : _rig.AltPressed)
                               : kb != null && !ImagineApp.Typing && (kb.fKey.isPressed || (Mouse.current != null && Mouse.current.leftButton.isPressed));
             if (!pressed || Time.time - _gunAt < Mathf.Max(_def.FireEvery, 0.05f)) return;
-            _gunAt = Time.time;
             Transform v = _visual.transform;
+            if (!_magazine.Take(_def, v.position)) return;
+            _gunAt = Time.time;
             Color shot = _def.ShotColored ? _def.ShotColor : Pal.Neon;
             var guns = FixedGuns;
             guns.Clear();
@@ -957,7 +967,7 @@ namespace ImagineVR
             Vector3 aim = v.forward;
             foreach (Vector3 g in guns) _world.Props.Fire(v.TransformPoint(g) + aim * 0.4f, aim, shot, _def, null);
             if (_guns != null) _guns.Fire(shot);
-            else _rig.Haptic(true, 0.6f, 0.05f);
+            else _rig.Haptic(true, 0.6f + 0.4f * _def.Recoil, 0.05f + 0.1f * _def.Recoil);
         }
 
         /// <summary>The dashboard: speed and gear on the ground; airspeed, height and throttle in the air.</summary>

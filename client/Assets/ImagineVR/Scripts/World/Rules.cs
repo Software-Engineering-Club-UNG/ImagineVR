@@ -397,6 +397,7 @@ namespace ImagineVR
                 case "respawn":
                     if (subject.Creature != null) subject.Creature.Respawn();
                     else if (subject.Prop != null) { string id = subject.Prop.GroupId; _world.Props.Destroy(subject.Prop); play.Reset(id, 1.5f); }
+                    else if (subject.Group != null && !subject.Player) play.Reset(subject.Group, 0.1f);     // scenery: stood up again as it was
                     break;
                 case "spawn": Spawn(a, at, frame); break;
                 case "tint":
@@ -408,7 +409,13 @@ namespace ImagineVR
                     }
                     break;
                 case "scale":
-                    if (subject.Object != null)
+                    if (subject.Object == null || subject.Hit != null && subject.Hit.GetComponent<Mover>() == null)
+                    {
+                        // still scenery: the one that was hit, or the whole group named
+                        Group still = subject.Group != null && !subject.Player ? _world.Objects.Get(subject.Group) : null;
+                        if (still != null) _world.Objects.Scale(still, Mathf.Clamp(a.Num("by", 1.5f), 0.1f, 10f), subject.Hit != null ? subject.Hit.transform.position : (Vector3?)null);
+                    }
+                    else
                     {
                         Vector3 s = subject.Object.transform.localScale * Mathf.Clamp(a.Num("by", 1.5f), 0.1f, 10f);
                         float biggest = Mathf.Max(s.x, s.y, s.z);
