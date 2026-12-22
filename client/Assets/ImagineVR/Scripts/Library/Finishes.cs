@@ -87,6 +87,7 @@ namespace ImagineVR
         /// <summary>A plain shape with the look its spawn asks for. Anything else, and any spawn that asks for none, comes back as it was.</summary>
         public static AssetDef Dress(AssetDef def, Statement s)
         {
+            def = Library.Heavenly(def, s);     // a body in the sky: which one, and in what shades
             if (def == null || !def.Primitive || !s.Has("finish") && !s.Has("pattern")) return def;
             Vector3 size = s.Scale("scale", 1f);
             float look = Of(s, Mathf.Max(size.x, Mathf.Max(size.y, size.z))), glow = s.Str("finish") == "glow" ? 1f : 0f;

@@ -166,7 +166,7 @@ Shader "ImagineVR/LitPlus"
                 o.positionCS = TransformWorldToHClip(ws);
 
                 half vary = 0.93 + 0.14 * ImHash(origin.zx + 3.1);
-                half3 albedo = v.color.rgb * _Tint.rgb * vary;
+                half3 albedo = ImPaint(v.color, _Tint.rgb) * vary;
                 half night = saturate(v.uv.y) * _ImNight;
                 half emit = saturate(v.uv.x + night);
                 half fog = ImFog(ws, _WorldSpaceCameraPos) * (1.0 - 0.8 * emit);

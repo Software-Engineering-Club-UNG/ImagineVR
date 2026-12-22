@@ -160,7 +160,17 @@ class Catalog:
         claimed = [eid for eid, _id_words, aliases, _other in self._index[kind] if raw in aliases]
         # A word several things answer to names none of them: asked for "a club" to fight ogres
         # with, the user was handed a golf club, because that entry happened to come first.
-        return claimed[0] if len(claimed) == 1 else None
+        if len(claimed) == 1:
+            return claimed[0]
+        # ...unless one that came later is named that first of all: "mars" is the red planet's own
+        # name, and only one of the things the older all-purpose planet would also do for.
+        own = [eid for eid in claimed if self._is_named(kind, eid, raw)]
+        return own[0] if len(own) == 1 else None
+
+    def _is_named(self, kind: str, eid: str, raw: str) -> bool:
+        entry = self._entries[kind][eid]
+        first = (entry.get("aliases") or [""])[0].lower().replace(" ", "_")
+        return int(entry.get("since", 0)) >= 3 and first == raw
 
     def vocabulary(self) -> set[str]:
         """Every word the catalog knows, for the speech recogniser to lean on."""

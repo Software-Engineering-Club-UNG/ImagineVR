@@ -128,7 +128,7 @@ Shader "ImagineVR/Lit"
 
                 o.positionCS = TransformWorldToHClip(ws);
 
-                half3 albedo = v.color.rgb * _Tint.rgb * (0.93 + 0.14 * ImHash(origin.zx + 3.1));
+                half3 albedo = ImPaint(v.color, _Tint.rgb) * (0.93 + 0.14 * ImHash(origin.zx + 3.1));
                 // uv.x: always-on glow. uv.y: glow at night only; a value of 2 means "window light",
                 // which glows warm regardless of the glass colour.
                 half night = saturate(v.uv.y) * _ImNight;

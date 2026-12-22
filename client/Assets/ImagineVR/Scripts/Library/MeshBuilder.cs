@@ -761,6 +761,7 @@ namespace ImagineVR
         {
             var mesh = new Mesh { name = name };
             if (_verts.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            Paintwork.Mark(_verts, _colors, _uv0, _uv1, _tris);     // before the moving pieces are cut from it
             mesh.SetVertices(_verts);
             mesh.SetNormals(_normals);
             mesh.SetColors(_colors);

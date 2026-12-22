@@ -68,5 +68,15 @@
     {"id": "windsock", "desc": "Windsock on a pole", "tags": ["airfield", "airport", "runway", "wind"], "aliases": ["wind sock"], "category": "city", "size_m": 6},
     {"id": "ladder", "desc": "Wooden ladder to climb hand over hand", "tags": ["climb", "rungs", "up", "roof"], "aliases": ["rope ladder", "step ladder", "wooden ladder", "rungs"], "category": "props", "size_m": 4},
     {"id": "climbing_wall", "desc": "Climbing wall with coloured holds", "tags": ["climb", "sport", "gym", "holds"], "aliases": ["climb wall", "bouldering wall", "rock climbing wall"], "category": "sports", "size_m": 5}
+  ],
+  "recipe_assets": [
+    {"id": "rocky_planet", "desc": "A bare grey-brown world covered in craters", "tags": ["space", "sky", "orbit", "crater", "barren", "rock"], "aliases": ["mercury", "cratered planet", "rocky world", "barren planet", "dead planet", "pluto"], "category": "space", "size_m": 2},
+    {"id": "cloudy_planet", "desc": "A world wrapped in thick pale cloud", "tags": ["space", "sky", "orbit", "cloud", "haze"], "aliases": ["venus", "cloud planet", "cloud world", "cloud covered planet"], "category": "space", "size_m": 2},
+    {"id": "earth", "desc": "Blue oceans, green continents, white caps and cloud", "tags": ["space", "sky", "orbit", "ocean", "home"], "aliases": ["the earth", "planet earth", "terra", "blue marble", "home planet"], "category": "space", "size_m": 2},
+    {"id": "red_planet", "desc": "A dusty rust-red world with white poles", "tags": ["space", "sky", "orbit", "red", "desert", "dust"], "aliases": ["mars", "planet mars", "desert planet", "dust world"], "category": "space", "size_m": 2},
+    {"id": "gas_giant", "desc": "A huge striped world with a great red storm", "tags": ["space", "sky", "orbit", "giant", "bands", "storm"], "aliases": ["jupiter", "planet jupiter", "banded planet", "striped planet"], "category": "space", "size_m": 2},
+    {"id": "ice_planet", "desc": "A frozen pale blue world split by cracks", "tags": ["space", "sky", "orbit", "ice", "frozen", "snow"], "aliases": ["neptune", "uranus", "ice giant", "frozen planet", "icy planet", "ice world", "europa"], "category": "space", "size_m": 2},
+    {"id": "moon", "desc": "The Moon: grey, with dark seas and craters", "tags": ["space", "sky", "orbit", "lunar", "night", "crater"], "aliases": ["the moon", "luna", "full moon", "lunar body"], "category": "space", "size_m": 2},
+    {"id": "sun", "desc": "A glowing star that shines of itself", "tags": ["space", "sky", "star", "hot", "light", "solar"], "aliases": ["star", "the sun", "sol", "glowing star", "red giant"], "category": "space", "size_m": 2}
   ]
 }
