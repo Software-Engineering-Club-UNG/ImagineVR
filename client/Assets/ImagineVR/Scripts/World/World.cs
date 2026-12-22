@@ -53,6 +53,9 @@ namespace ImagineVR
         /// <summary>The world went back to the dark room with nothing left in it.</summary>
         public event Action Emptied;
 
+        /// <summary>A saved world is going back up: things are being put where they were, so no rule fires and nobody is hurt.</summary>
+        public bool Restoring;
+
         bool _clearGroundAtTurnEnd, _clearSkyAtTurnEnd;
         bool _everLit;
 
@@ -180,7 +183,7 @@ namespace ImagineVR
                     break;
                 case "modify":
                     if (s.Str("id") == "ride") { if (Vehicle != null) Vehicle.Tune(s); break; }
-                    Objects.Modify(s); Props.Modify(s); ModifyLiving(s); Climbable.Modify(this, s);
+                    Objects.Modify(s); Climbable.Modify(this, s);
                     break;
                 case "remove":
                     Joints.Remove(s.Str("id")); Structures.Remove(s.Str("id")); Objects.Remove(s); Props.Remove(s.Str("id")); Rules.Remove(s.Str("id"));
@@ -359,6 +362,7 @@ namespace ImagineVR
         /// <summary>Back to the dark room.</summary>
         public void ResetToDark(float seconds)
         {
+            Restoring = false;
             Structures.Clear();
             Joints.Clear();
             Rules.Clear();
@@ -435,23 +439,6 @@ namespace ImagineVR
         /// <summary>The road system and the music, when the third version is played. Null in a world drawn without them.</summary>
         public RoadSystem Roads;
         public Music Music;
-
-        /// <summary>`modify` of a living thing: what it does, how fast and hard, whose side it is on.</summary>
-        void ModifyLiving(Statement s)
-        {
-            string id = s.Str("id");
-            if (string.IsNullOrEmpty(id)) return;
-            var probe = new Rules.Subject();
-            foreach (Creature c in Creature.All)
-            {
-                if (c == null) continue;
-                probe.Group = c.GroupId;
-                probe.Asset = c.Def.Id;
-                if (!Rules.Names(id, probe)) continue;
-                c.Configure(s);
-                if (s.Has("health")) Health.Give(c.gameObject, s.Num("health"), s.Str("team"));
-            }
-        }
 
         /// <summary>
         /// An empty hand pointed at something and the trigger pulled: `press`. A lever, a button, a

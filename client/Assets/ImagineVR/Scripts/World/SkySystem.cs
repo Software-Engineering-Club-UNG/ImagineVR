@@ -120,12 +120,12 @@ namespace ImagineVR
             Sky("dusk", "Just after sunset, deep blue with the first stars", "twilight,evening,blue hour", "twilight,blue hour,nightfall",
                 "#1B2350", "#6A5A8A", "#2A2840", -6, 10, "#FF9070", 0.26f, 0.2f, stars: 0.5f, night: 0.7f, amb: 0.3f, lightColor: "#8090C0");
             Sky("night_stars", "Clear night full of stars", "night,dark,stars,starry", "night,starry night,nighttime,midnight",
-                "#050A1E", "#131C3A", "#070A14", -40, 0, "#000000", 0.24f, 0.1f, stars: 1f, night: 1f, amb: 0.22f, lightColor: "#9FB4FF", sunGlow: 0f);
+                "#050A1E", "#1E2C54", "#070A14", -40, 0, "#000000", 0.24f, 0.1f, stars: 1f, night: 1f, amb: 0.3f, lightColor: "#9FB4FF", sunGlow: 0f);
             Sky("moonlit", "Night under a bright full moon", "night,moon,blue,calm", "moonlight,full moon,moon",
-                "#0A1230", "#1E2C54", "#0A0E1C", -40, 20, "#000000", 0.34f, 0.12f, stars: 0.7f, clouds: 0.15f, night: 1f, moon: 1f, amb: 0.26f,
+                "#0A1230", "#2A3C6C", "#0A0E1C", -40, 20, "#000000", 0.34f, 0.12f, stars: 0.7f, clouds: 0.15f, night: 1f, moon: 1f, amb: 0.26f,
                 lightColor: "#A8C0FF", cloud: "#2A3658", sunGlow: 0f);
             Sky("night_city", "City night, glow on the horizon, few stars", "night,urban,neon,downtown", "city night,urban night",
-                "#0B0F24", "#3A2A48", "#101018", -40, 0, "#000000", 0.22f, 0.22f, stars: 0.25f, clouds: 0.2f, night: 1f, amb: 0.28f,
+                "#0B0F24", "#4A3860", "#101018", -40, 0, "#000000", 0.22f, 0.22f, stars: 0.25f, clouds: 0.2f, night: 1f, amb: 0.4f,
                 lightColor: "#8FA0E0", cloud: "#2A2438", sunGlow: 0f);
             Sky("overcast", "Flat grey cloud cover, soft even light", "grey,gray,cloudy,dull,rainy", "cloudy,grey sky,gray sky",
                 "#8A96A4", "#C4CCD4", "#8A9098", 50, 0, "#FFFFFF", 0.45f, 0.3f, clouds: 0.9f, amb: 0.55f, lightColor: "#E8EEF5", cloud: "#B8C0C8", sunSize: 0f, sunGlow: 0f);
@@ -141,7 +141,7 @@ namespace ImagineVR
             Sky("deep_space", "Open space: black, dense stars, coloured nebula", "space,stars,galaxy,cosmos,black", "outer space,space,galaxy,cosmos",
                 "#000000", "#02030A", "#000000", 35, 60, "#FFFFFF", 0.85f, 0f, stars: 1f, nebula: 0.8f, night: 0.6f, amb: 0.12f, sunSize: 0.08f, haze: 0f, wind: 0f);
             Sky("aurora_night", "Polar night with green and violet northern lights", "aurora,night,arctic,green,magic", "northern lights,aurora,aurora borealis",
-                "#04101E", "#0E2A3A", "#050A12", -40, 0, "#000000", 0.24f, 0.08f, stars: 0.9f, night: 1f, aurora: 1f, amb: 0.24f, lightColor: "#A0FFD8", sunGlow: 0f);
+                "#04101E", "#163C50", "#050A12", -40, 0, "#000000", 0.24f, 0.08f, stars: 0.9f, night: 1f, aurora: 1f, amb: 0.24f, lightColor: "#A0FFD8", sunGlow: 0f);
             Sky("underwater", "Beneath the sea: blue-green light from above, murky distance", "ocean,sea,deep,blue,water", "under the sea,undersea,deep sea",
                 "#0A6AA0", "#0E5080", "#052038", 80, 0, "#BFEFFF", 0.5f, 0.6f, night: 0.3f, amb: 0.5f, sunSize: 0f, sunGlow: 2f, haze: 0.8f, wind: 0.8f);
             Sky("synthwave", "Retro neon: magenta horizon, huge low sun, stars", "retro,neon,80s,vaporwave,outrun,pink", "vaporwave,outrun,retrowave,80s",
@@ -158,8 +158,8 @@ namespace ImagineVR
             Sky("toxic", "Sickly green haze, heavy and strange", "green,poison,swamp,radioactive,wasteland", "radioactive,poison,acid",
                 "#1A2A0A", "#9AC020", "#20300A", 20, 0, "#E0FF80", 0.5f, 0.4f, clouds: 0.6f, night: 0.4f, amb: 0.36f, lightColor: "#D0FF60", cloud: "#5A7010", sunSize: 0f, sunGlow: 0.5f);
             Sky("spooky", "Haunted night: moon behind drifting cloud, purple mist", "halloween,haunted,creepy,scary,night,ghost", "haunted,creepy,eerie,halloween night",
-                "#0A0A18", "#3A2A4A", "#08080C", -40, 340, "#000000", 0.26f, 0.5f, stars: 0.3f, clouds: 0.5f, night: 1f, moon: 1f, amb: 0.24f,
-                lightColor: "#B0A0D0", cloud: "#1E1830", fogColor: "#2A2038", sunGlow: 0f, haze: 0.7f);
+                "#0A0A18", "#46345C", "#08080C", -40, 340, "#000000", 0.26f, 0.5f, stars: 0.3f, clouds: 0.5f, night: 1f, moon: 1f, amb: 0.38f,
+                lightColor: "#B0A0D0", cloud: "#1E1830", fogColor: "#40345A", sunGlow: 0f, haze: 0.7f);
             Sky("dreamy", "Soft heavenly light above a sea of cloud", "heaven,dream,soft,clouds,peaceful,white", "heaven,dreamscape,cloud kingdom",
                 "#BFD8FF", "#FFF2D8", "#FFE0E8", 30, 20, "#FFFFFF", 0.7f, 0.3f, clouds: 0.8f, amb: 0.65f, cloud: "#FFFFFF", haze: 0.6f);
             Sky("white_room", "A bright, clean white studio with no horizon", "white,studio,gallery,clean,minimal,blank", "white void,studio,gallery light,blank white",
@@ -179,11 +179,13 @@ namespace ImagineVR
         static readonly int GAmbSky = Shader.PropertyToID("_ImAmbSky"), GAmbGround = Shader.PropertyToID("_ImAmbGround");
         static readonly int GFogColor = Shader.PropertyToID("_ImFogColor"), GFogParams = Shader.PropertyToID("_ImFogParams");
         static readonly int GNight = Shader.PropertyToID("_ImNight");
+        static readonly int GAirColor = Shader.PropertyToID("_ImAirColor"), GBright = Shader.PropertyToID("_ImBright");
 
         readonly Material _material;
         SkyState _from, _to, _now;
         float _elapsed, _duration = 1f;
         float _worldRadius = 120f;
+        float _lit;     // how far out of the dark room: the guard's floors come up with it
 
         /// <summary>The skybox's material: a painted panorama changes its shader (see Pictures).</summary>
         public Material Material => _material;
@@ -331,6 +333,7 @@ namespace ImagineVR
                 _now = SkyState.Lerp(_from, goal, Ease.InOutCubic(_elapsed / _duration));
             }
             else if (_day > 0f) _now = goal;
+            _lit = Mathf.MoveTowards(_lit, IsDark ? 0f : 1f, dt / 1.5f);
             Push();
             if (turned != null) Turned?.Invoke(turned);
         }
@@ -349,6 +352,7 @@ namespace ImagineVR
                 s.AmbSky += pale * (f * 0.3f);
                 s.AmbGround += pale * (f * 0.2f);
             }
+            s = SkyGuard.Readable(s, _lit);
             _material.SetColor(TopId, s.Top);
             _material.SetColor(HorizonId, s.Horizon);
             _material.SetColor(BottomId, s.Bottom);
@@ -369,9 +373,11 @@ namespace ImagineVR
             Shader.SetGlobalColor(GSunColor, s.LightColor * s.LightIntensity);
             Shader.SetGlobalColor(GAmbSky, s.AmbSky);
             Shader.SetGlobalColor(GAmbGround, s.AmbGround);
-            Shader.SetGlobalColor(GFogColor, s.FogColor);
-            float d = s.FogDensity;
-            float k = 0.0035f * Mathf.Clamp01(d * 20f) + 0.12f * Mathf.Pow(d, 2.2f);
+            // converted here: the sky's material colours are, and the far ground has to meet them
+            Shader.SetGlobalColor(GAirColor, s.FogColor.linear);
+            Shader.SetGlobalColor(GFogColor, SkyGuard.Ground(s).linear);
+            Shader.SetGlobalFloat(GBright, SkyGuard.Brightness(s));
+            float k = SkyGuard.FogPerMetre(s.FogDensity);
             Shader.SetGlobalVector(GFogParams, new Vector4(k, _worldRadius * 0.78f, _worldRadius * 0.98f, 0f));
             Wind.Publish(s.Wind);
             Shader.SetGlobalFloat(GNight, s.Night);

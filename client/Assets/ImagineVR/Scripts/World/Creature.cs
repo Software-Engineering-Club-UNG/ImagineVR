@@ -208,6 +208,22 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>`modify scale`: so many times bigger than it is, within what a creature may be.</summary>
+        public void Resize(float by)
+        {
+            float size = Mathf.Clamp(_size * by, 0.3f, 4f);
+            by = size / _size;
+            _size = size;
+            _height *= by; _legs *= by; _stride *= by; _stop *= by;
+            Bounds b = _def.Bounds;
+            _radius = Mathf.Clamp(Mathf.Max(b.extents.x, b.extents.z) * size * 0.8f, 0.25f, Mathf.Max(0.25f, _height * 0.5f));
+            _collider.radius = _radius;
+            _collider.height = _height;
+            _collider.center = new Vector3(0f, _height * 0.5f, 0f);
+            _shadow.Half *= by;
+            if (_state != State.Gone) _visual.localScale = Vector3.one * size;
+        }
+
         public void SetTint(Color tint)
         {
             _props.SetColor("_Tint", tint);

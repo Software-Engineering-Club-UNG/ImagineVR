@@ -3,6 +3,31 @@ using UnityEngine;
 namespace ImagineVR
 {
     /// <summary>
+    /// What a vehicle's guns have left: with `ammo`, so many shots and then a `reload`; with
+    /// `recoil`, each one rocks the hull. One volley from every barrel is one shot.
+    /// </summary>
+    public sealed class Magazine
+    {
+        int _fired;
+        float _readyAt, _shotAt = -10f;
+
+        public bool Take(AssetDef def, Vector3 at)
+        {
+            if (Time.time < _readyAt) return false;
+            _shotAt = Time.time;
+            if (def.Magazine > 0 && ++_fired >= def.Magazine)
+            {
+                _fired = 0;
+                _readyAt = Time.time + def.ReloadSeconds;
+                Sfx.Play("reload", at, 0.7f);
+            }
+            return true;
+        }
+
+        public Quaternion Rock(AssetDef def) => Quaternion.Euler(-4f * def.Recoil * Mathf.Exp(-6f * (Time.time - _shotAt)), 0f, 0f);
+    }
+
+    /// <summary>
     /// The user's side of a turret on what they ride: reads where they are aiming, tells the turret,
     /// and shows with a small ring where a shot fired now would land. The ring follows the barrel and
     /// not the hand, so a slow turret is seen catching up: amber while it turns, green once it is there.

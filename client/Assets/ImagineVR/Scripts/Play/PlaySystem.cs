@@ -15,7 +15,7 @@ namespace ImagineVR
     /// It is also what expressions ask (`IExprHost`), and what the headset tells the server of
     /// the game each turn (`Header`, sent as X-Play-State).
     /// </summary>
-    public sealed class PlaySystem : IExprHost
+    public sealed partial class PlaySystem : IExprHost
     {
         sealed class VarDef { public string Label, As; public double Rate, Min = double.MinValue, Max = double.MaxValue; }
 
@@ -104,6 +104,8 @@ namespace ImagineVR
             if (string.IsNullOrEmpty(name)) return;
             if (value is float f) value = (double)f;
             else if (value is int i) value = (double)i;
+            // a sum gone to infinity, or a clock past what can be written as a time, would fault every frame
+            if (value is double n) value = double.IsNaN(n) ? 0.0 : Math.Min(Math.Max(n, -1e11), 1e11);
             if (value is double d && _defs.TryGetValue(name, out VarDef def)) value = Math.Min(Math.Max(d, def.Min), def.Max);
             if (!_vars.ContainsKey(name)) _order.Add(name);
             object was = _vars.TryGetValue(name, out object old) ? old : null;
@@ -255,8 +257,8 @@ namespace ImagineVR
             Stage = stage.Id;
             _stageStarted = Time.time;
             SessionLog.Write("stage", "id", stage.Id);
-            if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal); Banner(stage.Goal, 3f, null); }
-            if (stage.Enter != null && stage.Enter.Count > 0) _world.Rules.RunActions(stage.Enter, stage.Frame);
+            if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal); if (!_world.Restoring) Banner(stage.Goal, 3f, null); }
+            if (!_world.Restoring && stage.Enter != null && stage.Enter.Count > 0) _world.Rules.RunActions(stage.Enter, stage.Frame);
             _world.Rules.Fire("stage", new Rules.Subject { Asset = stage.Id, Group = stage.Id, Position = _world.Head != null ? _world.Head.position : Vector3.zero });
             _world.Rules.Changed();
             if (Hud != null) Hud.Changed();
@@ -283,7 +285,7 @@ namespace ImagineVR
 
         public void HurtPlayer(float amount, Vector3 from)
         {
-            if (PlayerMax <= 0f || amount == 0f || _deadUntil > 0f) return;
+            if (PlayerMax <= 0f || amount == 0f || _deadUntil > 0f || _world.Restoring) return;
             PlayerHealth = Mathf.Clamp(PlayerHealth - amount, 0f, PlayerMax);
             if (Hud != null) { Hud.Changed(); if (amount > 0f) Hud.Hurt(from); }
             ImagineApp app = ImagineApp.Instance;
@@ -373,6 +375,12 @@ namespace ImagineVR
             if (!id.StartsWith("rule_spawn", StringComparison.Ordinal)) _sources[id] = s;
             ThingSettings.Apply(_world, s, id, _hittable.Contains(id) || HittableByRule(id));
         }
+
+        /// <summary>The spawn or scatter that made a thing, where it is remembered.</summary>
+        public Statement Source(string id) => id != null && _sources.TryGetValue(id, out Statement s) ? s : null;
+
+        /// <summary>Lays on a thing what has been changed about it since.</summary>
+        public void Redress(string id, Statement changes) => ThingSettings.Apply(_world, changes, id, _hittable.Contains(id) || HittableByRule(id));
 
         /// <summary>What a spawn said of its things, laid on them again: scenery a joint made loose.</summary>
         public void Dress(string id)

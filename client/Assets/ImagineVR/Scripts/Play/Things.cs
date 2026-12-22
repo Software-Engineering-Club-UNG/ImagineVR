@@ -37,8 +37,7 @@ namespace ImagineVR
                 if (p.Body != null && s.Has("mass")) p.Body.mass = Mathf.Clamp(s.Num("mass"), 0.01f, 5000f);
                 if (s.Has("bounce") || s.Has("friction") || surface != null)
                 {
-                    PhysicsMaterial m = Material(s.Num("bounce", p.Def.Bounce), s.Has("friction") ? s.Num("friction") : Surfaces.Friction(surface, 0.5f));
-                    foreach (Collider c in p.GetComponentsInChildren<Collider>()) c.sharedMaterial = m;
+                    foreach (Collider c in p.GetComponentsInChildren<Collider>()) Feel(c, s, surface, p.Def.Bounce);
                 }
                 if (surface != null) (p.gameObject.Ensure<SurfaceTag>()).Name = surface;
                 if (wantsHealth) Health.Give(p.gameObject, s.Num("health", 1f), team).Breaks = BreakKind(s);
@@ -50,8 +49,9 @@ namespace ImagineVR
             {
                 if (c == null || !Mine(c.GroupId, id)) continue;
                 if (wantsHealth) Health.Give(c.gameObject, s.Num("health", 1f), team).Breaks = BreakKind(s);
-                else if (team != null) Health.Give(c.gameObject, 1f, team).Hp = 1f;
+                else if (team != null && !c.TryGetComponent(out Health _)) Health.Give(c.gameObject, 1f, team).Hp = 1f;
                 c.Configure(s);
+                if (s.Has("says")) Chatter.Tell(world, c, s);
                 Look(world, s, c.gameObject, c.Height);
             }
 
@@ -74,13 +74,16 @@ namespace ImagineVR
                 h.Group = g.Id;
                 h.Asset = g.Asset;
                 Gunner.Tell(world, extra, def, s);
+                if (s.Has("speed")) extra.GetComponent<Mover>().Speed = Mathf.Clamp(s.Num("speed"), 0.1f, 40f);
+                if (surface != null) extra.Ensure<SurfaceTag>().Name = surface;
+                if (surface != null || s.Has("bounce") || s.Has("friction")) Feel(box, s, surface, 0.2f);
                 if (wantsHealth) Health.Give(extra, s.Num("health", 1f), team).Breaks = BreakKind(s);
-                Look(world, s, extra, b.size.y);
+                Look(world, s, extra, b.size.y, b, Vector3.one);
             }
             Climbable.Apply(world, s, g, def);
             if (g.Items.Count == 0) return;
             // pieces that turn on their own (a windmill's sails) are drawn apart from the combined scenery, turning
-            if (def != null && def.Animated && g.Items.Count <= 24)
+            if (def != null && def.Animated && g.Items.Count <= 24 && !g.Extras.Exists(e => e != null && e.name.StartsWith("Turning_", System.StringComparison.Ordinal)))
                 foreach (Placement p in g.Items)
                 {
                     var spinner = new GameObject("Turning_" + g.Id);
@@ -90,25 +93,27 @@ namespace ImagineVR
                     Articulated.Attach(spinner, def, g.Tint, false);
                     g.Extras.Add(spinner);
                 }
-            if (solid || wantsHealth || hittable || surface != null) Hittables(world, g);
+            if (solid || wantsHealth || hittable || surface != null || s.Has("bounce") || s.Has("friction")) Hittables(world, g);
             foreach (GameObject extra in g.Extras)
             {
                 if (extra == null || extra.name != "Solid") continue;
                 if (surface != null) (extra.Ensure<SurfaceTag>()).Name = surface;
                 if (surface != null || s.Has("bounce") || s.Has("friction"))
-                {
-                    PhysicsMaterial m = Material(s.Num("bounce", 0.2f), s.Has("friction") ? s.Num("friction") : Surfaces.Friction(surface, 0.5f));
-                    foreach (Collider c in extra.GetComponents<Collider>()) c.sharedMaterial = m;
-                }
+                    foreach (Collider c in extra.GetComponents<Collider>()) Feel(c, s, surface, 0.2f);
                 if (wantsHealth) Health.Give(extra, s.Num("health", 1f), team).Breaks = BreakKind(s);
             }
             if (def != null && (s.Has("label") || s.Has("sign") || s.Has("light")))
                 foreach (Placement p in g.Items)
                 {
-                    var holder = new GameObject("Look_" + g.Id);
-                    holder.transform.SetParent(world.transform, false);
-                    holder.transform.SetPositionAndRotation(new Vector3(p.Position.x, world.SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y, p.Position.z), p.Rotation);
-                    g.Extras.Add(holder);
+                    var at = new Vector3(p.Position.x, world.SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
+                    GameObject holder = g.Extras.Find(e => e != null && e.name == "Look_" + g.Id && (e.transform.position - at).sqrMagnitude < 0.01f);
+                    if (holder == null)
+                    {
+                        holder = new GameObject("Look_" + g.Id);
+                        holder.transform.SetParent(world.transform, false);
+                        holder.transform.SetPositionAndRotation(at, p.Rotation);
+                        g.Extras.Add(holder);
+                    }
                     Look(world, s, holder, def.Bounds.size.y * p.Scale.y, def.Bounds, p.Scale);
                     if (g.Items.Count > 12) break;      // a label on every tree of a forest helps nobody
                 }
@@ -160,16 +165,16 @@ namespace ImagineVR
         {
             if (world.Font != null && s.Has("label"))
             {
-                GameObject label = Text(world, host.transform, s.Str("label"), 1.6f, new Color(1f, 0.9f, 0.65f));
+                GameObject label = Text(world, host.transform, "Label", s.Str("label"), 1.6f, new Color(1f, 0.9f, 0.65f));
                 label.transform.localPosition = Vector3.up * (height / Mathf.Max(host.transform.lossyScale.y, 0.01f) + 0.35f);
-                label.AddComponent<ReadableLabel>();
+                label.Ensure<ReadableLabel>();
             }
             if (world.Font != null && s.Has("sign"))
             {
                 // written on its front, across most of its width, a third of the way down from its top
                 Bounds b = bounds ?? new Bounds(Vector3.up * height * 0.5f, new Vector3(1f, height, 1f));
                 Vector3 k = scale ?? Vector3.one;
-                GameObject sign = Text(world, host.transform, s.Str("sign"), Mathf.Clamp(b.size.x * k.x * 0.9f, 0.4f, 6f), new Color(1f, 0.95f, 0.85f));
+                GameObject sign = Text(world, host.transform, "Sign", s.Str("sign"), Mathf.Clamp(b.size.x * k.x * 0.9f, 0.4f, 6f), new Color(1f, 0.95f, 0.85f));
                 sign.transform.localPosition = new Vector3(b.center.x * k.x, Mathf.Max(b.max.y * k.y * 0.7f, 0.3f), b.max.z * k.z + 0.03f);
                 sign.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);   // TMP reads towards -Z
                 var tmp = sign.GetComponent<TextMeshPro>();
@@ -190,11 +195,21 @@ namespace ImagineVR
             }
         }
 
-        static GameObject Text(World world, Transform parent, string text, float size, Color color)
+        /// <summary>Bounce and grip: what is said, over what the body already has.</summary>
+        static void Feel(Collider c, Statement s, string surface, float bounce)
         {
-            var go = new GameObject("Text");
+            PhysicsMaterial now = c.sharedMaterial;
+            float friction = now != null ? now.dynamicFriction : 0.5f;
+            if (now != null) bounce = now.bounciness;
+            c.sharedMaterial = Material(s.Num("bounce", bounce), s.Has("friction") ? s.Num("friction") : Surfaces.Friction(surface, friction));
+        }
+
+        static GameObject Text(World world, Transform parent, string name, string text, float size, Color color)
+        {
+            Transform old = parent.Find(name);
+            GameObject go = old != null ? old.gameObject : new GameObject(name);
             go.transform.SetParent(parent, false);
-            var tmp = go.AddComponent<TextMeshPro>();
+            var tmp = go.Ensure<TextMeshPro>();
             tmp.font = world.Font;
             tmp.text = text;
             tmp.fontSize = size;
