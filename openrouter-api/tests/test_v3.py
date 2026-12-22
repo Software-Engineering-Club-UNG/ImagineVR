@@ -245,3 +245,37 @@ def test_places_in_the_new_statements_follow_the_user():
     assert [round(v) for v in reframe(world.globals["terrain"], None)["regions"][0]["at"]] == [15, 0, 0]
     on_thing = c.check({"op": "zone", "id": "hoop", "on": "ring"})
     assert "frame" not in on_thing, "what is fixed to a thing is wherever that thing is"
+
+
+# ---------------------------------------------------------------------------- moving about: climbing, and zones that change how things move
+
+def test_what_may_be_climbed():
+    c = play()
+    assert c.check({"op": "spawn", "asset": "rope ladder"})["asset"] == "ladder"
+    assert c.check({"op": "spawn", "asset": "castle_wall", "climb": "yes"})["climb"] is True
+    assert c.check({"op": "scatter", "asset": "ladder", "climbable": False})["climb"] is False, "no overrules what the asset is"
+    assert "climb" not in c.check({"op": "spawn", "asset": "castle_wall"})
+    assert c.check({"op": "modify", "id": "wall", "climb": True})["climb"] is True
+    assert c.check({"op": "player", "climb": True}) == {"op": "player", "climb": True}
+    assert c.check({"op": "make", "name": "jungle_vine", "parts": [{"shape": "tube"}]})["climb"] is True, "its name says so"
+    tower = c.check({"op": "make", "name": "ladder_tower", "parts": [{"shape": "cube"}, {"shape": "cube", "climb": True}]})
+    assert "climb" not in tower and [p.get("climb") for p in tower["parts"]] == [None, True], "only the part that says it"
+    assert "climb" not in c.check({"op": "make", "name": "climbing_axe", "kind": "tool", "parts": [{"shape": "cube"}]})
+
+
+def test_an_older_headset_hears_nothing_of_climbing():
+    c = old()
+    assert "climb" not in c.check({"op": "spawn", "asset": "castle_wall", "climb": True})
+    made = c.check({"op": "make", "name": "ladder", "climb": True, "parts": [{"shape": "cube", "climb": True}]})
+    assert "climb" not in made and "climb" not in made["parts"][0]
+    assert not CATALOG.before(3).has("asset", "ladder")
+
+
+def test_zone_effects_on_movement():
+    def effect(value):
+        return play().check({"op": "zone", "id": "z", "effect": value}).get("effect")
+    assert effect({"slow": 0, "boost": 99, "gravity": -9, "water": "yes"}) == {"slow": 0.05, "boost": 5, "gravity": -1, "water": True}
+    assert effect({"slow": True, "boost": "yes"}) == {"slow": 0.5, "boost": 2}
+    assert effect({"gravity": "none"}) == {"gravity": 0} and effect({"gravity": 0}) == {"gravity": 0}
+    assert effect("water") == {"water": True} and effect("slow") == {"slow": 0.5}
+    assert effect("nonsense") is None and effect({"slow": False}) is None and effect({"gravity": "lots"}) is None

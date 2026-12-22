@@ -15,6 +15,7 @@ namespace ImagineVR
     ///   talk               hold A (right)              hold Space
     ///   take / hold        hold grip                   hold E (right), Q (left)
     ///   drop / throw       release grip                release E / Q
+    ///   climb              grip a hold and pull        hold E at it, then W A S D
     ///   use held thing     trigger                     left mouse button
     ///   next colour / demo B (right)                   B
     ///   recentre terminal  X (left)                    R
@@ -405,6 +406,12 @@ namespace ImagineVR
             }
             // Grip owns the hold, for tools and ordinary props alike. Releasing never needs a timer or swing.
             if (!grip && _held != null) Release(true);
+            Climber climber = Climbs;
+            if (climber != null)
+            {
+                if (!grip) climber.LetGo(_right);
+                if (climber.Holds(_right)) { _gripDown = grip; _triggerDown = trig; Near(null); return; }   // a hand hanging on does nothing else
+            }
             _gripDown = grip;
 
             if (_held == null)
@@ -415,7 +422,7 @@ namespace ImagineVR
                 if (_held == null && trig && !_triggerDown && World.Instance != null && World.Instance.TryPress(transform)) { _triggerDown = trig; return; }
                 // pointing an empty hand at something to ride and pulling the trigger gets in or on it
                 if (_held == null && trig && !_triggerDown && World.Instance != null && World.Instance.TryBoard(transform)) { _triggerDown = trig; return; }
-                if (_held == null) Reach();
+                if (_held == null) { Reach(); climber?.Feel(_right); }
             }
             if (!trig) _waitTrigger = false;
             if (_held != null && !_waitTrigger) Use(trig, trigger);
@@ -446,10 +453,13 @@ namespace ImagineVR
             return best;
         }
 
-        /// <summary>A fresh grip press takes the nearest reachable prop, or the one pointed at.</summary>
+        static Climber Climbs => World.Instance != null && World.Instance.Vehicle != null ? World.Instance.Vehicle.Climber : null;
+
+        /// <summary>A fresh grip press takes the nearest reachable prop, else a hold to climb by, else the prop pointed at.</summary>
         void TryGrab()
         {
             Prop best = Touching(0.16f);
+            if (best == null && Climbs != null && Climbs.TryTake(_right)) return;
             if (best == null && Physics.SphereCast(transform.position, 0.14f, transform.forward, out RaycastHit hit, 9f))
             {
                 Prop p = hit.collider.GetComponentInParent<Prop>();

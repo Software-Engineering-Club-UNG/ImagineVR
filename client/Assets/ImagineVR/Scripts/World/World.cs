@@ -168,7 +168,7 @@ namespace ImagineVR
                     break;
                 case "modify":
                     if (s.Str("id") == "ride") { if (Vehicle != null) Vehicle.Tune(s); break; }
-                    Objects.Modify(s); Props.Modify(s); ModifyLiving(s);
+                    Objects.Modify(s); Props.Modify(s); ModifyLiving(s); Climbable.Modify(this, s);
                     break;
                 case "remove":
                     Structures.Remove(s.Str("id")); Objects.Remove(s); Props.Remove(s.Str("id")); Rules.Remove(s.Str("id"));

@@ -14,6 +14,7 @@ namespace ImagineVR
         public AssetDef Def;
         public string GroupId;
         public Rigidbody Body;
+        public Collider Shell;      // its collider, once something has asked for it (see Fields.cs)
         public Transform Visual;
         public PropSystem System;
         public Color Tint = Color.white;
@@ -78,6 +79,7 @@ namespace ImagineVR
                 Body.AddForce(-Physics.gravity * 1.25f * Body.mass + new Vector3(Mathf.Sin(Time.time * 0.7f + Born), 0f, Mathf.Cos(Time.time * 0.5f + Born)) * 0.02f);
                 if (transform.position.y > 35f) System.Pop(this);
             }
+            else if (System != null && System.World.Play != null) System.World.Play.Zones.Act(this, Time.fixedDeltaTime);
         }
 
         void OnCollisionEnter(Collision collision)

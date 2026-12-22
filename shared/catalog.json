@@ -1,6 +1,6 @@
 {
   "language_version": 3,
-  "catalog_version": "1.406.bcea537c",
+  "catalog_version": "1.408.548389ec",
   "limits": {
     "max_spawned": 140,
     "max_scatter_count": 300,
@@ -4335,6 +4335,24 @@
       "aliases": ["wind sock"],
       "category": "city",
       "size_m": 6,
+      "since": 3
+    },
+    {
+      "id": "ladder",
+      "desc": "Wooden ladder to climb hand over hand",
+      "tags": ["climb", "rungs", "up", "roof"],
+      "aliases": ["rope ladder", "step ladder", "wooden ladder", "rungs"],
+      "category": "props",
+      "size_m": 4,
+      "since": 3
+    },
+    {
+      "id": "climbing_wall",
+      "desc": "Climbing wall with coloured holds",
+      "tags": ["climb", "sport", "gym", "holds"],
+      "aliases": ["climb wall", "bouldering wall", "rock climbing wall"],
+      "category": "sports",
+      "size_m": 5,
       "since": 3
     }
   ],

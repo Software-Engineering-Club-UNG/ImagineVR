@@ -96,6 +96,21 @@ namespace ImagineVR
             return this;
         }
 
+        /// <summary>Pieces that may be gripped and climbed, as boxes lying the way the piece lies.</summary>
+        public readonly List<ClimbHold> Holds = new List<ClimbHold>();
+        public int VertexCount => _verts.Count;
+
+        /// <summary>What was drawn since `firstVertex`, under the current transform, may be climbed.</summary>
+        public MeshBuilder Hold(int firstVertex)
+        {
+            if (firstVertex >= _verts.Count || Mathf.Abs(_xf.determinant) < 1e-9f) return this;
+            Matrix4x4 into = _xf.inverse;
+            var box = new Bounds(into.MultiplyPoint3x4(_verts[firstVertex]), Vector3.zero);
+            for (int i = firstVertex + 1; i < _verts.Count; i++) box.Encapsulate(into.MultiplyPoint3x4(_verts[i]));
+            Holds.Add(new ClimbHold { Into = into, Out = _xf, Box = box });
+            return this;
+        }
+
         int PartOf(int vertex)
         {
             for (int i = 0; i < _captures.Count; i++) if (vertex >= _captures[i].VertStart && vertex < _captures[i].VertEnd) return i;

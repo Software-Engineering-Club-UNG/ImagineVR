@@ -74,6 +74,16 @@ ACTION_ALIASES = {"increment": "add", "inc": "add", "increase": "add", "message"
                   "move": "teleport", "play": "sound", "talk": "speak", "story": "direct", "continue": "direct", "particles": "fx",
                   "heal_player": "heal", "restart": "reset", "rerack": "reset", "unlock": "door", "open": "door"}
 
+# Made things that are for climbing whether or not the model remembers to say so.
+_CLIMBS = frozenset("ladder ladders rope ropes rung rungs vine vines trellis scaffold scaffolding net climb climbing climber beanstalk".split())
+
+
+def climb_of(raw: dict) -> bool | None:
+    """Whether the user may grip it and pull themselves up: yes, no (which overrules what the asset is), or nothing said."""
+    value = raw.get("climb", raw.get("climbable"))
+    return None if value is None else flag(value) or (not isinstance(value, bool) and value == 1)
+
+
 _CHORD = re.compile(r"^[A-G][#b]?(m|maj|min|dim|aug|sus2|sus4)?(6|7|9|maj7|m7)?$")
 
 
@@ -113,6 +123,7 @@ class V3:
         out["friction"] = num(raw.get("friction"), 0, 2)
         out["mass"] = num(raw.get("mass"), 0.01, 5000)
         out["surface"] = pick(raw.get("surface"), SURFACES)
+        out["climb"] = climb_of(raw)
         out["label"] = text_of(raw.get("label"), 40)
         out["sign"] = text_of(raw.get("sign"), 40)
         out["name"] = text_of(raw.get("name"), 30)
@@ -162,6 +173,7 @@ class V3:
             part["pattern_color"] = color(raw.get("pattern_color"))
             part["pattern_scale"] = num(raw.get("pattern_scale"), 0.02, 20)
         part["pivot"] = vec(raw.get("pivot"), 3, -60, 60)
+        part["climb"] = climb_of(raw) or None
         anim = raw.get("anim")
         if isinstance(anim, dict):
             part["anim"] = {k: v for k, v in {
@@ -193,6 +205,9 @@ class V3:
         if isinstance(strike, dict) or flag(strike):
             strike = strike if isinstance(strike, dict) else {}
             out["strike"] = {"power": num(strike.get("power"), 0.2, 5, 1.2), "loft": num(strike.get("loft"), 0, 60, 0)}
+        out["climb"] = climb_of(raw)
+        if out["climb"] is None and out["kind"] == "thing" and _CLIMBS & set(out["name"].split("_")) and not any(p.get("climb") for p in out["parts"]):
+            out["climb"] = True
         out["refine"] = text_of(raw.get("refine") or raw.get("detail"), 400)
         fires = raw.get("fires")
         if isinstance(fires, dict) and "fires" in out:
@@ -263,6 +278,7 @@ class V3:
         out["voice"] = pick(raw.get("voice"), VOICES)
         out["drive"] = pick(raw.get("drive"), DRIVES)
         out["surface"] = pick(raw.get("surface"), SURFACES)
+        out["climb"] = climb_of(raw)
         out["light"] = self._light_of(raw.get("light"))
 
     # ---- new statements
@@ -343,12 +359,18 @@ class V3:
         out["show"] = pick(raw.get("show"), ZONE_SHOWS)
         out["color"] = color(raw.get("color", raw.get("tint")))
         effect = raw.get("effect")
+        if isinstance(effect, str):
+            effect = {name_of(effect): True}
         if isinstance(effect, dict):
+            # said without a number, each is the plain idea of itself
+            effect = {**effect, **{k: v for k, v in (("slow", 0.5), ("boost", 2.0)) if flag(effect.get(k))}}
+            if pick(effect.get("gravity"), ("none", "zero", "off")) or effect.get("gravity") is False:
+                effect["gravity"] = 0
             out["effect"] = {k: v for k, v in {
                 "damage": num(effect.get("damage"), 0, 1000), "heal": num(effect.get("heal"), 0, 1000),
                 "gravity": num(effect.get("gravity"), -1, 3), "push": vec(effect.get("push", effect.get("wind")), 3, -40, 40),
                 "slow": num(effect.get("slow"), 0.05, 1), "boost": num(effect.get("boost"), 1, 5),
-                "kill": True if flag(effect.get("kill")) else None, "water": True if flag(effect.get("water")) else None,
+                "kill": True if flag(effect.get("kill")) else None, "water": True if flag(effect.get("water")) or flag(effect.get("swim")) else None,
             }.items() if v is not None} or None
         return out
 

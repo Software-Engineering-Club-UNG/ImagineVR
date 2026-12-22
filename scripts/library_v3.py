@@ -337,6 +337,12 @@ def props():
                                  P("cone", [0, 2.5, 0], [2.2, 0.5, 2.2], "#F0C020", sides=10), P("cylinder", [0.7, 0.25, -0.2], [0.5, 0.06, 0.5], RUBBER, rotation=[0, 0, 90], mirror="x"), P("cube", [0, 1.2, 0], [1.3, 0.1, 0.6], "#C0C0C0", finish="metal")])
     p["dumpster"] = dict(parts=[P("cube", [0, 0.7, 0], [2.0, 1.2, 1.2], "#2E6A3A", bevel=0.1, taper=[1.0, 0.85], finish="metal"), P("cube", [0, 1.35, -0.1], [2.05, 0.08, 1.3], "#1E4A2A", rotation=[-8, 0, 0])])
     p["parking_meter"] = dict(parts=[P("cylinder", [0, 0.55, 0], [0.07, 1.1, 0.07], "#505458"), P("cube", [0, 1.2, 0], [0.18, 0.28, 0.14], "#808890", bevel=0.4, finish="metal"), P("cube", [0, 1.22, 0.075], [0.1, 0.06, 0.01], "#40E080", emission=0.6)])
+    # climbed hand over hand: `climb` is what tells the headset so
+    p["ladder"] = dict(flags=["climb"], parts=[P("cube", [0.25, 2, 0], [0.06, 4, 0.09], "#A9743F", bevel=0.3, finish="wood", mirror="x")] +
+                                              [P("cylinder", [0, 0.3 + 0.3 * i, 0], [0.045, 0.5, 0.045], "#C8955A", rotation=[0, 0, 90], sides=8, finish="wood") for i in range(12)])
+    holds = ["#F0503C", "#F2C230", "#3FA7F0", "#58C050", "#B060E0"]
+    p["climbing_wall"] = dict(flags=["climb"], parts=[P("cube", [0, 2.5, -0.1], [4, 5, 0.3], "#8A8F98", bevel=0.05, finish="stone"), P("cube", [0, 5.03, -0.1], [4.1, 0.08, 0.4], "#3A3E46")] +
+                              [P("blob", [-1.6 + 0.8 * (i % 5) + 0.35 * (i // 5 % 2), 0.5 + 0.62 * (i // 5), 0.09], [0.2, 0.15, 0.14], holds[(i * 3 + i // 5) % 5], rough=0.2, seed=i) for i in range(35)])
     p["windsock"] = dict(parts=[P("cylinder", [0, 3, 0], [0.1, 6, 0.1], "#C0C0C0"), P("cone", [0, 5.8, 0.9], [0.5, 1.8, 0.5], "#FF7A20", rotation=[90, 0, 0], pattern="stripes", pattern_color="#FFFFFF", pattern_scale=0.36,
                                                                                                             anim={"swing": [0, 12, 0], "every": 3})])
     return p

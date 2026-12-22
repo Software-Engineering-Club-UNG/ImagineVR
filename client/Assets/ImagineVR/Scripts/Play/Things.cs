@@ -76,6 +76,7 @@ namespace ImagineVR
                 if (wantsHealth) Health.Give(extra, s.Num("health", 1f), team).Breaks = BreakKind(s);
                 Look(world, s, extra, b.size.y);
             }
+            Climbable.Apply(world, s, g, def);
             if (g.Items.Count == 0) return;
             // pieces that turn on their own (a windmill's sails) are drawn apart from the combined scenery, turning
             if (def != null && def.Animated && g.Items.Count <= 24)

@@ -107,6 +107,7 @@ namespace ImagineVR
                     _body = mb.Body;
                     Parts = mb.Parts;
                     Marks = new List<KeyValuePair<string, Vector3>>(mb.Marks);
+                    Holds = new List<ClimbHold>(mb.Holds);
                     foreach (KeyValuePair<string, Vector3> mark in Marks)
                         if (mark.Key == "seat" && !HasSeat) { Seat = mark.Value + Vector3.up * 0.75f; HasSeat = true; }
                 }
@@ -174,6 +175,9 @@ namespace ImagineVR
         public bool HasSeat;
         public float Health;                    // hits it takes when standing in the world; 0 is the old one-hit knock-down
         public List<PartDef> Parts = new List<PartDef>();   // pieces that move: wheels, rotors, doors (see Articulation)
+
+        public bool Climb;                      // gripped and climbed hand over hand wherever it stands: a ladder (see Climber)
+        public List<ClimbHold> Holds = new List<ClimbHold>();   // or only these pieces of it are
 
         public AssetDef Strikes(float power, float loft) { StrikePower = power; StrikeLoft = loft; return this; }
         public AssetDef Drives(string drive) { Drive = drive; return this; }

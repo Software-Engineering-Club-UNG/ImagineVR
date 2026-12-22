@@ -46,6 +46,7 @@ namespace ImagineVR
             def.Drive = s.Str("drive", "");
             if (s.TryVec3("seat", out Vector3 seat)) def.SeatAt(seat);
             def.Health = s.Num("health", 0f);
+            def.Climb = s.Flag("climb");
             Dictionary<string, object> strike = s.Obj("strike");
             if (strike != null) { Statement k = Statement.Wrap(strike); def.Strikes(k.Num("power", 1.2f), k.Num("loft", 0f)); }
 
@@ -217,7 +218,9 @@ namespace ImagineVR
                     }
                 }
                 else if (role == "lamp" || role == "seat" || role == "gun" || role == "thruster") mb.Mark(role, Vector3.zero);
+                int first = mb.VertexCount;
                 Shape(mb, p, part, shape, s);
+                if (p.Flag("climb") || shape == "asset" && Library.Asset(p.Str("asset", ""))?.Climb == true) mb.Hold(first);
                 if (moves) mb.EndPart();
                 mb.Pop();
             }

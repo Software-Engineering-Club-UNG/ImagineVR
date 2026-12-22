@@ -398,6 +398,7 @@ namespace ImagineVR
             if (ids.Count > 0) SessionLog.Write("reset", "target", target, "groups", ids.Count);
         }
 
+        public Zones Zones => _zones;
         public bool ZoneCentre(string id, out Vector3 at) => _zones.Centre(id, out at);
 
         /// <summary>`remove` of a zone, a stage, or a counter.</summary>

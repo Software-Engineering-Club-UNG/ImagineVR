@@ -65,6 +65,8 @@
     {"id": "food_cart", "desc": "Street food cart with an umbrella", "tags": ["city", "street", "food", "market"], "aliases": ["hot dog stand", "food stand", "vendor cart", "market stall"], "category": "city", "size_m": 2.3},
     {"id": "dumpster", "desc": "Steel dumpster", "tags": ["city", "alley", "street", "rubbish"], "aliases": ["skip", "garbage bin", "waste container"], "category": "city", "size_m": 1.5},
     {"id": "parking_meter", "desc": "Parking meter", "tags": ["city", "street", "kerb"], "aliases": ["meter"], "category": "city", "size_m": 1.3},
-    {"id": "windsock", "desc": "Windsock on a pole", "tags": ["airfield", "airport", "runway", "wind"], "aliases": ["wind sock"], "category": "city", "size_m": 6}
+    {"id": "windsock", "desc": "Windsock on a pole", "tags": ["airfield", "airport", "runway", "wind"], "aliases": ["wind sock"], "category": "city", "size_m": 6},
+    {"id": "ladder", "desc": "Wooden ladder to climb hand over hand", "tags": ["climb", "rungs", "up", "roof"], "aliases": ["rope ladder", "step ladder", "wooden ladder", "rungs"], "category": "props", "size_m": 4},
+    {"id": "climbing_wall", "desc": "Climbing wall with coloured holds", "tags": ["climb", "sport", "gym", "holds"], "aliases": ["climb wall", "bouldering wall", "rock climbing wall"], "category": "sports", "size_m": 5}
   ]
 }
