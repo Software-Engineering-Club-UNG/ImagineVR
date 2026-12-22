@@ -79,6 +79,7 @@ namespace ImagineVR
 
             Client = gameObject.AddComponent<TurnClient>();
             Client.Settings = _settings;
+            Pictures.Server = _settings;
             Client.Pose = UserPose;
             Client.UserState = UserState;
             Client.PlayState = World.Play.Header;

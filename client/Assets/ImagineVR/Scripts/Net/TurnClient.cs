@@ -57,11 +57,10 @@ namespace ImagineVR
         public Func<string> TalkTo;
 
         /// <summary>
-        /// What this headset plays: the third version of the language (play-v1). Not yet gen-v1: that
-        /// says it can show a generated picture on a wall or as the sky, which needs a shader that
-        /// samples a texture (see docs/OVERHAUL.md). Voices need only play-v1.
+        /// What this headset plays: the third version of the language (play-v1) and, where the two
+        /// picture shaders run, generated pictures (gen-v1). Voices need only play-v1.
         /// </summary>
-        public const string Capabilities = "structures-v1,structures-v2,play-v1";
+        public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,gen-v1" : "structures-v1,structures-v2,play-v1";
 
         readonly List<Turn> _open = new List<Turn>();
         int _count;
