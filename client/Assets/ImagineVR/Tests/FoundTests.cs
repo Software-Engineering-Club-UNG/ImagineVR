@@ -108,5 +108,38 @@ namespace ImagineVR.Tests
             yield return Seconds(0.3f);
             Assert.AreEqual(1.0, _world.Play.Number("mine"), 0.01);
         }
+
+        [UnityTest]
+        public IEnumerator InAJetTheObjectiveAndBannersStayWithTheRider()
+        {
+            _rigObject = new GameObject("Rig");
+            Rig rig = _rigObject.AddComponent<Rig>();
+            rig.Build();
+            _world.Head = rig.Head;
+            Vehicle vehicle = _rigObject.AddComponent<Vehicle>();
+            vehicle.Init(rig, _world, null);
+            _world.Vehicle = vehicle;
+            _hudObject = new GameObject("TestHud");
+            Hud hud = _hudObject.AddComponent<Hud>();
+            hud.Build(rig.Head, Resources.Load<TMP_FontAsset>("Fonts/ImagineMono"), _world.Play, _world);
+            _world.Play.Hud = hud;
+            Play("{\"op\":\"terrain\",\"type\":\"archipelago\",\"material\":\"sand\",\"size\":\"vast\",\"t\":0.2}");
+            Play("{\"op\":\"ride\",\"asset\":\"fighter_jet\",\"drive\":\"plane\",\"altitude\":220,\"speed\":1.4}");
+            Play("{\"op\":\"hud\",\"objective\":\"Splash the four bandits\",\"banner\":\"Bandits ahead\",\"seconds\":10}");
+            yield return Seconds(4f);
+            Assert.Greater(vehicle.transform.position.magnitude, 250f, "it has flown a long way");
+            hud.Place();
+            Assert.IsTrue(hud.Strip.gameObject.activeSelf);
+            Vector3 to = rig.Head.InverseTransformPoint(hud.Strip.position);
+            RideView view = RideView.Of(vehicle.transform, vehicle.Body, vehicle.transform.InverseTransformPoint(rig.Head.position));
+            Vector3 way = vehicle.transform.InverseTransformPoint(hud.Strip.position) - vehicle.transform.InverseTransformPoint(rig.Head.position);
+            float room = view.Room(Quaternion.LookRotation(way), new Vector2(0.3f, 0.1f), way.magnitude);
+            Debug.Log("DIAG strip " + to + " room " + room + " away " + way.magnitude);
+            Assert.Greater(to.z, 0.5f, "in front");
+            Assert.Less(Vector3.Angle(Vector3.forward, to), 45f, "in view");
+            Assert.GreaterOrEqual(room, way.magnitude - 0.05f, "not behind the cockpit");
+            Transform banner = _hudObject.transform.Find("HudBanner");
+            Assert.Less(Vector3.Distance(banner.position, rig.Head.position), 4f, "the banner came too");
+        }
     }
 }
