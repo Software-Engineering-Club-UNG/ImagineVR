@@ -65,9 +65,11 @@ namespace ImagineVR
         {
             string id = s.Str("id") ?? "rule" + _rules.Count;
             Remove(id);
+            string ev = s.Str("event", "hit");
             var rule = new Rule
             {
-                Id = id, Event = s.Str("event", "hit"), Target = s.Str("target", "any"), Zone = s.Str("zone"), With = s.Str("with"), Stage = s.Str("stage"),
+                // a zone is for the user unless the rule says who, as the server has it
+                Id = id, Event = ev, Target = s.Str("target", ev == "enter" || ev == "exit" ? "player" : "any"), Zone = s.Str("zone"), With = s.Str("with"), Stage = s.Str("stage"),
                 Seconds = Mathf.Max(s.Num("seconds", 5f), 0.2f), Radius = Mathf.Max(s.Num("radius", 3f), 0.3f),
                 Once = s.Flag("once"), Do = s.ObjList("do"), Cooldown = s.Num("cooldown", 0f), Times = s.Int("times", 0), Frame = s.Frame(),
                 Test = s.Has("test") ? Expr.Of(s.Str("test")) : null, If = s.Has("if") ? Expr.Of(s.Str("if")) : null,
@@ -375,7 +377,7 @@ namespace ImagineVR
         void Act(Statement a, Subject subject, Pose frame)
         {
             // a joint is not a thing that is anywhere: `remove` of one cuts it
-            if (a.Str("act") == "remove" && a.Has("target") && _world.Joints.Cut(a.Str("target"))) return;
+            if (a.Str("act") == "remove" && a.Has("target") && _world.Joints.LetGo(a.Str("target"))) return;
             // `target`: done to that thing in place of the one the event happened to
             if (a.Has("target") && a.Str("act") != "reset" && a.Str("act") != "modify" && a.Str("act") != "teleport")
             {

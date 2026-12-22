@@ -1,5 +1,5 @@
 {"playbook":"a playground of things that swing","ask":"build me a playground with a wrecking ball","tags":["playground","swing","swings","seesaw","wrecking","contraption","machine","pendulum","chain","rope","merry","roundabout","park","toys","physics","domino","demolish"]}
-{"op":"think","text":"Wrecking ball held by a latch beside five blocks; swing, seesaw, roundabout; levers in reach."}
+{"op":"think","text":"Wrecking ball held by a latch beside four blocks; swing, seesaw, roundabout; levers in reach."}
 {"op":"sky","preset":"golden_hour"}
 {"op":"terrain","type":"flat","material":"concrete","regions":[{"material":"sand","at":[0,9],"size":[13,9]}]}
 {"op":"spawn","id":"posts","asset":"cube","at":[-4.6,0,9],"scale":[0.3,5.2,0.3],"repeat":2,"step":[9.2,0,0],"tint":"#C0392B","finish":"paint","solid":true}
@@ -7,7 +7,7 @@
 {"op":"spawn","id":"ball","asset":"sphere","at":[-3.4,2,9],"scale":1,"mass":60,"tint":"#3A3A40","finish":"metal"}
 {"op":"joint","id":"cable","kind":"rope","a":"ball","to":[0,5,9],"length":3.8}
 {"op":"joint","id":"latch","kind":"weld","a":"ball"}
-{"op":"spawn","id":"blocks","asset":"cube","at":[-0.8,0,9],"scale":[0.35,1.4,0.35],"repeat":5,"step":[0.6,0,0],"physics":true,"mass":2,"tint":"#F4B400"}
+{"op":"spawn","id":"blocks","asset":"cube","at":[-1.4,0,9],"scale":[0.35,0.9,0.35],"repeat":4,"step":[1.25,0,0],"physics":true,"mass":2,"tint":"#F4B400"}
 {"op":"spawn","id":"lever","asset":"lever","at":[1.6,0,2.4],"solid":true,"label":"Let go"}
 {"op":"spawn","id":"again","asset":"push_button","at":[-1.6,0,2.4],"solid":true,"label":"Again"}
 {"op":"spawn","id":"stand","asset":"cube","at":[-3.4,0,5.5],"scale":[0.4,0.5,0.6],"tint":"#6B4226","solid":true}
@@ -24,6 +24,6 @@
 {"op":"scatter","id":"trees","asset":"oak_tree","count":24,"area":"edges","radius":[18,45],"clusters":5}
 {"op":"when","id":"go","event":"press","target":"lever","do":[{"act":"remove","target":"latch"},{"act":"sound","name":"whoosh"}]}
 {"op":"when","id":"reset_all","event":"press","target":"again","do":[{"act":"reset","target":"blocks"},{"act":"reset","target":"ball"}]}
-{"op":"when","id":"smash","event":"becomes","test":"tipped(blocks) >= 4","do":[{"act":"win","text":"Smashed!"}]}
+{"op":"when","id":"smash","event":"becomes","test":"tipped(blocks) >= 3","do":[{"act":"win","text":"Smashed!"}]}
 {"op":"hud","objective":"Knock the blocks flying"}
 {"op":"say","text":"Point at the lever and pull the trigger to loose the wrecking ball. Grab the swing and give it a push."}

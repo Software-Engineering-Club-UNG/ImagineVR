@@ -148,8 +148,11 @@ namespace ImagineVR
         {
             if (_zones.Count == 0) return;
             bool effects = false;
-            foreach (Zone z in _zones.Values)
+            _now.Clear();
+            _now.AddRange(_zones.Values);      // a copy: a rule may make or remove a zone
+            foreach (Zone z in _now)
             {
+                if (!Stands(z)) continue;
                 Vector3 centre = z.Centre = CentreOf(z);
                 if (z.Marker != null) z.Marker.transform.position = centre;
                 // the user: their head on foot; what they ride carries them in
@@ -195,10 +198,17 @@ namespace ImagineVR
             _world.Rules.Changed();
         }
 
+        readonly List<Zone> _now = new List<Zone>();
+
+        bool Stands(Zone z) => _zones.TryGetValue(z.Id, out Zone there) && there == z;
+
         void Effects(float dt)
         {
-            foreach (Zone z in _zones.Values)
+            _now.Clear();
+            _now.AddRange(_zones.Values);
+            foreach (Zone z in _now)
             {
+                if (!Stands(z)) continue;
                 if (Time.time < z.NextEffect) continue;
                 if (z.Damage <= 0f && z.Heal <= 0f && z.Kill <= 0f && z.Push <= 0f) continue;
                 z.NextEffect = Time.time + (z.Push > 0f ? 0.1f : 1f);
