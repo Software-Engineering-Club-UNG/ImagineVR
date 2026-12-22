@@ -40,6 +40,7 @@ namespace ImagineVR
 
         public static void Play(string name, Vector3 position, float volume = 1f, float pitch = 1f)
         {
+            Creature.Heard(Known(name), position);
             if (_pool == null) return;
             AudioClip clip = Get(name);
             if (clip == null) return;

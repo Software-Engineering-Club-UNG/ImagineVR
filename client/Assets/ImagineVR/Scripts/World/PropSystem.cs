@@ -741,11 +741,11 @@ namespace ImagineVR
                 if (taken) return;
             }
             else if (source == null && Dashed(prop, speed)) return;
-            React(prop, collision.contactCount > 0 ? collision.GetContact(0).point : prop.transform.position, speed);
+            React(prop, collision.contactCount > 0 ? collision.GetContact(0).point : prop.transform.position, speed, collision);
         }
 
         /// <summary>What a thing does of itself when knocked: pops, rings, thuds.</summary>
-        void React(Prop prop, Vector3 point, float speed)
+        void React(Prop prop, Vector3 point, float speed, Collision collision = null)
         {
             float volume = Mathf.Clamp01(speed / 8f);
             switch (prop.Def.Behavior)
@@ -764,7 +764,9 @@ namespace ImagineVR
                     Sfx.Play("chime", point, Mathf.Clamp01(0.3f + volume), prop.Def.Pitch);
                     break;
                 default:
-                    _world.Ambience.Sound.Hit(prop, collision, point, speed);
+                    if (collision != null) { _world.Ambience.Sound.Hit(prop, collision, point, speed); break; }
+                    bool light = prop.Body.mass < 0.6f;     // shot, with nothing that touched it
+                    Sfx.Play(light ? "tap" : "thud", point, volume * 0.8f, Mathf.Clamp(1.4f - prop.Body.mass * 0.1f, 0.6f, 1.6f) * prop.Def.Pitch);
                     break;
             }
         }

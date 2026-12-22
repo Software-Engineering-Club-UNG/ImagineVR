@@ -1,5 +1,6 @@
 """The third version of the language: repaired like the rest, and never shown to a headset that cannot play it."""
 
+import re
 from pathlib import Path
 
 from imagine import v3
@@ -297,3 +298,10 @@ def test_what_a_rule_spawns_may_be_given_a_look():
     spawned = play().check(rule)["do"][0]
     assert (spawned["finish"], spawned["pattern"], spawned["pattern_scale"]) == ("chrome", "bricks", 20)
     assert "finish" not in old().check(rule)["do"][0]
+
+
+def test_the_headset_paces_every_operation_the_server_can_send():
+    """One missing from the headset's list is played at once there, before the ground it works on has been made."""
+    source = (Path(__file__).resolve().parents[2] / "client/Assets/ImagineVR/Scripts/Core/Statement.cs").read_text(encoding="utf-8")
+    known = set(re.findall(r'"(\w+)"', source.split("WorldOps =", 1)[1].split("};", 1)[0]))
+    assert set(v3.OPS) <= known

@@ -22,7 +22,7 @@ namespace ImagineVR
             "make", "when", "structure", "door",
             // the third version (play-v1)
             "road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story",
-            "joint", "saves",
+            "joint", "sculpt", "saves",
         };
 
         public bool IsStream => StreamOps.Contains(Op);
