@@ -156,8 +156,8 @@ namespace ImagineVR
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             mr.sharedMaterials = mesh.subMeshCount > 1
-                ? new[] { _world.Objects.LitMaterial, _world.Objects.GlowMaterial }
-                : new[] { _world.Objects.LitMaterial };
+                ? new[] { _world.Objects.LitFor(mesh), _world.Objects.GlowMaterial }
+                : new[] { _world.Objects.LitFor(mesh) };
 
             Bounds b = def.Bounds;
             switch (def.Shape)
@@ -335,6 +335,7 @@ namespace ImagineVR
             AssetDef def = Library.FindAsset(name);
             bool standIn = def == null;
             if (standIn) def = Library.Asset("cube");
+            def = Finishes.Dress(def, s);
             string id = s.Str("id") ?? NextId("give");
             Remove(id);
 

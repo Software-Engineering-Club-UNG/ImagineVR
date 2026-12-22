@@ -85,6 +85,7 @@ namespace ImagineVR
             MeshFilter mf = go.GetComponent<MeshFilter>() ?? go.AddComponent<MeshFilter>();
             mf.sharedMesh = mesh;
             MeshRenderer mr = go.GetComponent<MeshRenderer>() ?? go.AddComponent<MeshRenderer>();
+            if (World.Instance != null) lit = World.Instance.Objects.LitFor(mesh);
             mr.sharedMaterials = mesh.subMeshCount > 1 ? new[] { lit, glow } : new[] { lit };
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;

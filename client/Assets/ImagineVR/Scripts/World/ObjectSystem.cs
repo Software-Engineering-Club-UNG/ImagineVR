@@ -70,6 +70,7 @@ namespace ImagineVR
         readonly World _world;
         readonly Transform _root;
         readonly Material _lit, _glow, _litBaked, _glowBaked;
+        readonly Material _litPlus, _litPlusBaked;   // for meshes with a finish or a pattern; the plain ones where the headset cannot run it
         readonly Dictionary<string, Group> _groups = new Dictionary<string, Group>();
         readonly List<Group> _order = new List<Group>();
         readonly List<Group> _dying = new List<Group>();
@@ -78,6 +79,8 @@ namespace ImagineVR
         public IReadOnlyList<Group> Groups => _order;
         public Material LitMaterial => _lit;
         public Material GlowMaterial => _glow;
+        /// <summary>What draws this mesh: the plain material, unless something on it has a finish or a pattern.</summary>
+        public Material LitFor(Mesh mesh) => Finishes.On(mesh) ? _litPlus : _lit;
         public int Count => _order.Count;
 
         public ObjectSystem(World world)
@@ -91,6 +94,11 @@ namespace ImagineVR
             _glowBaked = new Material(_glow) { name = "ImagineGlowBaked" };
             _litBaked.EnableKeyword("IM_BAKED");
             _glowBaked.EnableKeyword("IM_BAKED");
+            Shader plus = Shader.Find("ImagineVR/LitPlus");
+            bool able = plus != null && plus.isSupported;
+            _litPlus = able ? new Material(plus) { name = "ImagineLitPlus" } : _lit;
+            _litPlusBaked = able ? new Material(plus) { name = "ImagineLitPlusBaked" } : _litBaked;
+            if (able) _litPlusBaked.EnableKeyword("IM_BAKED");
         }
 
         // ------------------------------------------------------------------ bookkeeping
@@ -240,6 +248,7 @@ namespace ImagineVR
             AssetDef def = Library.FindAsset(name);
             bool standIn = def == null;
             if (standIn) def = Library.Asset("cube");
+            def = Finishes.Dress(def, s);
             if (CountKind("spawn") >= MaxSpawned && Matching(RootOf(s.Str("id"))).Count == 0)
             {
                 _world.Note("object limit reached, skipped one");
@@ -450,6 +459,7 @@ namespace ImagineVR
             AssetDef def = Library.FindAsset(name);
             bool standIn = def == null;
             if (def == null) def = Library.Asset("cube");
+            def = Finishes.Dress(def, s);
             int count = Mathf.Clamp(s.Int("count", 12), 1, MaxScatterCount);
 
             if (s.Flag("physics") && _world.Props != null && (def.Prop || def.Primitive))
@@ -940,7 +950,7 @@ namespace ImagineVR
                 if (s.Has("tint")) foreach (GameObject extra in g.Extras) { Creature c = extra != null ? extra.GetComponent<Creature>() : null; if (c != null) c.SetTint(g.Tint); }
                 if (s.Has("count") && g.Kind == "scatter" && g.Source != null)
                 {
-                    AssetDef def = Library.FindAsset(g.Source.Str("asset", "cube")) ?? Library.Asset("cube");
+                    AssetDef def = Finishes.Dress(Library.FindAsset(g.Source.Str("asset", "cube")) ?? Library.Asset("cube"), g.Source);
                     int room = MaxScatterTotal - ScatterTotal() + g.Items.Count;
                     int count = Mathf.Clamp(s.Int("count"), 0, Mathf.Min(MaxScatterCount, room));
                     if (count == 0) { Retire(g, s.T(0.8f)); continue; }
@@ -988,6 +998,7 @@ namespace ImagineVR
             public readonly List<CombineInstance> Parts = new List<CombineInstance>();
             public readonly List<Vector4> Pivots = new List<Vector4>();
             public int Vertices, Triangles;
+            public bool Finished;   // something in it has a finish or a pattern
         }
 
         static readonly Dictionary<long, Mesh> Singles = new Dictionary<long, Mesh>();
@@ -1086,6 +1097,9 @@ namespace ImagineVR
                 // split by quarter so the part of a group behind the user is culled as a whole
                 int sector = moving ? 0 : (pos.x >= 0f ? 1 : 0) | (pos.z >= 0f ? 2 : 0);
                 var pivot = new Vector4(pos.x, pos.y, pos.z, Mathf.Max(scale.x, scale.y, scale.z));
+                bool finished = Finishes.On(p.Mesh);
+                // halos need to know their scale; a pattern needs to know which way the thing was turned, to lie square on it
+                var solidPivot = finished ? new Vector4(pos.x, pos.y, pos.z, p.Rotation.eulerAngles.y * Mathf.Deg2Rad) : pivot;
                 for (int sub = 0; sub < p.Mesh.subMeshCount && sub < 2; sub++)
                 {
                     int key = sector * 2 + sub;
@@ -1094,7 +1108,8 @@ namespace ImagineVR
                     int count = single.vertexCount;
                     if (count == 0) continue;
                     bucket.Parts.Add(new CombineInstance { mesh = single, subMeshIndex = 0, transform = matrix });
-                    for (int i = 0; i < count; i++) bucket.Pivots.Add(pivot);
+                    for (int i = 0; i < count; i++) bucket.Pivots.Add(sub == 0 ? solidPivot : pivot);
+                    bucket.Finished |= finished;
                     bucket.Vertices += count;
                     bucket.Triangles += (int)(single.GetIndexCount(0) / 3);
                 }
@@ -1130,7 +1145,7 @@ namespace ImagineVR
                 bounds.Expand(pair.Key % 2 == 1 ? 4f : 2f);   // wind sway, and halos wider than their points
                 mesh.bounds = moving || g.Motion.w != 0f ? new Bounds(Vector3.zero, Vector3.one * 2000f) : bounds;
                 mesh.UploadMeshData(!Application.isEditor);   // the headset keeps no second copy; the editor does, for the tests to read
-                g.Renderers.Add(Chunk(g, pair.Key % 2 == 0 ? "Solid" : "Glow", mesh, pair.Key % 2 == 0 ? _litBaked : _glowBaked));
+                g.Renderers.Add(Chunk(g, pair.Key % 2 == 0 ? "Solid" : "Glow", mesh, pair.Key % 2 == 0 ? (bucket.Finished ? _litPlusBaked : _litBaked) : _glowBaked));
                 g.Triangles += bucket.Triangles;
             }
             if (_shadowScratch.Count > 0)

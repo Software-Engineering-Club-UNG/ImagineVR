@@ -18,7 +18,7 @@ namespace ImagineVR
         readonly List<Vector3> _normals = new List<Vector3>(512);
         readonly List<Color> _colors = new List<Color>(512);
         readonly List<Vector2> _uv0 = new List<Vector2>(512);   // x: always-on emission, y: night emission
-        readonly List<Vector2> _uv1 = new List<Vector2>(512);   // x: sway weight (or halo radius), y: halo night-only
+        readonly List<Vector2> _uv1 = new List<Vector2>(512);   // x: sway weight (or halo radius), y: finish and pattern (or halo night-only)
         readonly List<int> _tris = new List<int>(1024);
         readonly List<int> _glowTris = new List<int>();
 
@@ -33,6 +33,8 @@ namespace ImagineVR
         float _swayY0 = float.MaxValue, _swayY1;
         float _shade;      // per-face brightness variation
         float _jitter;     // per-vertex position noise, metres
+        float _look;       // finish and pattern, packed (see Finishes)
+        bool _looks;       // something drawn so far has one
 
         public int TriangleCount => (_tris.Count + _glowTris.Count) / 3;
 
@@ -129,6 +131,7 @@ namespace ImagineVR
             mesh.subMeshCount = g.Count > 0 ? 2 : 1;
             mesh.SetTriangles(s, 0, true);
             if (g.Count > 0) mesh.SetTriangles(g, 1, true);
+            if (_looks) Finishes.Note(mesh);
             return mesh;
         }
 
@@ -181,6 +184,10 @@ namespace ImagineVR
 
         /// <summary>Emission: `always` glows all the time, `night` only when the world is dark.</summary>
         public MeshBuilder Emit(float always = 0f, float night = 0f) { _emitAlways = always; _emitNight = night; return this; }
+
+        /// <summary>What it is made of and what is drawn on it, from Finishes. 0 is neither.</summary>
+        public MeshBuilder Look(float packed) { _look = packed; return this; }
+        public float CurrentLook => _look;
 
         /// <summary>Lit-window emission: its own colour by day, a warm glow once the world is dark.</summary>
         public MeshBuilder Window() { _emitAlways = 0f; _emitNight = 2f; return this; }
@@ -268,7 +275,8 @@ namespace ImagineVR
             _colors.Add(ColorAt(p, shade));
             _uv0.Add(new Vector2(_emitAlways, _emitNight));
             float sway = _swayY0 == float.MaxValue ? 0f : Mathf.Clamp01((p.y - _swayY0) / (_swayY1 - _swayY0));
-            _uv1.Add(new Vector2(sway * sway, 0f));
+            _uv1.Add(new Vector2(sway * sway, _look));
+            _looks |= _look > 0f;
         }
 
         public MeshBuilder Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outside)
@@ -757,6 +765,7 @@ namespace ImagineVR
                 b.Expand(1.5f);
                 mesh.bounds = b;
             }
+            if (_looks) Finishes.Note(mesh);
             BuildParts(name);
             return mesh;
         }

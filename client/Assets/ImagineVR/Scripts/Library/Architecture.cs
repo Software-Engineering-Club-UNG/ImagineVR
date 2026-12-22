@@ -43,8 +43,9 @@ namespace ImagineVR
             bool glass = style == "glass";
             bool neon = style == "neon";
 
-            // the mass of it
-            mb.Col(wall).BoxOn(Vector3.zero, new Vector3(w, h, d));
+            // the mass of it, in what the style is built of unless the part said otherwise; the pattern stops at the wall
+            float asked = mb.CurrentLook, look = asked > 0f ? asked : StyleLook(style);
+            mb.Look(look).Col(wall).BoxOn(Vector3.zero, new Vector3(w, h, d)).Look(Finishes.Plain(look));
             // a plinth, and a cornice band at the top
             mb.Col(Pal.Dark(wall, 0.25f)).BoxOn(Vector3.zero, new Vector3(w + 0.12f, Mathf.Min(0.5f, storey * 0.18f), d + 0.12f));
             mb.Col(trim).BoxOn(new Vector3(0f, h - 0.25f, 0f), new Vector3(w + 0.3f, 0.3f, d + 0.3f));
@@ -111,6 +112,20 @@ namespace ImagineVR
             }
 
             Roof(mb, roof, w, h, d, trim, wall);
+            mb.Look(asked);
+        }
+
+        static float StyleLook(string style)
+        {
+            switch (style)
+            {
+                case "brick": return Finishes.Pack("", "bricks", null, 0.45f);
+                case "stone": return Finishes.Pack("", "tiles", null, 0.9f);
+                case "wood": return Finishes.Pack("", "planks", null, 0.25f);
+                case "metal": return Finishes.Pack("metal", "panels", null, 1.5f);
+                case "glass": return Finishes.Pack("glass", "");
+                default: return 0f;
+            }
         }
 
         static readonly Color[] Awnings = { Pal.Red, Pal.Green, Pal.Blue, Pal.Orange };

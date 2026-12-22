@@ -142,7 +142,7 @@ namespace ImagineVR
                     {
                         // one bad part must not cost the user the whole thing
                         mb.PopTo(depth);
-                        mb.Emit(0f);
+                        mb.Emit(0f).Look(0f);
                         SessionLog.Write("made_part_skipped", "shape", Statement.Wrap(part).Str("shape"), "why", e.GetType().Name, "kept_triangles", before);
                     }
                 }
@@ -176,7 +176,7 @@ namespace ImagineVR
             }
             s = new Vector3(Mathf.Max(Mathf.Abs(s.x), 0.001f), Mathf.Max(Mathf.Abs(s.y), 0.001f), Mathf.Max(Mathf.Abs(s.z), 0.001f));
 
-            mb.Emit(Mathf.Clamp(p.Num("emission"), 0f, 3f));
+            mb.Emit(Finishes.Emission(p)).Look(Finishes.Of(p, Mathf.Max(s.x, Mathf.Max(s.y, s.z))));
             Color color = p.TryColor("color", out Color given) ? given : new Color(0.78f, 0.78f, 0.82f);
             if (p.TryColor("color_top", out Color top))
             {
@@ -221,7 +221,7 @@ namespace ImagineVR
                 if (moves) mb.EndPart();
                 mb.Pop();
             }
-            mb.Emit(0f);
+            mb.Emit(0f).Look(0f);
             for (int i = 0; i < pushed; i++) mb.Pop();
         }
 
