@@ -1,0 +1,78 @@
+using System.Collections;
+using NUnit.Framework;
+using TMPro;
+using UnityEngine;
+using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
+
+namespace ImagineVR.Tests
+{
+    /// <summary>Faults found by playing the worked examples.</summary>
+    public class FoundTests
+    {
+        const float Frame = 1f / 72f;
+        GameObject _root, _head, _rigObject, _hudObject;
+        World _world;
+
+        [SetUp]
+        public void SetUp()
+        {
+            Time.captureDeltaTime = Frame;
+            _head = new GameObject("TestHead");
+            _head.transform.position = new Vector3(0f, 1.6f, 0f);
+            _root = new GameObject("TestWorld");
+            _world = _root.AddComponent<World>();
+            _world.Init(_head.transform, Resources.Load<TMP_FontAsset>("Fonts/ImagineMono"));
+            _world.Roads = new RoadSystem(_world);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            Time.captureDeltaTime = 0f;
+            _world.Props.SetGravity(1f);
+            Library.ForgetMade();
+            if (_hudObject != null) Object.DestroyImmediate(_hudObject);
+            if (_rigObject != null) Object.DestroyImmediate(_rigObject);
+            Object.DestroyImmediate(_root);
+            Object.DestroyImmediate(_head);
+            foreach (Creature c in Object.FindObjectsByType<Creature>(FindObjectsSortMode.None)) Object.DestroyImmediate(c.gameObject);
+        }
+
+        void Play(string line)
+        {
+            Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
+            _world.Apply(s);
+        }
+
+        static IEnumerator Seconds(float seconds) { for (float t = 0f; t < seconds; t += Frame) yield return null; }
+
+        IEnumerator Ground(string material)
+        {
+            Play("{\"op\":\"terrain\",\"type\":\"flat\",\"material\":\"" + material + "\",\"t\":0.2}");
+            for (int i = 0; i < 900 && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f)); i++) yield return null;
+            yield return Seconds(0.3f);
+        }
+
+        Prop Only(string id)
+        {
+            foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == id) return p;
+            Assert.Fail("no prop " + id);
+            return null;
+        }
+
+        [UnityTest]
+        public IEnumerator OnlyWhatTouchesTheGroundIsDraggedByIt()
+        {
+            yield return Ground("sand");
+            Play("{\"op\":\"spawn\",\"id\":\"high\",\"asset\":\"sphere\",\"at\":[0,6,8],\"physics\":true}");
+            Play("{\"op\":\"spawn\",\"id\":\"low\",\"asset\":\"sphere\",\"at\":[4,0,8],\"physics\":true}");
+            yield return Seconds(0.2f);
+            Only("high").Body.linearVelocity = new Vector3(5f, 0f, 0f);
+            Only("low").Body.linearVelocity = new Vector3(5f, 0f, 0f);
+            yield return Seconds(0.3f);
+            Assert.AreEqual(Only("high").Def.Drag, Only("high").Body.linearDamping, 0.001f, "in the air");
+            Assert.AreEqual(4f, Only("low").Body.linearDamping, 0.001f, "rolling on sand");
+        }
+    }
+}
