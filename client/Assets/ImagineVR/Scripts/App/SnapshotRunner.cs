@@ -149,6 +149,11 @@ namespace ImagineVR
                 ",\"structure_renderers\":" + structureRenderers + ",\"structure_triangles\":" + structureTriangles + "}";
             File.AppendAllText(Path.Combine(OutputDir, "census.ndjson"), line + "\n");
             Debug.Log("Snapshot: " + line);
+            // which groups the triangles are in, heaviest first
+            var groups = new List<Group>(app.World.Objects.Groups);
+            groups.Sort((a, b) => b.Triangles.CompareTo(a.Triangles));
+            for (int i = 0; i < Mathf.Min(12, groups.Count); i++)
+                Debug.Log("Snapshot: heavy " + name + " " + groups[i].Id + " items " + groups[i].Drawn + " triangles " + groups[i].Triangles);
         }
 
         /// <summary>

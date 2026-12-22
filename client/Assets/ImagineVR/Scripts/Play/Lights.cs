@@ -25,6 +25,9 @@ namespace ImagineVR
             Upload();
         }
 
+        static Vector3 _from;
+        static readonly System.Comparison<LightSource> ByDistance = (a, b) => (a.transform.position - _from).sqrMagnitude.CompareTo((b.transform.position - _from).sqrMagnitude);
+
         public static void Publish(World world)
         {
             if (world == null || world.Head == null) return;
@@ -34,7 +37,8 @@ namespace ImagineVR
                 _nextSort = Time.time + 0.5f;
                 Nearest.Clear();
                 foreach (LightSource l in LightSource.All) if (l != null && l.isActiveAndEnabled && (l.transform.position - head).sqrMagnitude < (l.Range * 6f) * (l.Range * 6f)) Nearest.Add(l);
-                Nearest.Sort((a, b) => (a.transform.position - head).sqrMagnitude.CompareTo((b.transform.position - head).sqrMagnitude));
+                _from = head;       // not captured from here: a closure would be made every frame, not every sort
+                Nearest.Sort(ByDistance);
             }
             float night = Shader.GetGlobalFloat("_ImNight");
             float strength = 0.35f + 0.65f * night;
@@ -56,7 +60,7 @@ namespace ImagineVR
                 if (l == null) continue;
                 Vector3 at = l.transform.position + l.transform.rotation * l.Offset;
                 Color c = linear ? l.Color.linear : l.Color;
-                float flicker = l.name.Contains("fire") || l.name.Contains("torch") ? 0.85f + 0.15f * Mathf.PerlinNoise(Time.time * 6f, i) : 1f;
+                float flicker = l.Flickers ? 0.85f + 0.15f * Mathf.PerlinNoise(Time.time * 6f, i) : 1f;
                 Positions[slot] = new Vector4(at.x, at.y, at.z, l.Range);
                 Directions[slot] = new Vector4(0f, -1f, 0f, -1f);     // all round
                 Colors[slot] = new Vector4(c.r, c.g, c.b, 1.6f * l.Intensity * strength * flicker);

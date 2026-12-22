@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -50,6 +51,7 @@ namespace ImagineVR
         Transform _wheel;
         PartDef _wheelPart;
         float _wheelHeld = -999f, _wheelStart, _wheelSteer, _gaugeAt, _gunAt;
+        Magazine _magazine = new Magazine();
         bool _canJump, _canFly;
         float _walkScale = 1f, _jumpUntil;
 
@@ -92,6 +94,12 @@ namespace ImagineVR
         public void Tune(Statement s)
         {
             if (!Riding) return;
+            if (s.TryColor("tint", out Color tint))
+            {
+                _tint = tint;
+                ObjectSystem.Paint(_visual.transform, tint);
+                _bodyProps?.SetColor("_Tint", tint);
+            }
             if (s.Has("drive") && _def != null) { _model = NewModel(s.Str("drive"), _def, 1f); }
             if (_model != null) _model.Tune(s);
             else if (s.Has("speed")) _top = (_def.FliesRidden ? 16f : _def.Category == "vehicles" ? 11f : 7f) * Mathf.Clamp(s.Num("speed"), 0.2f, 3f);
@@ -117,6 +125,53 @@ namespace ImagineVR
         public float Speed => _speed;
         /// <summary>The user got in or on something. True when it flies.</summary>
         public event System.Action<bool> Mounted;
+
+        /// <summary>For a save: where the user stands (their head over the rig's floor), which way the rig faces, and what they are in.</summary>
+        public Dictionary<string, object> Whereabouts()
+        {
+            Vector3 head = _rig.Head.position;
+            var all = new Dictionary<string, object>
+            {
+                ["at"] = new List<object> { (double)head.x, (double)_rig.transform.position.y, (double)head.z },
+                ["yaw"] = (double)_rig.transform.eulerAngles.y,
+            };
+            if (Riding && _def != null)
+            {
+                all["ride"] = _def.Id;
+                all["tint"] = "#" + ColorUtility.ToHtmlStringRGB(_tint);
+                all["alt"] = (double)_altitude;
+            }
+            return all;
+        }
+
+        /// <summary>Back where a save left them, on foot or in what they were in.</summary>
+        public void Resume(Statement s)
+        {
+            if (!s.TryVec3("at", out Vector3 at)) return;
+            float yaw = s.Num("yaw");
+            AssetDef def = s.Has("ride") ? Library.FindAsset(s.Str("ride")) : null;
+            if (def == null) PlaceAt(at, yaw);
+            else
+            {
+                if (!Riding || _def == null || _def.Id != def.Id) Board(def, s.TryColor("tint", out Color tint) ? tint : Color.white, at, yaw);
+                else if (_route == null)
+                {
+                    Transform rig = _rig.transform;
+                    Vector3 old = rig.position;
+                    float turn = Mathf.DeltaAngle(rig.eulerAngles.y, yaw);
+                    rig.RotateAround(_rig.Head.position, Vector3.up, turn);
+                    Vector3 head = _rig.Head.position;
+                    rig.position += new Vector3(at.x - head.x, at.y - rig.position.y, at.z - head.z);
+                    _terminal?.Carry(rig.position - old, turn, at);
+                    _world.Props.Carry(old, rig.position, Quaternion.Euler(0f, turn, 0f));
+                }
+                _altitude = s.Num("alt");
+                _height = at.y;
+                _speed = 0f;
+                _lastYaw = _rig.transform.eulerAngles.y;
+                Physics.SyncTransforms();
+            }
+        }
 
         public void Init(Rig rig, World world, Terminal terminal)
         {
@@ -170,6 +225,7 @@ namespace ImagineVR
             Dismount();
             _def = def;
             _tint = tint;
+            _magazine = new Magazine();
             _offSince = -1f;
             Bounds b = def.Bounds;
             float top = b.max.y;
@@ -187,6 +243,14 @@ namespace ImagineVR
             bool seated = def.HasSeat;
             if (seated) seatAt = def.Seat;
             else if (_model != null && (_model.Kind == "car" || _model.Kind == "tank") && b.size.x > 1.3f && top < 4f) { seatAt.x = b.center.x - b.extents.x * 0.32f; seatAt.y = Mathf.Min(top - 0.2f, 1.1f); seatAt.z = b.center.z - b.extents.z * 0.1f; seated = true; }
+            // something invented says little or nothing about where a head goes: see that they can look out of it
+            bool made = def.Made && enclosed;
+            if (made)
+            {
+                bool spoken = seated && !def.Marks.Exists(m => m.Key == "seat" && (m.Value + Vector3.up * 0.75f - seatAt).sqrMagnitude < 0.0001f);
+                seatAt = Seats.Clear(def, seatAt, spoken);
+                seated = true;
+            }
             if (seated) _seat = seatAt.y - eyes;
 
             _visual = new GameObject("Vehicle_" + def.Id);
@@ -201,6 +265,7 @@ namespace ImagineVR
             props.SetColor("_Tint", tint);
             props.SetFloat("_Appear", 1f);
             _body = mr;
+            if (made && !Seats.SomethingToHold(def, seatAt)) Seats.AddBar(_visual.transform, seatAt, mr.sharedMaterials[0]);
             _bodyProps = props;
             _wheel = null;
             _wheelPart = null;
@@ -666,6 +731,7 @@ namespace ImagineVR
             walker.center = new Vector3(localHead.x, walker.height / 2 + 0.01f, localHead.z);
             walker.stepOffset = Mathf.Min(0.15f, walker.height / 3);
             walker.enabled = true;
+            if (_world.Terrain.Unsettled) _world.Terrain.PassThrough(walker);
             float ground = _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z);
             // Water with nothing said of it is walked on. In a zone of `water` it is not: they swim down through
             // it, and coming out of the zone's side below the surface they rise to it, and are not thrown up to it.
@@ -700,6 +766,9 @@ namespace ImagineVR
             ground = _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z);
             if (!float.IsNaN(water)) ground = Mathf.Max(ground, water);
             if (rig.position.y < ground) { rig.position += Vector3.up * (ground - rig.position.y); falling = 0; }
+            // ground being lowered under them takes them down with it: the old collider would hold them, then drop them
+            else if (down && _world.Terrain.Unsettled && !_afloat && falling <= 0f && before.y - ground < 0.3f)
+            { rig.position += Vector3.up * (ground - rig.position.y); falling = 0; }
             Settle(before, turned, pivot, turn, dt);
         }
 
@@ -827,6 +896,7 @@ namespace ImagineVR
             if (_model != null && _route == null) _visual.transform.localRotation = Quaternion.Euler(_model.VisualPitch + _tilt * 0.3f, 0f, _model.VisualRoll);
             else _visual.transform.localRotation = Quaternion.Euler(_tilt, 0f, _roll);
             if (_guns != null) _visual.transform.localRotation *= _guns.Rock;
+            else if (_def.Recoil > 0f) _visual.transform.localRotation *= _magazine.Rock(_def);
 
             // dust from the ground, or spray from the water, behind anything moving along it
             _dustDue -= dt;
@@ -947,8 +1017,9 @@ namespace ImagineVR
             bool pressed = xr ? (flying ? _rig.Trigger(true) > 0.6f : _rig.AltPressed)
                               : kb != null && !ImagineApp.Typing && (kb.fKey.isPressed || (Mouse.current != null && Mouse.current.leftButton.isPressed));
             if (!pressed || Time.time - _gunAt < Mathf.Max(_def.FireEvery, 0.05f)) return;
-            _gunAt = Time.time;
             Transform v = _visual.transform;
+            if (!_magazine.Take(_def, v.position)) return;
+            _gunAt = Time.time;
             Color shot = _def.ShotColored ? _def.ShotColor : Pal.Neon;
             var guns = FixedGuns;
             guns.Clear();
@@ -957,7 +1028,7 @@ namespace ImagineVR
             Vector3 aim = v.forward;
             foreach (Vector3 g in guns) _world.Props.Fire(v.TransformPoint(g) + aim * 0.4f, aim, shot, _def, null);
             if (_guns != null) _guns.Fire(shot);
-            else _rig.Haptic(true, 0.6f, 0.05f);
+            else _rig.Haptic(true, 0.6f + 0.4f * _def.Recoil, 0.05f + 0.1f * _def.Recoil);
         }
 
         /// <summary>The dashboard: speed and gear on the ground; airspeed, height and throttle in the air.</summary>

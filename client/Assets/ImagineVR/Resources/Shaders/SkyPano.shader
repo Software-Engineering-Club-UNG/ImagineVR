@@ -161,7 +161,7 @@ Shader "ImagineVR/SkyPano"
 
                 // The horizon always meets the fog colour, so the far ground blends into the sky.
                 float haze = pow(1.0 - saturate(abs(y)), lerp(48.0, 3.0, _Haze));
-                col = lerp(col, _ImFogColor.rgb, haze);
+                col = lerp(ImShoulder(col), ImHorizonHaze(y), haze);
 
                 // In a headset that can show the real room, the dark room is the real room: the sky
                 // is see-through until the first world arrives.

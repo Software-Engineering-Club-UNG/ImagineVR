@@ -43,7 +43,13 @@ namespace ImagineVR
         public float Sway = 1f;
         public Color Tint = Color.white;
         public float Scale = 1f;
-        public bool Dirty = true;
+        public bool Taken;                  // some of what it made has been taken or broken: a save lists what is left
+        /// <summary>Its meshes need combining again. Setting it also has the triangle budget looked at again.</summary>
+        public bool Dirty { get => _dirty; set { _dirty = value; if (value) Changed = true; } }
+        bool _dirty = true;
+        internal bool Changed = true;
+        /// <summary>How each item is drawn when the scene is over its budget (see ObjectSystem.Budget); null: all in full.</summary>
+        internal byte[] Detail;
 
         internal GameObject Root;
         internal readonly List<MeshRenderer> Renderers = new List<MeshRenderer>();
@@ -60,7 +66,7 @@ namespace ImagineVR
     }
 
     /// <summary>Spawns, scatters, modifies, removes and draws everything that is not ground, sky or a physics prop.</summary>
-    public sealed class ObjectSystem
+    public sealed partial class ObjectSystem
     {
         static readonly int AppearId = Shader.PropertyToID("_Appear"), TintId = Shader.PropertyToID("_Tint");
         static readonly int MotionId = Shader.PropertyToID("_Motion"), SwayId = Shader.PropertyToID("_Sway");
@@ -76,7 +82,7 @@ namespace ImagineVR
         readonly List<Group> _dying = new List<Group>();
         int _auto;
 
-        public IReadOnlyList<Group> Groups => _order;
+        public List<Group> Groups => _order;   // to be read only; the list itself, so walking it makes no garbage
         public Material LitMaterial => _lit;
         public Material GlowMaterial => _glow;
         /// <summary>What draws this mesh: the plain material, unless something on it has a finish or a pattern.</summary>
@@ -125,7 +131,11 @@ namespace ImagineVR
 
         public Group Begin(string id, string kind, Statement source, float seconds)
         {
-            if (string.IsNullOrEmpty(id)) id = NextId(kind);
+            if (string.IsNullOrEmpty(id))
+            {
+                id = NextId(kind);
+                if (source != null) source.AutoId = id;
+            }
             if (_groups.TryGetValue(id, out Group old)) Retire(old, 0.4f);
             var g = new Group { Id = id, Kind = kind, Source = source, AppearSeconds = Mathf.Max(0.2f, seconds) };
             _groups[id] = g;
@@ -142,6 +152,7 @@ namespace ImagineVR
             if (_groups.TryGetValue(g.Id, out Group current) && current == g) _groups.Remove(g.Id);
             _order.Remove(g);
             _dying.Add(g);
+            _replan = true;
             foreach (GameObject extra in g.Extras) if (extra != null) UnityEngine.Object.Destroy(extra);
             g.Extras.Clear();
         }
@@ -324,7 +335,7 @@ namespace ImagineVR
                 g.Extras.Add(Mover.Create(_world, def, route, Mathf.Clamp(s.Num("speed", 4f), 0.1f, 40f), s.Num("start", 0f), scale, g.Tint, g.Id));
             }
             // someone with a persona or a name is alive even standing still: they turn to face the user and can be spoken to
-            else if (!Enliven(g, def, pos, scale.y, (s.Has("persona") || s.Has("name")) && (!s.Has("behavior") || s.Str("behavior") == "still") ? "guard" : s.Str("behavior")))
+            else if (!Enliven(g, def, pos, scale.y, (s.Has("persona") || s.Has("name") || s.Has("says")) && (!s.Has("behavior") || s.Str("behavior") == "still") ? "guard" : s.Str("behavior")))
             {
                 foreach (Pose copy in Copies(s, pos, rot, RowClear(def, scale)))
                 {
@@ -433,7 +444,7 @@ namespace ImagineVR
         {
             Placement p = g.Items[index];
             g.Items.RemoveAt(index);
-            g.Dirty = true;
+            g.Dirty = g.Taken = true;
             for (int i = g.Extras.Count - 1; i >= 0; i--)
             {
                 GameObject extra = g.Extras[i];
@@ -896,7 +907,7 @@ namespace ImagineVR
                     scale = Mathf.Min(scale, Mathf.Max(away, 3f) * 0.8f / span);
                     pos.y = Mathf.Max(pos.y, 2.6f + def.Bounds.extents.y * scale);
                 }
-                if (Enliven(g, def, pos, scale, s.Str("behavior"))) continue;
+                if (Enliven(g, def, pos, scale, s.Str("behavior", s.Has("persona") || s.Has("says") ? "guard" : null))) continue;
                 var p = new Placement(def.Mesh, pos, yaw, scale, Color.white) { OnWater = def.OnWater };
                 if (turned.HasValue) p.Rotation = turned.Value;
                 // no two of a kind are quite the same height: a skyline, a wood, a crowd
@@ -949,34 +960,6 @@ namespace ImagineVR
             return where == "steep" ? slope > 0.3f : where != "flat" || slope < 0.12f;
         }
 
-        public void Modify(Statement s)
-        {
-            foreach (Group g in Matching(s.Str("id")))
-            {
-                if (s.TryColor("tint", out Color tint)) g.Tint = tint;
-                if (s.Has("scale"))
-                {
-                    float was = g.Scale;
-                    g.Scale = Mathf.Clamp(s.Num("scale", 1f), 0.05f, 60f);
-                    g.Dirty = true;
-                    // their bodies, and what turns on them, grow and shrink with what is drawn
-                    foreach (GameObject extra in g.Extras)
-                        if (extra != null && (extra.name == "Solid" || extra.name.StartsWith("Turning_", System.StringComparison.Ordinal))) extra.transform.localScale *= g.Scale / was;
-                }
-                if (s.Has("motion")) g.Motion = MotionFor(s.Str("motion"), null);
-                if (s.Has("behavior")) foreach (GameObject extra in g.Extras) { Creature c = extra != null ? extra.GetComponent<Creature>() : null; if (c != null) c.SetBehavior(s.Str("behavior")); }
-                if (s.Has("tint")) foreach (GameObject extra in g.Extras) { Creature c = extra != null ? extra.GetComponent<Creature>() : null; if (c != null) c.SetTint(g.Tint); }
-                if (s.Has("count") && g.Kind == "scatter" && g.Source != null)
-                {
-                    AssetDef def = Finishes.Dress(Library.FindAsset(g.Source.Str("asset", "cube")) ?? Library.Asset("cube"), g.Source);
-                    int room = MaxScatterTotal - ScatterTotal() + g.Items.Count;
-                    int count = Mathf.Clamp(s.Int("count"), 0, Mathf.Min(MaxScatterCount, room));
-                    if (count == 0) { Retire(g, s.T(0.8f)); continue; }
-                    Populate(g, g.Source, def, count);
-                }
-            }
-        }
-
         public void Remove(Statement s)
         {
             foreach (Group g in Matching(s.Str("id"))) Retire(g, s.T(0.8f));
@@ -990,6 +973,7 @@ namespace ImagineVR
         public void Clear(float seconds)
         {
             _rowPitch = 0f;
+            _kept.Clear();
             foreach (Group g in new List<Group>(_order)) Retire(g, seconds);
         }
 
@@ -1029,15 +1013,22 @@ namespace ImagineVR
             if (mesh.subMeshCount == 1) return mesh;
             long key = ((long)mesh.GetInstanceID() << 4) | (uint)sub;
             if (Singles.TryGetValue(key, out Mesh single) && single != null) return single;
-            int[] indices = mesh.GetIndices(sub);
+            single = Cut(mesh, mesh.GetIndices(sub), mesh.name + "_" + sub);
+            Singles[key] = single;
+            return single;
+        }
+
+        /// <summary>A mesh of these triangles of another, with only the vertices they use.</summary>
+        static Mesh Cut(Mesh mesh, IList<int> indices, string name)
+        {
             Vector3[] verts = mesh.vertices, normals = mesh.normals;
             Color[] colors = mesh.colors;
             var uv0 = new List<Vector2>(); var uv1 = new List<Vector2>();
             mesh.GetUVs(0, uv0); mesh.GetUVs(1, uv1);
             var map = new Dictionary<int, int>();
             var v = new List<Vector3>(); var n = new List<Vector3>(); var c = new List<Color>(); var a = new List<Vector2>(); var b = new List<Vector2>();
-            var tris = new int[indices.Length];
-            for (int i = 0; i < indices.Length; i++)
+            var tris = new int[indices.Count];
+            for (int i = 0; i < indices.Count; i++)
             {
                 int old = indices[i];
                 if (!map.TryGetValue(old, out int now))
@@ -1048,11 +1039,10 @@ namespace ImagineVR
                 }
                 tris[i] = now;
             }
-            single = new Mesh { name = mesh.name + "_" + sub };
+            var single = new Mesh { name = name };
             if (v.Count > 65000) single.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             single.SetVertices(v); single.SetNormals(n); single.SetColors(c); single.SetUVs(0, a); single.SetUVs(1, b);
             single.SetTriangles(tris, 0, true);
-            Singles[key] = single;
             return single;
         }
 
@@ -1098,9 +1088,12 @@ namespace ImagineVR
             bool moving = g.Motion.x != 0f;
             float waterY = _world.Terrain.WaterY;
             bool wild = g.Id.StartsWith(World.Cover, StringComparison.Ordinal);
-            foreach (Placement p in g.Items)
+            for (int index = 0; index < g.Items.Count; index++)
             {
+                Placement p = g.Items[index];
                 if (p.Mesh == null) continue;
+                byte detail = g.Detail != null && index < g.Detail.Length ? g.Detail[index] : Full;
+                if (detail == Left) continue;
                 Vector3 pos = p.Position;
                 // what grows on the ground by itself does not grow up through the floor of an interior
                 if (wild && !float.IsNaN(_world.Structures.FloorAt(pos))) continue;
@@ -1123,6 +1116,7 @@ namespace ImagineVR
                     int key = sector * 2 + sub;
                     if (!_buckets.TryGetValue(key, out Bucket bucket)) _buckets[key] = bucket = new Bucket();
                     Mesh single = Single(p.Mesh, sub);
+                    if (detail == Plainer && sub == 0) single = Simpler(p.Mesh) ?? single;
                     int count = single.vertexCount;
                     if (count == 0) continue;
                     bucket.Parts.Add(new CombineInstance { mesh = single, subMeshIndex = 0, transform = matrix });
@@ -1203,6 +1197,7 @@ namespace ImagineVR
 
         public void Render()
         {
+            Budget();
             // a change of ground re-settles everything; spread that over frames so it is never one long stall
             int budget = 600;   // items combined this frame; the first group always goes, however big
             foreach (Group g in _order)
