@@ -212,6 +212,7 @@ namespace ImagineVR
                     app.Rig.DesktopLookAt(yaw, Pitch);
                     yield return null;   // (WaitForEndOfFrame never fires in batch mode)
                     yield return null;
+                    app.Hud.Place();     // this is before the frame's LateUpdate: a fast ride has left the HUD a frame behind
                     string file = Path.Combine(OutputDir, string.Format(CultureInfo.InvariantCulture, "{0}_t{1:0.#}_y{2:0}.png", name, t, yaw));
                     Capture(app, file);
                 }

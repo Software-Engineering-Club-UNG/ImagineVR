@@ -43,7 +43,8 @@ namespace ImagineVR
         RideView _view;
         Vector3 _eye, _spot;
         float _spotAway, _lookedAt;
-        bool _respot;
+        bool _respot, _riding;
+        Vector3 _rode;
 
         /// <summary>The strip of counters. For checks.</summary>
         public Transform Strip => _strip.transform;
@@ -257,9 +258,14 @@ namespace ImagineVR
         }
 
         // after whatever is ridden has moved, so the strip never trails a frame behind it
-        void LateUpdate()
+        void LateUpdate() { Place(); }
+
+        /// <summary>Stands everything where it goes now that the ride has moved. Public for pictures taken between frames.</summary>
+        public void Place()
         {
-            if (Play == null || Head == null || !_strip.activeSelf) return;
+            if (Play == null || Head == null) return;
+            Carry();
+            if (!_strip.activeSelf) return;
             Vehicle ride = World != null ? World.Vehicle : null;
             Transform body = ride != null ? ride.Body : null;
             if (body != _body)
@@ -271,6 +277,21 @@ namespace ImagineVR
             }
             if (body != null) Mounted(ride.transform, body, Time.time);
             else Drift(Time.time);
+        }
+
+        /// <summary>A ride takes the messages with it: drifting after the gaze alone, they were left far behind a jet.</summary>
+        void Carry()
+        {
+            Vehicle ride = World != null ? World.Vehicle : null;
+            if (ride == null || !ride.Riding) { _riding = false; return; }
+            Vector3 at = ride.transform.position;
+            if (_riding)
+            {
+                _banner.transform.position += at - _rode;
+                _subtitle.transform.position += at - _rode;
+            }
+            _riding = true;
+            _rode = at;
         }
 
         /// <summary>In a ride: the strip is part of it, standing where nothing of it is in the way.</summary>

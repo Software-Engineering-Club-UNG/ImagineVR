@@ -255,6 +255,16 @@ namespace ImagineVR
             return world.Terrain.MaterialAt(point.x, point.z);
         }
 
+        /// <summary>Resting or rolling on something: the ground, or a collider just under it.</summary>
+        static bool Touching(World world, Prop p)
+        {
+            if (p.Shape == null) return false;
+            Bounds b = p.Shape.bounds;
+            float below = b.extents.y * 1.25f + 0.05f;      // a little over, for slopes
+            if (b.center.y - world.Terrain.SolidHeightAt(b.center.x, b.center.z) <= below) return true;
+            return Physics.Raycast(b.center, Vector3.down, below, ~0, QueryTriggerInteraction.Ignore);
+        }
+
         public static void Tick(World world, int frame)
         {
             if (frame % 4 != 0) return;
@@ -263,6 +273,8 @@ namespace ImagineVR
                 if (p == null || p.Body == null || p.Held || p.Floating || p.Body.isKinematic || p.GroupId == "shot") continue;
                 if (p.Def.Shape != ColliderShape.Sphere && p.GetComponent<SurfaceTag>() == null) continue;
                 if (p.Body.linearVelocity.sqrMagnitude < 0.0004f) continue;
+                // in the air (thrown, hanging, swinging) nothing drags it but the air
+                if (!Touching(world, p)) { p.Body.linearDamping = p.Def.Drag; p.Body.angularDamping = 0.4f; continue; }
                 float r = p.Def.Bounds.extents.magnitude * p.transform.localScale.x;
                 string name = At(world, p.transform.position, r + 0.2f);
                 if (name != null && Drag.TryGetValue(name, out float d)) { p.Body.linearDamping = d; p.Body.angularDamping = Mathf.Max(0.05f, d * 0.5f); }

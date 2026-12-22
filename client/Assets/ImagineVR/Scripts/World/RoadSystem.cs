@@ -507,7 +507,7 @@ namespace ImagineVR
                     }
         }
 
-        bool OnAnyRoad(Vector3 p, float radius)
+        public bool OnAnyRoad(Vector3 p, float radius)
         {
             foreach (Road r in _roads.Values)
                 foreach (List<Vector3> line in r.Lines)
