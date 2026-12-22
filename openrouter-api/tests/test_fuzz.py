@@ -200,3 +200,27 @@ def test_a_mutated_saved_place_is_restored_without_failing():
         body = "\n".join([json.dumps(mutate(rng, rng.choice(seeds))) for _ in range(20)] + [rng.choice(RAW_LINES)])
         saves.restore(Session, body.encode("utf-8", errors="replace"))
         remembered(Session.world, [1.0, 1.0, 45.0])
+
+
+# The headset's half of this test (client/Assets/ImagineVR/Tests/FuzzTests.cs) is fed what a headset would
+# really be sent for mutated lines. Run this file with python to write that list again.
+
+FIXTURE = SHARED.parent / "client" / "Assets" / "ImagineVR" / "Tests" / "FuzzRepaired.txt"
+
+
+def repaired(count: int = 1800, seed: int = 4) -> list[str]:
+    rng, seeds, out, checker = random.Random(seed), corpus(), [], None
+    while len(out) < count:
+        if checker is None or rng.random() < 0.005:
+            checker = Checker(CATALOG, WorldState(), rng.choice((None, [3.0, -4.0, 90.0])), structures=True, play=True)
+        raw = parse_line(json.dumps(mutate(rng, rng.choice(seeds)) if rng.random() < 0.7 else rng.choice(seeds)))
+        stmt = checker.check(raw, False) if raw else None
+        if stmt is not None:
+            wire = json.dumps(stmt, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+            if len(wire) < 700:
+                out.append(wire)
+    return out
+
+
+if __name__ == "__main__":
+    FIXTURE.write_text("\n".join(repaired()) + "\n", encoding="utf-8")
