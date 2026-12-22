@@ -27,6 +27,7 @@ namespace ImagineVR
         public float RuledAt = -1f;     // when a rule last fired for it being hit, so one knock is one hit
         public float AwaySince = -1f;   // when it was first found waiting out of the user's reach; negative while in reach
         public float Damage = 1f;       // for a shot: what it takes from something with health
+        public float Blast;             // for a shot: how far round it goes off where it lands, or 0
         public bool Hostile;            // a shot fired at the user, which hurts them when it reaches them
         public string Side = "";        // the team of the creature that fired this shot: it strikes only their enemies
         /// <summary>Come to rest on ground too far from the user to be solid: held still until it is again.</summary>
@@ -659,6 +660,11 @@ namespace ImagineVR
         {
             // struck by a shot or by something thrown hard: that is a hit, and rules may have something to say
             Prop source = collision.collider.GetComponentInParent<Prop>();
+            if (prop.GroupId == "shot" && prop.Blast > 0f)
+            {
+                if (source == null || source.GroupId != "shot") Explode(prop, collision.contactCount > 0 ? collision.GetContact(0).point : prop.transform.position);
+                return;
+            }
             if (prop.Parked && speed > 0.7f && source != null && !source.Parked)
             {
                 // held still a long way off, and knocked: it goes the way it was hit, as if it had been loose all along
@@ -717,6 +723,24 @@ namespace ImagineVR
                     Sfx.Play(light ? "tap" : "thud", point, volume * 0.8f, Mathf.Clamp(1.4f - prop.Body.mass * 0.1f, 0.6f, 1.6f) * prop.Def.Pitch);
                     break;
             }
+        }
+
+        /// <summary>A shell goes off where it lands: half its damage to everything near, on top of the hit itself, and loose things thrown clear.</summary>
+        void Explode(Prop shell, Vector3 at)
+        {
+            float radius = shell.Blast;
+            shell.Blast = 0f;       // once, however many things it touched
+            Rules.Burst("fire", at);
+            Fx.Burst(at, new Color(0.4f, 0.4f, 0.45f, 0.7f), new Color(0.7f, 0.7f, 0.7f, 0.3f), 24, 1.5f, 0.5f, 3f, -0.05f, false);
+            Sfx.Play("boom", at, 1f);
+            foreach (Prop p in _props)
+            {
+                if (p == null || p == shell || p.Held || p.Body == null || p.GroupId == "shot" || (p.transform.position - at).sqrMagnitude > radius * radius) continue;
+                p.Unpark();
+                if (!p.Body.isKinematic) p.Body.AddExplosionForce(8f, at, radius, 0.4f, ForceMode.VelocityChange);
+            }
+            Health.Area(_world, at, radius, shell.Damage * 0.5f, shell.gameObject);
+            Object.Destroy(shell.gameObject);
         }
 
         /// <summary>A vase dropped on the floor, a crate thrown at a wall: a hit, for what breaks when it lands this hard. (Not for one just set down by its own spawn.)</summary>
@@ -826,6 +850,7 @@ namespace ImagineVR
                 shot.Body.linearVelocity = aim * (level ? 14f : speed);
                 shot.Damage = damage >= 0f ? damage : gun != null ? Mathf.Max(gun.Damage, 0.1f) : 1f;
                 shot.Hostile = hostile;
+                shot.Blast = gun != null ? gun.Blast : 0f;
                 if (gun != null && gun.Held != null && gun.Held.Effect.Length > 0)
                 {
                     var payload = shot.GetComponent<HeldItemRuntime>() ?? shot.gameObject.AddComponent<HeldItemRuntime>();
