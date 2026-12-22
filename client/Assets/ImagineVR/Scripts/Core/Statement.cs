@@ -21,7 +21,7 @@ namespace ImagineVR
             "spawn", "scatter", "give", "ride", "player", "modify", "remove", "ambience",
             "make", "when", "structure", "door",
             // the third version (play-v1)
-            "road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story",
+            "road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story", "joint",
         };
 
         public bool IsStream => StreamOps.Contains(Op);
@@ -262,6 +262,7 @@ namespace ImagineVR
                 case "terrain": return Has("type") ? "type" : null;
                 case "weather": return "type";
                 case "make": return "name";
+                case "joint": return "kind";
                 case "when": return "event";
                 case "ride":
                 case "spawn":

@@ -286,7 +286,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                 return []
             # two calls writing at once may pick the same id: the later one is a second thing, not a replacement
             identity = str(raw.get("id") or "")
-            if op in ("spawn", "scatter", "road", "zone", "fx", "when") and identity and owned.get(identity, source) != source:
+            if op in ("spawn", "scatter", "road", "zone", "fx", "when", "joint") and identity and owned.get(identity, source) != source:
                 raw = {**raw, "id": identity + "_" + who[0]}
         elif who == "talk" and op == "say":
             raw = {**raw, "op": "speak"}     # a character does not talk through the terminal
@@ -305,7 +305,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                 log.info("statement dropped: %.200s", raw)
             return []
         op = stmt["op"]
-        if op in ("spawn", "scatter", "road", "zone", "fx", "when") and stmt.get("id"):
+        if op in ("spawn", "scatter", "road", "zone", "fx", "when", "joint") and stmt.get("id"):
             owned.setdefault(stmt["id"], source)
 
         if op == "say":

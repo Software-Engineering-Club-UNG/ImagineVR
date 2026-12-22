@@ -33,6 +33,7 @@ namespace ImagineVR
         public string Side = "";        // the team of the creature that fired this shot: it strikes only their enemies
         /// <summary>Come to rest on ground too far from the user to be solid: held still until it is again.</summary>
         public bool Parked { get; private set; }
+        public int Joined;              // how many joints hold it (Joints.cs): it is then never parked, retired or sent back
         public float Still;             // seconds it has lain still out there
 
         Vector3 _floatAnchor;
@@ -64,7 +65,7 @@ namespace ImagineVR
 
         public void Park()
         {
-            if (Parked || Held || Floating || Body.isKinematic) return;
+            if (Parked || Held || Floating || Joined > 0 || Body.isKinematic) return;
             Body.linearVelocity = Body.angularVelocity = Vector3.zero;
             Body.isKinematic = true;
             Parked = true;
@@ -322,7 +323,7 @@ namespace ImagineVR
             for (int i = 0; i < _props.Count && loose > MaxPhysics; i++)
             {
                 Prop p = _props[i];
-                if (p == null || p.Given || p.Held || (pass == 0 && p.GroupId != "shot")) continue;
+                if (p == null || p.Given || p.Held || p.Joined > 0 || (pass == 0 && p.GroupId != "shot")) continue;
                 Object.Destroy(p.gameObject);
                 _props.RemoveAt(i--);
                 loose--;
@@ -607,7 +608,7 @@ namespace ImagineVR
                 // put down stays down, where a point and a squeeze of the grip picks it up: coming
                 // back to hang in front of someone who had just dropped it on purpose annoyed everyone.
                 float since = Time.time - p.LetGoAt;
-                if (p.Given && p.Def.Tool && p.Thrown && !p.Held && !p.Floating
+                if (p.Given && p.Def.Tool && p.Thrown && !p.Held && !p.Floating && p.Joined == 0
                     && (p.GetComponent<HeldItemRuntime>() == null || !p.GetComponent<HeldItemRuntime>().Busy)
                     && ((since > 1.2f && p.Body.linearVelocity.sqrMagnitude < 0.05f) || since > 4f))
                 {

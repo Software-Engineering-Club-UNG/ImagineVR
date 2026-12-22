@@ -13,16 +13,16 @@ from __future__ import annotations
 
 import re
 
-from . import expr, turret
+from . import expr, joints, turret
 from .fix import color, flag, ground, name_of, num, pick, points, text_of, vec
 
 CAPABILITY = "play-v1"
 GENERATED = "gen-v1"        # the headset can fetch a generated picture, panorama or voice by URL
 
-OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story")
+OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story", "joint")
 OP_ALIASES = {"variable": "var", "counter": "var", "timer": "var", "trigger": "zone", "area": "zone", "emitter": "fx",
               "particles": "fx", "objective": "hud", "banner": "hud", "scoreboard": "hud", "quest": "stage", "chapter": "stage",
-              "synth": "sfx", "npc": "spawn", "say_as": "speak", "narration": "narrate", "street": "road", "track": "road"}
+              "synth": "sfx", "npc": "spawn", "say_as": "speak", "narration": "narrate", "street": "road", "track": "road", **joints.OPS}
 
 MAX_PARTS = 120
 ROLES = ("wheel", "steer", "spinner", "door", "lamp", "seat", "thruster", "gun", "flap", "turret")
@@ -54,7 +54,7 @@ SOUNDS = ("gunshot", "zap", "boom", "pop", "whoosh", "sparkle", "bell", "drum", 
           "heartbeat", "thunder", "gust", "magic", "score", "step", "engine")
 
 EVENTS = ("hit", "near", "grab", "use", "every", "start", "enter", "exit", "press", "tip", "rest", "die", "collide", "drop",
-          "becomes", "stage", "hurt", "strike", "lap")
+          "becomes", "stage", "hurt", "strike", "lap", "snap")
 EVENT_ALIASES = {"shot": "hit", "struck": "hit", "touch": "near", "reach": "near", "timer": "every", "trigger": "use", "fire": "use",
                  "enters": "enter", "inside": "enter", "entered": "enter", "leave": "exit", "leaves": "exit", "left": "exit",
                  "interact": "press", "click": "press", "point": "press", "pressed": "press", "open": "press",
@@ -64,7 +64,7 @@ EVENT_ALIASES = {"shot": "hit", "struck": "hit", "touch": "near", "reach": "near
                  "when": "becomes", "if": "becomes", "test": "becomes", "reaches": "becomes", "condition": "becomes",
                  "touches": "collide", "collides": "collide", "collision": "collide", "pickup": "grab", "dropped": "drop",
                  "release": "drop", "thrown": "drop", "damage": "hurt", "damaged": "hurt", "enter_stage": "stage",
-                 "swing": "strike", "stroke": "strike", "putt": "strike", "batted": "strike", "laps": "lap", "finish": "lap"}
+                 "swing": "strike", "stroke": "strike", "putt": "strike", "batted": "strike", "laps": "lap", "finish": "lap", "snaps": "snap", "snapped": "snap"}
 LEGACY_ACTIONS = ("burst", "sound", "remove", "spawn", "tint", "scale", "say", "score", "explode", "launch", "respawn")
 ACTIONS = LEGACY_ACTIONS + ("set", "add", "banner", "objective", "reset", "teleport", "give", "take", "stage", "damage", "heal",
                             "enable", "disable", "speak", "narrate", "music", "fade", "slowmo", "shake", "door", "modify",
@@ -289,6 +289,9 @@ class V3:
         out["light"] = self._light_of(raw.get("light"))
 
     # ---- new statements
+
+    def _joint(self, raw: dict) -> dict | None:
+        return joints.joint(self, raw)
 
     def _road(self, raw: dict) -> dict | None:
         limit = self.limit

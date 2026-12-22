@@ -356,6 +356,8 @@ namespace ImagineVR
 
         void Act(Statement a, Subject subject, Pose frame)
         {
+            // a joint is not a thing that is anywhere: `remove` of one cuts it
+            if (a.Str("act") == "remove" && a.Has("target") && _world.Joints.Cut(a.Str("target"))) return;
             // `target`: done to that thing in place of the one the event happened to
             if (a.Has("target") && a.Str("act") != "reset" && a.Str("act") != "modify" && a.Str("act") != "teleport")
             {

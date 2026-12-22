@@ -32,8 +32,13 @@ _WORDS = {
         tavern inn merchant trader villager villagers companion character characters npc people
         roleplay pretend scary horror spooky creepy secret spy agent""",
 }
+# asked for on top of whatever else the request is, so it does not take another section's place
+_JOINTS = """swing swings rope ropes hinge hinged weld spring springs slider chain chains drawbridge seesaw teeter pendulum catapult
+    trebuchet wrecking tie tied hang hanging dangle joint joints piston elevator lift windmill pulley trapdoor lever contraption
+    machine motor bungee slingshot"""
 _INDEX = {name: frozenset(_stem(w) for w in text.split()) for name, text in _WORDS.items()}
 # said alone, these ask for somewhere to be and something to do there, whatever it turns out to be
+_LINKED = frozenset(_stem(w) for w in _JOINTS.split())
 _OPEN = frozenset(_stem(w) for w in "surprise bored boring fun cool awesome something anything whatever random idea exciting".split())
 
 
@@ -53,4 +58,5 @@ def modules_for(text: str, world: WorldState | None = None, most: int = 3) -> li
     empty = world is None or (not world.things and not world.globals.get("terrain") and not world.structure)
     if "play" not in chosen and (said & _OPEN or (empty and not chosen)):
         chosen.append("play")     # a new place with nothing asked of it still gets something to do
-    return [name for name in ("play", "ride", "story") if name in chosen]
+    joined = said & _LINKED or (world is not None and any(k.startswith("joint:") for k in world.extras))
+    return [name for name in ("play", "ride", "story") if name in chosen] + (["joints"] if joined else [])
