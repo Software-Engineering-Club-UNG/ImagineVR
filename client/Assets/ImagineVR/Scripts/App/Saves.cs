@@ -45,7 +45,7 @@ namespace ImagineVR
                 case "sky": case "light": case "fog": case "terrain": case "weather": case "ambience": case "physics": case "player":
                 case "make": case "structure": case "door": case "spawn": case "scatter": case "give": case "ride": case "modify":
                 case "remove": case "when": case "road": case "zone": case "var": case "hud": case "stage": case "fx": case "sfx":
-                case "music": case "story": return true;
+                case "music": case "story": case "joint": case "sculpt": return true;
                 default: return false;
             }
         }
@@ -66,6 +66,7 @@ namespace ImagineVR
                 case "terrain":
                     if (s.Has("type"))
                     {
+                        _entries.RemoveAll(e => e.Op == "sculpt");     // new ground has no holes in it
                         // a new kind of ground keeps the size it had
                         int old = Find("terrain");
                         if (!fields.ContainsKey("size") && old >= 0 && _entries[old].Fields.TryGetValue("size", out object size)) fields["size"] = size;
@@ -99,7 +100,8 @@ namespace ImagineVR
                     if (id != null) Put("stage:" + id, s.Op, fields, false);    // `go` is how far the game got, not the place
                     return;
                 case "make": case "sfx": Put(s.Op + ":" + s.Str("name"), s.Op, fields, false); return;
-                case "road": case "zone": case "fx": case "when": Put(s.Op + ":" + (id ?? Unnamed()), s.Op, fields, false); return;
+                case "sculpt": Put("sculpt:" + Unnamed(), s.Op, fields, false); return;
+                case "road": case "zone": case "fx": case "joint": case "when": Put(s.Op + ":" + (id ?? Unnamed()), s.Op, fields, false); return;
                 case "structure":
                     _entries.RemoveAll(e => e.Op == "structure" || e.Op == "door" || e.Fields.ContainsKey("room"));
                     Put("structure", s.Op, fields, false);
@@ -124,7 +126,7 @@ namespace ImagineVR
                 {
                     int before = _entries.Count, building = Find("structure");
                     if (building >= 0 && Named(_entries[building], id)) _entries.RemoveAll(e => e.Op == "door" || e.Fields.ContainsKey("room"));
-                    _entries.RemoveAll(e => Named(e, id));
+                    _entries.RemoveAll(e => Named(e, id) || e.Op == "joint" && Holds(e, id));
                     // it named no one statement (a kind of thing, a part of the ground): said again on loading
                     if (_entries.Count == before && id != null) Put("remove:" + id, s.Op, fields, false);
                     return;
@@ -132,11 +134,14 @@ namespace ImagineVR
             }
         }
 
+        static bool Holds(Entry e, string id) =>
+            id != null && (e.Fields.TryGetValue("a", out object a) && a as string == id || e.Fields.TryGetValue("to", out object to) && to as string == id);
+
         static bool Named(Entry e, string id)
         {
             int colon = e.Key.IndexOf(':');
             if (colon < 0) return e.Fields.TryGetValue("id", out object own) && own as string == id;
-            if (e.Op == "make" || e.Op == "sfx" || e.Op == "var" || e.Op == "door") return false;
+            if (e.Op == "make" || e.Op == "sfx" || e.Op == "var" || e.Op == "door" || e.Op == "sculpt") return false;
             return string.CompareOrdinal(e.Key.Substring(colon + 1), id) == 0;
         }
 
@@ -212,7 +217,7 @@ namespace ImagineVR
             {
                 case "make": case "sfx": return 0;
                 case "sky": case "light": case "fog": return 1;
-                case "terrain": return 2;
+                case "terrain": case "sculpt": return 2;
                 case "structure": return 3;
                 default: return 4;
             }
