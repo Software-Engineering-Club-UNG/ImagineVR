@@ -15,6 +15,9 @@ namespace ImagineVR
         Vector3 _offset;
         float _lift, _until, _shown;
         bool _leaving;
+        float _em;
+        /// <summary>Sized by how far off it is, as other words in the world are: for bubbles over people.</summary>
+        public bool ByDistance;
         GameObject _ring;
         Material _panel;
 
@@ -30,6 +33,7 @@ namespace ImagineVR
             Callout c = go.AddComponent<Callout>();
             c._anchor = anchor;
             c._head = world.Head;
+            c._em = fontSize * 0.1f;
             c._offset = offset;
             c._lift = lift;
             c._until = life > 0f ? Time.time + life : float.MaxValue;
@@ -108,7 +112,8 @@ namespace ImagineVR
             _shown = Mathf.MoveTowards(_shown, _leaving ? 0f : 1f, Time.deltaTime / 0.25f);
             if (_leaving && _shown <= 0f) { Destroy(gameObject); return; }
             if (_anchor != null) Place();
-            transform.localScale = Vector3.one * (_leaving ? Ease.Smooth(_shown) : Ease.OutBack(_shown));
+            float size = ByDistance && _head != null ? ReadableLabel.Scale(_em, Vector3.Distance(transform.position, _head.position)) : 1f;
+            transform.localScale = Vector3.one * size * (_leaving ? Ease.Smooth(_shown) : Ease.OutBack(_shown));
             float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 5f);
             _panel.SetFloat("_Glow", 0.45f + 0.4f * pulse);
             if (_ring != null) _ring.transform.localScale = Vector3.one * (1f + 0.3f * pulse) * Mathf.Clamp01(_shown * 2f);
