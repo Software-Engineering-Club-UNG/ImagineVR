@@ -128,6 +128,8 @@ namespace ImagineVR.Tests
             Play("{\"op\":\"hud\",\"objective\":\"Splash the four bandits\",\"banner\":\"Bandits ahead\",\"seconds\":10}");
             yield return Seconds(4f);
             Assert.Greater(vehicle.transform.position.magnitude, 250f, "it has flown a long way");
+            Transform water = GameObject.Find("Water").transform;
+            Assert.GreaterOrEqual(water.lossyScale.x * 0.5f, World.Radius, "the water reaches wherever the jet can");
             hud.Place();
             Assert.IsTrue(hud.Strip.gameObject.activeSelf);
             Vector3 to = rig.Head.InverseTransformPoint(hud.Strip.position);
