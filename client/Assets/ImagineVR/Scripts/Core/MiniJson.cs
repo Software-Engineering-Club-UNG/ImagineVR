@@ -32,18 +32,21 @@ namespace ImagineVR
             return Parse(json) as Dictionary<string, object>;
         }
 
+        const int MaxDepth = 64;       // deeper than anything written here, and far short of the end of the stack
+
         static void SkipSpace(string s, ref int i)
         {
             while (i < s.Length && char.IsWhiteSpace(s[i])) i++;
         }
 
-        static object ReadValue(string s, ref int i)
+        static object ReadValue(string s, ref int i, int depth = 0)
         {
+            if (depth > MaxDepth) throw new FormatException();
             SkipSpace(s, ref i);
             if (i >= s.Length) throw new FormatException();
             char c = s[i];
-            if (c == '{') return ReadObject(s, ref i);
-            if (c == '[') return ReadArray(s, ref i);
+            if (c == '{') return ReadObject(s, ref i, depth + 1);
+            if (c == '[') return ReadArray(s, ref i, depth + 1);
             if (c == '"') return ReadString(s, ref i);
             if (c == 't' && string.CompareOrdinal(s, i, "true", 0, 4) == 0) { i += 4; return true; }
             if (c == 'f' && string.CompareOrdinal(s, i, "false", 0, 5) == 0) { i += 5; return false; }
@@ -51,7 +54,7 @@ namespace ImagineVR
             return ReadNumber(s, ref i);
         }
 
-        static Dictionary<string, object> ReadObject(string s, ref int i)
+        static Dictionary<string, object> ReadObject(string s, ref int i, int depth)
         {
             var result = new Dictionary<string, object>();
             i++; // {
@@ -64,7 +67,7 @@ namespace ImagineVR
                 SkipSpace(s, ref i);
                 if (i >= s.Length || s[i] != ':') throw new FormatException();
                 i++;
-                result[key] = ReadValue(s, ref i);
+                result[key] = ReadValue(s, ref i, depth);
                 SkipSpace(s, ref i);
                 if (i >= s.Length) throw new FormatException();
                 if (s[i] == ',') { i++; continue; }
@@ -73,7 +76,7 @@ namespace ImagineVR
             }
         }
 
-        static List<object> ReadArray(string s, ref int i)
+        static List<object> ReadArray(string s, ref int i, int depth)
         {
             var result = new List<object>();
             i++; // [
@@ -81,7 +84,7 @@ namespace ImagineVR
             if (i < s.Length && s[i] == ']') { i++; return result; }
             while (true)
             {
-                result.Add(ReadValue(s, ref i));
+                result.Add(ReadValue(s, ref i, depth));
                 SkipSpace(s, ref i);
                 if (i >= s.Length) throw new FormatException();
                 if (s[i] == ',') { i++; continue; }
@@ -125,7 +128,10 @@ namespace ImagineVR
             int start = i;
             while (i < s.Length && "+-0123456789.eE".IndexOf(s[i]) >= 0) i++;
             if (i == start) throw new FormatException();
-            return double.Parse(s.Substring(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture);
+            double d;
+            try { d = double.Parse(s.Substring(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture); }
+            catch (OverflowException) { d = s[start] == '-' ? double.MinValue : double.MaxValue; }    // `1e999`, to some runtimes
+            return d > 1e15 ? 1e15 : d < -1e15 ? -1e15 : d;
         }
 
         // ------------------------------------------------------------------ writing

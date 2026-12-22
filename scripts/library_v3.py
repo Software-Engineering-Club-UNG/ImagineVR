@@ -84,6 +84,34 @@ def car_seat(W=1.8, belt=0.82, roof_front=0.35):
     return [round(-W * 0.22, 2), round(belt + 0.36, 2), round(roof_front - 0.55, 2)]
 
 
+# ---------------------------------------------------------------------------- what the rider sees of their ride
+
+def tube(points, color, radius=0.035, **more):
+    return P("tube", [0, 0, 0], [1, 1, 1], color, points=points, radius=radius, **more)
+
+
+def panel(pos, width, height, depth=0.14, color="#1C1C20"):
+    """An instrument panel: its face looks back at the rider, with two lit dials and a lamp on it."""
+    x, y, z = pos
+    face = z - depth / 2 - 0.006
+    return [P("cube", pos, [width, height, depth], color, bevel=0.4),
+            P("cube", [x - width * 0.22, y + height * 0.1, face], [width * 0.2, height * 0.45, 0.012], "#40E0A0", emission=0.7),
+            P("cube", [x + width * 0.22, y + height * 0.1, face], [width * 0.2, height * 0.45, 0.012], "#50B8FF", emission=0.7),
+            P("cube", [x, y + height * 0.2, face], [width * 0.07, height * 0.18, 0.012], "#FF5030", emission=1.0)]
+
+
+def stick(x, y, z, length=0.34):
+    """A control stick standing on y - length/2, with a grip on top."""
+    return [P("cylinder", [x, y, z], [0.045, length, 0.045], "#303034", role="steer"),
+            P("cube", [x, y + length / 2 + 0.03, z], [0.07, 0.11, 0.07], "#B02020", bevel=0.6)]
+
+
+def handlebars(y, z, width, color="#202024"):
+    """A bar across with a dark grip at each end. The bar is what turns."""
+    return [P("cylinder", [0, y, z], [0.045, width, 0.045], "#B8BEC6", rotation=[0, 0, 90], finish="chrome", role="steer"),
+            P("cylinder", [width / 2 - 0.05, y, z], [0.065, 0.14, 0.065], color, rotation=[0, 0, 90], finish="rubber", mirror="x")]
+
+
 def fuselage(length, radius, color, nose=0.18, tail=0.12, z0=None):
     """A body of revolution lying along Z, its middle at z0."""
     z0 = -length / 2 if z0 is None else z0
@@ -136,18 +164,20 @@ def vehicles():
             P("cube", [0, 0.25, 2.55], [1.9, 0.04, 0.4], "#202020"), P("cube", [0.9, 0.3, 2.55], [0.04, 0.2, 0.5], "#D8261C", mirror="x"),
             P("cube", [0, 0.95, -2.25], [1.4, 0.05, 0.45], "#202020"), P("cube", [0.55, 0.75, -2.25], [0.05, 0.4, 0.45], "#D8261C", mirror="x"),
             P("cube", [0, 0.72, -0.25], [0.5, 0.22, 0.6], SEAT, bevel=0.5), P("tube", [0, 0, 0], [1, 1, 1], "#303030", points=[[0.3, 0.6, -0.4], [0, 1.0, -0.6], [-0.3, 0.6, -0.4]], radius=0.04),
-            P("torus", [0, 0.72, 0.25], [0.3, 0.3, 0.3], "#101012", rotation=[72, 0, 0], radius=0.08, role="steer"),
+            P("torus", [0, 0.77, 0.2], [0.3, 0.3, 0.3], "#101012", rotation=[72, 0, 0], radius=0.08, role="steer"),
+            P("cube", [0.52, 0.82, 0.35], [0.2, 0.1, 0.08], "#D8261C", bevel=0.5, mirror="x"), tube([[0.3, 0.6, 0.35], [0.46, 0.8, 0.35]], "#202024", 0.018, mirror="x"),
             P("cube", [0.2, 0.62, 2.35], [0.2, 0.06, 0.06], "#FFFFFF", emission=0.5, mirror="x")]
     race += wheel(0.85, 1.55, 0.34, 0.36) + wheel(0.85, -1.45, 0.36, 0.42)
     v["race_car"] = dict(kind="vehicle", drive="car", seat=[0, 0.98, -0.35], parts=race)
-    v["monster_truck"] = dict(kind="vehicle", drive="car", seat=[-0.45, 2.75, 0.1], parts=[p if p["shape"] != "cylinder" or p.get("role") != "wheel" else p for p in
+    v["monster_truck"] = dict(kind="vehicle", drive="car", seat=[-0.45, 2.62, 0.1], parts=[p if p["shape"] != "cylinder" or p.get("role") != "wheel" else p for p in
         [dict(q, position=[q["position"][0], q["position"][1] + 1.25, q["position"][2]]) for q in car(L=4.6, W=2.3, belt=1.0, roof=1.6, clear=0.3, r=0.0001, ww=0.01, color="#3A6BD8", hood=1.3, trunk=1.0, roof_front=0.4, roof_back=-0.6, nose_drop=0.15)
          if q.get("role") != "wheel"]] + wheel(1.15, 1.45, 0.82, 0.75) + wheel(1.15, -1.35, 0.82, 0.75) + [
         P("cube", [0, 1.1, 0], [1.4, 0.3, 3.4], "#303034"), P("cylinder", [0.7, 1.0, 1.45], [0.12, 0.9, 0.12], "#C0C0C8", mirror="x"),
         P("cylinder", [0.7, 1.0, -1.35], [0.12, 0.9, 0.12], "#C0C0C8", mirror="x")])
     jeep = car(L=3.9, W=1.85, belt=1.0, roof=1.9, clear=0.42, r=0.4, ww=0.3, color="#4F5D2F", hood=1.15, trunk=0.7, roof_front=0.2, roof_back=-0.9, nose_drop=0.05, open_top=True,
                extras=[P("tube", [0, 0, 0], [1, 1, 1], "#2A2A2A", points=[[0.85, 1.0, -0.6], [0.85, 1.75, -0.65], [-0.85, 1.75, -0.65], [-0.85, 1.0, -0.6]], radius=0.05),
-                       P("cube", [0, 1.35, 0.6], [1.7, 0.5, 0.05], GLASS, finish="glass"), P("cylinder", [0, 0.95, -2.0], [0.7, 0.25, 0.7], RUBBER, rotation=[90, 0, 0])])
+                       tube([[0.85, 1.02, 0.65], [0.83, 1.66, 0.58], [-0.83, 1.66, 0.58], [-0.85, 1.02, 0.65]], "#4F5D2F", 0.04),
+                       tube([[0.85, 1.06, 0.66], [-0.85, 1.06, 0.66]], "#4F5D2F", 0.035), P("cylinder", [0, 0.95, -2.0], [0.7, 0.25, 0.7], RUBBER, rotation=[90, 0, 0])])
     v["jeep"] = dict(kind="vehicle", drive="car", seat=car_seat(1.85, 1.0, 0.2), parts=jeep)
     v["van"] = dict(kind="vehicle", drive="car", seat=car_seat(2.0, 1.0, 1.0), parts=car(L=5.0, W=2.0, belt=1.0, roof=2.1, clear=0.3, r=0.36, ww=0.26, color="#E6E6E2", hood=0.8, trunk=0.3, roof_front=1.0, roof_back=-2.3, nose_drop=0.12,
         extras=[P("cube", [0, 1.55, -0.9], [2.0, 1.1, 3.0], "#E6E6E2", finish="paint"), P("cube", [1.005, 1.4, -0.9], [0.01, 0.35, 2.6], "#C8302A", mirror="x")]))
@@ -160,23 +190,30 @@ def vehicles():
         P("tube", [0, 0, 0], [1, 1, 1], "#B02020", points=[[0, 0.34, -0.72], [0, 0.65, -0.25], [0, 0.9, 0.45], [0, 0.34, 0.72]], radius=0.05, finish="paint"),
         P("cube", [0, 0.72, -0.1], [0.32, 0.3, 0.7], "#B02020", bevel=0.6, finish="paint"), P("cube", [0, 0.85, -0.45], [0.3, 0.1, 0.55], SEAT, bevel=0.5),
         P("cylinder", [0, 0.5, 0.0], [0.3, 0.3, 0.3], "#606068", rotation=[0, 0, 90], finish="metal"), P("tube", [0, 0, 0], [1, 1, 1], CHROME, points=[[0.05, 0.42, -0.1], [0.12, 0.35, -0.7], [0.12, 0.4, -0.95]], radius=0.04, role="thruster"),
-        P("cylinder", [0, 1.02, 0.5], [0.06, 0.66, 0.06], "#202024", rotation=[0, 0, 90], role="steer"), P("cube", [0, 0.95, 0.62], [0.2, 0.15, 0.08], LAMP, emission=1.6, role="lamp"),
+        *handlebars(1.12, 0.42, 0.76), P("cube", [0, 0.95, 0.62], [0.2, 0.15, 0.08], LAMP, emission=1.6, role="lamp"),
+        tube([[0, 0.9, 0.45], [0, 1.12, 0.42]], "#B8BEC6", 0.035), *panel([0, 1.12, 0.54], 0.24, 0.1, 0.08),
+        tube([[0.26, 1.12, 0.42], [0.36, 1.3, 0.48]], "#202024", 0.012, mirror="x"), P("cube", [0.37, 1.31, 0.48], [0.13, 0.07, 0.03], "#B8BEC6", finish="chrome", bevel=0.5, mirror="x"),
         P("cube", [0, 0.68, -0.85], [0.1, 0.05, 0.04], TAIL, emission=1.2)]
-    v["motorcycle"] = dict(kind="vehicle", drive="bike", seat=[0, 1.6, -0.35], parts=bike)
+    v["motorcycle"] = dict(kind="vehicle", drive="bike", seat=[0, 1.52, -0.28], parts=bike)
     cycle = [P("torus", [0, 0.34, 0.55], [0.68, 0.68, 0.68], RUBBER, rotation=[0, 0, 90], radius=0.04, role="wheel"), P("torus", [0, 0.34, -0.5], [0.68, 0.68, 0.68], RUBBER, rotation=[0, 0, 90], radius=0.04, role="wheel"),
              P("tube", [0, 0, 0], [1, 1, 1], "#2A7AD8", points=[[0, 0.34, -0.5], [0, 0.8, -0.2], [0, 0.82, 0.38], [0, 0.34, 0.55]], radius=0.022, finish="paint"),
              P("tube", [0, 0, 0], [1, 1, 1], "#2A7AD8", points=[[0, 0.8, -0.2], [0, 0.4, 0.0], [0, 0.82, 0.38]], radius=0.022, finish="paint"),
-             P("cube", [0, 0.9, -0.24], [0.14, 0.05, 0.24], SEAT, bevel=0.6), P("cylinder", [0, 0.98, 0.4], [0.04, 0.5, 0.04], "#202024", rotation=[0, 0, 90], role="steer"),
+             P("cube", [0, 0.9, -0.24], [0.14, 0.05, 0.24], SEAT, bevel=0.6), *handlebars(1.1, 0.42, 0.56), tube([[0, 0.82, 0.38], [0, 1.1, 0.42]], "#2A7AD8", 0.022, finish="paint"),
+             P("dome", [0.12, 1.12, 0.42], [0.07, 0.05, 0.07], "#D4D9DF", finish="chrome"), P("cube", [0, 1.02, 0.47], [0.09, 0.07, 0.07], LAMP, emission=1.2, role="lamp"),
              P("cylinder", [0, 0.4, 0.0], [0.15, 0.03, 0.15], CHROME, rotation=[0, 0, 90])]
-    v["bicycle"] = dict(kind="vehicle", drive="bike", seat=[0, 1.65, -0.25], parts=cycle)
+    v["bicycle"] = dict(kind="vehicle", drive="bike", seat=[0, 1.55, -0.2], parts=cycle)
     kart = wheel(0.55, 0.5, 0.15, 0.16) + wheel(0.58, -0.45, 0.17, 0.22) + [
         P("cube", [0, 0.12, 0], [1.0, 0.06, 1.5], "#E8B020", finish="paint"), P("cube", [0, 0.28, -0.15], [0.42, 0.32, 0.4], SEAT, bevel=0.6),
-        P("cube", [0, 0.22, 0.72], [0.9, 0.18, 0.18], "#E8B020", bevel=0.5, finish="paint"), P("torus", [0, 0.45, 0.3], [0.26, 0.26, 0.26], "#101012", rotation=[60, 0, 0], radius=0.09, role="steer"),
+        P("cube", [0, 0.22, 0.72], [0.9, 0.18, 0.18], "#E8B020", bevel=0.5, finish="paint"), P("torus", [0, 0.55, 0.22], [0.3, 0.3, 0.3], "#101012", rotation=[65, 0, 0], radius=0.09, role="steer"),
+        tube([[0, 0.14, 0.5], [0, 0.55, 0.22]], "#303034", 0.022), *panel([0, 0.4, 0.62], 0.4, 0.14, 0.1),
+        tube([[0.45, 0.15, 0.3], [0.5, 0.36, 0.0], [0.5, 0.36, -0.3], [0.3, 0.15, -0.6]], "#D02020", 0.028, mirror="x"),
         P("cube", [0, 0.3, -0.62], [0.35, 0.25, 0.25], "#404044", role="thruster")]
     v["go_kart"] = dict(kind="vehicle", drive="car", seat=[0, 0.85, -0.2], parts=kart)
     tractor = [P("cube", [0, 1.0, 0.6], [0.9, 0.7, 1.9], "#2F8F3A", bevel=0.3, finish="paint"), P("cube", [0, 1.85, -0.55], [1.2, 1.3, 1.1], GLASS, finish="glass"),
-               P("cube", [0, 2.55, -0.55], [1.35, 0.08, 1.25], "#2F8F3A", finish="paint"), P("cylinder", [0.25, 1.6, 1.0], [0.09, 0.9, 0.09], "#303030", role="thruster"),
-               P("cube", [0, 1.3, -0.55], [0.5, 0.2, 0.5], SEAT, bevel=0.5), P("torus", [0, 1.65, -0.15], [0.34, 0.34, 0.34], "#101012", rotation=[50, 0, 0], radius=0.07, role="steer"),
+               P("cube", [0, 2.55, -0.55], [1.35, 0.08, 1.25], "#2F8F3A", finish="paint"), P("cylinder", [0.25, 1.52, 1.0], [0.09, 0.76, 0.09], "#303030", role="thruster"),
+               P("cube", [0, 1.3, -0.55], [0.5, 0.2, 0.5], SEAT, bevel=0.5), P("torus", [0, 1.76, -0.17], [0.34, 0.34, 0.34], "#101012", rotation=[50, 0, 0], radius=0.07, role="steer"),
+               *panel([0, 1.55, 0.0], 0.55, 0.26), tube([[0, 1.3, 0.0], [0, 1.76, -0.17]], "#303030", 0.025),
+               tube([[0.6, 1.2, 0.0], [0.62, 2.52, 0.0]], "#2F8F3A", 0.035, mirror="x"), tube([[0.6, 1.2, -1.1], [0.62, 2.52, -1.1]], "#2F8F3A", 0.035, mirror="x"),
                P("cube", [0, 1.15, 1.6], [0.6, 0.2, 0.1], LAMP, emission=1.4, role="lamp")]
     tractor += wheel(0.75, -0.6, 0.78, 0.45, rim="#E8C020") + wheel(0.6, 1.2, 0.42, 0.25, rim="#E8C020")
     v["tractor"] = dict(kind="vehicle", drive="car", seat=[0, 2.1, -0.55], parts=tractor)
@@ -185,39 +222,52 @@ def vehicles():
             P("cylinder", [0, 1.6, 2.4], [0.2, 3.2, 0.2], "#4A5434", rotation=[90, 0, 0], finish="metal", role="gun", turret="main"),
             P("cylinder", [0, 1.6, 4.0], [0.28, 0.3, 0.28], "#3A4228", rotation=[90, 0, 0], role="gun", turret="main"), P("cylinder", [0.4, 1.9, -0.6], [0.6, 0.2, 0.6], "#4A5434", role="turret", turret="main"),
             P("cube", [0, 1.1, 3.05], [0.5, 0.12, 0.1], LAMP, emission=1.2, role="lamp")]
+    hatch = {"role": "turret", "turret": "main"}
+    tank += [tube([[-0.5, 2.3, -0.55], [-0.5, 2.3, -0.05], [-0.25, 2.3, 0.22], [0.25, 2.3, 0.22], [0.5, 2.3, -0.05], [0.5, 2.3, -0.55], [0.25, 2.3, -0.82], [-0.25, 2.3, -0.82], [-0.5, 2.3, -0.55]], "#4A5434", 0.045, **hatch),
+             tube([[0.44, 1.8, 0.02], [0.5, 2.3, -0.05]], "#3A4228", 0.035, mirror="x", **hatch), P("cube", [0, 2.24, 0.26], [0.26, 0.14, 0.1], "#202024", bevel=0.3, **hatch),
+             P("cube", [0, 2.26, 0.2], [0.18, 0.05, 0.02], "#50B8FF", emission=0.6, **hatch), tube([[0, 1.8, 0.24], [0, 2.22, 0.26]], "#3A4228", 0.03, **hatch)]
     for z in (-2.2, -1.1, 0.0, 1.1, 2.2):
         tank += [P("cylinder", [1.25, 0.36, z], [0.62, 0.66, 0.62], "#3A3A34", rotation=[0, 0, 90], role="wheel", mirror="x")]
     v["tank"] = dict(kind="vehicle", drive="tank", seat=[0, 2.6, -0.3], fires={"sound": "boom", "every": 1.6, "speed": 60, "size": 2.2, "damage": 15, "blast": 5, "color": "#FFB040", "muzzle": [0, 1.6, 4.2]}, parts=tank)
     train = [P("cylinder", [0, 2.0, 0.8], [1.6, 4.6, 1.6], "#202024", rotation=[90, 0, 0], sides=18, finish="metal"), P("cube", [0, 1.95, -2.2], [2.4, 2.3, 2.0], "#7A1E1A", finish="paint"),
-             P("cube", [0, 3.18, -2.2], [2.6, 0.14, 2.2], "#202024"), P("cube", [1.21, 2.4, -2.2], [0.02, 0.7, 1.2], GLASS, finish="glass", mirror="x"),
+             P("cube", [0, 3.52, -2.2], [2.6, 0.14, 2.2], "#202024"),
+             tube([[1.14, 3.05, -1.25], [1.14, 3.48, -1.25]], "#7A1E1A", 0.05, mirror="x"), tube([[1.14, 3.05, -3.15], [1.14, 3.48, -3.15]], "#7A1E1A", 0.05, mirror="x"),
+             *panel([0.82, 2.6, -1.56], 0.7, 0.34, 0.1, "#C8A040"), tube([[1.1, 2.2, -1.65], [1.1, 2.75, -1.85]], "#B02020", 0.03), P("cube", [1.21, 2.4, -2.2], [0.02, 0.7, 1.2], GLASS, finish="glass", mirror="x"),
              P("cylinder", [0, 3.15, 2.4], [0.5, 1.0, 0.5], "#202024", taper=1.5), P("dome", [0, 2.8, 0.6], [0.6, 0.4, 0.6], "#C8A040", finish="metal"),
              P("cube", [0, 0.75, 0], [1.8, 0.4, 6.6], "#303034"), P("wedge", [0, 0.25, 3.4], [2.0, 0.7, 0.8], "#B02020"), P("cylinder", [0, 2.0, 3.12], [0.4, 0.1, 0.4], LAMP, rotation=[90, 0, 0], emission=1.8, role="lamp"),
              P("cube", [0, 1.4, -2.6], [0.6, 0.5, 0.6], SEAT, bevel=0.4)]
     for z in (1.6, 0.0, -1.6):
         train += [P("cylinder", [0.95, 0.7, z], [1.3, 0.16, 1.3], "#C0201C", rotation=[0, 0, 90], role="wheel", sides=14, mirror="x")]
     train += [P("cylinder", [0.95, 0.42, 2.7], [0.8, 0.14, 0.8], "#C0201C", rotation=[0, 0, 90], role="wheel", mirror="x"), P("cube", [1.05, 0.7, 0], [0.05, 0.1, 3.4], CHROME, mirror="x")]
-    v["train_engine"] = dict(kind="vehicle", drive="rail", seat=[0.6, 3.0, -2.4], parts=train)
+    v["train_engine"] = dict(kind="vehicle", drive="rail", seat=[0.85, 3.0, -2.4], parts=train)
     boat = [P("slab", [0, 0, 0], [1, 1, 1], "#F2F2F2", outline=[[-2.4, 0.2], [-2.4, 0.95], [1.6, 1.0], [2.6, 0.85], [2.0, 0.25], [0.8, 0.0], [-2.2, 0.05]], thickness=1.9, finish="gloss"),
             P("cube", [0.0, 0.9, -0.7], [1.6, 0.06, 2.4], "#C8A878", pattern="planks", pattern_scale=0.15), P("slab", [0, 0, 0], [1, 1, 1], GLASS, outline=[[0.4, 1.0], [0.6, 1.45], [0.85, 1.45], [1.1, 1.0]], thickness=1.6, finish="glass"),
             P("cube", [0.4, 1.15, -0.4], [0.5, 0.3, 0.5], "#2050A0", bevel=0.5, mirror="x"), P("torus", [-0.4, 1.35, 0.25], [0.3, 0.3, 0.3], "#101012", rotation=[70, 0, 0], radius=0.07, role="steer"),
+            *panel([-0.4, 1.14, 0.42], 0.7, 0.34), tube([[0.82, 1.0, 0.45], [0.8, 1.47, 0.65], [-0.8, 1.47, 0.65], [-0.82, 1.0, 0.45]], "#D4D9DF", 0.025, finish="chrome"),
+            tube([[0.9, 1.0, 1.0], [0.75, 1.22, 1.8], [0.0, 1.15, 2.55], [-0.75, 1.22, 1.8], [-0.9, 1.0, 1.0]], "#D4D9DF", 0.022, finish="chrome"),
             P("cube", [0, 0.85, -2.55], [0.45, 0.8, 0.45], "#202024", bevel=0.4, role="thruster"), P("cube", [0.96, 0.75, 0], [0.02, 0.1, 4.2], "#2050A0", mirror="x"),
             P("cube", [0, 1.05, 2.35], [0.3, 0.1, 0.1], LAMP, emission=1.4, role="lamp")]
-    v["speedboat"] = dict(kind="vehicle", drive="boat", seat=[-0.4, 1.9, -0.25], flags=["floats"], parts=boat)
+    v["speedboat"] = dict(kind="vehicle", drive="boat", seat=[-0.4, 1.75, -0.25], flags=["floats"], parts=boat)
 
     # ---- aircraft
-    plane = [fuselage(7.6, 0.6, "#F2F2F2", z0=-4.4), P("slab", [0, 0, 0], [1, 1, 1], GLASS, outline=[[0.4, 1.15], [0.1, 1.6], [-0.9, 1.65], [-1.3, 1.2]], thickness=1.0, finish="glass"),
-             wing(0.0, 1.5, 5.2, 1.6, 1.0, 0.25, 0.14, "#F2F2F2", dihedral=4), P("cube", [5.3, 1.5, -0.15], [0.12, 0.05, 0.3], "#FF2030", emission=1.5),
+    plane = [fuselage(7.6, 0.6, "#F2F2F2", z0=-4.4), P("slab", [0, 0, 0], [1, 1, 1], GLASS, outline=[[0.55, 1.15], [0.12, 1.98], [-1.0, 2.0], [-1.45, 1.15]], thickness=1.0, finish="glass"),
+             wing(0.0, 2.04, 5.2, 1.6, 1.0, 0.25, 0.12, "#F2F2F2", dihedral=3), P("cube", [5.3, 2.31, -0.15], [0.12, 0.05, 0.3], "#FF2030", emission=1.5),
+             tube([[0.55, 0.7, 0.0], [1.9, 2.08, 0.0]], "#808088", 0.035, mirror="x"),
              wing(-4.1, 0.95, 1.8, 0.9, 0.5, 0.3, 0.08, "#F2F2F2"), P("slab", [0, 0, 0], [1, 1, 1], "#2050A0", outline=[[-3.6, 0.9], [-4.5, 0.95], [-4.6, 2.3], [-4.1, 2.3]], thickness=0.1, finish="paint"),
              P("cube", [0.61, 0.95, -0.6], [0.02, 0.12, 5.4], "#2050A0", mirror="x"), P("cube", [0, 0.95, -0.5], [0.5, 0.3, 0.5], SEAT, bevel=0.5),
-             P("cube", [0, 1.05, 0.4], [0.9, 0.3, 0.2], "#1C1C20"), P("cylinder", [0, 0.9, 0.2], [0.05, 0.4, 0.05], "#202020", rotation=[-60, 0, 0], role="steer")]
-    plane += spinner([0, 0.65, 3.35], "forward", 2, 1.9, 0.14, "#303034")
+             tube([[0.5, 1.15, 0.5], [0.46, 1.95, 0.12], [-0.46, 1.95, 0.12], [-0.5, 1.15, 0.5]], "#F2F2F2", 0.035),
+             tube([[0.5, 1.22, 0.45], [0.5, 1.22, -1.3]], "#F2F2F2", 0.04, mirror="x"),
+             *panel([0, 1.2, 0.24], 0.92, 0.26), tube([[-0.16, 1.24, -0.02], [-0.11, 1.14, -0.02], [0.11, 1.14, -0.02], [0.16, 1.24, -0.02]], "#202020", 0.022, role="steer"),
+             tube([[0, 1.14, -0.02], [0, 1.12, 0.2]], "#303034", 0.02)]
+    plane += spinner([0, 0.65, 3.35], "forward", 2, 1.6, 0.14, "#303034")
     plane += [P("cylinder", [1.0, 0.25, 0.2], [0.5, 0.18, 0.5], RUBBER, rotation=[0, 0, 90], role="wheel", mirror="x"), P("cylinder", [0, 0.2, 2.6], [0.4, 0.14, 0.4], RUBBER, rotation=[0, 0, 90], role="wheel"),
               P("tube", [0, 0, 0], [1, 1, 1], "#808088", points=[[0.3, 0.7, 0.2], [1.0, 0.25, 0.2]], radius=0.04, mirror="x")]
-    v["prop_plane"] = dict(kind="vehicle", drive="plane", seat=[0, 1.6, -0.5], flags=["flies"], parts=plane)
+    v["prop_plane"] = dict(kind="vehicle", drive="plane", seat=[0, 1.6, -0.55], flags=["flies"], parts=plane)
     biplane = [fuselage(6.2, 0.55, "#C8302A", z0=-3.6), wing(0.3, 0.75, 4.3, 1.4, 1.4, 0.0, 0.1, "#E8D8B0"), wing(0.6, 2.35, 4.6, 1.4, 1.4, 0.0, 0.1, "#E8D8B0"),
                P("cylinder", [2.6, 1.55, 0.45], [0.06, 1.6, 0.06], "#5A3A20", mirror="x"), P("cylinder", [0.6, 1.55, 0.45], [0.06, 1.6, 0.06], "#5A3A20", mirror="x"),
                wing(-3.4, 0.9, 1.5, 0.8, 0.5, 0.2, 0.06, "#E8D8B0"), P("slab", [0, 0, 0], [1, 1, 1], "#C8302A", outline=[[-3.0, 0.9], [-3.7, 0.95], [-3.8, 2.0], [-3.4, 2.0]], thickness=0.08),
-               P("cube", [0, 1.0, -1.0], [0.5, 0.3, 0.5], "#4A3020", bevel=0.5), P("cylinder", [0, 1.15, -0.2], [0.05, 0.4, 0.05], "#202020", rotation=[-60, 0, 0], role="steer"),
+               P("cube", [0, 1.0, -1.0], [0.5, 0.3, 0.5], "#4A3020", bevel=0.5), *stick(0, 1.08, -0.68, 0.3), *panel([0, 1.16, -0.45], 0.62, 0.22, 0.1, "#5A3A20"),
+               tube([[0.3, 1.14, -0.4], [0.2, 1.56, -0.52], [-0.2, 1.56, -0.52], [-0.3, 1.14, -0.4]], "#D4D9DF", 0.018, finish="chrome"),
                P("torus", [0, 1.15, -1.0], [0.75, 0.2, 0.9], "#4A3020", radius=0.08)]
     biplane += spinner([0, 0.6, 2.7], "forward", 2, 2.0, 0.15, "#5A3A20")
     biplane += [P("cylinder", [0.8, 0.3, 0.6], [0.6, 0.14, 0.6], RUBBER, rotation=[0, 0, 90], role="wheel", mirror="x")]
@@ -226,16 +276,27 @@ def vehicles():
              P("slab", [0, 0, 0], [1, 1, 1], "#1E4A9A", outline=[[-12.5, 4.5], [-17.5, 4.6], [-18.2, 11.0], [-15.6, 11.0]], thickness=0.4, finish="paint"),
              P("cube", [2.62, 3.3, 0], [0.02, 0.45, 30], "#1C2A36", pattern="windows", pattern_scale=0.9, mirror="x"),
              P("cube", [2.62, 2.0, 0], [0.02, 0.3, 32], "#1E4A9A", mirror="x"),
-             P("slab", [0, 0, 0], [1, 1, 1], GLASS, outline=[[16.8, 3.0], [16.2, 3.8], [15.0, 4.0], [15.0, 3.0]], thickness=2.2, finish="glass")]
+             P("slab", [0, 0, 0], [1, 1, 1], GLASS, outline=[[16.9, 2.9], [16.2, 4.1], [15.0, 4.45], [14.3, 3.0]], thickness=2.2, finish="glass"),
+             P("cube", [0, 2.85, 15.6], [2.1, 0.06, 1.9], DARK),
+             tube([[1.04, 3.35, 16.55], [1.02, 4.22, 16.05]], "#404448", 0.05, mirror="x"), tube([[0, 3.5, 16.45], [0, 4.22, 16.05]], "#404448", 0.035),
+             tube([[1.02, 4.22, 16.05], [-1.02, 4.22, 16.05]], "#404448", 0.05), tube([[1.05, 3.4, 16.5], [1.07, 3.4, 14.7]], "#404448", 0.06, mirror="x"),
+             P("cube", [1.08, 3.1, 15.6], [0.02, 0.55, 1.9], "#606670", mirror="x"), P("cube", [0, 4.34, 15.55], [1.1, 0.08, 0.9], "#303034", pattern="grid", pattern_scale=0.12),
+             *panel([-0.55, 3.38, 16.25], 0.9, 0.36, 0.2), *panel([0.55, 3.38, 16.25], 0.9, 0.36, 0.2), P("cube", [0, 3.1, 15.9], [0.4, 0.3, 0.8], "#404448", bevel=0.3),
+             tube([[-0.78, 3.42, 15.95], [-0.73, 3.3, 15.95], [-0.47, 3.3, 15.95], [-0.42, 3.42, 15.95]], "#202024", 0.03, role="steer"),
+             tube([[-0.6, 3.3, 15.95], [-0.6, 2.88, 16.1]], "#303034", 0.035), P("cube", [0.6, 3.25, 15.3], [0.5, 0.8, 0.15], SEAT, bevel=0.5)]
     for x in (6.5, 11.0):
         jumbo += [P("cylinder", [x, 0.4, 3.0], [1.3, 3.4, 1.3], "#C8CCD2", rotation=[90, 0, 0], mirror="x", finish="metal"), P("cylinder", [x, 0.4, 4.75], [1.0, 0.1, 1.0], "#202024", rotation=[90, 0, 0], role="spinner", mirror="x")]
     jumbo += [P("cylinder", [2.2, 0.55, -1.5], [1.1, 0.5, 1.1], RUBBER, rotation=[0, 0, 90], role="wheel", mirror="x"), P("cylinder", [0, 0.5, 13.5], [0.9, 0.4, 0.9], RUBBER, rotation=[0, 0, 90], role="wheel")]
-    v["airliner"] = dict(kind="vehicle", drive="plane", seat=[-0.6, 4.6, 15.5], flags=["flies"], parts=jumbo)
-    jet = [fuselage(12, 0.75, "#7A8490", z0=-6.5), P("slab", [0, 0, 0], [1, 1, 1], GLASS, outline=[[3.9, 1.4], [3.0, 2.1], [1.2, 2.15], [0.4, 1.5]], thickness=0.9, finish="glass"),
+    v["airliner"] = dict(kind="vehicle", drive="plane", seat=[-0.6, 3.9, 15.45], flags=["flies"], parts=jumbo)
+    jet = [fuselage(12, 0.75, "#7A8490", z0=-6.5), P("slab", [0, 0, 0], [1, 1, 1], GLASS, outline=[[3.9, 1.4], [2.95, 2.28], [1.3, 2.32], [0.4, 1.5]], thickness=0.9, finish="glass"),
            wing(-1.2, 0.85, 4.6, 5.2, 0.8, 3.6, 0.15, "#6A7480"), wing(-5.6, 1.0, 2.2, 2.0, 0.7, 1.2, 0.1, "#6A7480"),
            P("slab", [0, 0, 0], [1, 1, 1], "#6A7480", outline=[[-3.6, 1.4], [-5.9, 1.5], [-6.5, 3.6], [-5.3, 3.6]], thickness=0.12, rotation=[0, 0, 10], position=[0.9, 0, 0], mirror="x"),
            P("cylinder", [0, 0.75, -6.3], [1.0, 0.6, 1.0], "#303034", rotation=[90, 0, 0], role="thruster"), P("cylinder", [0, 0.75, -6.6], [0.8, 0.1, 0.8], "#FF8030", rotation=[90, 0, 0], emission=1.5),
-           P("cube", [0, 1.2, 1.8], [0.5, 0.3, 0.5], SEAT, bevel=0.5), P("cylinder", [0.85, 0.95, 2.5], [0.06, 1.2, 0.06], "#202024", rotation=[90, 0, 0], role="gun", mirror="x"),
+           P("cube", [0, 1.2, 1.8], [0.5, 0.3, 0.5], SEAT, bevel=0.5),
+           tube([[-0.47, 1.45, 2.95], [-0.36, 2.03, 2.95], [0, 2.3, 2.95], [0.36, 2.03, 2.95], [0.47, 1.45, 2.95]], "#404448", 0.035),
+           tube([[0.47, 1.56, 0.7], [0.47, 1.56, 2.95], [0.12, 1.44, 3.85]], "#404448", 0.04, mirror="x"),
+           *panel([0, 1.52, 2.5], 0.74, 0.34, 0.2), P("cube", [0.37, 1.45, 1.95], [0.18, 0.12, 0.8], "#303034", bevel=0.3, mirror="x"),
+           *stick(0, 1.42, 2.22, 0.28), P("cylinder", [0.85, 0.95, 2.5], [0.06, 1.2, 0.06], "#202024", rotation=[90, 0, 0], role="gun", mirror="x"),
            P("cylinder", [0.8, 0.25, -0.5], [0.45, 0.16, 0.45], RUBBER, rotation=[0, 0, 90], role="wheel", mirror="x"), P("cylinder", [0, 0.22, 4.3], [0.36, 0.12, 0.36], RUBBER, rotation=[0, 0, 90], role="wheel")]
     v["fighter_jet"] = dict(kind="vehicle", drive="plane", seat=[0, 2.0, 1.8], flags=["flies"], fires={"sound": "gunshot", "every": 0.08, "auto": True, "speed": 80, "size": 0.6, "damage": 2, "color": "#FFD060", "muzzle": [0, 0.95, 3.2]}, parts=jet)
     heli = [P("lathe", [0, 1.6, 1.8], [1, 3.8, 1], "#2E5A3A", rotation=[-90, 0, 0], profile=[[0, 0], [0.9, 0.15], [1.1, 0.45], [1.0, 0.8], [0.5, 1.0]], sides=16, finish="paint"),
@@ -244,7 +305,10 @@ def vehicles():
             P("slab", [0, 0, 0], [1, 1, 1], "#2E5A3A", outline=[[-6.0, 2.1], [-6.8, 2.1], [-7.0, 3.2], [-6.5, 3.2]], thickness=0.1),
             P("cube", [0.75, 0.15, 0.4], [0.08, 0.08, 3.4], "#303034", mirror="x"), P("cylinder", [0.75, 0.5, 1.2], [0.06, 0.7, 0.06], "#303034", mirror="x"),
             P("cylinder", [0.75, 0.5, -0.4], [0.06, 0.7, 0.06], "#303034", mirror="x"), P("cylinder", [0, 3.1, 0], [0.4, 0.5, 0.4], "#303034"),
-            P("cube", [0, 1.0, 0.8], [0.5, 0.3, 0.5], SEAT, bevel=0.5, mirror="x", position=[0.38, 1.0, 0.8]), P("cylinder", [0.38, 1.25, 1.4], [0.05, 0.6, 0.05], "#202020", rotation=[-30, 0, 0], role="steer", mirror="x"),
+            P("cube", [0, 1.0, 0.8], [0.5, 0.3, 0.5], SEAT, bevel=0.5, mirror="x", position=[0.38, 1.0, 0.8]), *stick(-0.38, 1.18, 1.2, 0.5), tube([[0.38, 0.95, 1.2], [0.38, 1.46, 1.2]], "#303034", 0.022),
+            tube([[0.8, 1.15, 1.9], [0.8, 1.7, 1.9], [0.76, 2.4, 1.35]], "#2E5A3A", 0.045, mirror="x"), tube([[0.76, 2.4, 1.35], [-0.76, 2.4, 1.35]], "#2E5A3A", 0.045),
+            tube([[0.84, 1.45, 1.9], [0.88, 1.45, 0.0]], "#2E5A3A", 0.045, mirror="x"), P("cube", [0, 2.42, 0.75], [1.5, 0.06, 1.2], "#2E5A3A", finish="paint"),
+            P("cube", [0, 0.9, 0.85], [1.5, 0.06, 1.8], "#303034"), *panel([0, 1.36, 1.6], 1.0, 0.3, 0.18), P("cube", [0, 1.1, 1.62], [0.26, 0.4, 0.14], "#1C1C20"),
             P("cube", [0, 1.2, 2.5], [0.4, 0.1, 0.1], LAMP, emission=1.4, role="lamp")]
     heli += spinner([0, 3.35, 0], "up", 4, 9.0, 0.32, "#202024")
     heli += spinner([0.2, 2.6, -6.6], "side", 2, 1.4, 0.15, "#202024")
@@ -252,13 +316,17 @@ def vehicles():
     hover = [P("slab", [0, 0, 0], [1, 1, 1], "#E8EAF0", outline=[[-1.2, 0.5], [-1.0, 0.85], [0.6, 0.9], [1.3, 0.65], [1.0, 0.45], [-1.0, 0.4]], thickness=0.6, finish="gloss"),
              P("cube", [0, 0.9, -0.35], [0.4, 0.12, 0.7], SEAT, bevel=0.6), P("cylinder", [0.5, 0.45, -0.8], [0.35, 0.5, 0.35], "#30343A", rotation=[90, 0, 0], role="thruster", mirror="x"),
              P("cylinder", [0.5, 0.45, -1.06], [0.28, 0.04, 0.28], "#40C8FF", rotation=[90, 0, 0], emission=2.5, mirror="x"), P("cube", [0, 0.3, 0], [0.9, 0.08, 1.6], "#40C8FF", emission=1.2),
-             P("cylinder", [0, 1.12, 0.65], [0.05, 0.75, 0.05], "#202024", rotation=[0, 0, 90], role="steer"), P("cube", [0, 0.85, 1.2], [0.25, 0.08, 0.08], LAMP, emission=1.6, role="lamp")]
-    v["hover_bike"] = dict(kind="vehicle", drive="hover", seat=[0, 1.7, -0.35], flags=["flies"], parts=hover)
-    star = [fuselage(7.5, 0.6, "#D8DCE2", z0=-4.0), P("slab", [0, 0, 0], [1, 1, 1], GLASS, outline=[[1.6, 1.1], [1.0, 1.55], [-0.3, 1.6], [-0.7, 1.15]], thickness=0.8, finish="glass"),
+             *handlebars(1.2, 0.55, 0.82), P("cube", [0, 0.98, 0.82], [0.42, 0.24, 0.55], "#E8EAF0", bevel=0.6, finish="gloss"),
+             *panel([0, 1.14, 0.74], 0.34, 0.12, 0.12), tube([[0.24, 1.05, 0.98], [0.2, 1.36, 0.9], [-0.2, 1.36, 0.9], [-0.24, 1.05, 0.98]], "#40C8FF", 0.018, emission=1.0), P("cube", [0, 0.85, 1.2], [0.25, 0.08, 0.08], LAMP, emission=1.6, role="lamp")]
+    v["hover_bike"] = dict(kind="vehicle", drive="hover", seat=[0, 1.55, -0.28], flags=["flies"], parts=hover)
+    star = [fuselage(7.5, 0.6, "#D8DCE2", z0=-4.0), P("slab", [0, 0, 0], [1, 1, 1], GLASS, outline=[[1.6, 1.1], [1.0, 1.9], [-0.5, 1.95], [-0.8, 1.15]], thickness=0.8, finish="glass"),
             wing(-2.2, 0.85, 4.0, 2.4, 0.9, 0.7, 0.1, "#C8CCD2", dihedral=14), wing(-2.2, 0.55, 4.0, 2.4, 0.9, 0.7, 0.1, "#C8CCD2", dihedral=-14),
             P("cylinder", [4.0, 1.85, -1.4], [0.12, 2.6, 0.12], "#404448", rotation=[90, 0, 0], role="gun", mirror="x"), P("cylinder", [4.0, -0.15, -1.4], [0.12, 2.6, 0.12], "#404448", rotation=[90, 0, 0], role="gun", mirror="x"),
             P("cylinder", [0.9, 1.1, -3.4], [0.6, 1.4, 0.6], "#505458", rotation=[90, 0, 0], mirror="x", role="thruster"), P("cylinder", [0.9, 1.1, -4.15], [0.45, 0.06, 0.45], "#FF5030", rotation=[90, 0, 0], emission=2.5, mirror="x"),
-            P("cube", [0, 1.0, -0.2], [0.45, 0.3, 0.45], SEAT, bevel=0.5), P("cube", [0.61, 0.8, 0], [0.02, 0.15, 5.6], "#C8302A", mirror="x")]
+            P("cube", [0, 1.0, -0.2], [0.45, 0.3, 0.45], SEAT, bevel=0.5),
+            tube([[-0.43, 1.15, 0.95], [-0.34, 1.68, 0.95], [0, 1.92, 0.95], [0.34, 1.68, 0.95], [0.43, 1.15, 0.95]], "#C8302A", 0.035),
+            tube([[0.43, 1.24, -0.75], [0.43, 1.24, 0.95], [0.1, 1.12, 1.85]], "#C8302A", 0.04, mirror="x"),
+            *panel([0, 1.19, 0.6], 0.68, 0.28, 0.16), *stick(0, 1.08, 0.3, 0.26), P("cube", [0.61, 0.8, 0], [0.02, 0.15, 5.6], "#C8302A", mirror="x")]
     v["starfighter"] = dict(kind="vehicle", drive="space", seat=[0, 1.6, -0.2], flags=["flies"], fires={"sound": "laser", "every": 0.18, "auto": True, "speed": 90, "size": 0.7, "damage": 3, "color": "#FF4030", "muzzle": [0, 1, 4]}, parts=star)
     return v
 
