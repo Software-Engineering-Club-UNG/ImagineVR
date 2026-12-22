@@ -156,6 +156,8 @@ class _Parser:
         kind, value = self.peek()
         if kind == "number":
             self.take()
+            if not math.isfinite(float(value)):
+                raise ExprError("too big a number")
             return ("num", float(value))
         if kind == "text":
             self.take()
@@ -191,7 +193,7 @@ def parse(text) -> tuple | None:
     if isinstance(text, bool):
         return ("num", 1.0 if text else 0.0)
     if isinstance(text, (int, float)):
-        return ("num", float(text)) if math.isfinite(text) else None
+        return ("num", float(text)) if -1e300 < text < 1e300 else None
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_LENGTH:
         return None
     try:

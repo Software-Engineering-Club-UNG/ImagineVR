@@ -367,7 +367,7 @@ namespace ImagineVR
         /// <summary>One loose thing, or a run of them when the statement says `repeat`: a row of pins, a stack of crates.</summary>
         public void SpawnPhysics(Statement s, AssetDef def, List<Pose> copies, Vector3 scale)
         {
-            string id = s.Str("id") ?? NextId("spawn");
+            string id = s.Str("id") ?? (s.AutoId = NextId("spawn"));
             Remove(id);
             Color tint = s.TryColor("tint", out Color c) ? c : Color.white;
             foreach (Pose copy in copies)
@@ -405,7 +405,7 @@ namespace ImagineVR
 
         public void ScatterPhysics(Statement s, AssetDef def, int count)
         {
-            string id = s.Str("id") ?? NextId("scatter");
+            string id = s.Str("id") ?? (s.AutoId = NextId("scatter"));
             Remove(id);
             count = Mathf.Min(count, 30);
             var rng = new System.Random(s.Has("seed") ? s.Int("seed") : id.GetHashCode());
@@ -470,7 +470,7 @@ namespace ImagineVR
             bool standIn = def == null;
             if (standIn) def = Library.Asset("cube");
             def = Finishes.Dress(def, s);
-            string id = s.Str("id") ?? NextId("give");
+            string id = s.Str("id") ?? (s.AutoId = NextId("give"));
             Remove(id);
 
             // things that are not made to be held arrive as a hand-sized model
@@ -523,6 +523,13 @@ namespace ImagineVR
             return p != null && p.Floating && !p.Held && _world.Head != null && (p.transform.position - _world.Head.position).magnitude < Reach;
         }
 
+        /// <summary>Hung in the air within reach, to be taken: what was in a hand when the world was saved.</summary>
+        public void Offer(Prop p)
+        {
+            p.FloatAt(InReach());
+            p.transform.position = p.Body.position;
+        }
+
         void AddLabel(Prop prop, string text)
         {
             var go = new GameObject("Label");
@@ -552,17 +559,25 @@ namespace ImagineVR
             return result;
         }
 
-        public void Modify(Statement s)
+        /// <summary>A loose or held thing made bigger or smaller, its weight and reach with it, and not sunk into what it stands on.</summary>
+        public void Resize(Prop p, Vector3 by)
         {
-            foreach (Prop p in Matching(s.Str("id")))
-            {
-                if (s.TryColor("tint", out Color c)) p.SetTint(c);
-                if (s.Has("scale")) p.transform.localScale = Vector3.one * Mathf.Clamp(s.Num("scale", 1f), 0.05f, 20f);
-            }
+            Vector3 was = p.transform.localScale, to = Vector3.Scale(was, by);
+            float biggest = Mathf.Max(to.x, to.y, to.z);
+            if (biggest > 60f) to *= 60f / biggest;
+            else if (biggest < 0.02f) return;
+            p.transform.localScale = to;
+            float volume = to.x * to.y * to.z / Mathf.Max(was.x * was.y * was.z, 0.000001f);
+            p.Body.mass = Mathf.Clamp(p.Body.mass * Mathf.Pow(volume, 0.7f), 0.02f, 400f);
+            p.Length = Mathf.Max(0.1f, p.Def.Bounds.max.y * to.y);
+            float lift = -p.Def.Bounds.min.y * (to.y - was.y);
+            p.Unpark();
+            if (lift > 0f && !p.Held && !p.Floating) p.Body.position = p.transform.position = p.transform.position + Vector3.up * lift;
         }
 
         public void Remove(string id)
         {
+            _world.Objects.Forget(id);
             Debris.Sweep(id);
             foreach (Prop p in Matching(id))
             {

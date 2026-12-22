@@ -43,6 +43,7 @@ namespace ImagineVR
         public float Sway = 1f;
         public Color Tint = Color.white;
         public float Scale = 1f;
+        public bool Taken;                  // some of what it made has been taken or broken: a save lists what is left
         /// <summary>Its meshes need combining again. Setting it also has the triangle budget looked at again.</summary>
         public bool Dirty { get => _dirty; set { _dirty = value; if (value) Changed = true; } }
         bool _dirty = true;
@@ -130,7 +131,11 @@ namespace ImagineVR
 
         public Group Begin(string id, string kind, Statement source, float seconds)
         {
-            if (string.IsNullOrEmpty(id)) id = NextId(kind);
+            if (string.IsNullOrEmpty(id))
+            {
+                id = NextId(kind);
+                if (source != null) source.AutoId = id;
+            }
             if (_groups.TryGetValue(id, out Group old)) Retire(old, 0.4f);
             var g = new Group { Id = id, Kind = kind, Source = source, AppearSeconds = Mathf.Max(0.2f, seconds) };
             _groups[id] = g;
@@ -330,7 +335,7 @@ namespace ImagineVR
                 g.Extras.Add(Mover.Create(_world, def, route, Mathf.Clamp(s.Num("speed", 4f), 0.1f, 40f), s.Num("start", 0f), scale, g.Tint, g.Id));
             }
             // someone with a persona or a name is alive even standing still: they turn to face the user and can be spoken to
-            else if (!Enliven(g, def, pos, scale.y, (s.Has("persona") || s.Has("name")) && (!s.Has("behavior") || s.Str("behavior") == "still") ? "guard" : s.Str("behavior")))
+            else if (!Enliven(g, def, pos, scale.y, (s.Has("persona") || s.Has("name") || s.Has("says")) && (!s.Has("behavior") || s.Str("behavior") == "still") ? "guard" : s.Str("behavior")))
             {
                 foreach (Pose copy in Copies(s, pos, rot, RowClear(def, scale)))
                 {
@@ -439,7 +444,7 @@ namespace ImagineVR
         {
             Placement p = g.Items[index];
             g.Items.RemoveAt(index);
-            g.Dirty = true;
+            g.Dirty = g.Taken = true;
             for (int i = g.Extras.Count - 1; i >= 0; i--)
             {
                 GameObject extra = g.Extras[i];
@@ -902,7 +907,7 @@ namespace ImagineVR
                     scale = Mathf.Min(scale, Mathf.Max(away, 3f) * 0.8f / span);
                     pos.y = Mathf.Max(pos.y, 2.6f + def.Bounds.extents.y * scale);
                 }
-                if (Enliven(g, def, pos, scale, s.Str("behavior"))) continue;
+                if (Enliven(g, def, pos, scale, s.Str("behavior", s.Has("persona") || s.Has("says") ? "guard" : null))) continue;
                 var p = new Placement(def.Mesh, pos, yaw, scale, Color.white) { OnWater = def.OnWater };
                 if (turned.HasValue) p.Rotation = turned.Value;
                 // no two of a kind are quite the same height: a skyline, a wood, a crowd
@@ -955,34 +960,6 @@ namespace ImagineVR
             return where == "steep" ? slope > 0.3f : where != "flat" || slope < 0.12f;
         }
 
-        public void Modify(Statement s)
-        {
-            foreach (Group g in Matching(s.Str("id")))
-            {
-                if (s.TryColor("tint", out Color tint)) g.Tint = tint;
-                if (s.Has("scale"))
-                {
-                    float was = g.Scale;
-                    g.Scale = Mathf.Clamp(s.Num("scale", 1f), 0.05f, 60f);
-                    g.Dirty = true;
-                    // their bodies, and what turns on them, grow and shrink with what is drawn
-                    foreach (GameObject extra in g.Extras)
-                        if (extra != null && (extra.name == "Solid" || extra.name.StartsWith("Turning_", System.StringComparison.Ordinal))) extra.transform.localScale *= g.Scale / was;
-                }
-                if (s.Has("motion")) g.Motion = MotionFor(s.Str("motion"), null);
-                if (s.Has("behavior")) foreach (GameObject extra in g.Extras) { Creature c = extra != null ? extra.GetComponent<Creature>() : null; if (c != null) c.SetBehavior(s.Str("behavior")); }
-                if (s.Has("tint")) foreach (GameObject extra in g.Extras) { Creature c = extra != null ? extra.GetComponent<Creature>() : null; if (c != null) c.SetTint(g.Tint); }
-                if (s.Has("count") && g.Kind == "scatter" && g.Source != null)
-                {
-                    AssetDef def = Finishes.Dress(Library.FindAsset(g.Source.Str("asset", "cube")) ?? Library.Asset("cube"), g.Source);
-                    int room = MaxScatterTotal - ScatterTotal() + g.Items.Count;
-                    int count = Mathf.Clamp(s.Int("count"), 0, Mathf.Min(MaxScatterCount, room));
-                    if (count == 0) { Retire(g, s.T(0.8f)); continue; }
-                    Populate(g, g.Source, def, count);
-                }
-            }
-        }
-
         public void Remove(Statement s)
         {
             foreach (Group g in Matching(s.Str("id"))) Retire(g, s.T(0.8f));
@@ -996,6 +973,7 @@ namespace ImagineVR
         public void Clear(float seconds)
         {
             _rowPitch = 0f;
+            _kept.Clear();
             foreach (Group g in new List<Group>(_order)) Retire(g, seconds);
         }
 
