@@ -230,7 +230,11 @@ namespace ImagineVR
             string act = a.Str("act", "");
             bool took = act == "remove" || act == "respawn" || act == "explode" || act == "launch";
             float delay = a.Num("delay", 0f);
-            if (delay > 0.01f) _pending.Add(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
+            if (delay > 0.01f)
+            {
+                _pending.Add(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
+                if (act == "respawn" && !a.Has("target") && subject.Creature != null) subject.Creature.Awaited = true;
+            }
             else Act(a, subject, frame);
             return took && !a.Has("target");
         }
@@ -379,7 +383,7 @@ namespace ImagineVR
                     else if (subject.Group != null && !subject.Player) _world.Objects.Remove(subject.Group, 0.4f);
                     break;
                 case "respawn":
-                    if (subject.Creature != null) subject.Creature.Vanish();
+                    if (subject.Creature != null) subject.Creature.Respawn();
                     else if (subject.Prop != null) { string id = subject.Prop.GroupId; _world.Props.Destroy(subject.Prop); play.Reset(id, 1.5f); }
                     break;
                 case "spawn": Spawn(a, at, frame); break;
@@ -616,7 +620,7 @@ namespace ImagineVR
                 string name = id != null && count == 1 ? id : (id ?? "rule_spawn") + "_" + (_spawned++ % 24);
                 Statement s = Statement.Make("spawn", "id", name, "asset", a.Str("asset", "cube"),
                     "at", new List<object> { (double)p.x, (double)(loose ? Mathf.Max(p.y - ground, 0.2f) : 0f), (double)p.z });
-                foreach (string key in new[] { "scale", "behavior", "tint", "health", "team", "speed", "damage", "sight" })
+                foreach (string key in new[] { "scale", "behavior", "tint", "health", "team", "speed", "damage", "sight", "finish", "pattern", "pattern_color", "pattern_scale" })
                     if (a.Fields.TryGetValue(key, out object v)) s.Fields[key] = v;
                 if (loose) s.Fields["physics"] = true;
                 _world.Apply(s);

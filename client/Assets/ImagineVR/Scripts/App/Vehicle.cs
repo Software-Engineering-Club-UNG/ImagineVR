@@ -455,6 +455,15 @@ namespace ImagineVR
                 _speed = dt > 0 ? new Vector2(p.x - turned.x, p.z - turned.z).magnitude / dt : 0;
             }
 
+            // a current or a wind takes the ride along too, but not through walls, nor off its rails
+            if (_route == null && Carry(field, dt) != Vector3.zero)
+            {
+                p += Blocked(p, _current * dt);
+                Vector2 inside = Vector2.ClampMagnitude(new Vector2(p.x, p.z), World.Radius - 8f);
+                p.x = inside.x;
+                p.z = inside.y;
+            }
+
             // stand (or sit) on whatever ground is here; away from the middle that is not y = 0
             bool moved = Riding || _world.Terrain.Sculpted || new Vector2(p.x, p.z).sqrMagnitude > 0.01f;
             float target = 0f;
@@ -472,7 +481,7 @@ namespace ImagineVR
             if (_model != null && _route == null) _altitude = _model.Altitude;
             else _altitude = Mathf.MoveTowards(_altitude, Riding && _def.FliesRidden ? _cruise : 0f, Mathf.Max(4f, _cruise / 8f) * dt);
             if (_route == null) _railHeight = Mathf.MoveTowards(_railHeight, 0f, 6f * dt);
-            _carried = Mathf.Abs(_hoistSpeed);
+            _carried = Mathf.Abs(_hoistSpeed) + _current.magnitude;
             target += Hoist(field, target, dt) + _altitude + _railHeight + (Riding ? _seat : 0f);
             _lastYaw = rig.eulerAngles.y;
             _height = Mathf.Lerp(_height, target, 1f - Mathf.Exp(-dt * 8f));
@@ -631,7 +640,7 @@ namespace ImagineVR
             _afloat = deep > 0.55f || weightless;
             if (_afloat && !wasAfloat && field.Water) Sfx.Play("splash", _rig.Head.position + Vector3.down, Mathf.Clamp01(0.25f + Mathf.Abs(falling) / 10f));
             Vector3 movement = WalkDirection(forward, input) * WalkSpeed * _walkScale * _pace * Mathf.Lerp(1f, 0.6f, deep) * Mathf.Clamp(_size, 0.25f, 6) * dt;
-            movement += _drift * dt;
+            movement += (_drift + Carry(field, dt)) * dt;
             // `player.jump`: the right stick clicked (desktop: J); `player.fly`: the right hand points, the trigger carries them
             var keys = Keyboard.current;
             bool jump = _canJump && (_rig.XrActive ? _rig.StickClicked : keys != null && !ImagineApp.Typing && keys.jKey.wasPressedThisFrame);
@@ -670,7 +679,7 @@ namespace ImagineVR
                 else if (_surfacing) water = Mathf.Min(water, rig.position.y + 3f * dt);
             }
             if (!float.IsNaN(water)) ground = Mathf.Max(ground, water);
-            float pull = field.Pull(Mathf.Abs(Physics.gravity.y));
+            float pull = field.Pull(Mathf.Abs(Physics.gravity.y)) - field.Push.y;      // an updraught bears them up
             bool down = _footed || rig.position.y <= ground + 0.08f;
             if (_afloat && Time.time >= _jumpUntil || field.Water && !down) Swim(field, pull, tall, deep, input, dt);
             else if (Time.time < _jumpUntil) falling -= (field.HasGravity ? pull : 9.81f) * dt;
@@ -686,7 +695,7 @@ namespace ImagineVR
                 _drift = (touched & CollisionFlags.Sides) != 0 ? Vector3.zero
                     : down && !_afloat ? Vector3.MoveTowards(_drift, Vector3.zero, 12f * dt) : _drift * Mathf.Exp(-(field.Water ? 2f : 0.3f) * dt);
             // moved by something other than their own stick: a fall, a fling, a lift
-            _carried = _drift.magnitude + (falling < -3f || pull < 0f ? Mathf.Abs(falling) : 0f);
+            _carried = (_drift + _current).magnitude + (falling < -3f || pull < 0f ? Mathf.Abs(falling) : 0f);
             // Terrain is also an analytic surface when no terrain collider has finished generating.
             ground = _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z);
             if (!float.IsNaN(water)) ground = Mathf.Max(ground, water);

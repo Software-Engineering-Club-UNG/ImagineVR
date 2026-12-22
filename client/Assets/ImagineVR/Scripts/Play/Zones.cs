@@ -31,7 +31,7 @@ namespace ImagineVR
             public float Slow = 1f, Boost = 1f, Gravity = float.NaN;
             public bool Water;
             public int Order;
-            public bool Acts => Slow < 1f || Boost > 1f || Water || !float.IsNaN(Gravity);
+            public bool Acts => Slow < 1f || Boost > 1f || Water || Push > 0f || !float.IsNaN(Gravity);
         }
 
         readonly World _world;

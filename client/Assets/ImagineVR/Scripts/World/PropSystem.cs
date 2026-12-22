@@ -121,7 +121,7 @@ namespace ImagineVR
     }
 
     /// <summary>Creates and looks after physics props and the things the user is given to hold.</summary>
-    public sealed class PropSystem
+    public sealed partial class PropSystem
     {
         public const int MaxPhysics = 64;
         const int MaxStrokes = 80;
@@ -735,7 +735,12 @@ namespace ImagineVR
                 if (taken) return;
             }
             else if (source == null && Dashed(prop, speed)) return;
-            Vector3 point = collision.contactCount > 0 ? collision.GetContact(0).point : prop.transform.position;
+            React(prop, collision.contactCount > 0 ? collision.GetContact(0).point : prop.transform.position, speed);
+        }
+
+        /// <summary>What a thing does of itself when knocked: pops, rings, thuds.</summary>
+        void React(Prop prop, Vector3 point, float speed)
+        {
             float volume = Mathf.Clamp01(speed / 8f);
             switch (prop.Def.Behavior)
             {
@@ -764,6 +769,12 @@ namespace ImagineVR
         {
             float radius = shell.Blast;
             shell.Blast = 0f;       // once, however many things it touched
+            Blast(at, radius, shell.Damage, shell, hit);
+            Object.Destroy(shell.gameObject);
+        }
+
+        void Blast(Vector3 at, float radius, float damage, Prop shell, GameObject hit = null)
+        {
             Rules.Burst("fire", at);
             Fx.Burst(at, new Color(0.4f, 0.4f, 0.45f, 0.7f), new Color(0.7f, 0.7f, 0.7f, 0.3f), 24, 1.5f, 0.5f, 3f, -0.05f, false);
             Sfx.Play("boom", at, 1f);
@@ -773,9 +784,8 @@ namespace ImagineVR
                 p.Unpark();
                 if (!p.Body.isKinematic) p.Body.AddExplosionForce(8f, at, radius, 0.4f, ForceMode.VelocityChange);
             }
-            Health.Area(_world, at, radius, shell.Damage * 0.5f, hit);
+            Health.Area(_world, at, radius, damage * 0.5f, hit);
             _world.Terrain.Crater(at, radius);
-            Object.Destroy(shell.gameObject);
         }
 
         /// <summary>A vase dropped on the floor, a crate thrown at a wall: a hit, for what breaks when it lands this hard. (Not for one just set down by its own spawn.)</summary>
@@ -809,14 +819,20 @@ namespace ImagineVR
 
         public static Color PaintColor(int index) => PaintColors[((index % PaintColors.Length) + PaintColors.Length) % PaintColors.Length];
 
-        /// <summary>Starts a ribbon of paint that follows `tip` until EndStroke is called.</summary>
-        public TrailRenderer BeginStroke(Transform tip, Color color, float width)
+        Material StrokeMaterial()
         {
             if (_stroke == null)
             {
                 _stroke = new Material(Shader.Find("ImagineVR/Unlit")) { name = "Stroke" };
                 _stroke.SetColor("_Color", Color.white);
             }
+            return _stroke;
+        }
+
+        /// <summary>Starts a ribbon of paint that follows `tip` until EndStroke is called.</summary>
+        public TrailRenderer BeginStroke(Transform tip, Color color, float width)
+        {
+            StrokeMaterial();
             var go = new GameObject("Stroke");
             go.transform.SetParent(tip, false);
             TrailRenderer trail = go.AddComponent<TrailRenderer>();
@@ -865,6 +881,13 @@ namespace ImagineVR
             {
                 Vector3 aim = direction;
                 if (gun != null && gun.Spread > 0f) aim = Quaternion.Euler(Random.Range(-gun.Spread, gun.Spread), Random.Range(-gun.Spread, gun.Spread), 0f) * aim;
+                float blow = damage >= 0f ? damage : gun != null ? Mathf.Max(gun.Damage, 0.1f) : 1f;
+                // a gun with an effect of its own (a catalog item's) needs a shot to carry it
+                if (gun != null && gun.Hitscan && !hostile && by == null && (gun.Held == null || gun.Held.Effect.Length == 0))
+                {
+                    Hitscan(position, aim, color, gun, from, blow);
+                    continue;
+                }
                 Quaternion facing = thrown != null ? Quaternion.LookRotation(aim) : Quaternion.identity;
                 Color tint = thrown != null && (gun == null || !gun.ShotColored) ? Color.white : color;
                 Prop shot = Create(def, "shot", position + aim * (0.02f * i) - facing * def.Bounds.center * size, facing, Vector3.one * size, tint);
@@ -883,7 +906,7 @@ namespace ImagineVR
                 }
                 shot.Body.useGravity = !level;      // a shot at the user flies straight, so it can be seen coming and dodged
                 shot.Body.linearVelocity = aim * (level ? 14f : speed);
-                shot.Damage = damage >= 0f ? damage : gun != null ? Mathf.Max(gun.Damage, 0.1f) : 1f;
+                shot.Damage = blow;
                 shot.Hostile = hostile;
                 shot.Blast = gun != null ? gun.Blast : 0f;
                 if (gun != null && gun.Held != null && gun.Held.Effect.Length > 0)

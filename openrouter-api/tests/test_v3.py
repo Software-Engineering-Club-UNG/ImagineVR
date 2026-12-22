@@ -290,3 +290,10 @@ def test_what_breaks_and_whose_side_it_is_on():
         out = c.check({"op": "scatter", "id": side, "asset": "knight", "count": 6, "behavior": "attack", "team": side, "health": 5, "damage": 10})
         assert out["team"] == side and out["behavior"] == "attack"
     assert c.check({"op": "player", "team": "Red"})["team"] == "red"
+
+
+def test_what_a_rule_spawns_may_be_given_a_look():
+    rule = {"op": "when", "event": "start", "do": [{"act": "spawn", "asset": "cube", "material": "chrome", "pattern": "bricks", "pattern_scale": 99}]}
+    spawned = play().check(rule)["do"][0]
+    assert (spawned["finish"], spawned["pattern"], spawned["pattern_scale"]) == ("chrome", "bricks", 20)
+    assert "finish" not in old().check(rule)["do"][0]

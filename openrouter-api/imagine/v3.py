@@ -134,15 +134,19 @@ class V3:
             out["says"] = [t for t in (text_of(v, 120) for v in lines[:6]) if t] or None
         out["light"] = self._light_of(raw.get("light"))
         # a plain shape may be given a look as a part is: a glossy lane, a brick wall, a glass pane
-        out["finish"] = pick(raw.get("finish", raw.get("material")), FINISHES)
-        out["pattern"] = pick(raw.get("pattern"), PATTERNS)
-        if out["pattern"]:
-            out["pattern_color"] = color(raw.get("pattern_color"))
-            out["pattern_scale"] = num(raw.get("pattern_scale"), 0.02, 20)
+        out.update(self._surface_look(raw))
         breaks = raw.get("breaks", raw.get("breakable"))
         out["breaks"] = pick(breaks, ("glass", "wood", "stone", "metal", "crate")) or (True if flag(breaks) else None)
         if self.gen:
             out["image"] = text_of(raw.get("image") or raw.get("picture"), 200)
+
+    @staticmethod
+    def _surface_look(raw: dict) -> dict:
+        out = {"finish": pick(raw.get("finish", raw.get("material")), FINISHES), "pattern": pick(raw.get("pattern"), PATTERNS)}
+        if out["pattern"]:
+            out["pattern_color"] = color(raw.get("pattern_color"))
+            out["pattern_scale"] = num(raw.get("pattern_scale"), 0.02, 20)
+        return {k: v for k, v in out.items() if v is not None}
 
     @staticmethod
     def _light_of(value) -> dict | None:
@@ -550,6 +554,7 @@ class V3:
                     "max": num(raw.get("max"), 1, 40), "id": name_of(raw.get("id")) or None,
                     "radius": num(raw.get("radius"), 0, 60),
                 }.items() if v is not None})
+                out.update(self._surface_look(raw))
             elif act == "explode":
                 out.update({k: v for k, v in {"damage": num(raw.get("damage"), 0, 100000), "radius": num(raw.get("radius"), 0.5, 40)}.items() if v is not None})
             if act not in ("spawn", "score", "say") and raw.get("target"):
