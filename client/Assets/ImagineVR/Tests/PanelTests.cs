@@ -131,6 +131,68 @@ namespace ImagineVR.Tests
             new Vector3(0f, 0f, 1f), new Vector3(0f, 0f, -1f),
         };
 
+        IEnumerator Ready()
+        {
+            for (int i = 0; i < 900 && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f)); i++) yield return null;
+        }
+
+        static IEnumerator Frames(int n) { while (n-- > 0) yield return null; }
+
+        [UnityTest]
+        public IEnumerator TrafficStopsShortOfWhatIsRidden()
+        {
+            yield return Ready();
+            foreach (string id in new[] { "van", "bus" })
+            {
+                Play("{\"op\":\"ride\",\"asset\":\"taxi\",\"drive\":\"car\"}");
+                Play("{\"op\":\"spawn\",\"id\":\"" + id + "\",\"asset\":\"" + id + "\",\"path\":[[0,0,-60],[0,0,60]],\"speed\":14}");
+                yield return null;
+                Mover mover = Object.FindObjectsByType<Mover>(FindObjectsSortMode.None).Last(m => m.name == "Mover_" + id);
+                float nearest = float.MaxValue;
+                for (int i = 0; i < 36 * 8; i++)
+                {
+                    yield return null;
+                    nearest = Mathf.Min(nearest, Mathf.Abs(mover.transform.position.z - _vehicle.transform.position.z));
+                }
+                float touching = Library.Asset(id).Bounds.extents.z + Library.Asset("taxi").Bounds.extents.z;
+                Assert.Greater(nearest, touching, id + " drove into the taxi");
+                Assert.Less(nearest, touching + 12f, id + " never came");
+                Play("{\"op\":\"remove\",\"id\":\"" + id + "\"}");
+                yield return Frames(40);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator APlaneIsTurnedBackAtTheEdgeOfTheWorld()
+        {
+            float was = World.Radius;
+            yield return Ready();
+            try
+            {
+                World.Radius = 600f;
+                foreach (string id in new[] { "fighter_jet", "prop_plane" })
+                {
+                    Play("{\"op\":\"ride\",\"asset\":\"" + id + "\",\"drive\":\"plane\",\"altitude\":150}");
+                    float slowest = float.MaxValue, furthest = 0f;
+                    for (int i = 0; i < 36 * 30; i++)
+                    {
+                        yield return null;
+                        Vector3 p = _vehicle.transform.position;
+                        slowest = Mathf.Min(slowest, _vehicle.Speed);
+                        furthest = Mathf.Max(furthest, new Vector2(p.x, p.z).magnitude);
+                    }
+                    Assert.Greater(furthest, 250f, id + " got near the edge");
+                    Assert.Less(furthest, 593f, id);
+                    Assert.Greater(slowest, 8f, id + " was stopped in the air");
+                    _vehicle.Dismount();
+                    _vehicle.Home();
+                    yield return null;
+                    Assert.Less(_vehicle.transform.position.y, 2f, "and the next place begins on the ground");
+                }
+            }
+            finally { World.Radius = was; }
+        }
+
         [UnityTest, Timeout(600000)]
         public IEnumerator NothingOfARideComesBetweenTheEyeAndThePanel()
         {

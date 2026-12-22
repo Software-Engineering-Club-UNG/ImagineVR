@@ -84,18 +84,46 @@ namespace ImagineVR
                     Vector3 low = Vector3.Min(a, Vector3.Min(b, c)), high = Vector3.Max(a, Vector3.Max(b, c));
                     if (high.z < _eye.z - Behind) continue;      // behind them: words are never put there
                     if ((Vector3.Max(low, Vector3.Min(high, _eye)) - _eye).sqrMagnitude > Reach * Reach) continue;   // further than any words stand
-                    _tris.Add(a);
-                    _tris.Add(b - a);
-                    _tris.Add(c - a);
-                    if (sub == 0) continue;
-                    _tris.Add(a);       // what glows is drawn from both sides
-                    _tris.Add(c - a);
-                    _tris.Add(b - a);
+                    Keep(a, b, c);
+                    if (sub != 0) Keep(a, c, b);       // what glows is drawn from both sides
                 }
             }
         }
 
         const float Behind = 0.6f;
+
+        // a ball round each triangle (centre, and its size in w), and those few that could be in the way of the panel being looked at
+        readonly List<Vector4> _balls = new List<Vector4>();
+        readonly List<int> _near = new List<int>();
+        int _failed;
+
+        void Keep(Vector3 a, Vector3 b, Vector3 c)
+        {
+            _tris.Add(a);
+            _tris.Add(b - a);
+            _tris.Add(c - a);
+            Vector3 middle = (a + b + c) / 3f;
+            float size = Mathf.Sqrt(Mathf.Max((a - middle).sqrMagnitude, Mathf.Max((b - middle).sqrMagnitude, (c - middle).sqrMagnitude)));
+            _balls.Add(new Vector4(middle.x, middle.y, middle.z, size + 0.001f));
+        }
+
+        /// <summary>
+        /// Picks out what could meet a ray from `eye` within a cone about `ahead` (of unit length), for
+        /// <see cref="Hit"/> to look at. One quick pass here saves trying every triangle for every ray.
+        /// </summary>
+        void Gather(Vector3 eye, Vector3 ahead, float spread)
+        {
+            _near.Clear();
+            for (int i = 0; i < _balls.Count; i++)
+            {
+                Vector4 ball = _balls[i];
+                float x = ball.x - eye.x, y = ball.y - eye.y, z = ball.z - eye.z;
+                float along = x * ahead.x + y * ahead.y + z * ahead.z;
+                if (along + ball.w < 0f) continue;
+                float wide = ball.w + (along + ball.w) * spread;
+                if (x * x + y * y + z * z - along * along <= wide * wide) _near.Add(i * 3);
+            }
+        }
 
         /// <summary>The body pitches, bobs and rolls about its own origin while the rider, and what they read, stay level.</summary>
         void Lean(float pitch, float roll)
@@ -122,12 +150,13 @@ namespace ImagineVR
 
         const float Bobbed = 0.08f;
 
-        /// <summary>Is any of the body along a ray, nearer than this?</summary>
+        /// <summary>How far along a ray the body is, of what was gathered; the first found nearer than `within` will do.</summary>
         float Hit(Vector3 from, Vector3 ray, float within)
         {
             float nearest = float.PositiveInfinity;
-            for (int i = 0; i < _tris.Count; i += 3)
+            for (int n = 0; n < _near.Count; n++)
             {
+                int i = _near[n];
                 Vector3 e1 = _tris[i + 1], e2 = _tris[i + 2];
                 Vector3 p = Vector3.Cross(ray, e2);
                 float det = Vector3.Dot(e1, p);
@@ -152,22 +181,23 @@ namespace ImagineVR
         public float Room(Quaternion facing, Vector2 size, float reference, float need = 0f, int eyes = Poses)
         {
             float room = float.PositiveInfinity;
-            for (int x = -2; x <= 2; x++)
-                for (int y = -1; y <= 1; y++)
-                {
-                    var at = new Vector3(x * 0.25f * size.x, y * 0.5f * size.y, reference);
-                    float length = at.magnitude;
-                    Vector3 ray = facing * (at / length);
-                    // the whole panel from the eyes at rest; its middle, corners and edges from where they may be
-                    int from = x % 2 == 0 ? eyes : 1;
-                    float along = length / reference;
-                    for (int e = 0; e < from; e++)
+            float spread = size.magnitude * 0.5f / reference * 1.01f;
+            Vector3 ahead = facing * Vector3.forward;
+            for (int e = 0; e < eyes; e++)
+            {
+                Gather(_eyes[e], _turn[e] * ahead, spread);
+                if (_near.Count == 0) continue;
+                // the whole panel from the eyes at rest; its middle, corners and edges from where they may be
+                for (int x = -2; x <= 2; x += e == 0 ? 1 : 2)
+                    for (int y = -1; y <= 1; y++)
                     {
-                        float hit = Hit(_eyes[e], _turn[e] * ray, need * along + Margin);
+                        var at = new Vector3(x * 0.25f * size.x, y * 0.5f * size.y, reference);
+                        float length = at.magnitude, along = length / reference;
+                        float hit = Hit(_eyes[e], _turn[e] * (facing * (at / length)), need * along + Margin);
                         room = Mathf.Min(room, (hit - Margin) / along);
-                        if (room < need) return room;
+                        if (room < need) { _failed = e; return room; }
                     }
-                }
+            }
             return room;
         }
 
@@ -176,6 +206,24 @@ namespace ImagineVR
         /// front of any of it. All in the body's frame; `across` and `up` are its half sides.
         /// </summary>
         public float Free(Vector3 eye, Vector3 middle, Vector3 across, Vector3 up)
+        {
+            Vector3 ahead = (middle - eye).normalized;
+            float spread = 0f;
+            for (int corner = 0; corner < 4; corner++)
+            {
+                Vector3 to = middle + across * (corner < 2 ? 1f : -1f) + up * (corner % 2 == 0 ? 1f : -1f) - eye;
+                float along = Vector3.Dot(to, ahead);
+                if (along < 0.01f) { spread = 1000f; break; }
+                spread = Mathf.Max(spread, (to - ahead * along).magnitude / along);
+            }
+            Gather(eye, ahead, spread * 1.01f);
+            // just inside the corners as well as at them: an antler's tip is thin
+            return _near.Count == 0 ? 1f : Mathf.Min(Least(eye, middle, across, up), Least(eye, middle, across * (Inside / 1.08f), up * (Inside / 1.12f)));
+        }
+
+        const float Inside = 0.98f;     // of the panel itself; what is asked about is that much larger (Hud.KeepClear)
+
+        float Least(Vector3 eye, Vector3 middle, Vector3 across, Vector3 up)
         {
             float free = 1f;
             for (int x = -2; x <= 2; x++)
@@ -221,32 +269,48 @@ namespace ImagineVR
         // given up before size: the strip comes nearer when the body swings, but small type stays small
         static readonly Vector2[] Passes = { new Vector2(1f, Poses), new Vector2(0.8f, Poses), new Vector2(1f, 5), new Vector2(0.8f, 5), new Vector2(1f, 1), new Vector2(0.8f, 1) };
 
+        // for each size and spot: the first way of standing in which the body is in the way there (-1: not looked at)
+        readonly int[] _fails = new int[2 * 90];
+        int _lastSpot = -1, _lastPass;
+
         /// <summary>Where the panel goes: the most comfortable spot the body leaves clear.</summary>
         /// <param name="shrink">How much smaller than asked it has to be.</param>
         public void Find(Vector2 size, float reference, out Quaternion facing, out float distance, out float shrink)
         {
             // sitting off to one side (a car), that side of the dashboard is looked at first
             float side = _offCentre ? Mathf.Sign(_maxX + _minX) : 0f;
-            foreach (Vector2 pass in Passes)
+            // only the words changed: where it was will do if it still has room, and the panel does not jump about
+            if (_lastSpot >= 0 && Fits(_lastSpot, _lastPass, side, size, reference, out facing, out distance, out shrink)) return;
+            for (int i = 0; i < _fails.Length; i++) _fails[i] = -1;
+            for (int n = 0; n < Passes.Length; n++)
             {
-                shrink = pass.x;
-                Vector2 small = size * shrink;
-                float tall = 2f * Mathf.Atan2(small.y * 0.5f, reference) * Mathf.Rad2Deg;
-                for (int i = side != 0f ? -1 : 0; i < Spots.Length; i++)
+                int small = Passes[n].x < 1f ? 1 : 0, eyes = (int)Passes[n].y;
+                for (int i = side != 0f ? 0 : 1; i <= Spots.Length; i++)
                 {
-                    Vector2 spot = i < 0 ? new Vector2(22f * side, 16f) : Spots[i];
-                    Quaternion look = Facing(spot.x, Mathf.Min(spot.y, Lowest - tall), small.y, reference);
-                    float room = Room(look, small, reference, Enough, (int)pass.y);
-                    if (room < Enough) continue;
-                    facing = look;
-                    distance = Mathf.Min(room, reference);
-                    return;
+                    // what was in the way when more was asked of a spot is still there
+                    int known = _fails[small * 90 + i];
+                    if (known >= 0 && known < eyes) continue;
+                    if (Fits(i, n, side, size, reference, out facing, out distance, out shrink)) { _lastSpot = i; _lastPass = n; return; }
+                    _fails[small * 90 + i] = _failed;
                 }
             }
             // nowhere at all: low to one side, as near as words may come, and the strip's own check does the rest
+            _lastSpot = -1;
             shrink = 0.8f;
             facing = Facing(side != 0f ? 30f * side : 30f, 12f, size.y * shrink, reference);
             distance = Nearest;
+        }
+
+        bool Fits(int spot, int pass, float side, Vector2 size, float reference, out Quaternion facing, out float distance, out float shrink)
+        {
+            shrink = Passes[pass].x;
+            Vector2 small = size * shrink;
+            float tall = 2f * Mathf.Atan2(small.y * 0.5f, reference) * Mathf.Rad2Deg;
+            Vector2 at = spot == 0 ? new Vector2(22f * side, 16f) : Spots[spot - 1];
+            facing = Facing(at.x, Mathf.Min(at.y, Lowest - tall), small.y, reference);
+            float room = Room(facing, small, reference, Enough, (int)Passes[pass].y);
+            distance = Mathf.Min(room, reference);
+            return room >= Enough;
         }
     }
 }

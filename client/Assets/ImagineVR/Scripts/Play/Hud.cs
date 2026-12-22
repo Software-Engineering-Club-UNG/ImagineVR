@@ -353,7 +353,7 @@ namespace ImagineVR
             Vector3 across = body.InverseTransformVector(_stripBack.TransformVector(Vector3.right * 0.5f));
             Vector3 up = body.InverseTransformVector(_stripBack.TransformVector(Vector3.up * 0.5f));
             // looked at again only when the eye and the panel have moved against the body
-            if ((eye - _checkedEye).sqrMagnitude > 0.000025f || (middle - _checkedAt).sqrMagnitude > 0.000025f || Quaternion.Angle(body.localRotation, _checkedTurn) > 0.3f)
+            if ((eye - _checkedEye).sqrMagnitude > 0.000004f || (middle - _checkedAt).sqrMagnitude > 0.000004f || Quaternion.Angle(body.localRotation, _checkedTurn) > 0.1f)
             {
                 _checkedEye = eye;
                 _checkedAt = middle;
@@ -361,8 +361,7 @@ namespace ImagineVR
                 // (never nearer than can still be looked at)
                 float away = Vector3.Distance(_strip.transform.position, Head.position);
                 // a little more than the panel, so a body creeping up on a corner is caught in time
-                // just inside the corners as well as just beyond them: an antler's tip is thin
-                float free = Mathf.Min(_view.Free(eye, middle, across * 0.98f, up * 0.98f), _view.Free(eye, middle, across * 1.08f, up * 1.12f));
+                float free = _view.Free(eye, middle, across * 1.08f, up * 1.12f);
                 DrawOnTop(free * away < Closest && free < 1f);
                 _free = OnTop ? 1f : free;
             }
@@ -381,7 +380,7 @@ namespace ImagineVR
             roll = 7f;
             if (model == null) return;
             if (model.Kind == "bike") roll = 35f;
-                        else if (model.Flies)
+            else if (model.Flies)
             {
                 pitch = 16f;
                 roll = 22f;

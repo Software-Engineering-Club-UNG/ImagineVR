@@ -356,6 +356,8 @@ namespace ImagineVR
 
             Quaternion turned = Quaternion.Euler(0f, -lookYaw, 0f);
             Vector3 stand = -(turned * offset);
+            // out of the sky, when they had been flying: not a long fall into the next place
+            if (!Riding && _world != null) _height = Mathf.Min(_height, _world.SurfaceHeight(stand.x, stand.z));
             rig.SetPositionAndRotation(new Vector3(stand.x, _height, stand.z), turned);
             float turn = Mathf.DeltaAngle(wasYaw, -lookYaw);
             if (_terminal != null) _terminal.Carry(rig.position - was, turn, rig.position);
@@ -452,6 +454,7 @@ namespace ImagineVR
                 }
                 _model.Step(dt, input, fwd, grip, slope, out float yawStep, out Vector3 travel);
                 travel *= _pace;
+                if (_model.Flies) yawStep += TurnBack(p, fwd, dt);
                 if (yawStep != 0f)
                 {
                     rig.RotateAround(centre, Vector3.up, yawStep);
@@ -480,7 +483,7 @@ namespace ImagineVR
                 else if (Time.time - _offSince > 0.5f) { Dismount(true); return; }
                 float rim = World.Radius - 8f;
                 Vector2 level = new Vector2(p.x, p.z);
-                if (level.magnitude > rim) { level = level.normalized * rim; p.x = level.x; p.z = level.y; _model.Collide(); }
+                if (level.magnitude > rim) { level = level.normalized * rim; p.x = level.x; p.z = level.y; if (!_model.Flies || _model.Altitude < 1f) _model.Collide(); }
                 if (_parts != null) { _parts.Speed = _model.Speed; _parts.Steer = _model.SteerAngle / 35f; _parts.Throttle = Mathf.Max(input.Throttle, _model.ThrottleLever); }
                 Gauge();
             }
@@ -610,6 +613,29 @@ namespace ImagineVR
             _rig.Haptic(true, 0.7f, 0.07f);
             _rig.Haptic(false, 0.7f, 0.07f);
             _speed *= 0.94f;
+        }
+
+        bool _turningBack;
+        const float TurnBackRate = 25f;
+
+        /// <summary>
+        /// The world has an edge. What flies towards it is brought round in good time, a gentle turn
+        /// the way it was already heading, rather than stopped dead in the sky (where a plane then falls).
+        /// </summary>
+        float TurnBack(Vector3 p, Vector3 forward, float dt)
+        {
+            var from = new Vector2(p.x, p.z);
+            var way = new Vector2(forward.x, forward.z).normalized;
+            float speed = _model.Speed * _pace, away = from.magnitude;
+            if (speed < 5f || _model.Altitude < 1f || away < 1f) { _turningBack = false; return 0f; }
+            Vector2 outward = from / away;
+            float towards = Vector2.Dot(way, outward);
+            // how much nearer the edge it gets while it turns until it flies along it
+            float room = speed / (TurnBackRate * Mathf.Deg2Rad) * (1f - Mathf.Sqrt(Mathf.Max(0f, 1f - towards * towards)));
+            if (towards > 0f && World.Radius - 8f - away < room * 1.2f + 10f) _turningBack = true;
+            if (towards < -0.5f) _turningBack = false;
+            if (!_turningBack) return 0f;
+            return (Vector2.SignedAngle(outward, way) > 0f ? -1f : 1f) * TurnBackRate * dt;
         }
 
         /// <summary>Ran into something that does not give: heard, felt in both hands, and seen.</summary>
