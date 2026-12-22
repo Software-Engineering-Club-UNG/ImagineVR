@@ -134,7 +134,7 @@ namespace ImagineVR
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.color = heal ? new Color(0.4f, 1f, 0.5f) : new Color(1f, 0.85f, 0.35f);
             tmp.rectTransform.sizeDelta = new Vector2(2f, 0.6f);
-            go.AddComponent<FaceUser>();
+            go.AddComponent<ReadableLabel>().Fades = false;      // Rise fades it
             go.AddComponent<Rise>();
         }
 

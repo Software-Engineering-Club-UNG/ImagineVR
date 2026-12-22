@@ -542,7 +542,7 @@ namespace ImagineVR
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.color = new Color(1f, 0.85f, 0.6f);
             tmp.rectTransform.sizeDelta = new Vector2(2f, 0.3f);
-            go.AddComponent<FaceUser>();
+            go.AddComponent<ReadableLabel>();
         }
 
         // ------------------------------------------------------------------ changes
