@@ -132,6 +132,7 @@ Everyday checks need no headset and no build:
 scripts/check.sh play                 # every play mode test, about a minute
 scripts/check.sh play "PlayTests"     # only some of them
 scripts/check.sh look a.ndjson        # play a script and save a picture, about 25 seconds
+scripts/check.sh build a.ndjson       # the same from a real Mac player: after changing shaders or materials
 scripts/check.sh server               # server tests, a few seconds
 ```
 
