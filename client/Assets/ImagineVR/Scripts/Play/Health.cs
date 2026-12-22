@@ -250,6 +250,16 @@ namespace ImagineVR
             if (shot && source != null) Destroy(source.gameObject);
         }
 
+        /// <summary>A shot that lands without flying there (see Hitscan.cs).</summary>
+        public void Shot(float damage)
+        {
+            if (World.Instance == null || Time.time - _last < 0.2f) return;
+            _last = Time.time;
+            Rules.Subject s = Rules.Of(this);
+            s.Amount = damage;
+            World.Instance.Rules.Fire("hit", s);
+        }
+
         /// <summary>This one thing goes, not the whole group it was drawn with.</summary>
         public void Remove()
         {

@@ -115,5 +115,44 @@ namespace ImagineVR.Tests
             Assert.Less(_rig.Head.position.x, 1.85f);
             Assert.Greater(_rig.Head.position.x, 1f, "carried up to it");
         }
+
+        // ------------------------------------------------------------------ hitscan
+
+        static AssetDef Ray(string extra = "")
+        {
+            Assert.IsTrue(Statement.TryParse("{\"op\":\"make\",\"name\":\"ray_gun\",\"kind\":\"tool\",\"fires\":{\"hitscan\":true,\"damage\":2" + extra + "},\"parts\":[{\"shape\":\"cube\",\"scale\":[0.05,0.05,0.3]}]}", out Statement s));
+            World.Instance.Apply(s);
+            return Library.FindAsset("ray_gun");
+        }
+
+        [UnityTest]
+        public IEnumerator AHitscanShotLandsAtOnce()
+        {
+            Play("{\"op\":\"spawn\",\"id\":\"ghoul\",\"asset\":\"zombie\",\"health\":5,\"speed\":0.1,\"at\":[0,0,12]}");
+            yield return Seconds(2f);
+            Creature c = OnlyCreature("ghoul");
+            AssetDef gun = Ray();
+            Vector3 from = new Vector3(0f, 1f, 0f), to = c.transform.position + Vector3.up;
+            _world.Props.Fire(from, to - from, Color.red, gun);
+            Assert.AreEqual(3f, c.GetComponent<Health>().Hp, "in the same frame");
+            Assert.AreEqual(0, _world.Props.All.Count, "nothing flies");
+            Tracer streak = Object.FindFirstObjectByType<Tracer>();
+            Assert.IsTrue(streak.Showing);
+            Assert.Less(streak.End.z, 12.1f, "it stops at what it hit");
+            yield return Seconds(0.2f);
+            Assert.IsFalse(streak.Showing);
+        }
+
+        [UnityTest]
+        public IEnumerator AHitscanShotBreaksSceneryAndBlastsWhatIsNear()
+        {
+            Play("{\"op\":\"spawn\",\"id\":\"pane\",\"asset\":\"cube\",\"solid\":true,\"breaks\":\"glass\",\"at\":[0,0,6]}");
+            Play("{\"op\":\"spawn\",\"id\":\"ghoul\",\"asset\":\"zombie\",\"health\":50,\"speed\":0.1,\"at\":[2,0,6]}");
+            yield return Seconds(2f);
+            _world.Props.Fire(new Vector3(0f, 0.5f, 0f), Vector3.forward, Color.red, Ray(",\"blast\":4"));
+            yield return null;
+            Assert.AreEqual(0, _world.Objects.Get("pane").Items.Count, "broken");
+            Assert.Less(OnlyCreature("ghoul").GetComponent<Health>().Hp, 50f, "caught in the blast");
+        }
     }
 }
