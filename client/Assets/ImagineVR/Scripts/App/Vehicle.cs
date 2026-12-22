@@ -666,6 +666,7 @@ namespace ImagineVR
             walker.center = new Vector3(localHead.x, walker.height / 2 + 0.01f, localHead.z);
             walker.stepOffset = Mathf.Min(0.15f, walker.height / 3);
             walker.enabled = true;
+            if (_world.Terrain.Unsettled) _world.Terrain.PassThrough(walker);
             float ground = _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z);
             // Water with nothing said of it is walked on. In a zone of `water` it is not: they swim down through
             // it, and coming out of the zone's side below the surface they rise to it, and are not thrown up to it.
@@ -700,6 +701,9 @@ namespace ImagineVR
             ground = _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z);
             if (!float.IsNaN(water)) ground = Mathf.Max(ground, water);
             if (rig.position.y < ground) { rig.position += Vector3.up * (ground - rig.position.y); falling = 0; }
+            // ground being lowered under them takes them down with it: the old collider would hold them, then drop them
+            else if (down && _world.Terrain.Unsettled && !_afloat && falling <= 0f && before.y - ground < 0.3f)
+            { rig.position += Vector3.up * (ground - rig.position.y); falling = 0; }
             Settle(before, turned, pivot, turn, dt);
         }
 

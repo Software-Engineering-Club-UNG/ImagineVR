@@ -199,6 +199,9 @@ namespace ImagineVR
     public sealed partial class TerrainSystem
     {
         const int MaxQueued = 32;
+        /// <summary>Metres a second the ground under the user moves: it carries them, at a steady speed they can bear.</summary>
+        public const float LiftSpeed = 1.2f;
+        const float Gentle = 0.1f;                  // a change under their feet smaller than this is made at once
 
         struct Queued { public GroundEdit Mode; public float X, Z, Radius, Depth; }
 
@@ -208,6 +211,14 @@ namespace ImagineVR
         readonly List<float> _roadWidths = new List<float>();
         bool _restore, _solidDirty, _reshaping;
         Rect _waiting, _sampled;            // edited ground the collider does not show yet; and what the one being made will
+        float[] _from, _to;                 // the heights a slow change goes between
+        Rect _easing;
+        float _eased, _easeSeconds;
+
+        /// <summary>Is the ground still on its way, under the user's feet?</summary>
+        public bool Lifting { get; private set; }
+        /// <summary>Moving, or moved and the collider not yet made to match.</summary>
+        public bool Unsettled => Lifting || _solidDirty || _reshaping;
 
         /// <summary>About to change the heights inside this area; and then, changed.</summary>
         public event Action<Rect> Editing, Edited;
@@ -222,6 +233,15 @@ namespace ImagineVR
                 Layer layer = _pending ?? _current;
                 return layer != null && layer.Data != null && layer.Data.Sculpted;
             }
+        }
+
+        /// <summary>
+        /// While the collider is behind the ground it would push them aside: they stand on the heights alone.
+        /// Unity forgets this when the collider is next switched off and on.
+        /// </summary>
+        public void PassThrough(Collider walker)
+        {
+            foreach (MeshCollider c in _colliders) if (c != null && c.enabled) Physics.IgnoreCollision(walker, c);
         }
 
         /// <summary>`sculpt`: a change to the ground at a place, written as the user saw it.</summary>
@@ -274,16 +294,18 @@ namespace ImagineVR
         {
             _edits.Clear();
             _restore = false;
+            Lifting = false;
         }
 
         void FlushEdits()
         {
-            if (_edits.Count == 0 && !_restore) return;
+            if (_edits.Count == 0 && !_restore && !Lifting) return;
             if (_job != null) return;                                                   // they are for the ground on its way
             if (_solidWork != null && !_baking && !_solidWork.IsCompleted) return;      // a worker is reading the heights
             Layer layer = _pending ?? _current;
             if (layer == null || layer.Data == null || layer.Data.Shape == TerrainShape.None) { ForgetEdits(); return; }
             TerrainData data = layer.Data;
+            if (Lifting) { Lift(layer); return; }     // what has been asked since waits its turn
 
             // never finer than the grid can show
             float x0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, z1 = float.MinValue;
@@ -299,6 +321,10 @@ namespace ImagineVR
             if (_restore) { x0 = z0 = -TerrainMath.Extent; x1 = z1 = TerrainMath.Extent; }
             Rect area = Rect.MinMaxRect(x0, z0, x1, z1);
             Editing?.Invoke(area);
+            if (_from == null || _from.Length != data.Heights.Length) { _from = new float[data.Heights.Length]; _to = new float[data.Heights.Length]; }
+            Array.Copy(data.Heights, _from, _from.Length);
+            Vector2 user = UserAt();
+            float stood = data.HeightAt(user.x, user.y);
 
             if (_restore) data.Unsculpt();
             _restore = false;
@@ -308,10 +334,43 @@ namespace ImagineVR
                 data.Edit(q.Mode, q.X, q.Z, q.Radius, q.Depth, _keep, _roads, _roadWidths, built);
             }
             _edits.Clear();
+            // ground moving under the user goes there gradually, and takes them with it
+            float moved = Mathf.Abs(data.HeightAt(user.x, user.y) - stood);
+            if (moved > Gentle)
+            {
+                Array.Copy(data.Heights, _to, _to.Length);
+                Array.Copy(_from, data.Heights, _from.Length);
+                _easing = area;
+                _eased = 0f;
+                _easeSeconds = moved / LiftSpeed;
+                Lifting = true;
+            }
+            // the collider waits for the end: a worker reading the heights would stop the ground on its way
+            Show(layer, area, !Lifting);
+        }
+
+        void Lift(Layer layer)
+        {
+            TerrainData data = layer.Data;
+            Editing?.Invoke(_easing);
+            _eased = Mathf.Min(1f, _eased + Time.deltaTime / _easeSeconds);
+            data.Range(_easing.xMin, _easing.yMin, _easing.xMax, _easing.yMax, out int i0, out int i1, out int j0, out int j1);
+            for (int j = j0; j <= j1; j++)
+                for (int k = j * TerrainMath.N + i0; k <= j * TerrainMath.N + i1; k++) data.Heights[k] = Mathf.Lerp(_from[k], _to[k], _eased);
+            Lifting = _eased < 1f;
+            Show(layer, _easing, !Lifting);
+        }
+
+        /// <summary>The heights inside `area` have changed: draws them, settles what stands there and, if `solid`, remakes the collider.</summary>
+        void Show(Layer layer, Rect area, bool solid)
+        {
+            TerrainData data = layer.Data;
+            float x0 = area.xMin, z0 = area.yMin, x1 = area.xMax, z1 = area.yMax;
             Mesh mesh = layer.Root != null && layer.Root.TryGetComponent(out MeshFilter filter) ? filter.sharedMesh : null;
             data.Range(x0, z0, x1, z1, out int i0, out int i1, out int j0, out int j1);
             data.Redraw(mesh, i0, i1, j0, j1);
             Edited?.Invoke(area);
+            if (!solid) return;
 
             // the collider's triangles reach a cell beyond what was moved
             var around = Rect.MinMaxRect(x0 - SolidCell, z0 - SolidCell, x1 + SolidCell, z1 + SolidCell);
