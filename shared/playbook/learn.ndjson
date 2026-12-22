@@ -5,12 +5,12 @@
 {"op":"physics","gravity":0.3}
 {"op":"player","jump":true}
 {"op":"spawn","id":"walk","asset":"cube","at":[0,0,26],"scale":[3,0.1,60],"tint":"#1C2238","solid":true,"finish":"glass","pattern":"grid","pattern_color":"#3050A0","pattern_scale":1}
-{"op":"spawn","id":"sun","asset":"planet","at":[0,6,-14],"scale":9,"tint":"#FFC030","light":{"color":"#FFD890","range":60,"intensity":2},"label":"The Sun","motion":"spin"}
-{"op":"spawn","id":"mercury","asset":"planet","at":[-3,1.6,4],"scale":0.5,"tint":"#9A8F88","label":"Mercury","motion":"spin"}
-{"op":"spawn","id":"venus","asset":"planet","at":[3,1.6,10],"scale":0.9,"tint":"#E0B870","label":"Venus","motion":"spin"}
-{"op":"spawn","id":"earth","asset":"planet","at":[-3,1.6,16],"scale":1,"tint":"#3070D0","label":"Earth","motion":"spin"}
-{"op":"spawn","id":"mars","asset":"planet","at":[3,1.6,22],"scale":0.7,"tint":"#C05030","label":"Mars","motion":"spin"}
-{"op":"spawn","id":"jupiter","asset":"planet","at":[-5,3,31],"scale":4,"tint":"#D0A070","label":"Jupiter","motion":"spin"}
+{"op":"spawn","id":"sun","asset":"sun","at":[0,6,-14],"scale":9,"light":{"color":"#FFD890","range":60,"intensity":2},"label":"The Sun","motion":"spin"}
+{"op":"spawn","id":"mercury","asset":"rocky_planet","at":[-3,1.6,4],"scale":0.5,"label":"Mercury","motion":"spin"}
+{"op":"spawn","id":"venus","asset":"cloudy_planet","at":[3,1.6,10],"scale":0.9,"label":"Venus","motion":"spin"}
+{"op":"spawn","id":"earth","asset":"earth","at":[-3,1.6,16],"scale":1,"label":"Earth","motion":"spin"}
+{"op":"spawn","id":"mars","asset":"red_planet","at":[3,1.6,22],"scale":0.7,"label":"Mars","motion":"spin"}
+{"op":"spawn","id":"jupiter","asset":"gas_giant","at":[-5,3,31],"scale":4,"label":"Jupiter","motion":"spin"}
 {"op":"spawn","id":"saturn","asset":"ringed_planet","at":[6,3,41],"scale":3.4,"label":"Saturn","motion":"spin"}
 {"op":"scatter","id":"belt","asset":"asteroid","count":40,"area":"ring","radius":[24,28],"motion":"orbit","scale":[0.2,0.6]}
 {"op":"spawn","id":"guide","asset":"astronaut","at":[1.6,0.1,2.5],"behavior":"follow","name":"Commander Rao","voice":"warm","persona":"A retired astronaut who loves questions. Explains the solar system simply and vividly, one idea at a time, and always ends by pointing at the next thing to look at.","says":["Ask me anything.","Press a planet to hear about it."]}

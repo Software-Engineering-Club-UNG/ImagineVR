@@ -235,6 +235,7 @@ namespace ImagineVR
         static partial void RegisterMoreHoldables();
         static partial void RegisterExtendedHoldables();
         static partial void RegisterThirdVersion();
+        static partial void RegisterBodies();
 
         /// <summary>Registers everything. Safe to call more than once.</summary>
         public static void EnsureLoaded()
@@ -251,6 +252,7 @@ namespace ImagineVR
             RegisterExtendedHoldables();
             RegisterThemes();
             RegisterThirdVersion();
+            RegisterBodies();
             StrikersOfTheFirstLibrary();
             RegisterSkyPresets();
             RegisterGround();

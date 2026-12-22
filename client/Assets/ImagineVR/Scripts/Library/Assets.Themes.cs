@@ -216,24 +216,9 @@ namespace ImagineVR
 
             // ================================================================ space
             Add("planet", "space", 2f, "A planet to hang in the sky. Tint it any colour and scale it up", "space,sky,world,orbit,giant", "earth,world,globe,mars,venus,moon,exoplanet",
-                mb =>
-                {
-                    mb.Emit(0.25f).Shade(0.03f).Col(Pal.Hex("#4A7FD0")).Sphere(V(0, 1f, 0), 1f, 2);
-                    mb.Col(Pal.Hex("#5AA860"));
-                    for (int i = 0; i < 7; i++)
-                    {
-                        Vector3 d = V(Mathf.Sin(i * 1.9f), Mathf.Cos(i * 2.7f) * 0.7f, Mathf.Cos(i * 1.3f)).normalized;
-                        mb.Blob(V(0, 1f, 0) + d * 0.86f, V(0.34f, 0.26f, 0.3f), 0.3f, i, 0);
-                    }
-                    mb.Emit();
-                }).Flies();
+                BodyRecipe("planet", false)).Flies();
             Add("ringed_planet", "space", 2f, "A gas giant with wide rings", "space,sky,saturn,orbit,giant", "saturn,gas giant,jupiter",
-                mb =>
-                {
-                    mb.Emit(0.25f).Grad(Pal.Hex("#C89860"), Pal.Hex("#F0D8A8"), 0f, 2f).Sphere(V(0, 1f, 0), 1f, 2);
-                    mb.Col(Pal.Hex("#E8D8B8")).Push(V(0, 1f, 0), V(18f, 0, 8f), V(1f, 0.02f, 1f)).Torus(Vector3.zero, 1.75f, 0.32f, 28, 4).Pop();
-                    mb.Emit();
-                }).Flies();
+                BodyRecipe("ringed_planet", false)).Flies();
             Add("asteroid", "space", 1.5f, "Tumbling chunk of space rock", "space,rock,meteor,belt", "meteor,space rock,comet,meteorite",
                 mb => mb.Shade(0.14f).Col(Pal.Hex("#6A625C")).Blob(V(0, 0.7f, 0), V(0.9f, 0.7f, 0.75f), 0.4f, 13, 1)).Flies().Solid(40f, 0.2f, ColliderShape.Sphere);
             Add("rocket", "space", 7f, "Red and white rocket ready for launch", "space,launch,nasa,ship,sci-fi", "spaceship,space rocket,missile,spacecraft",

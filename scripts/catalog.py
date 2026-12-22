@@ -98,7 +98,7 @@ def apply() -> None:
     catalog["limits"] = additions["limits"]
     for key in ("materials", "assets"):
         have = {entry["id"]: i for i, entry in enumerate(catalog[key])}
-        for entry in additions[key]:
+        for entry in additions[key] + additions.get("recipe_" + key, []):     # recipe_assets are written in C#
             entry = {**entry, "since": additions["language_version"]}     # a headset from before then has no such thing
             if entry["id"] in have:
                 catalog[key][have[entry["id"]]] = entry
