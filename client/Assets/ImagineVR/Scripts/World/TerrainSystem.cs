@@ -453,7 +453,7 @@ namespace ImagineVR
 
             float h0 = TerrainMath.Raw(shape, recipe.Amp, seed, 0f, 0f);
             // wide and vast ground is the same kind of ground drawn larger: its hills further apart, not taller
-            float k = Mathf.Max(recipe.Scale, 1f);
+            float spread = Mathf.Max(recipe.Scale, 1f);
             TerrainRegion[] regions = recipe.Regions ?? new TerrainRegion[0];
             if (!float.IsNaN(recipe.WaterLevel)) data.WaterY = recipe.WaterLevel - h0;
             else if (recipe.Watered && shape != TerrainShape.None) data.WaterY = TerrainMath.FeatureWater;
@@ -462,7 +462,7 @@ namespace ImagineVR
                 float cx = regions[g].At.x, cz = regions[g].At.y, cr = Mathf.Sqrt(cx * cx + cz * cz);
                 float ct = Mathf.Clamp01((cr - safeRadius) / 8f);
                 ct = ct * ct * (3f - 2f * ct);
-                regions[g].LevelHeight = TerrainMath.Height(recipe, h0, data.WaterY, cx / k, cz / k, out _, out _) * ct;
+                regions[g].LevelHeight = TerrainMath.Height(recipe, h0, data.WaterY, cx / spread, cz / spread, out _, out _) * ct;
             }
             var rocks = new float[n * n];
             var trails = new float[n * n];
@@ -476,7 +476,7 @@ namespace ImagineVR
                     float r = Mathf.Sqrt(x * x + z * z);
                     float t = Mathf.Clamp01((r - safeRadius) / 8f);
                     t = t * t * (3f - 2f * t);
-                    float h = TerrainMath.Height(recipe, h0, data.WaterY, x / k, z / k, out float rock, out float trail) * t;
+                    float h = TerrainMath.Height(recipe, h0, data.WaterY, x / spread, z / spread, out float rock, out float trail) * t;
                     for (int g = 0; g < regions.Length; g++)
                     {
                         float w = regions[g].Weight(x, z);
@@ -721,13 +721,13 @@ namespace ImagineVR
                     Vector3 at = Statement.InWorld(frame, r.Vec("at", Vector3.zero));
                     GroundMaterial m = r.Has("material") ? Library.Resolve(Library.GroundMaterials, r.Str("material")) : null;
                     Color low = m != null ? m.Low : new Color(0.5f, 0.5f, 0.5f), high = m != null ? m.High : low;
-                    bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+                    bool linearSpace = QualitySettings.activeColorSpace == ColorSpace.Linear;
                     var region = new TerrainRegion
                     {
                         Name = r.Str("id"), Material = m != null ? m.Id : _material, At = new Vector2(at.x, at.z),
                         Box = r.Has("size"), Radius = r.Num("radius", 6f), Yaw = frame.rotation.eulerAngles.y + r.Num("rot_y", 0f),
                         Height = r.Num("height", 0f), Level = r.Flag("level"), Blend = r.Num("blend", 2.5f),
-                        Low = linear ? low.linear : low, High = linear ? high.linear : high,
+                        Low = linearSpace ? low.linear : low, High = linearSpace ? high.linear : high,
                     };
                     if (r.Fields.TryGetValue("size", out object sz) && sz is List<object> two && two.Count == 2) region.Size = new Vector2(System.Convert.ToSingle(two[0]), System.Convert.ToSingle(two[1]));
                     list.Add(region);

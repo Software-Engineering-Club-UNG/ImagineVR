@@ -129,7 +129,7 @@ namespace ImagineVR
                 Creature c = speaker.GetComponent<Creature>();
                 if (c != null) lift = c.Height + 0.35f;
                 if (id != null && _bubbles.TryGetValue(id, out Callout old) && old != null) old.Dismiss();
-                Callout bubble = Callout.Show(speaker, Vector3.zero, lift, Terminal.Wrap(text, 36), 0.6f, Mathf.Clamp(text.Length * 0.07f, 2.5f, 8f));
+                Callout bubble = Callout.Show(speaker, Vector3.zero, lift, string.Join("\n", Terminal.Wrap(text, 36)), 0.6f, Mathf.Clamp(text.Length * 0.07f, 2.5f, 8f));
                 if (id != null) _bubbles[id] = bubble;
                 return;
             }

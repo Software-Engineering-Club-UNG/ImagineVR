@@ -202,7 +202,7 @@ namespace ImagineVR
                 if (moves)
                 {
                     Vector3? pivot = null;
-                    if (p.TryVec3("pivot", out Vector3 given)) { if (mirrored) given.x = -given.x; pivot = given + step * k; }
+                    if (p.TryVec3("pivot", out Vector3 hinge)) { if (mirrored) hinge.x = -hinge.x; pivot = hinge + step * k; }
                     mb.BeginPart(role, pivot);
                     PartDef open = mb.OpenPart;
                     if (open != null && anim != null)

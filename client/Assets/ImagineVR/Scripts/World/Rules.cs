@@ -442,8 +442,9 @@ namespace ImagineVR
                     if (who == "player" || (who == null && subject.Player)) play.MovePlayer(dest, face);
                     else
                     {
-                        Subject thing = who != null ? Nearest(who, out bool found) : subject;
-                        if (who != null && !found) break;
+                        bool found = true;
+                        Subject thing = who != null ? Nearest(who, out found) : subject;
+                        if (!found) break;
                         Move(thing, dest);
                     }
                     break;
@@ -466,8 +467,9 @@ namespace ImagineVR
                     else if (who == "player" || (who == null && subject.Player)) play.HurtPlayer(amount, at);
                     else
                     {
-                        Subject thing = who != null ? Nearest(who, out bool found) : subject;
-                        if (who != null && !found) break;
+                        bool found = true;
+                        Subject thing = who != null ? Nearest(who, out found) : subject;
+                        if (!found) break;
                         thing.Amount = amount;
                         if (amount > 0f) Health.Strike(_world, thing); else Health.Heal(thing, -amount);
                     }
