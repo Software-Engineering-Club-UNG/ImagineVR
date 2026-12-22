@@ -79,11 +79,11 @@ namespace ImagineVR.Tests
             var eye = new Vector3(-0.4f, 1.2f, 0f);
             Slab(new Vector3(0f, 0.6f, 0.95f), new Vector3(1.8f, 0.6f, 0.3f));      // a dashboard, its top 0.3 below the eyes
             Slab(new Vector3(-0.4f, 0.85f, 0.55f), new Vector3(0.4f, 0.4f, 0.05f)); // and a wheel nearer than words may come
-            RideView view = RideView.Of(_frame.transform, _frame.transform, eye);
+            RideView view = RideView.Of(_frame.transform, eye);
             var size = new Vector2(0.8f, 0.25f);
-            view.Find(size, 1.25f, out Quaternion facing, out float distance);
+            view.Find(size, 1.25f, out Quaternion facing, out float distance, out float shrink);
             Assert.GreaterOrEqual(distance, RideView.Nearest);
-            Assert.GreaterOrEqual(view.Room(facing, size, 1.25f), distance - 0.001f, "nothing of the ride is between the eye and any of it");
+            Assert.GreaterOrEqual(view.Room(facing, size * shrink, 1.25f), distance - 0.001f, "nothing of the ride is between the eye and any of it");
             Vector3 topMiddle = facing * new Vector3(0f, size.y * 0.5f, 1.25f);
             Assert.Less(topMiddle.y, 0f, "it stays below the way ahead");
         }

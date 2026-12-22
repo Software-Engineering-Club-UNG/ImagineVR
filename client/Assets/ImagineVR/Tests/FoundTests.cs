@@ -133,9 +133,9 @@ namespace ImagineVR.Tests
             hud.Place();
             Assert.IsTrue(hud.Strip.gameObject.activeSelf);
             Vector3 to = rig.Head.InverseTransformPoint(hud.Strip.position);
-            RideView view = RideView.Of(vehicle.transform, vehicle.Body, vehicle.transform.InverseTransformPoint(rig.Head.position));
-            Vector3 way = vehicle.transform.InverseTransformPoint(hud.Strip.position) - vehicle.transform.InverseTransformPoint(rig.Head.position);
-            float room = view.Room(Quaternion.LookRotation(way), new Vector2(0.3f, 0.1f), way.magnitude);
+            RideView view = RideView.Of(vehicle.Body, vehicle.Body.InverseTransformPoint(rig.Head.position), vehicle.Def.Parts);
+            Vector3 way = vehicle.Body.InverseTransformPoint(hud.Strip.position) - vehicle.Body.InverseTransformPoint(rig.Head.position);
+            float room = view.Room(Quaternion.LookRotation(way), new Vector2(0.3f, 0.1f), way.magnitude, 0f, 1);     // as the jet is now
             Debug.Log("DIAG strip " + to + " room " + room + " away " + way.magnitude);
             Assert.Greater(to.z, 0.5f, "in front");
             Assert.Less(Vector3.Angle(Vector3.forward, to), 45f, "in view");

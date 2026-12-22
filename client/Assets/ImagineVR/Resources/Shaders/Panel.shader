@@ -13,6 +13,7 @@ Shader "ImagineVR/Panel"
         _TitleHeight ("Title bar height (m)", Float) = 0.055
         _Glow ("Border glow", Range(0,1)) = 0
         _GlowColor ("Glow colour", Color) = (1,0.55,0.3,1)
+        [HideInInspector] _ZTest ("Depth test (8 draws over everything)", Float) = 4
     }
     SubShader
     {
@@ -24,6 +25,7 @@ Shader "ImagineVR/Panel"
             Tags { "LightMode"="UniversalForward" }
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite On
+            ZTest [_ZTest]
             Cull Off
 
             HLSLPROGRAM

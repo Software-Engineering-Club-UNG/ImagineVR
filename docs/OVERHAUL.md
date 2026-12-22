@@ -1,6 +1,6 @@
 # ImagineVR overhaul (language v3): what changed, and how to check it
 
-On `main`. **Unity 6000.3.26f1 compiles it, all 247 play-mode tests pass (`scripts/check.sh play`) and a Mac player draws it (`scripts/check.sh build`), but it has not been tried on a headset, and the OpenRouter image and speech calls have never been made for real.** The server half is covered by 255 pytest tests. This page is the QA agent's starting point; `docs/OVERHAUL_HANDOFF.md` has the deeper design notes.
+On `main`. **Unity 6000.3.26f1 compiles it, all 250 play-mode tests pass (`scripts/check.sh play`) and a Mac player draws it (`scripts/check.sh build`), but it has not been tried on a headset, and the OpenRouter image and speech calls have never been made for real.** The server half is covered by 255 pytest tests. This page is the QA agent's starting point; `docs/OVERHAUL_HANDOFF.md` has the deeper design notes.
 
 ## 1. What a user gets
 

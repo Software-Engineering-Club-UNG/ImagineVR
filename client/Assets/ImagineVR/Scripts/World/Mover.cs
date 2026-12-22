@@ -49,6 +49,7 @@ namespace ImagineVR
         Route _route;
         float _speed, _distance, _now, _roll, _lastYaw;
         bool _flies;
+        Vector3 _half, _middle;     // its size and middle as it stands
         Articulated _parts;
         static readonly Collider[] Ahead = new Collider[12];
 
@@ -68,6 +69,8 @@ namespace ImagineVR
             m._route = route;
             m._speed = m._now = speed;
             m._flies = def.FliesRidden;
+            m._half = Vector3.Scale(def.Bounds.extents, scale);
+            m._middle = Vector3.Scale(def.Bounds.center, scale);
             m._distance = Mathf.Clamp01(start) * route.Length;
             m.Place(1f, 0f);
             return go;
@@ -80,7 +83,7 @@ namespace ImagineVR
             float want = _speed;
             if (!_flies && _speed > 0.5f && Time.frameCount % 4 == (GetInstanceID() & 3)) _blocked = Blocked();
             if (_blocked) want = 0f;
-            _now = Mathf.MoveTowards(_now, want, (want < _now ? 8f : 3f) * dt);
+            _now = Mathf.MoveTowards(_now, want, (want < _now ? Braking : 3f) * dt);
             _distance += _now * dt;
             Place(1f - Mathf.Exp(-dt * 6f), dt);
         }
@@ -98,15 +101,36 @@ namespace ImagineVR
                 if (c.GetComponentInParent<Mover>() != null || c.GetComponentInParent<Creature>() != null || c.GetComponentInParent<Rig>() != null || c is CharacterController) return true;
             }
             // the user on foot, or what they ride, standing in the road
-            Transform head = _world.Head;
-            if (head != null)
-            {
-                Vector3 to = head.position - transform.position;
-                to.y = 0f;
-                if (to.magnitude < 7f && Vector3.Dot(to.normalized, forward) > 0.8f) return true;
-            }
-            return false;
+            return UserAhead(forward);
         }
+
+        /// <summary>The user on foot, or all of what they ride, in this one's way and too near to leave stopping any later.</summary>
+        bool UserAhead(Vector3 forward)
+        {
+            Transform head = _world.Head;
+            if (head == null) return false;
+            Vector3 at = head.position, right = transform.right;
+            float along = 0.4f, across = 0.4f, closing = _now;
+            Vehicle ride = _world.Vehicle;
+            if (ride != null && ride.Riding && ride.Def != null)
+            {
+                Bounds b = ride.Def.Bounds;
+                Transform body = ride.Body;
+                at = body.TransformPoint(b.center);
+                Vector3 half = Vector3.Scale(b.extents, body.lossyScale);
+                along = Mathf.Abs(Vector3.Dot(body.forward, forward)) * half.z + Mathf.Abs(Vector3.Dot(body.right, forward)) * half.x;
+                across = Mathf.Abs(Vector3.Dot(body.forward, right)) * half.z + Mathf.Abs(Vector3.Dot(body.right, right)) * half.x;
+                closing -= ride.Speed * Vector3.Dot(ride.transform.forward, forward);     // going the same way, it need only keep behind
+            }
+            Vector3 to = at - transform.TransformPoint(new Vector3(_middle.x / transform.localScale.x, 0f, _middle.z / transform.localScale.z));
+            if (Mathf.Abs(to.y) > 5f || Mathf.Abs(Vector3.Dot(to, right)) > across + _half.x + 0.3f) return false;
+            float gap = Vector3.Dot(to, forward) - along - _half.z;
+            closing = Mathf.Max(0f, closing);
+            // (already well inside one another: it drives on out, rather than stay there)
+            return gap > -1.5f && gap < 2f + closing * 0.15f + closing * closing / (2f * Braking);
+        }
+
+        const float Braking = 8f;
 
         void Place(float turn, float dt)
         {
