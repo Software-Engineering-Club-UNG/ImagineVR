@@ -1,0 +1,25 @@
+{"playbook":"a working day on a farm","ask":"a day on a farm with animals","tags":["farm","farmer","farming","ranch","barn","sheep","cows","herd","flock","animals","feed","hay","shepherd","countryside","chores","safari","zoo"]}
+{"op":"think","text":"Afternoon farm: flocks that keep together, four bales to carry to the trough before sunset."}
+{"op":"sky","preset":"clear_noon","cycle":720,"hour":15}
+{"op":"terrain","type":"flat","material":"grass","patches":"dirt"}
+{"op":"spawn","id":"trough","asset":"cube","at":[1.8,0,6],"scale":[2.6,0.25,1],"tint":"#7A5030","pattern":"planks","label":"FEED THEM HERE"}
+{"op":"zone","id":"feed","at":[1.8,0.7,6],"size":[2.8,1.4,1.4],"show":"ring"}
+{"op":"spawn","id":"hay","asset":"hay_bale","at":[-3.4,0,4],"scale":0.6,"repeat":4,"step":[0,0,1],"physics":true,"mass":3}
+{"op":"spawn","id":"fence","asset":"fence","at":[-9,0,16],"repeat":10,"step":[2,0,0]}
+{"op":"scatter","id":"sheep","asset":"sheep","count":8,"area":"front","radius":[9,15],"behavior":"wander","speed":0.7}
+{"op":"scatter","id":"cows","asset":"cow","count":3,"area":"right","radius":[8,14],"behavior":"wander","speed":0.4}
+{"op":"scatter","id":"hens","asset":"chicken","count":6,"area":"left","radius":[5,10],"behavior":"flee"}
+{"op":"spawn","id":"dog","asset":"dog","at":[-1.5,0,3],"behavior":"follow","name":"Biscuit"}
+{"op":"spawn","id":"barn","asset":"barn","at":[-10,0,23],"rot_y":160,"solid":true}
+{"op":"spawn","id":"mill","asset":"windmill","at":[11,0,26],"rot_y":200}
+{"op":"spawn","id":"tractor_old","asset":"tractor","at":[8,0,8],"rot_y":-60}
+{"op":"spawn","id":"well","asset":"well","at":[-6,0,9]}
+{"op":"spawn","id":"lamps","asset":"street_lamp","at":[-5,0,14],"repeat":2,"step":[10,0,0],"light":"#FFC070"}
+{"op":"scatter","id":"trees","asset":"oak_tree","count":24,"area":"edges","radius":[25,50],"clusters":5}
+{"op":"var","name":"fed","value":0,"label":"Bales in","max":4}
+{"op":"hud","objective":"Carry all four hay bales to the trough before sunset"}
+{"op":"when","id":"delivered","event":"enter","zone":"feed","target":"hay","do":[{"act":"add","var":"fed"},{"act":"sound","name":"moo"},{"act":"burst","kind":"dust","color":"#E0C060"},{"act":"remove"}]}
+{"op":"when","id":"all_fed","event":"becomes","test":"fed >= 4","do":[{"act":"win","text":"Every mouth fed. Good work!"}]}
+{"op":"when","id":"sunset","event":"dusk","if":"fed < 4","do":[{"act":"lose","text":"Night fell with {fed} of 4 in"}]}
+{"op":"ambience","loop":"birds_breeze"}
+{"op":"say","text":"Chores before dark: grab a hay bale, drop it on the trough. Biscuit will keep you company."}

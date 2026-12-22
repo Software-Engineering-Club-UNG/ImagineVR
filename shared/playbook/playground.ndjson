@@ -1,0 +1,29 @@
+{"playbook":"a playground of things that swing","ask":"build me a playground with a wrecking ball","tags":["playground","swing","swings","seesaw","wrecking","contraption","machine","pendulum","chain","rope","merry","roundabout","park","toys","physics","domino","demolish"]}
+{"op":"think","text":"Wrecking ball held by a latch beside five blocks; swing, seesaw, roundabout; levers in reach."}
+{"op":"sky","preset":"golden_hour"}
+{"op":"terrain","type":"flat","material":"concrete","regions":[{"material":"sand","at":[0,9],"size":[13,9]}]}
+{"op":"spawn","id":"posts","asset":"cube","at":[-4.6,0,9],"scale":[0.3,5.2,0.3],"repeat":2,"step":[9.2,0,0],"tint":"#C0392B","finish":"paint","solid":true}
+{"op":"spawn","id":"beam","asset":"cube","at":[0,5,9],"scale":[9.6,0.3,0.3],"tint":"#C0392B","finish":"paint","solid":true}
+{"op":"spawn","id":"ball","asset":"sphere","at":[-3.4,2,9],"scale":1,"mass":60,"tint":"#3A3A40","finish":"metal"}
+{"op":"joint","id":"cable","kind":"rope","a":"ball","to":[0,5,9],"length":3.8}
+{"op":"joint","id":"latch","kind":"weld","a":"ball"}
+{"op":"spawn","id":"blocks","asset":"cube","at":[-0.8,0,9],"scale":[0.35,1.4,0.35],"repeat":5,"step":[0.6,0,0],"physics":true,"mass":2,"tint":"#F4B400"}
+{"op":"spawn","id":"lever","asset":"lever","at":[1.6,0,2.4],"solid":true,"label":"Let go"}
+{"op":"spawn","id":"again","asset":"push_button","at":[-1.6,0,2.4],"solid":true,"label":"Again"}
+{"op":"spawn","id":"stand","asset":"cube","at":[-3.4,0,5.5],"scale":[0.4,0.5,0.6],"tint":"#6B4226","solid":true}
+{"op":"spawn","id":"plank","asset":"cube","at":[-3.4,0.52,5.5],"scale":[2.8,0.1,0.5],"tint":"#2E86DE","mass":12}
+{"op":"joint","id":"seesaw","kind":"hinge","a":"plank","to":"stand","at":[-3.4,0.55,5.5],"axis":"z","limits":[-18,18]}
+{"op":"spawn","id":"frame","asset":"cube","at":[2.6,0,5.5],"scale":[0.15,3,0.15],"repeat":2,"step":[2,0,0],"tint":"#27AE60","solid":true}
+{"op":"spawn","id":"bar","asset":"cube","at":[3.6,3,5.5],"scale":[2.2,0.15,0.15],"tint":"#27AE60"}
+{"op":"spawn","id":"seat","asset":"cube","at":[3.6,0.8,5.5],"scale":[0.7,0.1,0.35],"tint":"#E67E22","mass":6}
+{"op":"joint","id":"swing_l","kind":"rope","a":"seat","to":[3.3,3,5.5],"length":2.1}
+{"op":"joint","id":"swing_r","kind":"rope","a":"seat","to":[3.9,3,5.5],"length":2.1}
+{"op":"spawn","id":"roundabout","asset":"cylinder","at":[6.5,0.25,11],"scale":[2.6,0.2,2.6],"tint":"#8E44AD","pattern":"stripes","pattern_color":"#FFE066","mass":40}
+{"op":"joint","id":"spin","kind":"hinge","a":"roundabout","axis":"y","motor":45}
+{"op":"scatter","id":"kids","asset":"child","count":4,"area":"front","radius":[11,18],"behavior":"wander"}
+{"op":"scatter","id":"trees","asset":"oak_tree","count":24,"area":"edges","radius":[18,45],"clusters":5}
+{"op":"when","id":"go","event":"press","target":"lever","do":[{"act":"remove","target":"latch"},{"act":"sound","name":"whoosh"}]}
+{"op":"when","id":"reset_all","event":"press","target":"again","do":[{"act":"reset","target":"blocks"},{"act":"reset","target":"ball"}]}
+{"op":"when","id":"smash","event":"becomes","test":"tipped(blocks) >= 4","do":[{"act":"win","text":"Smashed!"}]}
+{"op":"hud","objective":"Knock the blocks flying"}
+{"op":"say","text":"Point at the lever and pull the trigger to loose the wrecking ball. Grab the swing and give it a push."}

@@ -154,3 +154,40 @@ def test_every_line_of_an_example_is_played_as_written(path):
     assert not c.missing, f"assets that do not exist: {c.missing}"
     assert ops[0] == "think" and ops[-1] == "say", "an example is a whole answer"
     assert "when" in ops, "and every one of them gives the user something to do"
+
+
+# the examples for joints, teams and breaking, digging, weather and climbing, and herds under a running sun
+NEWER = {
+    "a playground of things that swing": ("joints", ["build me a playground", "give me swings and a seesaw",
+        "I want a wrecking ball to knock things down", "a park with a swing and a roundabout", "a contraption with a pendulum"]),
+    "a siege between two armies": ("play", ["a castle siege", "two armies fighting over a fortress",
+        "let me fire a catapult at castle walls", "a medieval battle with knights and a trebuchet", "breach the walls with my army"]),
+    "digging for treasure": ("ground", ["a treasure hunt where I dig", "bury some treasure for me to find",
+        "let me dig for buried gold", "give me a shovel and a treasure map", "dig up a fossil"]),
+    "a storm and a climb to shelter": ("weather", ["caught in a thunderstorm", "a storm on a cliff and I have to climb",
+        "lightning and rain, find me shelter", "climb to safety in a hurricane", "a windy storm to survive"]),
+    "a working day on a farm": ("play", ["a day on a farm", "a farm with sheep and cows",
+        "let me be a farmer and feed the animals", "a ranch with a herd", "take me on safari with herds of animals"]),
+}
+
+
+@pytest.mark.parametrize("title", NEWER)
+def test_the_newer_examples_are_picked_for_the_ways_people_ask(title):
+    section, asks = NEWER[title]
+    for ask in asks:
+        assert PLAYBOOK.nearest(ask, 1)[0].title == title, ask
+        assert section in modules_for(ask), ask
+
+
+@pytest.mark.parametrize("ask, title", [
+    ("a zombie siege, survive the waves", "waves of enemies"),
+    ("zombie apocalypse in a castle", "waves of enemies"),
+    ("helicopter rescue in a storm on the mountain", "a helicopter rescue"),
+    ("a knight on a quest to rescue the princess from the castle", "a story with stages"),
+    ("a peaceful beach at sunset", "a gentle place"),
+    ("drive a tank into battle", "a vehicle that fights"),
+    ("a jet battle in the sky", "a dogfight"),
+    ("mini golf with a windmill", "mini golf"),
+])
+def test_the_newer_examples_do_not_take_requests_from_the_older(ask, title):
+    assert PLAYBOOK.nearest(ask, 1)[0].title == title, [e.title for e in PLAYBOOK.nearest(ask)]
