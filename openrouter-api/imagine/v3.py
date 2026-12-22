@@ -13,14 +13,14 @@ from __future__ import annotations
 
 import re
 
-from . import expr, turret
+from . import expr, sculpt, turret
 from .fix import color, flag, ground, name_of, num, pick, points, text_of, vec
 
 CAPABILITY = "play-v1"
 GENERATED = "gen-v1"        # the headset can fetch a generated picture, panorama or voice by URL
 
-OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story")
-OP_ALIASES = {"variable": "var", "counter": "var", "timer": "var", "trigger": "zone", "area": "zone", "emitter": "fx",
+OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story", "sculpt")
+OP_ALIASES = {**dict.fromkeys(sculpt.NAMES, "sculpt"), "variable": "var", "counter": "var", "timer": "var", "trigger": "zone", "area": "zone", "emitter": "fx",
               "particles": "fx", "objective": "hud", "banner": "hud", "scoreboard": "hud", "quest": "stage", "chapter": "stage",
               "synth": "sfx", "npc": "spawn", "say_as": "speak", "narration": "narrate", "street": "road", "track": "road"}
 
@@ -68,8 +68,8 @@ EVENT_ALIASES = {"shot": "hit", "struck": "hit", "touch": "near", "reach": "near
 LEGACY_ACTIONS = ("burst", "sound", "remove", "spawn", "tint", "scale", "say", "score", "explode", "launch", "respawn")
 ACTIONS = LEGACY_ACTIONS + ("set", "add", "banner", "objective", "reset", "teleport", "give", "take", "stage", "damage", "heal",
                             "enable", "disable", "speak", "narrate", "music", "fade", "slowmo", "shake", "door", "modify",
-                            "win", "lose", "checkpoint", "direct", "fx", "ride")
-ACTION_ALIASES = {"increment": "add", "inc": "add", "increase": "add", "message": "banner", "announce": "banner", "show": "banner",
+                            "win", "lose", "checkpoint", "direct", "fx", "ride", "sculpt")
+ACTION_ALIASES = {**dict.fromkeys(sculpt.NAMES, "sculpt"), "increment": "add", "inc": "add", "increase": "add", "message": "banner", "announce": "banner", "show": "banner",
                   "goto": "stage", "next_stage": "stage", "advance": "stage", "kill": "damage", "tp": "teleport",
                   "move": "teleport", "play": "sound", "talk": "speak", "story": "direct", "continue": "direct", "particles": "fx",
                   "heal_player": "heal", "restart": "reset", "rerack": "reset", "unlock": "door", "open": "door"}
@@ -437,6 +437,9 @@ class V3:
                 "next": name_of(raw.get("next")) or None, "timeout": num(raw.get("timeout", raw.get("seconds")), 1, 3600),
                 "fail": name_of(raw.get("fail")) or None, "first": True if flag(raw.get("first", raw.get("start"))) else None}
 
+    def _sculpt(self, raw: dict) -> dict:
+        return sculpt.statement(raw, self.limit)
+
     def _fx(self, raw: dict) -> dict | None:
         kind = pick(raw.get("kind", raw.get("type")), FX)
         if kind is None:
@@ -633,6 +636,9 @@ class V3:
                 if not changed:
                     return None
                 out.update(changed)
+            elif act == "sculpt":
+                out.update(sculpt.shape({**raw, "act": said}))
+                out["at"] = self._where(raw.get("at"))
             elif act == "checkpoint":
                 out["at"] = vec(raw.get("at"), 3, -self.limit, self.limit)
             elif act == "direct":

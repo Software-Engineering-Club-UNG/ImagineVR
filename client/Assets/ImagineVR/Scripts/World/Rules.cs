@@ -400,6 +400,13 @@ namespace ImagineVR
                     Explode(at, Mathf.Clamp(a.Num("force", 12f), 0f, 40f), a.TryColor("color", out Color ec) ? ec : new Color(1f, 0.6f, 0.2f), subject,
                         a.Num("damage", 0f), Mathf.Clamp(a.Num("radius", 6f), 0.5f, 40f));
                     break;
+                case "sculpt":
+                {
+                    Vector3 spot = at;
+                    if (a.Has("at") && !Where(a, "at", frame, out spot)) break;
+                    _world.Terrain.Sculpt(TerrainSystem.ModeOf(a.Str("mode")), spot.x, spot.z, a.Num("radius", 3f), a.Num("depth", 1f));
+                    break;
+                }
                 case "launch":
                     if (subject.Prop != null) subject.Prop.Unpark();
                     if (subject.Prop != null && subject.Prop.Body != null && !subject.Prop.Body.isKinematic)

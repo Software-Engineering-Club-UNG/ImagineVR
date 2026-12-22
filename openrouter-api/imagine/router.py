@@ -32,6 +32,9 @@ _WORDS = {
         tavern inn merchant trader villager villagers companion character characters npc people
         roleplay pretend scary horror spooky creepy secret spy agent""",
 }
+# its own section, on top of the others: changing the ground is rarely asked and costs nothing when it is not
+_GROUND = frozenset(_stem(w) for w in """dig digging dug hole holes pit crater craters trench ditch moat mound excavate excavation
+    raise flatten smooth sculpt shovel bulldozer earthworks bury buried terraform""".split())
 _INDEX = {name: frozenset(_stem(w) for w in text.split()) for name, text in _WORDS.items()}
 # said alone, these ask for somewhere to be and something to do there, whatever it turns out to be
 _OPEN = frozenset(_stem(w) for w in "surprise bored boring fun cool awesome something anything whatever random idea exciting".split())
@@ -53,4 +56,4 @@ def modules_for(text: str, world: WorldState | None = None, most: int = 3) -> li
     empty = world is None or (not world.things and not world.globals.get("terrain") and not world.structure)
     if "play" not in chosen and (said & _OPEN or (empty and not chosen)):
         chosen.append("play")     # a new place with nothing asked of it still gets something to do
-    return [name for name in ("play", "ride", "story") if name in chosen]
+    return [name for name in ("play", "ride", "story") if name in chosen] + (["ground"] if said & _GROUND else [])
