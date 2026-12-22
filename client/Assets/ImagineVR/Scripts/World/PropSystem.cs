@@ -141,7 +141,8 @@ namespace ImagineVR
         float _gravity = 1f, _lastShotBurst = -1f;
         int _auto;
 
-        public IReadOnlyList<Prop> All => _props;
+        /// <summary>The list itself, to be read only: walked as an interface it made garbage, every frame, several times over.</summary>
+        public List<Prop> All => _props;
         public World World => _world;
         public float Gravity => _gravity;
 

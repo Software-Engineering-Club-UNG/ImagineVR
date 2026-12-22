@@ -38,6 +38,10 @@ namespace ImagineVR
         readonly PlaySystem _play;
         readonly Dictionary<string, Zone> _zones = new Dictionary<string, Zone>();
         readonly HashSet<int> _seen = new HashSet<int>();
+        // used over and over: every third frame must not make new lists
+        readonly List<Prop> _loose = new List<Prop>();
+        readonly List<Creature> _living = new List<Creature>();
+        System.Predicate<int> _unseen;
 
         public int Count => _zones.Count;
 
@@ -161,17 +165,21 @@ namespace ImagineVR
                 }
                 if (frame % 3 != 0) continue;
                 _seen.Clear();
-                foreach (Prop p in new List<Prop>(_world.Props.All))
+                _loose.Clear();
+                _loose.AddRange(_world.Props.All);      // a copy: a rule may add to or take from the world
+                foreach (Prop p in _loose)
                 {
                     if (p == null || p.GroupId == "shot") continue;
                     Check(z, centre, p.gameObject.GetInstanceID(), Contains(z, centre, p.transform.position), Rules.Of(p));
                 }
-                foreach (Creature c in new List<Creature>(Creature.All))
+                _living.Clear();
+                _living.AddRange(Creature.All);
+                foreach (Creature c in _living)
                 {
                     if (c == null || !c.Up) continue;
                     Check(z, centre, c.gameObject.GetInstanceID(), Contains(z, centre, c.transform.position + Vector3.up * (c.Height * 0.5f)), Rules.Of(c));
                 }
-                z.Inside.RemoveWhere(id => !_seen.Contains(id));      // what was destroyed inside has left
+                z.Inside.RemoveWhere(_unseen ?? (_unseen = id => !_seen.Contains(id)));      // what was destroyed inside has left
                 if (Time.time >= z.NextEffect && (z.Damage > 0f || z.Heal > 0f || z.Kill > 0f || z.Push > 0f)) effects = true;
             }
             if (effects) Effects(dt);

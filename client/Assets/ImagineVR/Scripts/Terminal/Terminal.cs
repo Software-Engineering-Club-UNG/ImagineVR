@@ -426,9 +426,17 @@ namespace ImagineVR
         /// <summary>Microphone level 0..1 while listening.</summary>
         public void SetMic(float level) { _mic = Mathf.Clamp01(level); }
 
+        (TerminalState, float, int, int, int, bool, string, string, string, string) _shown;
+
         void UpdateStatus()
         {
             float elapsed = Time.time - _stateSince;
+            // the words are only put together again when one of the things in them has changed
+            bool busy = _state == TerminalState.Thinking || _state == TerminalState.Building;
+            var now = (_state, _stateSince, busy ? (int)(Time.time * 12f) : 0, busy ? Mathf.FloorToInt(elapsed) : 0,
+                _state == TerminalState.Listening ? Time.frameCount / 3 : 0, Collapsed, _override, _foldKey, _hintText, _detail);
+            if (now.Equals(_shown)) return;
+            _shown = now;
             string spin = _spinner[(int)(Time.time * 12f) % _spinner.Length];
             string text;
             switch (_state)

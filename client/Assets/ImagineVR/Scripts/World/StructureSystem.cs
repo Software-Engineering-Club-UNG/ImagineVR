@@ -378,7 +378,8 @@ namespace ImagineVR
         {
             if (!Active) return false;
             Vector3 local = root.transform.InverseTransformPoint(p);
-            return zones.Exists(r => r.Contains(local) && local.y >= -0.15f && local.y <= r.Size.y + 0.15f);
+            foreach (Room r in zones) if (r.Contains(local) && local.y >= -0.15f && local.y <= r.Size.y + 0.15f) return true;
+            return false;
         }
         public string Theme => Active ? theme : null;
         /// <summary>Is this one of its walls, floors, ceilings or doors.</summary>
@@ -403,7 +404,9 @@ namespace ImagineVR
         {
             if (!Active) return float.NaN;
             Vector3 local = root.transform.InverseTransformPoint(p);
-            return zones.Exists(r => r.Contains(local)) ? root.transform.position.y : float.NaN;
+            // a loop, not a lambda: every walking thing asks every frame, and a lambda is made anew each call, structure or none
+            foreach (Room r in zones) if (r.Contains(local)) return root.transform.position.y;
+            return float.NaN;
         }
         public string CurrentRoom(Vector3 p)
         {
