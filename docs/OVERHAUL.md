@@ -1,6 +1,6 @@
 # ImagineVR overhaul (language v3): what changed, and how to check it
 
-Branch `overhaul-v3`. Written without Unity or a headset: **no C# here has been compiled by Unity, no shader change has been compiled, and the OpenRouter image and speech calls have never been made for real.** The server half is covered by 179 pytest tests. This page is the QA agent's starting point; `docs/OVERHAUL_HANDOFF.md` has the deeper design notes.
+Branch `overhaul-v3`. Written without Unity or a headset: **the C# type-checks against the Unity 6000.3.26 reference assemblies but has not been run in Unity, no shader change has been compiled, and the OpenRouter image and speech calls have never been made for real.** The server half is covered by 172 pytest tests. This page is the QA agent's starting point; `docs/OVERHAUL_HANDOFF.md` has the deeper design notes.
 
 ## 1. What a user gets
 
@@ -29,7 +29,7 @@ Old headsets (no `play-v1` in `X-Client-Capabilities`) get exactly the old promp
 
 ## 3. QA checklist, in order
 
-1. **Compile.** Open `client/` in Unity 6000.3.26f1. Expect some errors: fix them before anything else. These are the most likely places:
+1. **Compile.** Open `client/` in Unity 6000.3.26f1. The runtime scripts and tests type-check outside Unity (the Editor folder was not covered), so errors should be few. If there are any, look here first:
    - `Play/Expr.cs`: the nested `Node.Eval`, and the "Color Color" naming of `Kind`.
    - `World/Rules.cs`: switch sections that declare locals.
    - `App/Vehicle.cs`: the drive branch inside `Update`.

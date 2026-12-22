@@ -1,7 +1,7 @@
 """Check a running server understands the things people actually say.
 
     uv run scripts/smoke.py                              # the server on this machine
-    IMAGINE_URL=http://64.177.52.162 uv run scripts/smoke.py
+    IMAGINE_URL=http://127.0.0.1:8080 uv run scripts/smoke.py
 
 Run it after setting OPENROUTER_API_KEY, after changing prompt.md, and after every deploy.
 Each line is a fresh session; " >> " separates turns of one conversation. A check looks only
