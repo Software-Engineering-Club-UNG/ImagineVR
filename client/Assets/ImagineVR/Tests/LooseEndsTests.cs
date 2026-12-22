@@ -84,5 +84,36 @@ namespace ImagineVR.Tests
 
         [UnityTest]
         public IEnumerator ACreatureWithHealthComesBackFromADelayedRespawn() { yield return DiesAndReturns(",\"delay\":4", 9f); }
+
+        // ------------------------------------------------------------------ a zone's push
+
+        [UnityTest]
+        public IEnumerator ACurrentCarriesTheUserAndLetsGo()
+        {
+            yield return Seconds(0.5f);
+            Play("{\"op\":\"zone\",\"id\":\"river\",\"at\":[0,0,0],\"size\":[60,4,60],\"effect\":{\"push\":[2,0,0]}}");
+            float from = _rigObject.transform.position.x;
+            yield return Seconds(2f);
+            Assert.AreEqual(3.75f, _rigObject.transform.position.x - from, 0.4f, "carried at the current's speed");
+            Play("{\"op\":\"remove\",\"id\":\"river\"}");
+            yield return Seconds(0.5f);
+            float there = _rigObject.transform.position.x;
+            yield return Seconds(0.5f);
+            Assert.AreEqual(there, _rigObject.transform.position.x, 0.02f);
+        }
+
+        [UnityTest]
+        public IEnumerator AWindNeverPushesTheUserThroughAWall()
+        {
+            var wall = new GameObject("Wall");
+            wall.transform.SetParent(_root.transform, false);
+            wall.transform.position = new Vector3(2f, 1.5f, 0f);
+            wall.AddComponent<BoxCollider>().size = new Vector3(0.3f, 3f, 20f);
+            yield return Seconds(0.5f);
+            Play("{\"op\":\"zone\",\"id\":\"gale\",\"at\":[0,0,0],\"size\":[60,4,60],\"effect\":{\"push\":[8,0,0]}}");
+            yield return Seconds(2f);
+            Assert.Less(_rig.Head.position.x, 1.85f);
+            Assert.Greater(_rig.Head.position.x, 1f, "carried up to it");
+        }
     }
 }

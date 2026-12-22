@@ -10,6 +10,7 @@ namespace ImagineVR
         public float Gravity;          // 1 is Earth's, 0 none, below 0 upwards
         public bool Water;
         public float Surface;          // height of the top of the water
+        public Vector3 Push;           // a current, a conveyor, wind: what carries the user and their ride
 
         public float Pace => Slow * Boost;
         public static Field None => new Field { Slow = 1f, Boost = 1f };
@@ -18,7 +19,7 @@ namespace ImagineVR
     }
 
     /// <summary>
-    /// The zone effects that change how things move: `slow`, `boost`, `gravity` and `water`.
+    /// The zone effects that change how things move: `slow`, `boost`, `gravity`, `water`, and `push` on the user.
     ///
     /// Nothing is ever switched on in what is inside. Whatever moves (the user, a ride, a loose
     /// thing) asks each step what holds where it is, so leaving a zone, removing it or clearing the
@@ -45,6 +46,7 @@ namespace ImagineVR
                 if (!z.Acts || !(Contains(z, z.Centre, low) || Contains(z, z.Centre, middle) || Contains(z, z.Centre, high))) continue;
                 f.Slow = Mathf.Min(f.Slow, z.Slow);
                 f.Boost = Mathf.Max(f.Boost, z.Boost);
+                f.Push += z.PushDir;      // (loose things are pushed in Zones.Effects)
                 if (!float.IsNaN(z.Gravity))
                 {
                     float volume = z.Sphere ? 4.19f * z.Radius * z.Radius * z.Radius : z.Size.x * z.Size.y * z.Size.z;
