@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using UnityEngine;
 
 namespace ImagineVR
@@ -45,7 +46,7 @@ namespace ImagineVR
                 case "sky": case "light": case "fog": case "terrain": case "weather": case "ambience": case "physics": case "player":
                 case "make": case "structure": case "door": case "spawn": case "scatter": case "give": case "ride": case "modify":
                 case "remove": case "when": case "road": case "zone": case "var": case "hud": case "stage": case "fx": case "sfx":
-                case "music": case "story": case "joint": case "sculpt": return true;
+                case "music": case "story": case "joint": return true;
                 default: return false;
             }
         }
@@ -55,18 +56,28 @@ namespace ImagineVR
             if (s.Op == "clear") { Cleared(s); return; }
             if (!Keeps(s.Op)) return;
             var fields = new Dictionary<string, object>(s.Fields) { ["op"] = s.Op };
-            fields.Remove("t"); fields.Remove("audio"); fields.Remove("image_url");
+            fields.Remove("t"); fields.Remove("audio");     // `image_url` stays: a picture the server still has comes back
             string id = s.Str("id");
+            fields.Remove("_id");
+            // what the world had to name for itself is kept under that name, so a save can say which one it means
+            if (id == null && s.AutoId != null) fields["_id"] = id = s.AutoId;
             switch (s.Op)
             {
                 case "sky":
+                {
                     _skyDoomed = false;
-                    Put("sky", s.Op, fields, !s.Has("preset"));
+                    if (s.Has("preset")) { Drop("sky"); Drop("sky+"); Put("sky", s.Op, fields, false); return; }
+                    // said after a `light`, it is replayed after it: a light stops the clock that a later `cycle` started
+                    string key = Find("sky+") >= 0 || Find("light") > Find("sky") ? "sky+" : "sky";
+                    // a sky that says how it looks has painted over the picture there was
+                    if (!s.Has("image_url") && Repaints(s))
+                        for (int i = 0; i < _entries.Count; i++) if (_entries[i].Op == "sky") _entries[i].Fields.Remove("image_url");
+                    Put(key, s.Op, fields, true);
                     return;
+                }
                 case "terrain":
                     if (s.Has("type"))
                     {
-                        _entries.RemoveAll(e => e.Op == "sculpt");     // new ground has no holes in it
                         // a new kind of ground keeps the size it had
                         int old = Find("terrain");
                         if (!fields.ContainsKey("size") && old >= 0 && _entries[old].Fields.TryGetValue("size", out object size)) fields["size"] = size;
@@ -74,10 +85,9 @@ namespace ImagineVR
                     }
                     else Put("terrain", s.Op, fields, true);
                     return;
-                case "light": case "fog": case "physics": case "ambience": Put(s.Op, s.Op, fields, false); return;
-                case "weather":
-                    if (s.Str("type") == "none") Drop("weather"); else Put("weather", s.Op, fields, false);
-                    return;
+                case "light": Drop("light"); Put("light", s.Op, fields, false); return;    // to the end: the last word on the light
+                case "fog": case "physics": case "ambience": Put(s.Op, s.Op, fields, false); return;
+                case "weather": Weather(fields); return;
                 case "player":
                     fields.Remove("at"); fields.Remove("face"); fields.Remove("frame");
                     Put("player", s.Op, fields, true);
@@ -100,8 +110,8 @@ namespace ImagineVR
                     if (id != null) Put("stage:" + id, s.Op, fields, false);    // `go` is how far the game got, not the place
                     return;
                 case "make": case "sfx": Put(s.Op + ":" + s.Str("name"), s.Op, fields, false); return;
-                case "sculpt": Put("sculpt:" + Unnamed(), s.Op, fields, false); return;
-                case "road": case "zone": case "fx": case "joint": case "when": Put(s.Op + ":" + (id ?? Unnamed()), s.Op, fields, false); return;
+                case "road": case "zone": case "fx": case "when": Put(s.Op + ":" + (id ?? Unnamed()), s.Op, fields, false); return;
+                case "joint": Put("joint:" + (id ?? Unnamed()), s.Op, fields, false); return;
                 case "structure":
                     _entries.RemoveAll(e => e.Op == "structure" || e.Op == "door" || e.Fields.ContainsKey("room"));
                     Put("structure", s.Op, fields, false);
@@ -126,7 +136,7 @@ namespace ImagineVR
                 {
                     int before = _entries.Count, building = Find("structure");
                     if (building >= 0 && Named(_entries[building], id)) _entries.RemoveAll(e => e.Op == "door" || e.Fields.ContainsKey("room"));
-                    _entries.RemoveAll(e => Named(e, id) || e.Op == "joint" && Holds(e, id));
+                    _entries.RemoveAll(e => Named(e, id) || e.Op == "joint" && id != null && (Field(e, "a") == id || Field(e, "to") == id));
                     // it named no one statement (a kind of thing, a part of the ground): said again on loading
                     if (_entries.Count == before && id != null) Put("remove:" + id, s.Op, fields, false);
                     return;
@@ -134,14 +144,58 @@ namespace ImagineVR
             }
         }
 
-        static bool Holds(Entry e, string id) =>
-            id != null && (e.Fields.TryGetValue("a", out object a) && a as string == id || e.Fields.TryGetValue("to", out object to) && to as string == id);
+        static bool Repaints(Statement s)
+        {
+            foreach (string look in new[] { "top", "horizon", "bottom", "sun_color", "sun_elevation", "stars", "clouds", "cloud_color", "moon", "aurora", "nebula" })
+                if (s.Has(look)) return true;
+            return false;
+        }
+
+        /// <summary>What the weather now is, as the server's `air.remember` has it. A strike happens once and is not kept.</summary>
+        void Weather(Dictionary<string, object> fields)
+        {
+            fields.Remove("strike");
+            int i = Find("weather");
+            var old = i >= 0 ? _entries[i].Fields : new Dictionary<string, object>();
+            string type = fields.TryGetValue("type", out object t) ? t as string : null;
+            if (type == "none")
+            {
+                Drop("weather");
+                if (!fields.ContainsKey("wind") && !fields.ContainsKey("lightning")) return;
+            }
+            else
+            {
+                // only the wind or the lightning changed: the rain goes on. A new kind of weather keeps the wind.
+                var merged = new Dictionary<string, object>();
+                foreach (KeyValuePair<string, object> pair in old)
+                    if (type == null || pair.Key == "wind" || pair.Key == "wind_dir" || pair.Key == "gusts" || pair.Key == "lightning" && type == "rain")
+                        merged[pair.Key] = pair.Value;
+                foreach (KeyValuePair<string, object> pair in fields) merged[pair.Key] = pair.Value;
+                fields = merged;
+            }
+            if (fields.Count > 1) Put("weather", "weather", fields, false);
+        }
+
+        static string Field(Entry e, string name) => e.Fields.TryGetValue(name, out object v) ? v as string : null;
+
+        /// <summary>The ids of the things these statements make.</summary>
+        public List<string> Things()
+        {
+            var ids = new List<string>();
+            foreach (Entry e in _entries)
+                if (e.Op == "spawn" || e.Op == "scatter" || e.Op == "give")
+                {
+                    string id = Field(e, "id") ?? Field(e, "_id");
+                    if (id != null) ids.Add(id);
+                }
+            return ids;
+        }
 
         static bool Named(Entry e, string id)
         {
             int colon = e.Key.IndexOf(':');
             if (colon < 0) return e.Fields.TryGetValue("id", out object own) && own as string == id;
-            if (e.Op == "make" || e.Op == "sfx" || e.Op == "var" || e.Op == "door" || e.Op == "sculpt") return false;
+            if (e.Op == "make" || e.Op == "sfx" || e.Op == "var" || e.Op == "door") return false;
             return string.CompareOrdinal(e.Key.Substring(colon + 1), id) == 0;
         }
 
@@ -205,7 +259,7 @@ namespace ImagineVR
         public List<string> Lines()
         {
             var lines = new List<string>(_entries.Count);
-            for (int rank = 0; rank <= 4; rank++)
+            for (int rank = 0; rank <= 5; rank++)
                 foreach (Entry e in _entries)
                     if (Rank(e.Op) == rank) lines.Add(MiniJson.Serialize(e.Fields));
             return lines;
@@ -217,8 +271,9 @@ namespace ImagineVR
             {
                 case "make": case "sfx": return 0;
                 case "sky": case "light": case "fog": return 1;
-                case "terrain": case "sculpt": return 2;
+                case "terrain": return 2;
                 case "structure": return 3;
+                case "joint": return 5;     // after what it joins
                 default: return 4;
             }
         }
@@ -231,8 +286,11 @@ namespace ImagineVR
     ///
     /// The place as it stands is also written after every turn. After a restart it is offered
     /// ("last"), never loaded by itself.
+    ///
+    /// After the statements come `state` lines: what has happened since (see Saves.State.cs). The
+    /// file is written off the main thread, beside the old one and then put in its place.
     /// </summary>
-    public sealed class Saves : MonoBehaviour
+    public sealed partial class Saves : MonoBehaviour
     {
         public const int Version = 1;
         public const int MaxSaves = 30;
@@ -252,6 +310,9 @@ namespace ImagineVR
         string _folder;
         bool _dirty, _resetting;
         Coroutine _loading;
+        Task _writing = Task.CompletedTask;
+        volatile Exception _failed;
+        volatile bool _told;
 
         public void Init(World world, TurnClient client, string folder)
         {
@@ -264,9 +325,21 @@ namespace ImagineVR
             Refresh();
         }
 
-        void OnDestroy() { if (_world != null) _world.Emptied -= OnEmptied; }
+        void OnDestroy()
+        {
+            Flush();
+            if (_world != null) { _world.Emptied -= OnEmptied; _world.Restoring = false; }
+        }
 
-        void OnApplicationPause(bool paused) { if (paused) Autosave(); }
+        void Update() { if (_failed != null && _writing.IsCompleted) Flush(); }
+
+        void OnApplicationPause(bool paused)
+        {
+            if (!paused) return;
+            _dirty = true;      // what was done by hand since the last turn is worth keeping too
+            Autosave();
+            Flush();
+        }
 
         /// <summary>Said once at the start: what can be brought back.</summary>
         public void Offer()
@@ -332,6 +405,7 @@ namespace ImagineVR
             // only the exact name: a near miss must not cost a world
             string path = Find(name, false, out string found);
             if (path == null) { _world.Note(Key(name).Length == 0 ? "say which one to delete" : "nothing is saved as \"" + name + "\""); return false; }
+            Flush();
             bool gone = Guard("delete", () => { File.Delete(path); File.Delete(path + ".bak"); File.Delete(path + ".tmp"); });
             if (gone && Key(Current) == Key(found)) Current = null;
             Refresh();
@@ -342,6 +416,7 @@ namespace ImagineVR
         public bool Load(string name)
         {
             if (Loading) return false;
+            Flush();
             string path = Find(name, true, out string found);
             string key = Key(name);
             bool last = false;
@@ -370,27 +445,44 @@ namespace ImagineVR
 
         IEnumerator Replay(List<Statement> statements, string label)
         {
+            var left = statements.FindAll(s => s.Op == StateOp);
+            statements.RemoveAll(s => s.Op == StateOp);
+            var renamed = new Dictionary<string, string>();
             _resetting = true;
             _world.ResetEverything(0.5f);
             _resetting = false;
+            _world.Restoring = left.Count > 0;      // a save from before state was kept plays as it always did
             Ledger.Clear();
             // the server is told at once: nothing else is sent until it has it
             if (_client != null)
             {
                 var all = new StringBuilder();
-                foreach (Statement s in statements) all.Append(MiniJson.Serialize(s.Fields)).Append('\n');
+                foreach (Statement s in statements)
+                {
+                    var fields = new Dictionary<string, object>(s.Fields);
+                    fields.Remove("_id");
+                    all.Append(MiniJson.Serialize(fields)).Append('\n');
+                }
                 _client.StartCoroutine(_client.RestoreSession(all.ToString()));
             }
             for (float wait = 0.6f; wait > 0f; wait -= Time.deltaTime) yield return null;
             foreach (Statement s in statements)
             {
                 while (_world.Terrain.Generating) yield return null;
-                Ledger.Record(s);
                 if (s.Op == "sky" || s.Op == "terrain") s.Fields["t"] = 1.5;
+                string was = s.Str("_id");
+                s.Fields.Remove("_id");
                 _world.Apply(s);
+                if (was != null && s.AutoId != null) renamed[was] = s.AutoId;
+                Ledger.Record(s);
                 yield return null;   // one a frame, so that nothing hitches
             }
             _world.EndTurn();
+            if (left.Count > 0)
+            {
+                IEnumerator back = Restore(left, renamed);
+                while (back.MoveNext()) yield return back.Current;
+            }
             Loading = false;
             _loading = null;
             _dirty = true;
@@ -405,6 +497,7 @@ namespace ImagineVR
             if (_loading != null) StopCoroutine(_loading);
             _loading = null;
             Loading = false;
+            _world.Restoring = false;
             Current = null;
             Ledger.Clear();
             _dirty = false;
@@ -465,6 +558,7 @@ namespace ImagineVR
         List<KeyValuePair<string, string>> All()
         {
             var all = new List<KeyValuePair<string, string>>();
+            Flush();
             Guard("list", () =>
             {
                 if (!Directory.Exists(_folder)) return;
@@ -538,35 +632,96 @@ namespace ImagineVR
             return name;
         }
 
-        /// <summary>Written beside the old file and then put in its place, so there is always a whole one.</summary>
+        /// <summary>
+        /// The words are put together now, from the world as it is; the file is written on another
+        /// thread, one write after the other, beside the old file and then put in its place, so there
+        /// is always a whole one.
+        /// </summary>
         bool Write(string path, string name, bool quiet = false)
         {
             List<string> lines = Ledger.Lines();
+            List<string> state = State();
+            var header = new Dictionary<string, object>
+            {
+                ["imagine_save"] = Version, ["name"] = name, ["saved"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
+            };
+            Fit(lines, state, MaxBytes - 256);
+            header["count"] = lines.Count + state.Count;
             var text = new StringBuilder();
-            text.Append(MiniJson.Serialize(new Dictionary<string, object>
-            {
-                ["imagine_save"] = Version, ["name"] = name, ["saved"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), ["count"] = lines.Count,
-            })).Append('\n');
+            text.Append(MiniJson.Serialize(header)).Append('\n');
             foreach (string line in lines) text.Append(line).Append('\n');
+            foreach (string line in state) text.Append(line).Append('\n');
             byte[] bytes = Utf8.GetBytes(text.ToString());
-            if (bytes.Length > MaxBytes)
+            string folder = _folder;
+            _writing = _writing.ContinueWith(_ =>
             {
-                if (!quiet) _world.Note("this world is too big to save");
-                return false;
-            }
-            bool done = Guard("write", () =>
-            {
-                Directory.CreateDirectory(_folder);
-                string temporary = path + ".tmp";
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write))
+                try
                 {
-                    stream.Write(bytes, 0, bytes.Length);
-                    stream.Flush(true);
+                    Directory.CreateDirectory(folder);
+                    string temporary = path + ".tmp";
+                    using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write))
+                    {
+                        stream.Write(bytes, 0, bytes.Length);
+                        stream.Flush(true);
+                    }
+                    Move(temporary, path);
                 }
-                Move(temporary, path);
-            });
-            if (!done && !quiet) _world.Note("could not save: the headset would not write the file");
-            return done;
+                catch (Exception e) { _failed = e; _told |= !quiet; }
+            }, TaskScheduler.Default);
+            return true;
+        }
+
+        /// <summary>Waits for what is being written, and says so if it would not go.</summary>
+        public void Flush()
+        {
+            _writing.Wait();
+            Exception e = _failed;
+            if (e == null) return;
+            _failed = null;
+            SessionLog.Write("saves", "what", "write", "error", e.GetType().Name, "message", e.Message);
+            if (_told && _world != null) _world.Note("could not save: the headset would not write the file");
+            _told = false;
+            _dirty = true;
+        }
+
+        /// <summary>
+        /// Keeps a save inside its limit by leaving out what matters least: what happened since it was
+        /// built from the end of its list, then the noises and the weather, then the latest changes.
+        /// </summary>
+        static void Fit(List<string> lines, List<string> state, int room)
+        {
+            int size = 0;
+            foreach (string line in lines) size += Utf8.GetByteCount(line) + 1;
+            var kept = new List<string>(state.Count);
+            int used = size;
+            foreach (string line in state)
+            {
+                int n = Utf8.GetByteCount(line) + 1;
+                if (used + n > room) continue;
+                used += n;
+                kept.Add(line);
+            }
+            state.Clear();
+            state.AddRange(kept);
+            for (int rank = 0; rank <= 3 && size > room; rank++)
+                for (int i = lines.Count - 1; i >= 0 && size > room; i--)
+                {
+                    if (Worth(lines[i]) != rank) continue;
+                    size -= Utf8.GetByteCount(lines[i]) + 1;
+                    lines.RemoveAt(i);
+                }
+        }
+
+        static int Worth(string line)
+        {
+            var fields = MiniJson.ParseObject(line);
+            switch (fields != null && fields.TryGetValue("op", out object op) ? op as string : null)
+            {
+                case "sfx": case "music": case "fx": case "ambience": case "story": case "hud": return 0;
+                case "weather": case "fog": case "light": case "modify": return 1;
+                case "make": case "sky": case "terrain": case "structure": return 3;
+                default: return 2;
+            }
         }
 
         /// <summary>One file over another, the old one kept as `.bak`.</summary>
@@ -599,7 +754,7 @@ namespace ImagineVR
                     if (!info.Exists || info.Length > MaxBytes * 2) return;
                     string[] lines = File.ReadAllText(file, Utf8).Split('\n');
                     int expected = -1, read = 0;
-                    for (int i = 0; i < lines.Length && statements.Count < Ledger.MaxEntries; i++)
+                    for (int i = 0; i < lines.Length && statements.Count < Ledger.MaxEntries * 2; i++)
                     {
                         if (lines[i].Trim().Length == 0) continue;
                         var fields = MiniJson.ParseObject(lines[i].Trim());
@@ -610,11 +765,11 @@ namespace ImagineVR
                         }
                         if (!Statement.TryParse(lines[i], out Statement s)) { hurt = true; continue; }
                         read++;
-                        if (Ledger.Keeps(s.Op)) statements.Add(s);   // a newer version's statements are skipped
+                        if (Ledger.Keeps(s.Op) || s.Op == StateOp) statements.Add(s);   // a newer version's statements are skipped
                     }
                     if (expected < 0 || read < expected) hurt = true;
                 });
-                if (statements.Count > 0) { damaged = hurt; return statements; }
+                if (statements.Exists(s => s.Op != StateOp)) { damaged = hurt; return statements; }
             }
             return new List<Statement>();
         }

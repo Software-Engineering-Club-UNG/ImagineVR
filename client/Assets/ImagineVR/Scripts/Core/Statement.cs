@@ -13,6 +13,8 @@ namespace ImagineVR
     {
         public string Op;
         public Dictionary<string, object> Fields;
+        /// <summary>The id the world made up for what this statement made, when it named none (see Saves).</summary>
+        public string AutoId;
 
         static readonly HashSet<string> StreamOps = new HashSet<string> { "transcript", "status", "note", "think", "error", "done" };
         static readonly HashSet<string> WorldOps = new HashSet<string>

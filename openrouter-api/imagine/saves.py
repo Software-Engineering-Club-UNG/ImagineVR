@@ -56,4 +56,5 @@ def restore(session, body: bytes) -> int:
         taken += 1
     session.world = world
     session.talk.clear()
+    session.history.clear()     # what was last said was about the place that was left
     return taken

@@ -229,23 +229,19 @@ namespace ImagineVR.Tests
             return Junk(0);
         }
 
-        /// <summary>A saved place is its statements: what hangs from what, and the holes in the ground, are part of it.</summary>
+        /// <summary>What hangs from what is part of a place. (The holes in its ground are kept too: see SavesStateTests.)</summary>
         [Test]
-        public void JointsAndDugGroundAreKeptWithAPlace()
+        public void JointsAreKeptWithAPlace()
         {
             var ledger = new Ledger();
             void Keep(string line) { Assert.IsTrue(Statement.TryParse(line, out Statement s), line); ledger.Record(s); }
             Keep("{\"op\":\"terrain\",\"type\":\"flat\"}");
-            Keep("{\"op\":\"sculpt\",\"mode\":\"dig\",\"at\":[0,0,5]}");
             Keep("{\"op\":\"spawn\",\"id\":\"ball\",\"asset\":\"sphere\"}");
             Keep("{\"op\":\"joint\",\"id\":\"r\",\"kind\":\"rope\",\"a\":\"ball\",\"to\":[0,5,5]}");
             string kept = string.Join("\n", ledger.Lines());
-            StringAssert.Contains("sculpt", kept);
             StringAssert.Contains("rope", kept);
             Keep("{\"op\":\"remove\",\"id\":\"ball\"}");
-            Keep("{\"op\":\"terrain\",\"type\":\"hills\"}");
             kept = string.Join("\n", ledger.Lines());
-            StringAssert.DoesNotContain("sculpt", kept);
             StringAssert.DoesNotContain("rope", kept);
         }
 

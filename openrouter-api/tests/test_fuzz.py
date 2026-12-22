@@ -195,6 +195,7 @@ def test_a_mutated_saved_place_is_restored_without_failing():
     class Session:
         world = WorldState()
         talk: dict = {}
+        history: list = []
 
     for _ in range(60):
         body = "\n".join([json.dumps(mutate(rng, rng.choice(seeds))) for _ in range(20)] + [rng.choice(RAW_LINES)])

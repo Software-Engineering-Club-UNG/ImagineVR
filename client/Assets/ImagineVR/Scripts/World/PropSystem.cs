@@ -366,7 +366,7 @@ namespace ImagineVR
         /// <summary>One loose thing, or a run of them when the statement says `repeat`: a row of pins, a stack of crates.</summary>
         public void SpawnPhysics(Statement s, AssetDef def, List<Pose> copies, Vector3 scale)
         {
-            string id = s.Str("id") ?? NextId("spawn");
+            string id = s.Str("id") ?? (s.AutoId = NextId("spawn"));
             Remove(id);
             Color tint = s.TryColor("tint", out Color c) ? c : Color.white;
             foreach (Pose copy in copies)
@@ -404,7 +404,7 @@ namespace ImagineVR
 
         public void ScatterPhysics(Statement s, AssetDef def, int count)
         {
-            string id = s.Str("id") ?? NextId("scatter");
+            string id = s.Str("id") ?? (s.AutoId = NextId("scatter"));
             Remove(id);
             count = Mathf.Min(count, 30);
             var rng = new System.Random(s.Has("seed") ? s.Int("seed") : id.GetHashCode());
@@ -469,7 +469,7 @@ namespace ImagineVR
             bool standIn = def == null;
             if (standIn) def = Library.Asset("cube");
             def = Finishes.Dress(def, s);
-            string id = s.Str("id") ?? NextId("give");
+            string id = s.Str("id") ?? (s.AutoId = NextId("give"));
             Remove(id);
 
             // things that are not made to be held arrive as a hand-sized model
@@ -520,6 +520,13 @@ namespace ImagineVR
         public bool WithinReach(Prop p)
         {
             return p != null && p.Floating && !p.Held && _world.Head != null && (p.transform.position - _world.Head.position).magnitude < Reach;
+        }
+
+        /// <summary>Hung in the air within reach, to be taken: what was in a hand when the world was saved.</summary>
+        public void Offer(Prop p)
+        {
+            p.FloatAt(InReach());
+            p.transform.position = p.Body.position;
         }
 
         void AddLabel(Prop prop, string text)

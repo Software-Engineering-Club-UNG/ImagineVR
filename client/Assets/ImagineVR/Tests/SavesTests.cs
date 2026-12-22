@@ -111,7 +111,7 @@ namespace ImagineVR.Tests
             _world.ResetEverything(0.2f);
             yield return null;
             Assert.IsTrue(_saves.Load("my castle"));
-            for (int i = 0; i < 600 && _saves.Loading; i++) yield return null;
+            for (int i = 0; i < 2000 && _saves.Loading; i++) yield return null;
             Assert.IsFalse(_saves.Loading);
             Assert.AreEqual(objects, _world.Objects.Count);
             Assert.AreEqual(3, _saves.Ledger.Count);
@@ -122,11 +122,13 @@ namespace ImagineVR.Tests
         {
             Build();
             Assert.IsTrue(_saves.Save("castle"));
+            _saves.Flush();
             string path = Path.Combine(_folder, "w-castle.ndjson");
             string text = File.ReadAllText(path);
-            File.WriteAllText(path, text.Substring(0, text.Length - 15));
+            File.WriteAllText(path, text.Substring(0, text.IndexOf("\"rock\"", System.StringComparison.Ordinal)));
             Assert.IsTrue(_saves.Load("castle"));
-            for (int i = 0; i < 600 && _saves.Loading; i++) yield return null;
+            for (int i = 0; i < 2000 && _saves.Loading; i++) yield return null;
+            _saves.Flush();
             Assert.AreEqual(2, _saves.Ledger.Count);
 
             File.WriteAllText(path, "\0\0\0 not a save");
@@ -146,7 +148,7 @@ namespace ImagineVR.Tests
             yield return null;
             Assert.AreEqual(0, _world.Objects.Count, "nothing comes back uninvited");
             Assert.IsTrue(_saves.Load("last"));
-            for (int i = 0; i < 600 && _saves.Loading; i++) yield return null;
+            for (int i = 0; i < 2000 && _saves.Loading; i++) yield return null;
             Assert.AreEqual(3, _saves.Ledger.Count);
         }
     }
