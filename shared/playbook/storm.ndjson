@@ -1,0 +1,25 @@
+{"playbook":"a storm and a climb to shelter","ask":"caught in a thunderstorm, climb to shelter","tags":["storm","thunderstorm","lightning","thunder","rain","shelter","climb","climbing","cliff","blizzard","hurricane","windy","gale","survive","weather","refuge","ledge"]}
+{"op":"think","text":"Wild storm, a cliff with a ladder and climbing wall, a lit refuge on top, lightning on a dead tree."}
+{"op":"sky","preset":"stormy"}
+{"op":"terrain","type":"flat","material":"rock","patches":"gravel"}
+{"op":"weather","type":"rain","intensity":0.9,"wind":0.8,"wind_dir":70,"gusts":0.6,"lightning":0.6}
+{"op":"spawn","id":"cliff","asset":"cube","at":[0,0,9],"scale":[9,4,4],"tint":"#6E6660","pattern":"noise","pattern_color":"#4E4844","solid":true,"climb":true}
+{"op":"spawn","id":"ladder_up","asset":"ladder","at":[0,0,6.8]}
+{"op":"spawn","id":"holds","asset":"climbing_wall","at":[-2.8,0,6.8]}
+{"op":"spawn","id":"back","asset":"cube","at":[0,4,10.8],"scale":[4,2.4,0.3],"tint":"#7A5030","pattern":"planks","solid":true}
+{"op":"spawn","id":"roof","asset":"cube","at":[0,6.4,10],"scale":[4.6,0.2,2.4],"tint":"#8A2F24","solid":true}
+{"op":"spawn","id":"lamp","asset":"lantern","at":[-1.2,4,10.2],"scale":1.6,"light":{"color":"#FFB050","range":14,"intensity":2}}
+{"op":"zone","id":"shelter","at":[0,5,9.4],"size":[4.6,3,3],"show":"beam","color":"#FFD060"}
+{"op":"spawn","id":"snag","asset":"dead_tree","at":[-9,0,13],"scale":1.5}
+{"op":"scatter","id":"crates","asset":"crate","count":5,"area":"front","radius":[2,6],"physics":true,"mass":2}
+{"op":"spawn","id":"tent","asset":"tent","at":[5,0,5],"rot_y":-30}
+{"op":"scatter","id":"peaks","asset":"mountain","count":6,"area":"edges","radius":[90,130]}
+{"op":"scatter","id":"pines","asset":"pine_tree","count":30,"area":"edges","radius":[20,45],"clusters":6}
+{"op":"player","health":100}
+{"op":"hud","objective":"Climb to the refuge before the storm takes you"}
+{"op":"when","id":"bolts","event":"every","seconds":7,"do":[{"act":"lightning","target":"snag"}]}
+{"op":"when","id":"soaked","event":"every","seconds":5,"if":"inside(shelter) == 0","do":[{"act":"damage","who":"player","amount":4},{"act":"shake","amount":0.2}]}
+{"op":"when","id":"safe","event":"enter","zone":"shelter","target":"player","once":true,"do":[{"act":"disable","rule":"soaked"},{"act":"heal","who":"player","amount":100},{"act":"win","text":"Safe and dry!"},{"act":"music","mood":"calm"}]}
+{"op":"ambience","loop":"storm"}
+{"op":"music","mood":"tense"}
+{"op":"say","text":"Get out of this! Grip the ladder rungs and pull yourself up, hand over hand, into the yellow light."}

@@ -156,6 +156,39 @@ namespace ImagineVR.Tests
             Assert.AreEqual(0, OnBare(), "taken up where a road came later");
         }
 
+        int Count(string id) { int n = 0; foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == id) n++; return n; }
+
+        [UnityTest]
+        public IEnumerator WhatFallsOverMayMakeAndRemoveThings()
+        {
+            yield return Ground("concrete");
+            Play("{\"op\":\"spawn\",\"id\":\"post\",\"asset\":\"cube\",\"at\":[0,0,6],\"scale\":[0.3,1.4,0.3],\"repeat\":3,\"step\":[2,0,0],\"physics\":true}");
+            Play("{\"op\":\"spawn\",\"id\":\"other\",\"asset\":\"cube\",\"at\":[0,0,12],\"physics\":true}");
+            Play("{\"op\":\"when\",\"id\":\"fell\",\"event\":\"tip\",\"target\":\"post\",\"do\":[{\"act\":\"spawn\",\"id\":\"made\",\"asset\":\"cube\",\"at\":[0,0,16],\"physics\":true},{\"act\":\"remove\",\"target\":\"other\"}]}");
+            yield return Seconds(0.5f);
+            Only("post").transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            yield return Seconds(1.5f);      // an exception in here fails the test
+            Assert.Greater(Count("made"), 0, "the rule ran");
+            Assert.AreEqual(0, Count("other"));
+        }
+
+        [UnityTest]
+        public IEnumerator DominoesLeaningOnOneAnotherHaveFallen()
+        {
+            yield return Ground("concrete");
+            Play("{\"op\":\"spawn\",\"id\":\"row\",\"asset\":\"cube\",\"at\":[-2,0,8],\"scale\":[0.2,1.2,0.6],\"repeat\":6,\"step\":[0.6,0,0],\"physics\":true}");
+            yield return Seconds(1f);
+            var row = new System.Collections.Generic.List<string> { "row" };
+            Assert.AreEqual(0, _world.Play.World("tipped", row), 0.01, "they stand");
+            Prop first = null;
+            foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == "row" && (first == null || p.transform.position.x < first.transform.position.x)) first = p;
+            first.Body.WakeUp();
+            first.Body.angularVelocity = new Vector3(0f, 0f, -3f);
+            yield return Seconds(5f);
+            Assert.AreEqual(6, _world.Play.World("tipped", row), 0.01, "every one is down");
+            Assert.AreEqual(0, _world.Play.World("standing", row), 0.01);
+        }
+
         int OnBare()
         {
             int bare = 0, all = 0;

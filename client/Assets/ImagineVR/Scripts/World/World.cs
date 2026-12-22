@@ -186,9 +186,13 @@ namespace ImagineVR
                     Objects.Modify(s); Climbable.Modify(this, s);
                     break;
                 case "remove":
-                    Joints.Remove(s.Str("id")); Structures.Remove(s.Str("id")); Objects.Remove(s); Props.Remove(s.Str("id")); Rules.Remove(s.Str("id"));
-                    Emitters.Remove(s.Str("id")); Play.Remove(s.Str("id")); if (Roads != null) Roads.Remove(s.Str("id"));
+                {
+                    string gone = s.Str("id");
+                    if (string.IsNullOrEmpty(gone)) break;      // nothing named
+                    Joints.Remove(gone); Structures.Remove(gone); Objects.Remove(s); Props.Remove(gone); Rules.Remove(gone);
+                    Emitters.Remove(gone); Play.Remove(gone); if (Roads != null) Roads.Remove(gone);
                     break;
+                }
                 // the third version
                 case "var": case "hud": case "stage": case "zone": case "story": case "speak": case "narrate": Play.Apply(s); break;
                 case "fx": Emitters.Apply(this, s); break;

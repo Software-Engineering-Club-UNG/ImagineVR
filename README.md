@@ -92,6 +92,13 @@ and `openrouter-api/imagine/prompts/`. Older headsets get the language above, un
    test that fails if it grows past 24 KB.
 8. **General beats special.** Each kit and demo made one request look good and taught the
    model to reach for it everywhere.
+9. **Scenery has a budget.** A scene over 200,000 triangles is drawn with less detail far off
+   (`ObjectSystem.Budget`). `census.ndjson`, beside the pictures of `check.sh look`, says what
+   each scene costs: read it after adding an asset or an example.
+10. **Global shader colours need `.linear`.** `Shader.SetGlobalColor` does not convert them, so
+    a colour set without it comes out washed out.
+11. **A test that passes once may be lucky.** The wrecking ball example won 6 swings in 8.
+    Where physics decides, measure ten goes, and leave room between winning and losing.
 
 ## Server
 
@@ -132,6 +139,7 @@ Everyday checks need no headset and no build:
 scripts/check.sh play                 # every play mode test, about a minute
 scripts/check.sh play "PlayTests"     # only some of them
 scripts/check.sh look a.ndjson        # play a script and save a picture, about 25 seconds
+scripts/check.sh build a.ndjson       # the same from a real Mac player: after changing shaders or materials
 scripts/check.sh server               # server tests, a few seconds
 ```
 

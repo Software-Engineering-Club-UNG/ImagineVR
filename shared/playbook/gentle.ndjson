@@ -9,7 +9,7 @@
 {"op":"spawn","id":"parasol","asset":"beach_umbrella","at":[-1,0,4.2]}
 {"op":"scatter","id":"shells","asset":"seashell","count":12,"area":"front","radius":[2,14],"physics":true}
 {"op":"scatter","id":"pebbles","asset":"rock","count":10,"area":"front","radius":[1.5,5],"scale":[0.08,0.14],"physics":true}
-{"op":"spawn","id":"basket","asset":"crate","at":[0.6,0,1.6],"solid":true,"label":"Shell basket"}
+{"op":"spawn","id":"basket","asset":"crate","at":[1.4,0,2.8],"solid":true,"label":"Shell basket"}
 {"op":"zone","id":"in_basket","on":"basket","radius":0.7}
 {"op":"spawn","id":"dinghy","asset":"boat","at":[5,0,11],"rot_y":20}
 {"op":"scatter","id":"palms","asset":"palm_tree","count":18,"area":"behind","radius":[8,40],"clusters":4}

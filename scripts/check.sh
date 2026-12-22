@@ -3,12 +3,13 @@
 #
 #   scripts/check.sh play [names]         play-mode tests, all of them or only those named ("PlayTests;WalkTests")
 #   scripts/check.sh look a.ndjson [...]  play scripts in the editor and save pictures
+#   scripts/check.sh build a.ndjson [...] the same pictures from a real Mac player, for shader and material changes
 #   scripts/check.sh server               server tests
 #   scripts/check.sh apk                  the headset build. Slow and large: only to put it on a headset.
 #
 # Compile errors show up in `play`; no build is needed to find them. Results go to $CHECK_OUT
 # (default: a folder under $TMPDIR). Pictures from the editor do not prove that a build draws the
-# same thing: when a shader or a material changes, use BuildMacCheck as well (see README).
+# same thing: when a shader or a material changes, use `build` as well.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 VERSION=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion.txt)
@@ -42,6 +43,15 @@ look)
     "$UNITY" -batchmode -projectPath client $MAC -executeMethod ImagineVR.EditorTools.Snapshot.Run -snapScripts "$list" -snapOut "$OUT/look" -snapTimes "${SNAP_TIMES:-8}" -snapYaws "${SNAP_YAWS:-0}" -snapBare 1 -logFile "$OUT/look.log" 2>/dev/null
     errors "$OUT/look.log"; ls -t "$OUT"/look/*.png
     ;;
+build)
+    shift; [ $# -gt 0 ] || { echo "build needs at least one .ndjson"; exit 2; }
+    list=""; for f in "$@"; do list="$list${list:+;}$(cd "$(dirname "$f")" && pwd)/$(basename "$f")"; done
+    mkdir -p "$OUT/build"
+    "$UNITY" -batchmode -quit -projectPath client $MAC -executeMethod ImagineVR.EditorTools.Builder.BuildMacCheck -logFile "$OUT/build.log"
+    code=$?; errors "$OUT/build.log"; grep 'ImagineVR check build:' "$OUT/build.log"; [ $code = 0 ] || exit $code
+    client/Builds/ImagineVRCheck.app/Contents/MacOS/ImagineVR -batchmode -snapOut "$OUT/build" -snapScripts "$list" -snapTimes "${SNAP_TIMES:-8}" -snapYaws "${SNAP_YAWS:-0}" -snapBare 1 -snapProbe 1 -logFile "$OUT/player.log"
+    grep -E 'Exception|Shader .*(error|not supported)' "$OUT/player.log" | sort -u | head -20; ls -t "$OUT"/build/*.png
+    ;;
 server)
     cd openrouter-api && uv run --no-project --python 3.13 --with-requirements requirements-dev.txt python -m pytest -q
     ;;
@@ -49,5 +59,5 @@ apk)
     "$UNITY" -batchmode -projectPath client -buildTarget Android -executeMethod ImagineVR.EditorTools.Builder.BuildAndroid -logFile "$OUT/apk.log"
     code=$?; errors "$OUT/apk.log"; grep 'ImagineVR build:' "$OUT/apk.log"; exit $code
     ;;
-*) sed -n '2,12p' "$0"; exit 2 ;;
+*) sed -n '2,13p' "$0"; exit 2 ;;
 esac
