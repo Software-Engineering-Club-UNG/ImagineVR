@@ -367,6 +367,12 @@ namespace ImagineVR
             ThingSettings.Apply(_world, s, id, _hittable.Contains(id) || HittableByRule(id));
         }
 
+        /// <summary>What a spawn said of its things, laid on them again: scenery a joint made loose.</summary>
+        public void Dress(string id)
+        {
+            if (_sources.TryGetValue(id, out Statement s)) ThingSettings.Apply(_world, s, id, _hittable.Contains(id) || HittableByRule(id));
+        }
+
         bool HittableByRule(string id)
         {
             var probe = new Rules.Subject { Group = id };
@@ -391,6 +397,8 @@ namespace ImagineVR
             var ids = new List<string>();
             var probe = new Rules.Subject();
             foreach (string id in _sources.Keys) { probe.Group = id; probe.Asset = _sources[id].Str("asset"); if (id == target || Rules.Names(target, probe) && id.StartsWith(target, StringComparison.Ordinal)) ids.Add(id); }
+            _world.Joints.Ends(target, ids);
+            ids.RemoveAll(id => !_sources.ContainsKey(id));
             foreach (string id in ids)
             {
                 Statement source = _sources[id];
@@ -398,6 +406,7 @@ namespace ImagineVR
                 _world.Objects.Remove(id, 0.15f);
                 _world.Apply(Statement.Wrap(new Dictionary<string, object>(source.Fields)).WithOp(source.Op));
             }
+            _world.Joints.Reset(target, ids);
             if (ids.Count > 0) SessionLog.Write("reset", "target", target, "groups", ids.Count);
         }
 

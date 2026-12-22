@@ -30,6 +30,8 @@ namespace ImagineVR
         public WeatherSystem Weather { get; private set; }
         public AmbienceSystem Ambience { get; private set; }
         public Rules Rules { get; private set; }
+        /// <summary>Welds, hinges, ropes, springs and sliders between things.</summary>
+        public Joints Joints { get; private set; }
         /// <summary>Counters, stages, zones, the user's health: what makes a place a game (the third version of the language).</summary>
         public PlaySystem Play { get; private set; }
 
@@ -96,6 +98,7 @@ namespace ImagineVR
             Ambience = new AmbienceSystem(this);
             Play = new PlaySystem(this);
             Rules = new Rules(this);
+            Joints = new Joints(this);
             Terrain.Changed += OnGroundChanged;
             Terrain.Editing += area => GroundSettle.Note(this, area);
             Terrain.Edited += area => GroundSettle.Settle(this, area);
@@ -174,7 +177,7 @@ namespace ImagineVR
                     Objects.Modify(s); Props.Modify(s); ModifyLiving(s); Climbable.Modify(this, s);
                     break;
                 case "remove":
-                    Structures.Remove(s.Str("id")); Objects.Remove(s); Props.Remove(s.Str("id")); Rules.Remove(s.Str("id"));
+                    Joints.Remove(s.Str("id")); Structures.Remove(s.Str("id")); Objects.Remove(s); Props.Remove(s.Str("id")); Rules.Remove(s.Str("id"));
                     Emitters.Remove(s.Str("id")); Play.Remove(s.Str("id")); if (Roads != null) Roads.Remove(s.Str("id"));
                     break;
                 // the third version
@@ -186,6 +189,7 @@ namespace ImagineVR
                 case "ambience": Ambience.Apply(s); break;
                 case "clear": Clear(s); break;
                 case "when": Rules.Install(s); break;
+                case "joint": EnsureLight(); Joints.Apply(s); break;
             }
         }
 
@@ -306,6 +310,7 @@ namespace ImagineVR
             }
             List<string> keep = s.StrList("keep");
             Terrain.Restore();      // holes and mounds go even where the ground itself is kept
+            Joints.Clear();
             Rules.Clear();
             Play.Clear();
             Emitters.Clear();
@@ -349,6 +354,7 @@ namespace ImagineVR
         public void ResetToDark(float seconds)
         {
             Structures.Clear();
+            Joints.Clear();
             Rules.Clear();
             Play.Clear();
             Emitters.Clear();
@@ -413,6 +419,7 @@ namespace ImagineVR
             Shader.SetGlobalFloat(RealId, _real);
             Rules.Tick(dt);
             Play.Tick(dt);
+            Joints.Tick();
             if (Roads != null) Roads.Tick(dt);
             if (Music != null) Music.Tick(dt);
             Lights.Publish(this);
