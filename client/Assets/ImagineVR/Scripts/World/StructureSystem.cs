@@ -380,6 +380,25 @@ namespace ImagineVR
             Vector3 local = root.transform.InverseTransformPoint(p);
             return zones.Exists(r => r.Contains(local) && local.y >= -0.15f && local.y <= r.Size.y + 0.15f);
         }
+        public string Theme => Active ? theme : null;
+        /// <summary>Is this one of its walls, floors, ceilings or doors.</summary>
+        public bool Owns(Collider c) => Active && c != null && c.transform.IsChildOf(root.transform);
+        /// <summary>Is a head inside it, and in what: a way between rooms or a room, and how far across.</summary>
+        public bool Around(Vector3 head, out bool corridor, out float size)
+        {
+            corridor = false;
+            size = 0f;
+            if (!Active) return false;
+            Vector3 local = root.transform.InverseTransformPoint(head);
+            foreach (Room r in zones)
+            {
+                if (!r.Contains(local) || local.y < -0.15f || local.y > r.Size.y + 0.15f) continue;
+                corridor = r.Corridor;
+                size = Mathf.Max(r.Size.x, r.Size.z);
+                return true;
+            }
+            return false;
+        }
         public float FloorAt(Vector3 p)
         {
             if (!Active) return float.NaN;

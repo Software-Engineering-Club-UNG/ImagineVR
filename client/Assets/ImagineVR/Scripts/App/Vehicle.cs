@@ -763,7 +763,7 @@ namespace ImagineVR
                     {
                         _stepped = 0f;
                         Vector3 head = _rig.Head.position;
-                        Sfx.Play("step", new Vector3(head.x, rig.position.y, head.z), 0.28f, Random.Range(0.85f, 1.15f));
+                        _world.Ambience.Sound.UserStep(new Vector3(head.x, rig.position.y, head.z), _size);
                     }
                 }
                 return;

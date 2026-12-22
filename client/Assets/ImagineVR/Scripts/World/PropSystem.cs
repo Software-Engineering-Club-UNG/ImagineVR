@@ -118,6 +118,12 @@ namespace ImagineVR
             _lastSound = Time.time;
             System.OnHit(this, collision, speed);
         }
+
+        void OnCollisionStay(Collision collision)
+        {
+            if (System == null || Held || Body.isKinematic || Body.linearVelocity.sqrMagnitude < 0.1f || GroupId == "shot") return;
+            System.World.Ambience.Sound.Rub(this, collision);
+        }
     }
 
     /// <summary>Creates and looks after physics props and the things the user is given to hold.</summary>
@@ -758,8 +764,7 @@ namespace ImagineVR
                     Sfx.Play("chime", point, Mathf.Clamp01(0.3f + volume), prop.Def.Pitch);
                     break;
                 default:
-                    bool light = prop.Body.mass < 0.6f;
-                    Sfx.Play(light ? "tap" : "thud", point, volume * 0.8f, Mathf.Clamp(1.4f - prop.Body.mass * 0.1f, 0.6f, 1.6f) * prop.Def.Pitch);
+                    _world.Ambience.Sound.Hit(prop, collision, point, speed);
                     break;
             }
         }

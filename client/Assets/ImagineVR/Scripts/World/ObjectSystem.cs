@@ -233,6 +233,7 @@ namespace ImagineVR
             box.center = b.center;
             box.size = Vector3.Max(b.size, Vector3.one * 0.05f);
             box.sharedMaterial = PropSystem.Bouncy(0.2f);
+            go.AddComponent<MadeOf>().Def = def;
             g.Extras.Add(go);
         }
 
