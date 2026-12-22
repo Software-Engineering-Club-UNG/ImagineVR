@@ -900,7 +900,7 @@ namespace ImagineVR
                 if (turned.HasValue) p.Rotation = turned.Value;
                 // no two of a kind are quite the same height: a skyline, a wood, a crowd
                 if (def.Stretch > 0f) p.Scale = new Vector3(scale, scale * (1f + def.Stretch * ((float)rng.NextDouble() * 2f - 1f)), scale);
-                if (s.Flag("solid") && !sky) Solidify(g, def, pos, p.Rotation, p.Scale);
+                if (s.Flag("solid") && !sky) Solidify(g, def, pos, p.Rotation, p.Scale * g.Scale);
                 g.Items.Add(p);
             }
             g.Dirty = true;
@@ -953,7 +953,15 @@ namespace ImagineVR
             foreach (Group g in Matching(s.Str("id")))
             {
                 if (s.TryColor("tint", out Color tint)) g.Tint = tint;
-                if (s.Has("scale")) { g.Scale = Mathf.Clamp(s.Num("scale", 1f), 0.05f, 60f); g.Dirty = true; }
+                if (s.Has("scale"))
+                {
+                    float was = g.Scale;
+                    g.Scale = Mathf.Clamp(s.Num("scale", 1f), 0.05f, 60f);
+                    g.Dirty = true;
+                    // their bodies, and what turns on them, grow and shrink with what is drawn
+                    foreach (GameObject extra in g.Extras)
+                        if (extra != null && (extra.name == "Solid" || extra.name.StartsWith("Turning_", System.StringComparison.Ordinal))) extra.transform.localScale *= g.Scale / was;
+                }
                 if (s.Has("motion")) g.Motion = MotionFor(s.Str("motion"), null);
                 if (s.Has("behavior")) foreach (GameObject extra in g.Extras) { Creature c = extra != null ? extra.GetComponent<Creature>() : null; if (c != null) c.SetBehavior(s.Str("behavior")); }
                 if (s.Has("tint")) foreach (GameObject extra in g.Extras) { Creature c = extra != null ? extra.GetComponent<Creature>() : null; if (c != null) c.SetTint(g.Tint); }

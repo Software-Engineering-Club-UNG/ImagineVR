@@ -154,5 +154,23 @@ namespace ImagineVR.Tests
             Assert.AreEqual(0, _world.Objects.Get("pane").Items.Count, "broken");
             Assert.Less(OnlyCreature("ghoul").GetComponent<Health>().Hp, 50f, "caught in the blast");
         }
+
+        // ------------------------------------------------------------------ modify scale
+
+        [Test]
+        public void SolidBodiesGrowAndShrinkWithWhatIsDrawn()
+        {
+            Play("{\"op\":\"spawn\",\"id\":\"block\",\"asset\":\"cube\",\"solid\":true,\"at\":[0,0,8]}");
+            Collider body = null;
+            foreach (GameObject extra in _world.Objects.Get("block").Extras) if (extra.name == "Solid") body = extra.GetComponent<Collider>();
+            Physics.SyncTransforms();
+            float tall = body.bounds.size.y;
+            Play("{\"op\":\"modify\",\"id\":\"block\",\"scale\":3}");
+            Physics.SyncTransforms();
+            Assert.AreEqual(tall * 3f, body.bounds.size.y, 0.01f);
+            Play("{\"op\":\"modify\",\"id\":\"block\",\"scale\":0.5}");
+            Physics.SyncTransforms();
+            Assert.AreEqual(tall * 0.5f, body.bounds.size.y, 0.01f);
+        }
     }
 }
