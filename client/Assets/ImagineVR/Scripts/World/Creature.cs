@@ -253,8 +253,8 @@ namespace ImagineVR
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             mr.sharedMaterials = mesh.subMeshCount > 1
-                ? new[] { world.Objects.LitMaterial, world.Objects.GlowMaterial }
-                : new[] { world.Objects.LitMaterial };
+                ? new[] { world.Objects.LitFor(mesh), world.Objects.GlowMaterial }
+                : new[] { world.Objects.LitFor(mesh) };
             var props = new MaterialPropertyBlock();
             props.SetColor("_Tint", tint);
             props.SetFloat("_Appear", 1f);
