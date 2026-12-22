@@ -11,7 +11,7 @@ namespace ImagineVR
     /// loses its links but is remembered until it is removed or the place cleared, so `reset` can
     /// put it back. All ropes and springs are one mesh and one draw.
     /// </summary>
-    public sealed class Joints
+    public sealed partial class Joints
     {
         public const int MaxLinks = 64, MaxPieces = 24;
         const int Segments = 16, MaxSegments = MaxLinks * Segments, SegmentVerts = 8, SegmentIndices = 24;
@@ -28,6 +28,7 @@ namespace ImagineVR
             public float Length, Half, Motor, Low, High;
             public bool Back;            // the motor turns round at its limits
             public Color Color;
+            public int Order;            // which of its joint's links it was made as
         }
 
         sealed class Entry
@@ -35,6 +36,7 @@ namespace ImagineVR
             public string Id, A, To;
             public Statement Source;
             public bool Built;
+            public int Made;
             public float GiveUp, Next;
             public readonly List<Link> Links = new List<Link>();
         }
@@ -66,7 +68,7 @@ namespace ImagineVR
         public void Apply(Statement s)
         {
             string id = s.Str("id");
-            if (string.IsNullOrEmpty(id)) id = "joint_" + (++_auto);
+            if (string.IsNullOrEmpty(id)) id = s.AutoId = "joint_" + (++_auto);
             Cut(id);
             var entry = new Entry { Id = id, A = s.Str("a"), To = s.Str("to"), Source = s, GiveUp = Time.time + Wait };
             if (string.IsNullOrEmpty(entry.A)) return;
@@ -197,6 +199,7 @@ namespace ImagineVR
             if (pieces.Count == 0) pieces = Loosen(e.A);
             if (pieces.Count == 0) return;
             e.Built = true;
+            e.Made = 0;
             Physics.SyncTransforms();
 
             bool given = point || others.Count > 0 || post != null || s.TryVec3("at", out _);
@@ -387,6 +390,7 @@ namespace ImagineVR
             a.Joined++;
             if (b != null) b.Joined++;
             a.Body.WakeUp();
+            link.Order = e.Made++;
             e.Links.Add(link);
         }
 

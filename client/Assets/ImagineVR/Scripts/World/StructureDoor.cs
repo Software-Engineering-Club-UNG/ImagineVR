@@ -31,6 +31,12 @@ namespace ImagineVR
             Sfx.Play("tap", transform.position, 0.35f);
             SessionLog.Write("door", "id", Id, "requested", WantsOpen ? "open" : "closed");
         }
+        public void Snap(bool open)
+        {
+            WantsOpen = open;
+            angle = open ? 90 : 0;
+            transform.localRotation = Quaternion.Euler(0, baseYaw - angle, 0);
+        }
         public void Highlight() { highlightedAt = Time.time; }
         public bool Advance(float dt)
         {

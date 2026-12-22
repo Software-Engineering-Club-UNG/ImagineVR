@@ -53,6 +53,9 @@ namespace ImagineVR
         /// <summary>The world went back to the dark room with nothing left in it.</summary>
         public event Action Emptied;
 
+        /// <summary>A saved world is going back up: things are being put where they were, so no rule fires and nobody is hurt.</summary>
+        public bool Restoring;
+
         bool _clearGroundAtTurnEnd, _clearSkyAtTurnEnd;
         bool _everLit;
 
@@ -359,6 +362,7 @@ namespace ImagineVR
         /// <summary>Back to the dark room.</summary>
         public void ResetToDark(float seconds)
         {
+            Restoring = false;
             Structures.Clear();
             Joints.Clear();
             Rules.Clear();

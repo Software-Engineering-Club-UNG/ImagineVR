@@ -15,7 +15,7 @@ namespace ImagineVR
     /// (`if`) on any rule and on any action; rules scoped to a stage; and the actions that keep
     /// score, move the story on and win or lose. See openrouter-api/imagine/v3.py for every field.
     /// </summary>
-    public sealed class Rules
+    public sealed partial class Rules
     {
         sealed class Rule
         {
@@ -74,7 +74,7 @@ namespace ImagineVR
             _rules.Add(rule);
             SessionLog.Write("rule", "id", id, "event", rule.Event, "target", rule.Target, "zone", rule.Zone, "actions", rule.Do.Count,
                 "test", rule.Test != null ? rule.Test.Source : null, "valid", rule.Test == null || rule.Test.Valid);
-            if (rule.Event == "start") { Run(rule, Nearest(rule.Target)); rule.Spent = true; }
+            if (rule.Event == "start") { if (!_world.Restoring) Run(rule, Nearest(rule.Target)); rule.Spent = true; }
             // something a rule is about can be struck, pressed and counted even when it is plain scenery
             if (rule.Event == "hit" || rule.Event == "press" || rule.Event == "die" || rule.Event == "hurt") _world.Play.MakeHittable(rule.Target);
         }
@@ -154,6 +154,7 @@ namespace ImagineVR
         public bool Fire(string ev, in Subject subject, string zone = null, string with = null)
         {
             bool took = false;
+            if (_world.Restoring) return false;      // things being put back as a save left them: nothing has happened to them
             // a blow to something with health is damage before it is anything else
             if (ev == "hit" && !subject.Player) took |= Health.Strike(_world, subject);
             for (int i = 0; i < _rules.Count; i++)
@@ -183,6 +184,7 @@ namespace ImagineVR
         /// <summary>The checks every rule passes before it runs: its stage, its cooldown, how often, its condition.</summary>
         bool Ready(Rule rule)
         {
+            if (_world.Restoring) return false;
             if (rule.Stage != null && rule.Stage != _world.Play.Stage) return false;
             if (rule.Cooldown > 0f && Time.time - rule.LastFired < rule.Cooldown) return false;
             if (rule.Times > 0 && rule.Fired >= rule.Times) return false;

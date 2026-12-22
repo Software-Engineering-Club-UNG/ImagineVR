@@ -44,6 +44,7 @@ namespace ImagineVR
         public Color Tint = Color.white;
         public float Scale = 1f;
         public bool Dirty = true;
+        public bool Taken;                  // some of what it made has been taken or broken: a save lists what is left
 
         internal GameObject Root;
         internal readonly List<MeshRenderer> Renderers = new List<MeshRenderer>();
@@ -125,7 +126,11 @@ namespace ImagineVR
 
         public Group Begin(string id, string kind, Statement source, float seconds)
         {
-            if (string.IsNullOrEmpty(id)) id = NextId(kind);
+            if (string.IsNullOrEmpty(id))
+            {
+                id = NextId(kind);
+                if (source != null) source.AutoId = id;
+            }
             if (_groups.TryGetValue(id, out Group old)) Retire(old, 0.4f);
             var g = new Group { Id = id, Kind = kind, Source = source, AppearSeconds = Mathf.Max(0.2f, seconds) };
             _groups[id] = g;
@@ -433,7 +438,7 @@ namespace ImagineVR
         {
             Placement p = g.Items[index];
             g.Items.RemoveAt(index);
-            g.Dirty = true;
+            g.Dirty = g.Taken = true;
             for (int i = g.Extras.Count - 1; i >= 0; i--)
             {
                 GameObject extra = g.Extras[i];

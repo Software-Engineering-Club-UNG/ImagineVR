@@ -15,7 +15,7 @@ namespace ImagineVR
     /// It is also what expressions ask (`IExprHost`), and what the headset tells the server of
     /// the game each turn (`Header`, sent as X-Play-State).
     /// </summary>
-    public sealed class PlaySystem : IExprHost
+    public sealed partial class PlaySystem : IExprHost
     {
         sealed class VarDef { public string Label, As; public double Rate, Min = double.MinValue, Max = double.MaxValue; }
 
@@ -255,8 +255,8 @@ namespace ImagineVR
             Stage = stage.Id;
             _stageStarted = Time.time;
             SessionLog.Write("stage", "id", stage.Id);
-            if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal); Banner(stage.Goal, 3f, null); }
-            if (stage.Enter != null && stage.Enter.Count > 0) _world.Rules.RunActions(stage.Enter, stage.Frame);
+            if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal); if (!_world.Restoring) Banner(stage.Goal, 3f, null); }
+            if (!_world.Restoring && stage.Enter != null && stage.Enter.Count > 0) _world.Rules.RunActions(stage.Enter, stage.Frame);
             _world.Rules.Fire("stage", new Rules.Subject { Asset = stage.Id, Group = stage.Id, Position = _world.Head != null ? _world.Head.position : Vector3.zero });
             _world.Rules.Changed();
             if (Hud != null) Hud.Changed();
@@ -283,7 +283,7 @@ namespace ImagineVR
 
         public void HurtPlayer(float amount, Vector3 from)
         {
-            if (PlayerMax <= 0f || amount == 0f || _deadUntil > 0f) return;
+            if (PlayerMax <= 0f || amount == 0f || _deadUntil > 0f || _world.Restoring) return;
             PlayerHealth = Mathf.Clamp(PlayerHealth - amount, 0f, PlayerMax);
             if (Hud != null) { Hud.Changed(); if (amount > 0f) Hud.Hurt(from); }
             ImagineApp app = ImagineApp.Instance;

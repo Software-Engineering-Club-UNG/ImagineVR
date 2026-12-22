@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -117,6 +118,53 @@ namespace ImagineVR
         public float Speed => _speed;
         /// <summary>The user got in or on something. True when it flies.</summary>
         public event System.Action<bool> Mounted;
+
+        /// <summary>For a save: where the user stands (their head over the rig's floor), which way the rig faces, and what they are in.</summary>
+        public Dictionary<string, object> Whereabouts()
+        {
+            Vector3 head = _rig.Head.position;
+            var all = new Dictionary<string, object>
+            {
+                ["at"] = new List<object> { (double)head.x, (double)_rig.transform.position.y, (double)head.z },
+                ["yaw"] = (double)_rig.transform.eulerAngles.y,
+            };
+            if (Riding && _def != null)
+            {
+                all["ride"] = _def.Id;
+                all["tint"] = "#" + ColorUtility.ToHtmlStringRGB(_tint);
+                all["alt"] = (double)_altitude;
+            }
+            return all;
+        }
+
+        /// <summary>Back where a save left them, on foot or in what they were in.</summary>
+        public void Resume(Statement s)
+        {
+            if (!s.TryVec3("at", out Vector3 at)) return;
+            float yaw = s.Num("yaw");
+            AssetDef def = s.Has("ride") ? Library.FindAsset(s.Str("ride")) : null;
+            if (def == null) PlaceAt(at, yaw);
+            else
+            {
+                if (!Riding || _def == null || _def.Id != def.Id) Board(def, s.TryColor("tint", out Color tint) ? tint : Color.white, at, yaw);
+                else if (_route == null)
+                {
+                    Transform rig = _rig.transform;
+                    Vector3 old = rig.position;
+                    float turn = Mathf.DeltaAngle(rig.eulerAngles.y, yaw);
+                    rig.RotateAround(_rig.Head.position, Vector3.up, turn);
+                    Vector3 head = _rig.Head.position;
+                    rig.position += new Vector3(at.x - head.x, at.y - rig.position.y, at.z - head.z);
+                    _terminal?.Carry(rig.position - old, turn, at);
+                    _world.Props.Carry(old, rig.position, Quaternion.Euler(0f, turn, 0f));
+                }
+                _altitude = s.Num("alt");
+                _height = at.y;
+                _speed = 0f;
+                _lastYaw = _rig.transform.eulerAngles.y;
+                Physics.SyncTransforms();
+            }
+        }
 
         public void Init(Rig rig, World world, Terminal terminal)
         {

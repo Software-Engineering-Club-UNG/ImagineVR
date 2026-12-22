@@ -24,6 +24,9 @@ namespace ImagineVR
         readonly List<Vector3> _craters = new List<Vector3>();   // x, z, radius
 
         public bool Sculpted => _madeHeights != null;
+        /// <summary>The changes made to this ground since it was made, in order, for a save: mode, x, z, radius, depth.</summary>
+        public readonly List<float[]> Journal = new List<float[]>();
+        public const int MaxJournal = 160;
 
         /// <summary>The finest thing the grid can show at this point: the width of its cell there.</summary>
         public float Spacing(float x, float z)
@@ -140,6 +143,7 @@ namespace ImagineVR
         public void Unsculpt()
         {
             _craters.Clear();
+            Journal.Clear();
             if (_madeHeights == null) return;
             Array.Copy(_madeHeights, Heights, Heights.Length);
             Array.Copy(_madeColors, Colors, Colors.Length);
@@ -224,6 +228,31 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>The changes made to the ground there is now.</summary>
+        public List<float[]> Changes
+        {
+            get
+            {
+                Layer layer = _pending ?? _current;
+                if (layer == null || layer.Data == null) return null;
+                var all = new List<float[]>(layer.Data.Journal);
+                foreach (Queued q in _edits) all.Add(new[] { (float)q.Mode, q.X, q.Z, q.Radius, q.Depth });     // asked for, not yet made
+                return all;
+            }
+        }
+
+        /// <summary>Is the ground, or what things stand on, still being made or changed?</summary>
+        public bool Settling => _job != null || _edits.Count > 0 || _restore || _solidDirty || _reshaping;
+
+        /// <summary>A change that was saved, made again: all of them go in together, however many.</summary>
+        public void Redo(GroundEdit mode, float x, float z, float radius, float depth)
+        {
+            if (_edits.Count >= TerrainData.MaxJournal || float.IsNaN(x + z + radius + depth)) return;
+            Layer layer = _pending ?? _current;
+            if (mode == GroundEdit.Crater && layer != null && layer.Data != null) layer.Data.TakeCrater(x, z, radius);
+            _edits.Add(new Queued { Mode = mode, X = x, Z = z, Radius = Mathf.Clamp(radius, 0.5f, 60f), Depth = Mathf.Clamp(depth, 0.01f, TerrainData.MostMoved) });
+        }
+
         /// <summary>`sculpt`: a change to the ground at a place, written as the user saw it.</summary>
         public void Sculpt(Statement s)
         {
@@ -306,6 +335,8 @@ namespace ImagineVR
             {
                 Protected(q.X, q.Z, q.Radius * 1.5f + 3f, out Func<float, float, bool> built);
                 data.Edit(q.Mode, q.X, q.Z, q.Radius, q.Depth, _keep, _roads, _roadWidths, built);
+                if (data.Journal.Count >= TerrainData.MaxJournal) data.Journal.RemoveAt(0);
+                data.Journal.Add(new[] { (float)q.Mode, q.X, q.Z, q.Radius, q.Depth });
             }
             _edits.Clear();
             Mesh mesh = layer.Root != null && layer.Root.TryGetComponent(out MeshFilter filter) ? filter.sharedMesh : null;

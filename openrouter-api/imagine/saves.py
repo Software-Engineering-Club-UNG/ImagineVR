@@ -21,7 +21,7 @@ MAX_STATEMENTS = 800
 # what may stand in a saved place: nothing said, nothing that happens only once
 KEPT = frozenset(("sky", "light", "fog", "terrain", "weather", "ambience", "physics", "player", "make", "structure", "door",
                   "spawn", "scatter", "give", "ride", "modify", "remove", "when", "road", "zone", "var", "hud", "stage", "fx",
-                  "sfx", "music", "story"))
+                  "sfx", "music", "story", "joint"))
 
 
 def check(raw: dict) -> dict:
@@ -57,4 +57,5 @@ def restore(session, body: bytes) -> int:
         taken += 1
     session.world = world
     session.talk.clear()
+    session.history.clear()     # what was last said was about the place that was left
     return taken

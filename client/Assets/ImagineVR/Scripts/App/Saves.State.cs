@@ -1,0 +1,352 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace ImagineVR
+{
+    /// <summary>
+    /// What has happened in a place since it was built: what was moved, stacked, broken, taken,
+    /// killed, dug, scored. The statements say how to build it; these lines, `{"op":"state","k":..}`,
+    /// say how it was left. They are written most important first. A headset that does not know
+    /// them passes over them, and a save without them loads as it always did.
+    /// </summary>
+    public sealed partial class Saves
+    {
+        const string StateOp = "state", Parked = "parked_";
+        const int Given = 1, Floating = 2, Held = 4;
+        const float Settle = 0.6f;
+
+        // ------------------------------------------------------------------ writing
+
+        /// <summary>A fault here costs what has happened, never the save.</summary>
+        List<string> State()
+        {
+            var lines = new List<string>();
+            Guard("state", () =>
+            {
+                Dictionary<string, object> game = _world.Play.Progress();
+                foreach (var pair in _world.Rules.History()) game[pair.Key] = pair.Value;
+                Line(lines, "game", game);
+                if (_world.Vehicle != null) Line(lines, "user", _world.Vehicle.Whereabouts());
+                Things(lines);
+                Line(lines, "joints", new Dictionary<string, object> { ["holds"] = _world.Joints.Holds() });
+                var open = new List<object>();
+                var locked = new List<object>();
+                _world.Structures.LeftDoors(open, locked);
+                Line(lines, "doors", new Dictionary<string, object> { ["open"] = open, ["locked"] = locked });
+                Hurt(lines);
+                List<float[]> changes = _world.Terrain.Changes;
+                if (changes != null && changes.Count > 0)
+                {
+                    var edits = new List<object>();
+                    foreach (float[] e in changes) edits.Add(Numbers(e[0], e[1], e[2], e[3], e[4]));
+                    Line(lines, "ground", new Dictionary<string, object> { ["edits"] = edits });
+                }
+            });
+            return lines;
+        }
+
+        static void Line(List<string> lines, string kind, Dictionary<string, object> fields)
+        {
+            fields["op"] = StateOp;
+            fields["k"] = kind;
+            lines.Add(MiniJson.Serialize(fields));
+        }
+
+        static List<object> Numbers(params float[] values)
+        {
+            var list = new List<object>(values.Length);
+            foreach (float v in values) list.Add(Math.Round((double)v, 3));
+            return list;
+        }
+
+        /// <summary>One line a thing, by its id: every loose piece and creature of it there is, and what is left of its scenery.</summary>
+        void Things(List<string> lines)
+        {
+            var ids = new List<string>();
+            var built = new HashSet<string>(Ledger.Things());
+            var seen = new HashSet<string>();
+            void Add(string id) { if (!string.IsNullOrEmpty(id) && id != "shot" && !id.StartsWith(World.Cover, StringComparison.Ordinal) && seen.Add(id)) ids.Add(id); }
+            foreach (string id in built) Add(id);
+
+            var props = new Dictionary<string, List<object>>();
+            foreach (Prop p in _world.Props.All)
+            {
+                if (p == null || p.GroupId == null || p.GroupId == "shot") continue;
+                Add(p.GroupId);
+                if (!props.TryGetValue(p.GroupId, out List<object> list)) props[p.GroupId] = list = new List<object>();
+                Transform t = p.transform;
+                Vector3 at = t.position, size = t.localScale;
+                Quaternion q = t.rotation;
+                List<object> one = Numbers(at.x, at.y, at.z, q.x, q.y, q.z, q.w, size.x, size.y, size.z,
+                    (p.Given ? Given : 0) | (p.Floating ? Floating : 0) | (p.Held ? Held : 0));
+                Health h = p.GetComponent<Health>();
+                one.Add(h != null ? (object)(double)h.Hp : null);
+                one.Add(h != null ? (object)(double)h.Max : null);
+                one.Add(p.Tint == Color.white ? null : "#" + ColorUtility.ToHtmlStringRGBA(p.Tint));
+                one.Add(p.Def.Id);
+                list.Add(one);
+            }
+
+            var living = new Dictionary<string, List<object>>();
+            foreach (Creature c in Creature.All)
+            {
+                if (c == null || string.IsNullOrEmpty(c.GroupId) || !c.transform.IsChildOf(_world.transform)) continue;
+                Add(c.GroupId);
+                if (!living.TryGetValue(c.GroupId, out List<object> list)) living[c.GroupId] = list = new List<object>();
+                if (c.Finished) continue;
+                Vector3 at = c.Home;
+                List<object> one = Numbers(at.x, at.y, at.z, c.transform.eulerAngles.y, c.Size);
+                Health h = c.GetComponent<Health>();
+                one.Add(h != null ? (object)(double)h.Hp : null);
+                one.Add(h != null ? (object)(double)h.Max : null);
+                one.Add(c.Role);
+                one.Add(c.Def.Id);
+                list.Add(one);
+            }
+            foreach (Group g in _world.Objects.Groups) Add(g.Id);
+
+            foreach (string id in ids)
+            {
+                Group g = _world.Objects.Get(id);
+                var fields = new Dictionary<string, object> { ["id"] = id };
+                if (id.StartsWith(Parked, StringComparison.Ordinal))
+                {
+                    if (g == null || g.Items.Count == 0) continue;
+                    Placement p = g.Items[0];
+                    fields["asset"] = g.Asset;
+                    fields["park"] = Numbers(p.Position.x, p.Position.y, p.Position.z, p.Rotation.eulerAngles.y);
+                    fields["tint"] = "#" + ColorUtility.ToHtmlStringRGB(g.Tint);
+                }
+                else if (g == null && !props.ContainsKey(id) && !living.ContainsKey(id)) fields["gone"] = true;
+                else
+                {
+                    fields["p"] = props.TryGetValue(id, out List<object> loose) ? loose : new List<object>();
+                    fields["c"] = living.TryGetValue(id, out List<object> alive) ? alive : new List<object>();
+                    if (g != null && g.Taken)
+                    {
+                        var left = new List<object>();
+                        foreach (Placement p in g.Items) left.Add(Numbers(p.Position.x, p.Position.y, p.Position.z));
+                        fields["s"] = left;
+                    }
+                    // made by a rule or a stage, which will not run again: it brings its own statement
+                    if (g != null && g.Source != null && !built.Contains(id)) fields["src"] = g.Source.Fields;
+                }
+                Line(lines, "thing", fields);
+            }
+        }
+
+        /// <summary>Scenery and travellers that have taken damage.</summary>
+        void Hurt(List<string> lines)
+        {
+            var hurt = new List<object>();
+            foreach (Hittable h in Hittable.All)
+            {
+                if (h == null || !h.transform.IsChildOf(_world.transform) || !h.TryGetComponent(out Health life) || life.Hp >= life.Max) continue;
+                List<object> one = Numbers(h.transform.position.x, h.transform.position.z, life.Hp);
+                one.Add(h.Group);
+                hurt.Add(one);
+            }
+            if (hurt.Count > 0) Line(lines, "hurt", new Dictionary<string, object> { ["list"] = hurt });
+        }
+
+        // ------------------------------------------------------------------ putting back
+
+        /// <summary>
+        /// After the statements: the ground first, then everything where it was, all in one frame and
+        /// asleep, so that a tower stands and nothing is knocked by its neighbour. Rules stay silent
+        /// until what they watch has settled.
+        /// </summary>
+        IEnumerator Restore(List<Statement> state, Dictionary<string, string> renamed)
+        {
+            while (_world.Terrain.Generating) yield return null;
+            Statement Of(string kind) => state.Find(s => s.Str("k") == kind);
+            Guard("ground", () => Dig(Of("ground")));
+            // the ground, and what stands on it, must be solid before anything is put on it
+            for (float wait = 0f; wait < 3f && (wait < 0.2f || _world.Terrain.Settling); wait += Time.deltaTime) yield return null;
+
+            // the user first: moving them brings along what waits in the air, and that is then put where it was
+            Guard("user", () => { Statement user = Of("user"); if (user != null && _world.Vehicle != null) _world.Vehicle.Resume(user); });
+            foreach (Statement s in state)
+                if (s.Str("k") == "thing") Guard("thing", () => Thing(s, renamed));
+            yield return null;      // what was destroyed is gone, and what was made can be joined
+
+            Guard("joints", () => { Dictionary<string, object> holds = Of("joints")?.Obj("holds"); if (holds != null) _world.Joints.Keep(holds); });
+            Guard("doors", () => { Statement d = Of("doors"); if (d != null) _world.Structures.KeepDoors(d.StrList("open"), d.StrList("locked")); });
+            Guard("hurt", () => Damage(Of("hurt"), renamed));
+            Guard("game", () =>
+            {
+                Statement game = Of("game");
+                if (game == null) return;
+                _world.Rules.Resume(game);
+                _world.Play.Resume(game);
+            });
+            Physics.SyncTransforms();
+            for (float wait = Settle; wait > 0f; wait -= Time.deltaTime) yield return null;
+            _world.Play.Forget();
+            _world.Restoring = false;
+        }
+
+        void Dig(Statement ground)
+        {
+            if (ground == null || !(ground.Fields.TryGetValue("edits", out object v) && v is List<object> edits)) return;
+            foreach (object item in edits)
+                if (item is List<object> e && e.Count >= 5)
+                    _world.Terrain.Redo((GroundEdit)(int)N(e, 0), N(e, 1), N(e, 2), N(e, 3), N(e, 4));
+        }
+
+        static float N(List<object> list, int i, float fallback = 0f) => i < list.Count && list[i] is double d ? (float)d : fallback;
+        static string T(List<object> list, int i) => i < list.Count ? list[i] as string : null;
+
+        static List<List<object>> Rows(Statement s, string key)
+        {
+            var rows = new List<List<object>>();
+            if (s.Fields.TryGetValue(key, out object v) && v is List<object> list)
+                foreach (object item in list) if (item is List<object> row) rows.Add(row);
+            return rows;
+        }
+
+        void Thing(Statement s, Dictionary<string, string> renamed)
+        {
+            string id = s.Str("id");
+            if (string.IsNullOrEmpty(id)) return;
+            if (renamed.TryGetValue(id, out string now)) id = now;
+
+            if (s.Has("park"))
+            {
+                AssetDef def = Library.FindAsset(s.Str("asset", ""));
+                if (def == null || !s.Fields.TryGetValue("park", out object v) || !(v is List<object> at) || at.Count < 4) return;
+                _world.Objects.Park(def, new Vector3(N(at, 0), N(at, 1), N(at, 2)), N(at, 3), s.TryColor("tint", out Color paint) ? paint : Color.white);
+                return;
+            }
+
+            if (s.Flag("gone"))
+            {
+                _world.Objects.Remove(id, 0.2f);
+                foreach (Prop p in new List<Prop>(_world.Props.All)) if (p != null && p.GroupId == id) _world.Props.Destroy(p);
+                return;
+            }
+
+            Dictionary<string, object> source = s.Obj("src");
+            if (source != null && _world.Objects.Get(id) == null && !Any(id))
+            {
+                Statement again = Statement.Wrap(new Dictionary<string, object>(source));
+                string op = again.Str("op");
+                if (op == "spawn" || op == "scatter") { again.Fields["id"] = id; _world.Apply(again.WithOp(op)); }
+            }
+            Loose(id, Rows(s, "p"));
+            Living(id, Rows(s, "c"));
+            Group g = _world.Objects.Get(id);
+            if (g != null && s.Has("s"))
+            {
+                List<List<object>> left = Rows(s, "s");
+                for (int i = g.Items.Count - 1; i >= 0; i--)
+                {
+                    Vector3 at = g.Items[i].Position;
+                    int match = left.FindIndex(r => (at - new Vector3(N(r, 0), N(r, 1), N(r, 2))).sqrMagnitude < 0.01f);
+                    if (match >= 0) left.RemoveAt(match); else _world.Objects.Take(g, i);
+                }
+            }
+        }
+
+        bool Any(string id)
+        {
+            foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == id) return true;
+            return false;
+        }
+
+        void Loose(string id, List<List<object>> rows)
+        {
+            var there = new List<Prop>();
+            foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == id) there.Add(p);
+            for (int i = rows.Count; i < there.Count; i++) _world.Props.Destroy(there[i]);
+
+            for (int i = 0; i < rows.Count; i++)
+            {
+                List<object> r = rows[i];
+                var at = new Vector3(N(r, 0), N(r, 1), N(r, 2));
+                var turn = new Quaternion(N(r, 3), N(r, 4), N(r, 5), N(r, 6, 1f)).normalized;
+                var size = new Vector3(N(r, 7, 1f), N(r, 8, 1f), N(r, 9, 1f));
+                int flags = (int)N(r, 10);
+                Prop p = i < there.Count ? there[i] : null;
+                if (p == null)
+                {
+                    AssetDef def = Library.FindAsset(T(r, 14) ?? "");
+                    if (def == null) continue;
+                    p = _world.Props.SpawnLoose(id, def, at, turn, size, Color.white);
+                    p.Given = (flags & Given) != 0;
+                }
+                if (ColorUtility.TryParseHtmlString(T(r, 13) ?? "#FFFFFF", out Color tint) && tint != p.Tint) p.SetTint(tint);
+                if (N(r, 12) > 0f)
+                {
+                    Health h = p.GetComponent<Health>();
+                    if (h == null) h = Health.Give(p.gameObject, N(r, 12));
+                    h.Max = N(r, 12);
+                    h.Hp = N(r, 11, h.Max);
+                }
+                p.transform.localScale = size;
+                if ((flags & Held) != 0)
+                {
+                    _world.Props.Offer(p);      // what was in a hand waits within reach
+                    continue;
+                }
+                if ((flags & Floating) != 0) { p.FloatAt(at); p.transform.rotation = turn; continue; }
+                p.Drop();
+                p.Unpark();
+                p.transform.SetPositionAndRotation(at, turn);
+                p.Body.position = at;
+                p.Body.rotation = turn;
+                p.LetGoAt = 0f;
+                p.Thrown = false;
+                if (p.Body.isKinematic) continue;
+                p.Body.linearVelocity = p.Body.angularVelocity = Vector3.zero;
+                p.Body.Sleep();
+            }
+        }
+
+        void Living(string id, List<List<object>> rows)
+        {
+            var there = new List<Creature>();
+            foreach (Creature c in Creature.All) if (c != null && c.GroupId == id && c.transform.IsChildOf(_world.transform)) there.Add(c);
+            for (int i = rows.Count; i < there.Count; i++) Destroy(there[i].gameObject);
+
+            for (int i = 0; i < rows.Count; i++)
+            {
+                List<object> r = rows[i];
+                var at = new Vector3(N(r, 0), N(r, 1), N(r, 2));
+                Creature c = i < there.Count ? there[i] : null;
+                if (c == null)
+                {
+                    AssetDef def = Library.FindAsset(T(r, 8) ?? "");
+                    if (def == null) continue;
+                    Group g = _world.Objects.Get(id);
+                    if (g == null) { g = _world.Objects.Begin(id, "spawn", null, 0.2f); g.Asset = def.Id; }
+                    GameObject made = Creature.Create(_world, def, at, N(r, 4, 1f), g.Tint, T(r, 7) ?? "wander", id);
+                    g.Extras.Add(made);
+                    c = made.GetComponent<Creature>();
+                }
+                c.Stand(at, N(r, 3));
+                if (N(r, 6) <= 0f) continue;
+                Health h = c.GetComponent<Health>();
+                if (h == null) h = Health.Give(c.gameObject, N(r, 6));
+                h.Max = N(r, 6);
+                h.Hp = N(r, 5, h.Max);
+            }
+        }
+
+        void Damage(Statement hurt, Dictionary<string, string> renamed)
+        {
+            if (hurt == null) return;
+            foreach (List<object> r in Rows(hurt, "list"))
+            {
+                string id = T(r, 3);
+                if (id == null) continue;
+                if (renamed.TryGetValue(id, out string now)) id = now;
+                foreach (Hittable h in Hittable.All)
+                    if (h != null && h.Group == id && new Vector2(h.transform.position.x - N(r, 0), h.transform.position.z - N(r, 1)).sqrMagnitude < 0.05f
+                        && h.TryGetComponent(out Health life)) life.Hp = Mathf.Min(life.Max, N(r, 2, life.Max));
+            }
+        }
+    }
+}
