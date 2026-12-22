@@ -99,6 +99,7 @@ namespace ImagineVR
             if (Held) Parked = false;
             if (Held || Body.isKinematic) return;
             System.Support(this, Time.fixedDeltaTime);
+            Wind.Push(this);
             if (Def != null && Def.Behavior == "balloon")
             {
                 // lighter than air: push up against gravity, with a little drift

@@ -81,7 +81,14 @@ namespace ImagineVR
                 case "stage": return Stage ?? "";
                 case "health": return (double)PlayerHealth;
             }
-            return _vars.TryGetValue(name, out object v) ? v : 0.0;
+            if (_vars.TryGetValue(name, out object v)) return v;
+            switch (name)     // readable of the world, unless a counter has the name
+            {
+                case "hour": return (double)_world.Sky.Hour;
+                case "night": return (double)_world.Sky.Current.Night;
+                case "wind": return (double)Wind.Strength;
+            }
+            return 0.0;
         }
 
         public double Number(string name)

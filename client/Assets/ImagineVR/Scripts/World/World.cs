@@ -96,6 +96,7 @@ namespace ImagineVR
             Ambience = new AmbienceSystem(this);
             Play = new PlaySystem(this);
             Rules = new Rules(this);
+            Sky.Turned += turn => Rules.Fire(turn, Rules.OfPlayer());
             Terrain.Changed += OnGroundChanged;
         }
 

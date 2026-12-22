@@ -11,7 +11,7 @@ from __future__ import annotations
 import difflib
 import math
 
-from . import v3
+from . import air, v3
 from .catalog import Catalog
 from .fix import color, flag, name_of, num, pick, points, size3, text_of, vec  # noqa: F401  (re-exported)
 
@@ -167,10 +167,10 @@ class WorldState:
             if op == "terrain" and "size" not in merged and self.globals.get(op, {}).get("size"):
                 merged = {**merged, "size": self.globals[op]["size"]}     # a new kind of ground keeps the size it had
             self.globals[op] = {k: v for k, v in merged.items() if k not in ("t", "image_url")}
-        elif op in ("weather", "ambience", "physics", "fog", "light"):
+        elif op == "weather":
+            air.remember(self.globals, stmt)
+        elif op in ("ambience", "physics", "fog", "light"):
             self.globals[op] = stmt
-            if op == "weather" and stmt.get("type") == "none":
-                self.globals.pop(op)
         elif op == "player":
             # where they were put is not a standing fact about them; the rest is
             self.globals[op] = {**self.globals.get(op, {}), **{k: v for k, v in stmt.items() if k not in ("at", "face", "frame")}}
@@ -421,7 +421,10 @@ class Checker(v3.V3):
 
     def _weather(self, raw):
         kind = self.catalog.resolve("weather", raw.get("type") or "none")[0] or "none"
-        return {"type": kind, "intensity": num(raw.get("intensity"), 0, 1), "color": color(raw.get("color"))}
+        out = {"type": kind, "intensity": num(raw.get("intensity"), 0, 1), "color": color(raw.get("color"))}
+        if self.play:
+            air.weather(raw, out, self.catalog)
+        return out
 
     def _ambience(self, raw):
         loop = self.catalog.resolve("ambience", raw.get("loop") or raw.get("type") or "")[0]
