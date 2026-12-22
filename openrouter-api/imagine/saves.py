@@ -6,10 +6,9 @@ when the headset loads a place, takes the statements that built it back as its m
 
 from __future__ import annotations
 
-import json
 import logging
 
-from .fix import pick, text_of
+from .fix import pick, read_json, text_of
 
 log = logging.getLogger("imagine.saves")
 
@@ -44,7 +43,7 @@ def restore(session, body: bytes) -> int:
         if taken >= MAX_STATEMENTS:
             break
         try:
-            stmt = json.loads(line)
+            stmt = read_json(line)
             if not isinstance(stmt, dict) or stmt.get("op") not in KEPT:
                 continue
             probe = WorldState()

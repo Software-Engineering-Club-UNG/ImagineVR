@@ -13,7 +13,7 @@ import math
 
 from . import air, joints, v3
 from .catalog import Catalog
-from .fix import color, flag, name_of, num, pick, points, size3, text_of, vec  # noqa: F401  (re-exported)
+from .fix import color, flag, name_of, num, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
 
 STREAM_OPS = ("transcript", "status", "note", "think", "say", "error", "done")
 
@@ -277,15 +277,10 @@ class WorldState:
 
 def parse_line(line: str) -> dict | None:
     """One line of model output as a statement, or None. Tolerates code fences and trailing commas."""
-    import json
-
     text = line.strip().rstrip(",")
     if text.startswith("```") or not text.startswith("{"):
         return None
-    try:
-        stmt = json.loads(text)
-    except json.JSONDecodeError:
-        return None
+    stmt = read_json(text)
     return stmt if isinstance(stmt, dict) and isinstance(stmt.get("op"), str) else None
 
 

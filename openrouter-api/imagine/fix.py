@@ -6,11 +6,27 @@ left. None of them raises: a wrong value is never a reason to turn a statement a
 
 from __future__ import annotations
 
+import json
 import math
 import re
 
 _ID = re.compile(r"[^a-z0-9_]+")
 _COLOR = re.compile(r"^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$")
+
+
+def read_json(text: str):
+    """One line of JSON as something that can be written out again, or None when it cannot be read.
+
+    Python reads more than it can safely write back: NaN and Infinity become nothing, half of a
+    surrogate pair becomes `?`, and a number or a nesting too big to hold costs the line.
+    """
+    try:
+        value = json.loads(text, parse_constant=lambda _token: None)
+        if "\\u" in text or not text.isascii():
+            value = json.loads(json.dumps(value, ensure_ascii=False).encode("utf-8", "replace"))
+    except (ValueError, RecursionError):
+        return None
+    return value
 
 
 def name_of(value, fallback: str = "") -> str:
