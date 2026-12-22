@@ -23,6 +23,9 @@ namespace ImagineVR
             return h != null && h.Dead;
         }
 
+        /// <summary>As it was before anything struck it.</summary>
+        public void Revive() { Hp = Max; Dead = false; }
+
         public static Health Give(GameObject go, float hp, string team = null)
         {
             Health h = go.Ensure<Health>();
@@ -58,8 +61,8 @@ namespace ImagineVR
             h.Dead = true;
             SessionLog.Write("die", "asset", subject.Asset, "group", subject.Group);
             world.Rules.Fire("die", subject);
-            if (go == null) return true;      // a `die` rule removed it
-            if (!string.IsNullOrEmpty(h.Breaks)) Shatter(world, go, h.Breaks, subject);
+            if (go == null || !h.Dead) return true;      // a `die` rule removed it, or brought it back
+            if (!string.IsNullOrEmpty(h.Breaks) && !(subject.Creature != null && subject.Creature.Awaited)) Shatter(world, go, h.Breaks, subject);
             else if (subject.Creature != null) { subject.Creature.StayDown = true; subject.Creature.Knock(go.transform.position - (from ?? (world.Head != null ? world.Head.position : Vector3.zero)), from.HasValue); }
             return true;
         }

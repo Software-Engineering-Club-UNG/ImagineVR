@@ -213,6 +213,16 @@ namespace ImagineVR
             _renderer.SetPropertyBlock(_props);
         }
 
+        public bool Awaited;        // a `respawn` is on its way: it is not destroyed for having died
+
+        /// <summary>`respawn`: whole again, and back in a moment even if it has just died.</summary>
+        public void Respawn()
+        {
+            if (TryGetComponent(out Health life)) life.Revive();
+            StayDown = Awaited = false;
+            Vanish();
+        }
+
         /// <summary>Gone at once, to come back in a moment as a fresh one: what `respawn` and an explosion do to it.</summary>
         public void Vanish()
         {
@@ -463,7 +473,7 @@ namespace ImagineVR
                     }
                     break;
                 case State.Gone:
-                    if (StayDown) { Destroy(gameObject); return; }
+                    if (StayDown) { if (!Awaited) Destroy(gameObject); return; }
                     if (_t >= _wait)
                     {
                         if (_mode == Mode.Chase)
