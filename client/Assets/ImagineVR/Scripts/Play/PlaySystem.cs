@@ -104,6 +104,8 @@ namespace ImagineVR
             if (string.IsNullOrEmpty(name)) return;
             if (value is float f) value = (double)f;
             else if (value is int i) value = (double)i;
+            // a sum gone to infinity, or a clock past what can be written as a time, would fault every frame
+            if (value is double n) value = double.IsNaN(n) ? 0.0 : Math.Min(Math.Max(n, -1e11), 1e11);
             if (value is double d && _defs.TryGetValue(name, out VarDef def)) value = Math.Min(Math.Max(d, def.Min), def.Max);
             if (!_vars.ContainsKey(name)) _order.Add(name);
             object was = _vars.TryGetValue(name, out object old) ? old : null;
