@@ -24,7 +24,7 @@ _WORDS = {
         die survive survival defend defense attack sport sports ball throw catch challenge level levels timer countdown puzzle
         maze escape lock key code hunt collect coins race lap tournament match duel arena dodge tag laser turret gun guns weapon
         weapons sword swords knockdown knock stack tower obstacle course parkour climb jump trampoline skiing slalom curling
-        carnival fair arcade pinball whack darts quiz swim swimming dive diving underwater ladder gravity weightless""",
+        army armies siege catapult trebuchet fortress carnival fair arcade pinball whack darts quiz swim swimming dive diving underwater ladder gravity weightless""",
     "story": """story stories tale adventure quest mission mystery murder detective clue clues investigate rescue save heist
         robbery treasure talk talking speak conversation ask tell shopkeeper barkeep bartender customer customers interview
         courtroom lawyer judge host guide teacher wizard knight princess king queen villain hero captain crew pirate pirates
@@ -38,7 +38,7 @@ _GROUND = frozenset(_stem(w) for w in """dig digging dug hole holes pit crater c
 # asked for on top of whatever else the request is, so it does not take another section's place
 _JOINTS = """swing swings rope ropes hinge hinged weld spring springs slider chain chains drawbridge seesaw teeter pendulum catapult
     trebuchet wrecking tie tied hang hanging dangle joint joints piston elevator lift windmill pulley trapdoor lever contraption
-    machine motor bungee slingshot"""
+    machine motor bungee slingshot playground"""
 _AIR = frozenset(_stem(w) for w in """weather wind windy breeze gust gusty gale storm stormy thunder thunderstorm lightning
     hurricane tornado dawn dusk sunrise sunset nightfall daytime cycle timelapse clock hour""".split())
 # keeping a place and coming back to it (prompts/saves.md): asked for by name, and on top of the others

@@ -8,7 +8,7 @@
 {"op":"spawn","id":"wreck","asset":"car","at":[6,0,7],"rot_y":35,"solid":true,"tint":"#5A5A5A"}
 {"op":"scatter","id":"barrels","asset":"explosive_barrel","count":5,"area":"front","radius":[9,18],"physics":true,"health":2}
 {"op":"scatter","id":"lamps","asset":"street_lamp","count":4,"area":"ring","radius":[10,12],"light":"#FFB060"}
-{"op":"spawn","id":"ammo_crate","asset":"crate","at":[-1.5,0,1.2],"solid":true,"label":"MEDKIT: press"}
+{"op":"spawn","id":"ammo_crate","asset":"crate","at":[-2,0,2.6],"solid":true,"label":"MEDKIT: press"}
 {"op":"give","asset":"pump_shotgun"}
 {"op":"player","health":100}
 {"op":"var","name":"kills","value":0,"label":"Kills"}
