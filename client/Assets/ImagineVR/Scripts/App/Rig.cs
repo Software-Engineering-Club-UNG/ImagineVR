@@ -29,6 +29,7 @@ namespace ImagineVR
     ///   get off a ride     click right thumbstick      hold Q
     ///   look                                           hold right mouse button
     /// </summary>
+    [DefaultExecutionOrder(-50)]      // the hands are where the user's are before anything asks: climbing pulls by them
     public sealed class Rig : MonoBehaviour
     {
         public Transform Head { get; private set; }

@@ -969,32 +969,36 @@ namespace ImagineVR
             }
         }
 
+        static int[] SolidTriangles;
+
+        static int[] MakeSolidTriangles()
+        {
+            const int n = SolidN;
+            var tris = new int[(n - 1) * (n - 1) * 6];
+            int ti = 0;
+            for (int j = 0; j < n - 1; j++)
+            {
+                for (int i = 0; i < n - 1; i++)
+                {
+                    int a = j * n + i, b = a + 1, c = a + n, d = c + 1;
+                    tris[ti++] = a; tris[ti++] = c; tris[ti++] = d;
+                    tris[ti++] = a; tris[ti++] = d; tris[ti++] = b;
+                }
+            }
+            return tris;
+        }
+
         /// <summary>Puts the sampled heights into the mesh of the collider that is not in use.</summary>
         int LayMesh()
         {
             int k = _live == 0 ? 1 : 0;
             _colliders[k].enabled = false;
             _colliders[k].sharedMesh = null;
-            Mesh mesh = _colliderMeshes[k];
-            bool made = mesh == null;
-            if (made) { _colliderMeshes[k] = mesh = new Mesh { name = "TerrainCollider" }; mesh.MarkDynamic(); }
+            // a new mesh each time: one that has been baked before and is given new corners bakes to nothing, and the ground is gone
+            if (_colliderMeshes[k] != null) UnityEngine.Object.Destroy(_colliderMeshes[k]);
+            Mesh mesh = _colliderMeshes[k] = new Mesh { name = "TerrainCollider" };
             mesh.vertices = _solidVerts;
-            if (made)
-            {
-                const int n = SolidN;
-                var tris = new int[(n - 1) * (n - 1) * 6];
-                int ti = 0;
-                for (int j = 0; j < n - 1; j++)
-                {
-                    for (int i = 0; i < n - 1; i++)
-                    {
-                        int a = j * n + i, b = a + 1, c = a + n, d = c + 1;
-                        tris[ti++] = a; tris[ti++] = c; tris[ti++] = d;
-                        tris[ti++] = a; tris[ti++] = d; tris[ti++] = b;
-                    }
-                }
-                mesh.triangles = tris;
-            }
+            mesh.triangles = SolidTriangles ?? (SolidTriangles = MakeSolidTriangles());
             mesh.RecalculateBounds();
             return k;
         }

@@ -74,6 +74,8 @@ namespace ImagineVR.Tests
             _rig.enabled = false;
             _rig.LeftGrabber.enabled = _rig.RightGrabber.enabled = false;     // no grip is really squeezed: they would let go at once
             Application.onBeforeRender -= (UnityAction)Delegate.CreateDelegate(typeof(UnityAction), _rig, "UpdateHandPoses");
+            // nothing puts the hands back each frame here, so their bodies must not move them
+            foreach (Rigidbody body in _rigObject.GetComponentsInChildren<Rigidbody>()) body.interpolation = RigidbodyInterpolation.None;
             typeof(Rig).GetField("<XrActive>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(_rig, true);
         }
 

@@ -233,7 +233,7 @@ namespace ImagineVR
         {
             float look = _rig.Head.forward.y;
             float want = Mathf.Abs(look) > 0.25f ? input.y * look * WalkSpeed * 0.7f * _pace : 0f;
-            float lift = field.Water ? Mathf.Max(pull, 0f) * (Mathf.Min((field.Surface - _rig.transform.position.y) / (0.85f * tall), 1.12f) - 1f) : 0f;
+            float lift = field.Water ? Mathf.Max(pull, 0f) * (Mathf.Min((field.Surface - _rig.transform.position.y) / (0.85f * tall), 1.25f) - 1f) : 0f;
             falling = Mathf.Lerp(falling + lift * dt, want, 1f - Mathf.Exp(-(field.Water ? 3.5f * deep : 1.2f) * dt));
             falling = Mathf.Clamp(falling, -20f, 6f);
             Stroke(field, dt);
