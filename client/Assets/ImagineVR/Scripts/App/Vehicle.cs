@@ -187,6 +187,14 @@ namespace ImagineVR
             bool seated = def.HasSeat;
             if (seated) seatAt = def.Seat;
             else if (_model != null && (_model.Kind == "car" || _model.Kind == "tank") && b.size.x > 1.3f && top < 4f) { seatAt.x = b.center.x - b.extents.x * 0.32f; seatAt.y = Mathf.Min(top - 0.2f, 1.1f); seatAt.z = b.center.z - b.extents.z * 0.1f; seated = true; }
+            // something invented says little or nothing about where a head goes: see that they can look out of it
+            bool made = def.Made && enclosed;
+            if (made)
+            {
+                bool spoken = seated && !def.Marks.Exists(m => m.Key == "seat" && (m.Value + Vector3.up * 0.75f - seatAt).sqrMagnitude < 0.0001f);
+                seatAt = Seats.Clear(def, seatAt, spoken);
+                seated = true;
+            }
             if (seated) _seat = seatAt.y - eyes;
 
             _visual = new GameObject("Vehicle_" + def.Id);
@@ -201,6 +209,7 @@ namespace ImagineVR
             props.SetColor("_Tint", tint);
             props.SetFloat("_Appear", 1f);
             _body = mr;
+            if (made && !Seats.SomethingToHold(def, seatAt)) Seats.AddBar(_visual.transform, seatAt, mr.sharedMaterials[0]);
             _bodyProps = props;
             _wheel = null;
             _wheelPart = null;
