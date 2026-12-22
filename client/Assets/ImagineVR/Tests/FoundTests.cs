@@ -74,5 +74,21 @@ namespace ImagineVR.Tests
             Assert.AreEqual(Only("high").Def.Drag, Only("high").Body.linearDamping, 0.001f, "in the air");
             Assert.AreEqual(4f, Only("low").Body.linearDamping, 0.001f, "rolling on sand");
         }
+
+        [UnityTest]
+        public IEnumerator ARepeatedSpawnOfSomethingAliveMakesThemAll()
+        {
+            yield return Ground("grass");
+            Play("{\"op\":\"spawn\",\"id\":\"cows\",\"asset\":\"cow\",\"at\":[-8,0,12],\"repeat\":6,\"step\":[3,0,0],\"behavior\":\"wander\"}");
+            Play("{\"op\":\"spawn\",\"id\":\"ring\",\"asset\":\"sheep\",\"at\":[0,0,30],\"repeat\":5,\"ring\":5,\"behavior\":\"wander\"}");
+            Play("{\"op\":\"spawn\",\"id\":\"cars\",\"asset\":\"car\",\"repeat\":3,\"step\":[4,0,0],\"path\":[[-20,0,20],[-20,0,60]]}");
+            Play("{\"op\":\"spawn\",\"id\":\"herd\",\"asset\":\"cow\",\"at\":[0,0,50],\"repeat\":40,\"step\":[1,0,1],\"behavior\":\"wander\"}");
+            int cows = 0, ring = 0;
+            foreach (Creature c in Creature.All) { if (c.GroupId == "cows") cows++; if (c.GroupId == "ring") ring++; }
+            Assert.AreEqual(6, cows);
+            Assert.AreEqual(5, ring);
+            Assert.AreEqual(Creature.MaxLive, Creature.All.Count, "up to the usual limit");
+            Assert.AreEqual(3, _root.GetComponentsInChildren<Mover>().Length);
+        }
     }
 }
