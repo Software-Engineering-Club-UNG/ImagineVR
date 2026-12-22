@@ -3,7 +3,7 @@
     uv run scripts/smoke.py                              # the server on this machine
     IMAGINE_URL=http://127.0.0.1:8080 uv run scripts/smoke.py
 
-Run it after setting OPENROUTER_API_KEY, after changing prompt.md, and after every deploy.
+Run it after setting OPENROUTER_API_KEY, and after changing prompt.md.
 Each line is a fresh session; " >> " separates turns of one conversation. A check looks only
 at the last turn. Exit code 0 means every check passed.
 """

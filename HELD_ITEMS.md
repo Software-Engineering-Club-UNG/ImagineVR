@@ -133,7 +133,7 @@ Hold grip to grab and keep holding any item; release grip to immediately drop or
 - Grappling is a short ground-level pull through the walking capsule, not a rope-swing simulator. Movement input cancels it; walls block it. Teleport uses a clear, nearby ground destination.
 - Screenshots are of the game view, written to Unity's persistent data directory in five rotating slots.
 - The Unity-exported catalog includes held_action/held_effect metadata. The AI prompt groups items by native action and retains every exact ID; named variants identify their effects. Held items use their default life-size scale. Non-held asset dimensions remain available for environment layout.
-- Export with ImagineVR/Export Catalog after changing recipes. Deploy backend/catalog and rebuild/install the client together; an older APK does not contain these 100 models or behaviors.
+- Export with ImagineVR/Export Catalog after changing recipes. Update the server you run and the installed client together; an older APK does not contain these 100 models or behaviors.
 
 ## Verification
 
