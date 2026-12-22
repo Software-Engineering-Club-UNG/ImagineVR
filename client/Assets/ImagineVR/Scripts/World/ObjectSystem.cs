@@ -330,15 +330,25 @@ namespace ImagineVR
             g.Motion = MotionFor(s.Str("motion", "none"), def);
             if (Application.isPlaying && s.TryPath("path", out List<Vector3> points))
             {
-                // it travels: a car in traffic, a rival on a track, a ship crossing the bay
-                var route = new Route(points, s.Flag("loop", true));
-                g.Extras.Add(Mover.Create(_world, def, route, Mathf.Clamp(s.Num("speed", 4f), 0.1f, 40f), s.Num("start", 0f), scale, g.Tint, g.Id));
+                // it travels: a car in traffic, a rival on a track, a ship crossing the bay. A row of them
+                // travels the same route, each as far to the side of it as it stands in the row.
+                List<Pose> row = Copies(s, pos, rot, RowClear(def, scale));
+                var shifted = new List<Vector3>(points.Count);
+                for (int i = 0; i < row.Count && i < Creature.MaxLive; i++)
+                {
+                    shifted.Clear();
+                    foreach (Vector3 point in points) shifted.Add(point + (row[i].position - pos));
+                    var route = new Route(shifted, s.Flag("loop", true));
+                    g.Extras.Add(Mover.Create(_world, def, route, Mathf.Clamp(s.Num("speed", 4f), 0.1f, 40f), s.Num("start", 0f), scale, g.Tint, g.Id));
+                }
             }
-            // someone with a persona or a name is alive even standing still: they turn to face the user and can be spoken to
-            else if (!Enliven(g, def, pos, scale.y, (s.Has("persona") || s.Has("name") || s.Has("says")) && (!s.Has("behavior") || s.Str("behavior") == "still") ? "guard" : s.Str("behavior")))
+            else
             {
+                // someone with a persona or a name is alive even standing still: they turn to face the user and can be spoken to
+                string behavior = (s.Has("persona") || s.Has("name") || s.Has("says")) && (!s.Has("behavior") || s.Str("behavior") == "still") ? "guard" : s.Str("behavior");
                 foreach (Pose copy in Copies(s, pos, rot, RowClear(def, scale)))
                 {
+                    if (Enliven(g, def, copy.position, scale.y, behavior)) continue;     // as many creatures as copies
                     // a piece that turns on its own (sails, a fan) is drawn apart, turning; the rest goes in with the scenery
                     g.Add(new Placement { Mesh = def.SceneryMesh, Position = copy.position, Rotation = copy.rotation, Scale = scale, Tint = Color.white, Grounded = true, OnWater = def.OnWater });
                     if (s.Flag("solid")) Solidify(g, def, copy.position, copy.rotation, scale);
@@ -893,6 +903,7 @@ namespace ImagineVR
                 // with nowhere suitable found, a thing asked to keep to one kind of ground is left out,
                 // and so is anything of a size to be seen standing inside its neighbour: fewer, never overlapping
                 if (!found && (where != "any" || sizeable)) continue;
+                if (cover && _world.Bare(pos)) continue;       // nothing grows through a road or a paved patch
                 if (taken.Count >= wanted) break;
                 taken.Add(new Vector4(pos.x, pos.z, claim, 0f));
                 pos.y = lift + (spots != null ? 0f : Mathf.Lerp(hMin, hMax, (float)rng.NextDouble()));

@@ -894,7 +894,9 @@ namespace ImagineVR
                 layer.Water.transform.SetParent(layer.Root.transform, false);
                 layer.Water.transform.localPosition = new Vector3(0f, data.WaterY, 0f);
                 layer.Water.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                layer.Water.transform.localScale = new Vector3(900f, 900f, 1f);
+                // as far as the ground goes: on vast ground a 900 m sheet ended in front of a ride, a flat slab below the eye
+                float sheet = Mathf.Max(900f, TerrainMath.Extent * 2.4f);
+                layer.Water.transform.localScale = new Vector3(sheet, sheet, 1f);
                 layer.WaterMat = new Material(_waterShader) { name = "Water" };
                 layer.WaterMat.SetColor(ColorId, data.WaterColor);
                 layer.WaterMat.SetFloat(RevealId, 0f);

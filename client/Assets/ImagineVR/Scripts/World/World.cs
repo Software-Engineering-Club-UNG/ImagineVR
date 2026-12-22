@@ -194,7 +194,7 @@ namespace ImagineVR
                 case "fx": Emitters.Apply(this, s); break;
                 case "sfx": Synth.Define(s); break;
                 case "music": if (Music != null) Music.Apply(s); break;
-                case "road": EnsureLight(); if (Roads != null) Roads.Build(s); break;
+                case "road": EnsureLight(); if (Roads != null) { Roads.Build(s); ClearCover(); } break;
                 case "ambience": Ambience.Apply(s); break;
                 case "clear": Clear(s); break;
                 case "when": Rules.Install(s); break;
@@ -237,6 +237,22 @@ namespace ImagineVR
         /// <summary>Ids of what grows on the ground by itself. Not the model's: it never sees, counts or removes them.</summary>
         public const string Cover = "ground.";
 
+        static readonly string[] Covers = { "near", "far", "extra", "stones" };
+
+        /// <summary>Where nothing grows: on a road, or on a patch painted as something other than the ground round it.</summary>
+        public bool Bare(Vector3 at) => Terrain.MaterialAt(at.x, at.z) != Terrain.MaterialId || Roads != null && Roads.OnAnyRoad(at, 1f);
+
+        /// <summary>Takes up what had already grown where a road has since been laid.</summary>
+        void ClearCover()
+        {
+            foreach (string id in Covers)
+            {
+                Group g = Objects.Get(Cover + id);
+                if (g == null) continue;
+                for (int i = g.Items.Count - 1; i >= 0; i--) if (Bare(g.Items[i].Position)) Objects.Take(g, i);
+            }
+        }
+
         /// <summary>
         /// Bare ground looks unfinished, and the model cannot be relied on to cover it: asked for a
         /// pasture in the 20:45 session it scattered thirty tufts over half a hectare. So ground that
@@ -245,7 +261,7 @@ namespace ImagineVR
         /// </summary>
         void DressGround()
         {
-            foreach (string id in new[] { "near", "far", "extra", "stones" }) Objects.Remove(Cover + id, 0.4f);
+            foreach (string id in Covers) Objects.Remove(Cover + id, 0.4f);
             if (Terrain.Shape == TerrainShape.None || Terrain.Shape == TerrainShape.Flat) return;
             void Lay(string id, string asset, int count, float from, float to, string tint = null, float small = 0.7f, float big = 1.3f, int clusters = 0)
             {
