@@ -156,6 +156,22 @@ namespace ImagineVR.Tests
             Assert.AreEqual(0, OnBare(), "taken up where a road came later");
         }
 
+        int Count(string id) { int n = 0; foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == id) n++; return n; }
+
+        [UnityTest]
+        public IEnumerator WhatFallsOverMayMakeAndRemoveThings()
+        {
+            yield return Ground("concrete");
+            Play("{\"op\":\"spawn\",\"id\":\"post\",\"asset\":\"cube\",\"at\":[0,0,6],\"scale\":[0.3,1.4,0.3],\"repeat\":3,\"step\":[2,0,0],\"physics\":true}");
+            Play("{\"op\":\"spawn\",\"id\":\"other\",\"asset\":\"cube\",\"at\":[0,0,12],\"physics\":true}");
+            Play("{\"op\":\"when\",\"id\":\"fell\",\"event\":\"tip\",\"target\":\"post\",\"do\":[{\"act\":\"spawn\",\"id\":\"made\",\"asset\":\"cube\",\"at\":[0,0,16],\"physics\":true},{\"act\":\"remove\",\"target\":\"other\"}]}");
+            yield return Seconds(0.5f);
+            Only("post").transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            yield return Seconds(1.5f);      // an exception in here fails the test
+            Assert.Greater(Count("made"), 0, "the rule ran");
+            Assert.AreEqual(0, Count("other"));
+        }
+
         int OnBare()
         {
             int bare = 0, all = 0;

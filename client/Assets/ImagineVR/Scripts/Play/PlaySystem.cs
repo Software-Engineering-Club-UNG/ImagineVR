@@ -579,12 +579,16 @@ namespace ImagineVR
             DesktopPress();
         }
 
+        readonly List<Prop> _watched = new List<Prop>();
+
         /// <summary>What has fallen over, and what has come to rest after moving: `tip` and `rest`.</summary>
         void Watch(float dt)
         {
             Vector3 head = _world.Head != null ? _world.Head.position : Vector3.zero;
             Prop struck = null;
-            foreach (Prop p in _world.Props.All)
+            _watched.Clear();
+            _watched.AddRange(_world.Props.All);      // a copy: a rule may add to or take from the world
+            foreach (Prop p in _watched)
             {
                 // a shot fired at the user reaches them: they are hurt (only when they can be)
                 if (p != null && p.Hostile && (p.transform.position - head).sqrMagnitude < 0.22f) { struck = p; continue; }
