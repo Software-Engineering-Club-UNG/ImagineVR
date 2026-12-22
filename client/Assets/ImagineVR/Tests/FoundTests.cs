@@ -90,5 +90,23 @@ namespace ImagineVR.Tests
             Assert.AreEqual(Creature.MaxLive, Creature.All.Count, "up to the usual limit");
             Assert.AreEqual(3, _root.GetComponentsInChildren<Mover>().Length);
         }
+
+        [UnityTest]
+        public IEnumerator AnEnterRuleThatNamesNobodyIsAboutTheUser()
+        {
+            yield return Ground("grass");
+            Play("{\"op\":\"var\",\"name\":\"mine\",\"value\":0}");
+            Play("{\"op\":\"var\",\"name\":\"theirs\",\"value\":0}");
+            Play("{\"op\":\"zone\",\"id\":\"spot\",\"at\":[0,1,8],\"radius\":2}");
+            Play("{\"op\":\"when\",\"event\":\"enter\",\"zone\":\"spot\",\"do\":[{\"act\":\"add\",\"var\":\"mine\"}]}");
+            Play("{\"op\":\"when\",\"event\":\"enter\",\"zone\":\"spot\",\"target\":\"ball\",\"do\":[{\"act\":\"add\",\"var\":\"theirs\"}]}");
+            Play("{\"op\":\"spawn\",\"id\":\"ball\",\"asset\":\"sphere\",\"at\":[0,0.5,8],\"physics\":true}");
+            yield return Seconds(0.5f);
+            Assert.AreEqual(0.0, _world.Play.Number("mine"), 0.01, "a ball is not the user");
+            Assert.AreEqual(1.0, _world.Play.Number("theirs"), 0.01);
+            _head.transform.position = new Vector3(0f, 1.6f, 8f);
+            yield return Seconds(0.3f);
+            Assert.AreEqual(1.0, _world.Play.Number("mine"), 0.01);
+        }
     }
 }
