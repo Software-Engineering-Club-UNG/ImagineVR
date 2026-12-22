@@ -13,14 +13,14 @@ from __future__ import annotations
 
 import re
 
-from . import expr, turret
+from . import expr, saves, turret
 from .fix import color, flag, ground, name_of, num, pick, points, text_of, vec
 
 CAPABILITY = "play-v1"
 GENERATED = "gen-v1"        # the headset can fetch a generated picture, panorama or voice by URL
 
-OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story")
-OP_ALIASES = {"variable": "var", "counter": "var", "timer": "var", "trigger": "zone", "area": "zone", "emitter": "fx",
+OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story", "saves")
+OP_ALIASES = {"save": "saves", "load": "saves", "variable": "var", "counter": "var", "timer": "var", "trigger": "zone", "area": "zone", "emitter": "fx",
               "particles": "fx", "objective": "hud", "banner": "hud", "scoreboard": "hud", "quest": "stage", "chapter": "stage",
               "synth": "sfx", "npc": "spawn", "say_as": "speak", "narration": "narrate", "street": "road", "track": "road"}
 
@@ -504,6 +504,9 @@ class V3:
         out = {"title": text_of(raw.get("title"), 60), "premise": text_of(raw.get("premise") or raw.get("text"), 300),
                "goal": text_of(raw.get("goal"), 160)}
         return out if any(out.values()) else None
+
+    def _saves(self, raw: dict) -> dict:
+        return saves.check(raw)
 
     # ---- rules
 

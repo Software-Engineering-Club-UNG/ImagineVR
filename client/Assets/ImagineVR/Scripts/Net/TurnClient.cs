@@ -277,6 +277,26 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>
+        /// A saved place was loaded: the server is given the statements that build it, so that what is
+        /// asked next is about this place. Turns wait for it, as they do for a reset.
+        /// </summary>
+        public IEnumerator RestoreSession(string statements)
+        {
+            string target = SessionId;
+            _resettingSession = target;
+            using (var request = new UnityWebRequest(Url("/v1/session/restore"), UnityWebRequest.kHttpVerbPOST))
+            {
+                request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(statements)) { contentType = "application/x-ndjson" };
+                request.downloadHandler = new DownloadHandlerBuffer();
+                Headers(request, target);
+                request.timeout = 40;   // the turn that asked for the load may still be finishing
+                yield return request.SendWebRequest();
+                SessionLog.Write("saves", "what", "server restore", "result", request.result.ToString(), "status", (int)request.responseCode);
+            }
+            if (_resettingSession == target) _resettingSession = null;
+        }
+
         /// <summary>Tells the server to forget a conversation: this one, or an old one that was replaced.</summary>
         public IEnumerator ResetSession(string session = null)
         {

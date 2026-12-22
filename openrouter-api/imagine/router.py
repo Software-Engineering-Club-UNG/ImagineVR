@@ -32,6 +32,9 @@ _WORDS = {
         tavern inn merchant trader villager villagers companion character characters npc people
         roleplay pretend scary horror spooky creepy secret spy agent""",
 }
+# keeping a place and coming back to it (prompts/saves.md): asked for by name, and on top of the others
+_SAVES = frozenset(_stem(w) for w in "save saved saves saving load reload restore autosave delete erase forget".split())
+_RETURN = ("bring back", "go back to", "back to my", "take me back")
 _INDEX = {name: frozenset(_stem(w) for w in text.split()) for name, text in _WORDS.items()}
 # said alone, these ask for somewhere to be and something to do there, whatever it turns out to be
 _OPEN = frozenset(_stem(w) for w in "surprise bored boring fun cool awesome something anything whatever random idea exciting".split())
@@ -51,6 +54,7 @@ def modules_for(text: str, world: WorldState | None = None, most: int = 3) -> li
             scores["story"] += 2
     chosen = [name for name, score in sorted(scores.items(), key=lambda item: -item[1]) if score > 0][:most]
     empty = world is None or (not world.things and not world.globals.get("terrain") and not world.structure)
-    if "play" not in chosen and (said & _OPEN or (empty and not chosen)):
+    keeping = bool(said & _SAVES) or any(phrase in (text or "").lower() for phrase in _RETURN)
+    if "play" not in chosen and (said & _OPEN or (empty and not chosen and not keeping)):
         chosen.append("play")     # a new place with nothing asked of it still gets something to do
-    return [name for name in ("play", "ride", "story") if name in chosen]
+    return [name for name in ("play", "ride", "story") if name in chosen] + (["saves"] if keeping else [])
