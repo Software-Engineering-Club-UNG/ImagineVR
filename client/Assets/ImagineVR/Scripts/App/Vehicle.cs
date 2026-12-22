@@ -113,6 +113,8 @@ namespace ImagineVR
         public Vector2 Autopilot;
 
         public bool Riding => _visual != null;
+        /// <summary>The body of the ride as drawn, or null on foot.</summary>
+        public Transform Body => _visual != null ? _visual.transform : null;
         public string Asset => _def != null ? _def.Id : null;
         public float Speed => _speed;
         /// <summary>The user got in or on something. True when it flies.</summary>

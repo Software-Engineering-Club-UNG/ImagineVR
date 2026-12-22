@@ -162,7 +162,7 @@ namespace ImagineVR
             {
                 GameObject label = Text(world, host.transform, s.Str("label"), 1.6f, new Color(1f, 0.9f, 0.65f));
                 label.transform.localPosition = Vector3.up * (height / Mathf.Max(host.transform.lossyScale.y, 0.01f) + 0.35f);
-                label.AddComponent<FaceUser>();
+                label.AddComponent<ReadableLabel>();
             }
             if (world.Font != null && s.Has("sign"))
             {

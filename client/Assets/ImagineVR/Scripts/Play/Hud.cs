@@ -11,7 +11,9 @@ namespace ImagineVR
     /// stand in the world, bubbles over people who speak, and fades.
     ///
     /// Nothing here is locked to the head: a panel glued to the face is uncomfortable in a headset.
-    /// The strip drifts after the gaze the way the terminal does, and everything faces the user.
+    /// On foot the strip drifts after the gaze the way the terminal does; in a ride it stands where
+    /// an instrument would, clear of the ride's body (see <see cref="RideView"/>). Everything faces
+    /// the user, and a name is never parted from its value.
     /// </summary>
     public sealed class Hud : MonoBehaviour
     {
@@ -31,6 +33,20 @@ namespace ImagineVR
         float _fadeUntil, _fadeSeconds, _hurtUntil;
         readonly Dictionary<string, (GameObject root, TextMeshPro text, string title, List<string> show)> _boards = new Dictionary<string, (GameObject, TextMeshPro, string, List<string>)>();
         readonly Dictionary<string, Callout> _bubbles = new Dictionary<string, Callout>();
+
+        // the strip: its size, and in a ride, where it stands in the ride's own frame
+        const float Reading = 1.25f, BelowAhead = 16f, Widest = 0.9f;
+        const float Instrument = 0.8f, Narrow = 0.75f;      // in a ride it is smaller and narrower, to leave the way ahead clear
+        Vector2 _stripSize = new Vector2(0.6f, 0.2f);
+        float _bannerAway = 2.2f, _subtitleAway = 1.8f;
+        Transform _body;
+        RideView _view;
+        Vector3 _eye, _spot;
+        float _spotAway, _lookedAt;
+        bool _respot;
+
+        /// <summary>The strip of counters. For checks.</summary>
+        public Transform Strip => _strip.transform;
 
         public void Build(Transform head, TMP_FontAsset font, PlaySystem play, World world)
         {
@@ -118,7 +134,8 @@ namespace ImagineVR
             _bannerUntil = Time.time + Mathf.Clamp(seconds, 0.5f, 15f);
             _bannerShown = Time.time;
             _banner.SetActive(true);
-            PlaceInFront(_banner.transform, 2.2f, 0.25f, true);
+            _bannerAway = Away(_bannerText, 3.2f, 2.2f, 0.25f);
+            PlaceInFront(_banner.transform, _bannerAway, 0.25f * _bannerAway / 2.2f, true);
         }
 
         public void Speech(string id, string text, Transform speaker)
@@ -130,6 +147,7 @@ namespace ImagineVR
                 if (c != null) lift = c.Height + 0.35f;
                 if (id != null && _bubbles.TryGetValue(id, out Callout old) && old != null) old.Dismiss();
                 Callout bubble = Callout.Show(speaker, Vector3.zero, lift, string.Join("\n", Terminal.Wrap(text, 36)), 0.6f, Mathf.Clamp(text.Length * 0.07f, 2.5f, 8f));
+                if (bubble != null) bubble.ByDistance = true;
                 if (id != null) _bubbles[id] = bubble;
                 return;
             }
@@ -138,7 +156,9 @@ namespace ImagineVR
             _subtitleText.text = "<i>" + text + "</i>";
             _subtitleUntil = Time.time + Mathf.Clamp(text.Length * 0.075f, 3f, 10f);
             _subtitle.SetActive(true);
-            PlaceInFront(_subtitle.transform, 1.8f, -0.45f, true);
+            _subtitleAway = Away(_subtitleText, 2.4f, 1.8f, -0.45f);
+            _subtitle.transform.localScale = Vector3.one * (_subtitleAway / 1.8f);
+            PlaceInFront(_subtitle.transform, _subtitleAway, -0.45f * _subtitleAway / 1.8f, true);
         }
 
         public void Board(string id, Vector3 at, Quaternion facing, float size, string title, List<string> show)
@@ -210,13 +230,13 @@ namespace ImagineVR
             {
                 float age = now - _bannerShown, left = _bannerUntil - now;
                 float pop = Ease.OutBack(Mathf.Clamp01(age / 0.25f));
-                _banner.transform.localScale = Vector3.one * (left < 0.4f ? Mathf.Clamp01(left / 0.4f) : pop);
-                Follow(_banner.transform, 2.2f, 0.25f, 4f);
+                _banner.transform.localScale = Vector3.one * (_bannerAway / 2.2f) * (left < 0.4f ? Mathf.Clamp01(left / 0.4f) : pop);
+                Follow(_banner.transform, _bannerAway, 0.25f * _bannerAway / 2.2f, 4f);
                 if (left <= 0f) _banner.SetActive(false);
             }
             if (_subtitle.activeSelf)
             {
-                Follow(_subtitle.transform, 1.8f, -0.45f, 3f);
+                Follow(_subtitle.transform, _subtitleAway, -0.45f * _subtitleAway / 1.8f, 3f);
                 if (now > _subtitleUntil) _subtitle.SetActive(false);
             }
 
@@ -234,7 +254,83 @@ namespace ImagineVR
                 _dirtyAt = now + 0.1f;
                 Redraw();
             }
-            if (_strip.activeSelf) Drift(now);
+        }
+
+        // after whatever is ridden has moved, so the strip never trails a frame behind it
+        void LateUpdate()
+        {
+            if (Play == null || Head == null || !_strip.activeSelf) return;
+            Vehicle ride = World != null ? World.Vehicle : null;
+            Transform body = ride != null ? ride.Body : null;
+            if (body != _body)
+            {
+                _body = body;
+                _view = null;
+                _dirty = true;      // the width differs
+                if (body == null) Settle();
+            }
+            if (body != null) Mounted(ride.transform, body, Time.time);
+            else Drift(Time.time);
+        }
+
+        /// <summary>In a ride: the strip is part of it, standing where nothing of it is in the way.</summary>
+        public void Mounted(Transform frame, Transform body, float now)
+        {
+            Vector3 eye = frame.InverseTransformPoint(Head.position);
+            if (_view == null || (eye - _eye).sqrMagnitude > 0.015f && now - _lookedAt > 1f)
+            {
+                _eye = eye;
+                _lookedAt = now;
+                _view = RideView.Of(frame, body, eye);
+                _respot = true;
+            }
+            if (_respot)
+            {
+                _respot = false;
+                _view.Find(_stripSize * Instrument, Reading, out Quaternion facing, out _spotAway);
+                _spot = facing * Vector3.forward * _spotAway;
+            }
+            Vector3 at = frame.TransformPoint(_eye + _spot);
+            _strip.transform.SetPositionAndRotation(at, Quaternion.LookRotation(at - frame.TransformPoint(_eye), frame.up));
+            _strip.transform.localScale = Vector3.one * (Instrument * _spotAway / Reading);
+        }
+
+        /// <summary>How far off a message can stand in a ride without going into its body.</summary>
+        float Away(TextMeshPro text, float width, float reference, float up)
+        {
+            if (_view == null || _body == null) return reference;
+            Vector2 size = text.GetPreferredValues(text.text, width, 0f);
+            size.x = Mathf.Min(size.x, width);
+            Vector3 look = Quaternion.Inverse(World.Vehicle.transform.rotation) * Head.forward;
+            float yaw = Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg;
+            float room = _view.Room(Quaternion.Euler(-Mathf.Atan2(up, reference) * Mathf.Rad2Deg, yaw, 0f), size, reference);
+            return Mathf.Clamp(room, RideView.Nearest, reference);
+        }
+
+        /// <summary>On foot: how far off the strip goes (nearer before a wall), and how far below the eyes its middle is.</summary>
+        float Stand(Vector3 look, out float drop)
+        {
+            float angle = BelowAhead * Mathf.Deg2Rad;
+            drop = Reading * Mathf.Tan(angle) + _stripSize.y * 0.5f;
+            float away = Reading;
+            Vector3 to = look * Reading + Vector3.down * drop;
+            float length = to.magnitude;
+            if (Physics.Raycast(Head.position, to / length, out RaycastHit hit, length + 0.05f, ~0, QueryTriggerInteraction.Ignore) && hit.collider.attachedRigidbody == null)
+                away = Mathf.Clamp(Reading * (hit.distance - 0.05f) / length, RideView.Nearest, Reading);
+            drop *= away / Reading;
+            return away;
+        }
+
+        /// <summary>Puts the strip straight in front, as when it first appears.</summary>
+        void Settle()
+        {
+            Vector3 look = Head.forward;
+            look.y = 0f;
+            look = look.sqrMagnitude > 0.01f ? look.normalized : Vector3.forward;
+            float away = Stand(look, out float drop);
+            _strip.transform.localScale = Vector3.one * (away / Reading);
+            PlaceInFront(_strip.transform, away, -drop, true);
+            _awaySince = -1f;
         }
 
         void Follow(Transform t, float distance, float up, float rate)
@@ -257,10 +353,16 @@ namespace ImagineVR
             float off = to.sqrMagnitude > 0.001f && look.sqrMagnitude > 0.001f ? Vector3.Angle(to, look) : 180f;
             if (off > 35f) { if (_awaySince < 0f) _awaySince = now; }
             else _awaySince = -1f;
-            bool far = (to.magnitude > 2.5f) || Mathf.Abs(_strip.transform.position.y - (Head.position.y - 0.42f)) > 0.6f;
+            float scale = _strip.transform.localScale.x, below = Head.position.y - _strip.transform.position.y;
+            float level = (Reading * Mathf.Tan(BelowAhead * Mathf.Deg2Rad) + _stripSize.y * 0.5f) * scale;
+            // walked away from, walked into, or left above or below
+            bool far = to.magnitude > 2.5f || to.magnitude < 0.6f || Mathf.Abs(below - level) > 0.4f;
             if ((_awaySince > 0f && now - _awaySince > 0.8f) || far)
             {
-                Follow(_strip.transform, 1.25f, -0.42f, 5f);
+                look = look.sqrMagnitude > 0.001f ? look.normalized : Vector3.forward;
+                float away = Stand(look, out float drop);
+                _strip.transform.localScale = Vector3.one * Mathf.Lerp(scale, away / Reading, 1f - Mathf.Exp(-Time.deltaTime * 5f));
+                Follow(_strip.transform, away, -drop, 5f);
                 if (off < 5f) _awaySince = -1f;
             }
             else _strip.transform.rotation = Quaternion.LookRotation(_strip.transform.position - Head.position);
@@ -274,10 +376,14 @@ namespace ImagineVR
             foreach (var (name, label, value, fill) in Play.Shown())
             {
                 if (_only != null && !_only.Contains(name)) continue;
-                chips.Add(fill >= 0f ? label + " " + Bar(fill) : label + " <b>" + value + "</b>");
+                chips.Add(Whole(fill >= 0f ? label + " " + Bar(fill) : label + " <b>" + value + "</b>"));
             }
-            if (Play.Gauge.Length > 0) chips.Add("<color=#8AD8FF>" + Play.Gauge + "</color>");
-            if (Play.PlayerMax > 0f) chips.Insert(0, "<color=#FF7A7A>Health</color> " + Bar(Play.PlayerHealth / Play.PlayerMax) + " " + Mathf.CeilToInt(Play.PlayerHealth));
+            // a gauge is several readings set apart by spaces: a short one is kept together, a long one
+            // may go on to the next line, but only between readings
+            if (Play.Gauge.Length > 0)
+                foreach (string reading in Play.Gauge.Length <= 20 ? new[] { Play.Gauge } : Play.Gauge.Split(new[] { "   " }, System.StringSplitOptions.RemoveEmptyEntries))
+                    chips.Add(Whole("<color=#8AD8FF>" + reading + "</color>"));
+            if (Play.PlayerMax > 0f) chips.Insert(0, Whole("<color=#FF7A7A>Health</color> " + Bar(Play.PlayerHealth / Play.PlayerMax) + " " + Mathf.CeilToInt(Play.PlayerHealth)));
             if (chips.Count > 0)
             {
                 if (sb.Length > 0) sb.Append('\n');
@@ -287,16 +393,26 @@ namespace ImagineVR
             if (show != _strip.activeSelf)
             {
                 _strip.SetActive(show);
-                if (show) PlaceInFront(_strip.transform, 1.25f, -0.42f, true);
+                if (show) { Settle(); _respot = true; }
             }
             if (show)
             {
                 _stripText.text = sb.ToString();
+                float widest = _body != null ? Narrow : Widest;
+                foreach (string chip in chips) widest = Mathf.Max(widest, _stripText.GetPreferredValues(chip).x);
+                Vector2 size = _stripText.GetPreferredValues(_stripText.text, widest, 0f);
+                size.x = Mathf.Clamp(size.x, 0.3f, widest);
+                _stripText.rectTransform.sizeDelta = size;
                 _stripText.ForceMeshUpdate();
-                Vector2 size = _stripText.GetPreferredValues(_stripText.text, 0.9f, 0f);
-                size.x = Mathf.Min(Mathf.Max(size.x, 0.3f), 0.9f);
-                _stripText.rectTransform.sizeDelta = new Vector2(size.x, size.y);
                 SizePanel(_stripBack, _stripPanel, size);
+                Vector2 outer = size + Vector2.one * 0.07f;
+                // only a real change of size moves it: a ticking number must not make it hop about
+                if (Mathf.Abs(outer.x - _stripSize.x) > 0.06f || Mathf.Abs(outer.y - _stripSize.y) > 0.03f)
+                {
+                    if (_body == null) _strip.transform.position += Vector3.down * ((outer.y - _stripSize.y) * 0.5f * _strip.transform.localScale.x);
+                    _stripSize = outer;
+                    _respot = true;
+                }
             }
             foreach (var board in _boards.Values)
             {
@@ -307,11 +423,14 @@ namespace ImagineVR
                 {
                     object v = Play.Var(name);
                     string value = v is double d ? (Mathf.Abs((float)d - Mathf.Round((float)d)) < 0.01f ? Mathf.RoundToInt((float)d).ToString() : d.ToString("0.0")) : v.ToString();
-                    lines.Append(name.Replace('_', ' ').ToUpperInvariant()).Append("  <b>").Append(value).Append("</b>\n");
+                    lines.Append(Whole(name.Replace('_', ' ').ToUpperInvariant() + "  <b>" + value + "</b>")).Append('\n');
                 }
                 board.text.text = lines.ToString().TrimEnd('\n');
             }
         }
+
+        /// <summary>A name and its value are never put on different lines.</summary>
+        static string Whole(string reading) => "<nobr>" + reading + "</nobr>";
 
         static string Bar(float fill)
         {
