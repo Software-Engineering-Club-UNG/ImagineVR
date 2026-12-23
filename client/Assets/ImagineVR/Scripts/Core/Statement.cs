@@ -15,6 +15,11 @@ namespace ImagineVR
         public Dictionary<string, object> Fields;
         /// <summary>The id the world made up for what this statement made, when it named none (see Saves).</summary>
         public string AutoId;
+        /// <summary>
+        /// What a `modify` turned out to be about, once the world has played it: the ids of the things it changed, and of each
+        /// that is stretched to [w,h,d] and was resized, how big that left it. Null for one that is not (see Ledger.Change).
+        /// </summary>
+        public Dictionary<string, List<object>> Changed;
         /// <summary>The line it was of the reply to which request, when it came from the server; 0 when it did not, and -1 for a rule's (see Outcomes).</summary>
         public int Turn, Line;
 

@@ -18,7 +18,13 @@ namespace ImagineVR
         /// <summary>As many as one save holds. There may be more here: nothing is forgotten, so that a place cut back to this many is whole again.</summary>
         public const int MaxEntries = 600;
 
-        struct Entry { public string Key, Op; public Dictionary<string, object> Fields; }
+        struct Entry
+        {
+            public string Key, Op;
+            public Dictionary<string, object> Fields;
+            /// <summary>Of a `modify`, whatever it changed. Null for one that nobody played: then it is about the thing it names.</summary>
+            public ICollection<string> Of;
+        }
 
         readonly List<Entry> _entries = new List<Entry>();
         int _unnamed;
@@ -60,7 +66,8 @@ namespace ImagineVR
                 if (url == null || op != null && e.Op != op || keys != null && !keys.Contains(Pictures.KeyOf(url))) continue;
                 var fields = new Dictionary<string, object>(e.Fields);
                 fields.Remove("image_url");
-                _entries[i] = new Entry { Key = e.Key, Op = e.Op, Fields = fields };
+                e.Fields = fields;
+                _entries[i] = e;
             }
         }
 
@@ -147,6 +154,7 @@ namespace ImagineVR
                 case "door": Put("door:" + Unnamed(), s.Op, fields, false); return;   // in order: a toggle depends on what came before
                 case "spawn": case "scatter": case "give":
                     Drop("modify:" + id);
+                    if (id != null) Anew("thing:" + id, id);
                     Put("thing:" + (id ?? Unnamed()), s.Op, fields, false);
                     return;
                 case "modify":
@@ -157,19 +165,82 @@ namespace ImagineVR
                         Drop("thing:" + id); Drop("modify:" + id);
                         return;
                     }
-                    Put("modify:" + id, s.Op, fields, true);
+                    Change(id, fields, s.Changed);
                     return;
                 }
                 case "remove":
                 {
-                    int before = _entries.Count, building = Find("structure");
+                    int building = Find("structure");
+                    // (a change to several things under one name is not one of them)
+                    bool one = _entries.Exists(e => e.Op != "modify" && e.Op != "remove" && Named(e, id));
                     if (building >= 0 && Named(_entries[building], id)) _entries.RemoveAll(e => e.Op == "door" || e.Fields.ContainsKey("room"));
                     _entries.RemoveAll(e => Named(e, id) || e.Op == "joint" && id != null && (Field(e, "a") == id || Field(e, "to") == id));
                     // it named no one statement (a kind of thing, a part of the ground): said again on loading
-                    if (_entries.Count == before && id != null) Put("remove:" + id, s.Op, fields, false);
+                    if (!one && id != null) Put("remove:" + id, s.Op, fields, false);
                     return;
                 }
             }
+        }
+
+        /// <summary>
+        /// A `modify`. Said again on loading, all of them have to come to what they came to here, so they are kept in the order
+        /// they were said wherever two are about one thing: the whole row made bigger, then one of it, then the row again.
+        /// What is said a second time is not kept twice.
+        /// And a number is how many times bigger something stretched is to be, which said once is not what it was said twice:
+        /// for those the size they came to is kept.
+        /// </summary>
+        void Change(string id, Dictionary<string, object> fields, Dictionary<string, List<object>> changed)
+        {
+            if (changed == null || changed.Count == 0) { Amend(id, fields, null); return; }
+            bool number = fields.TryGetValue("scale", out object scale) && !(scale is List<object>);
+            if (number && changed.Count == 1 && changed.TryGetValue(id, out List<object> size) && size != null) fields["scale"] = size;
+            Amend(id, fields, changed.Keys);
+            if (!number) return;
+            foreach (KeyValuePair<string, List<object>> each in changed)
+                if (each.Value != null && !(each.Key == id && changed.Count == 1) && Find("thing:" + each.Key) >= 0)      // (what no statement made is saved with its size)
+                    Amend(each.Key, new Dictionary<string, object> { ["op"] = "modify", ["id"] = each.Key, ["scale"] = each.Value }, new[] { each.Key });
+        }
+
+        void Amend(string id, Dictionary<string, object> fields, ICollection<string> of)
+        {
+            string key = "modify:" + id;
+            int last = _entries.FindLastIndex(e => e.Key == key);
+            of ??= new[] { id };
+            bool since = false;
+            for (int i = last + 1; last >= 0 && i < _entries.Count && !since; i++)
+            {
+                Entry e = _entries[i];
+                if (e.Op == "modify") foreach (string each in of) since |= e.Of.Contains(each);
+                else if (e.Key.StartsWith("thing:", StringComparison.Ordinal)) since = of.Contains(e.Key.Substring(6));
+            }
+            // what is said now is taken out of what was said before, and what nothing is left of goes
+            for (int i = _entries.Count - 1; i >= 0; i--)
+            {
+                Entry e = _entries[i];
+                if (e.Key != key || i == last && !since) continue;
+                var rest = new Dictionary<string, object>(e.Fields);
+                foreach (string field in fields.Keys) if (field != "op" && field != "id") rest.Remove(field);
+                if (rest.Count <= 2) { _entries.RemoveAt(i); if (i < last) last--; }
+                else { e.Fields = rest; _entries[i] = e; }
+            }
+            var said = fields;
+            if (last >= 0 && !since)
+            {
+                said = new Dictionary<string, object>(_entries[last].Fields);
+                foreach (KeyValuePair<string, object> pair in fields) said[pair.Key] = pair.Value;
+                var all = new HashSet<string>(of);
+                all.UnionWith(_entries[last].Of);
+                of = all;
+            }
+            var entry = new Entry { Key = key, Op = "modify", Fields = said, Of = of };
+            if (last >= 0 && !since) _entries[last] = entry; else _entries.Add(entry);
+        }
+
+        /// <summary>A thing made again under the id it had: what was done to the one before it, or took that away, is not done to this one.</summary>
+        void Anew(string key, string id)
+        {
+            int i = Find(key);
+            if (i >= 0 && _entries.FindIndex(i, e => e.Op == "remove" || e.Op == "modify" && e.Of.Contains(id)) >= 0) _entries.RemoveAt(i);
         }
 
         static bool Repaints(Statement s)
@@ -288,7 +359,7 @@ namespace ImagineVR
             return index;
         }
 
-        void Drop(string key) { int i = Find(key); if (i >= 0) _entries.RemoveAt(i); }
+        void Drop(string key) => _entries.RemoveAll(e => e.Key == key);
 
         void Put(string key, string op, Dictionary<string, object> fields, bool merge)
         {
@@ -620,6 +691,7 @@ namespace ImagineVR
             {
                 while (_world.Terrain.Generating) yield return null;
                 if (s.Op == "sky" || s.Op == "terrain") s.Fields["t"] = 1.5;
+                if (s.Op == "modify" && renamed.TryGetValue(s.Str("id", ""), out string now)) s.Fields["id"] = now;
                 string was = s.Str("_id");
                 s.Fields.Remove("_id");
                 _world.Apply(s);

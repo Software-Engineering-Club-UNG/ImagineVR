@@ -24,7 +24,12 @@ namespace ImagineVR
         {
             List<string> meant = Targets(s.Str("id"));
             if (meant.Count == 0) _world.Outcomes.Skipped(s, "nothing by that name is here");
-            foreach (string id in meant) ModifyOne(id, s);
+            s.Changed = new Dictionary<string, List<object>>();
+            foreach (string id in meant)
+            {
+                s.Changed[id] = null;
+                ModifyOne(id, s);
+            }
         }
 
         /// <summary>
@@ -71,6 +76,7 @@ namespace ImagineVR
             if (s.Has("scale"))
             {
                 Vector3 by = Resized(source, s);
+                if (source.TryVec3("scale", out Vector3 left)) s.Changed[id] = List(left);
                 resized = (by - Vector3.one).sqrMagnitude > 0.0000001f;
                 if (resized) Grow(g, props, creatures, by);
             }
