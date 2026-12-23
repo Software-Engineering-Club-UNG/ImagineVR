@@ -179,6 +179,29 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1, Number("wins"), "the next game is not won by its first ball");
         }
 
+        /// <summary>The pins a second ball clears are down before it is counted: the frame waits for it, or it counts again in the next.</summary>
+        [UnityTest]
+        public IEnumerator ABowlingSpareIsCountedWithItsSecondBall()
+        {
+            yield return Build("bowling");
+            yield return Bowl(-0.75f, 8f, null);
+            Assert.AreEqual(1, Number("throws"));
+            Prop ball = null;
+            yield return Until(() => (ball = GivenBall()) != null, 8f);
+            ball.Drop();
+            ball.Body.position = ball.transform.position = new Vector3(-0.75f, 0.19f, 2f);
+            ball.Body.linearVelocity = new Vector3(0f, 0f, 8f);
+            Fell("pins");
+            yield return Seconds(1f);
+            Assert.AreEqual(1, Number("frame"), "the ball is still on the lane");
+            yield return Until(() => Number("frame") > 1, 10f);
+            Assert.AreEqual(2, Number("frame"));
+            Assert.AreEqual(20, Number("score"));
+            yield return Seconds(5f);
+            Assert.AreEqual(2, Number("frame"));
+            Assert.AreEqual(0, Number("throws"), "that ball is not also the next frame's first");
+        }
+
         [UnityTest]
         public IEnumerator BowlingsTenthFrameWithoutAStrikeTakesBothBalls()
         {
