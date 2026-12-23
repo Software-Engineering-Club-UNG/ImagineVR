@@ -13,7 +13,7 @@ import itertools
 import math
 from collections import deque
 
-from . import air, feedback, joints, targets, v3
+from . import air, exact, feedback, joints, targets, v3
 from .catalog import Catalog
 from .fix import color, flag, name_of, num, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
 from .waiting import spoken_of
@@ -143,7 +143,10 @@ def reframe(stmt: dict, frame: list[float] | None) -> dict:
         done = [{**a, **{k: move(a[k]) for k in ("to", "at") if _is_point(a.get(k))}} for a in listed]
         return [head(a, key="face") if "face" in a else a for a in done]
 
-    if op == "spawn":
+    if op == "spawn" and "on" in out:       # where it is on that, and how it is turned there, is nothing to the user's place
+        if _is_point(out.get("at")):
+            out["at"] = move(out["at"])
+    elif op == "spawn":
         was = out["at"] if _is_point(out.get("at")) else _stands(out)
         out = {k: v for k, v in out.items() if k not in ("place", "distance", "height")}
         out["at"] = move(was)
@@ -213,7 +216,7 @@ def same_person(was: dict | None, now: dict | None, edited: bool = False) -> boo
 _EDITS = itertools.count(1)      # one count for all worlds, so that it never starts again under one that is cleared
 
 # what a `modify` says of itself, of a scatter alone, or of a ride alone
-_NOT_OF_A_THING = frozenset(("op", "id", "t", "count", "grip", "accel", "drive"))
+_NOT_OF_A_THING = frozenset(("op", "id", "t", "count", "grip", "accel", "drive", "move", "turn", "frame"))
 
 
 def _placed_by(merged: dict, stmt: dict, key: str) -> dict:
@@ -281,6 +284,8 @@ class WorldState:
         op, name = stmt["op"], stmt.get("id") or stmt.get("name")
         name = name if isinstance(name, str) else ""
         changed = self.targets(name) if op == "modify" and name != "ride" else []       # "ride" is always what they ride, never a thing that has the name
+        if op == "arrange":
+            changed = stmt["ids"]
         before = {who: self.things.get(who) for who in self.talk}
         self._apply(stmt, changed)
         # removed, cleared away or replaced by someone else: whoever has the id next has not met the user
@@ -395,10 +400,17 @@ class WorldState:
                         door["state"] = ("closed" if door["state"] == "open" else "open") if stmt["state"] == "toggle" else ("closed" if stmt["state"] == "close" else "open")
         elif op in ("spawn", "scatter", "give"):
             self.things[stmt["id"]] = stmt
+            under = self.things.get(stmt.get("on"))
+            if under and stmt.get("physics"):       # what is loose lies on a body: the headset gives it one if it had none
+                self.things[stmt["on"]] = {**under, "solid": True}
         elif op == "modify":
             if stmt["id"] == "ride" and "ride" in self.globals:
-                self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t")}}
+                self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t") and v is not None}}
             for key in changed:
+                if "move" in stmt or "turn" in stmt:
+                    self.things[key] = exact.shifted(self, key, stmt.get("move"), stmt.get("turn"), stmt.get("frame"))
+                if "move" in stmt or "turn" in stmt or "scale" in stmt:
+                    exact.unsettled(self, key)
                 thing = self.things[key]
                 new = {k: v for k, v in stmt.items() if k not in _NOT_OF_A_THING}
                 if "count" in stmt and thing["op"] == "scatter":
@@ -408,7 +420,7 @@ class WorldState:
                     new["count"] = stmt["count"]
                 if "scale" in stmt:
                     new["scale"] = targets.resized(thing, stmt["scale"])
-                self.things[key] = {**thing, **new}
+                self.things[key] = {k: v for k, v in {**thing, **new}.items() if v is not None}     # (null: it was taken off, see exact.py)
         elif op == "remove":
             if self.structure and self.structure["id"] == stmt["id"]:
                 self.structure = None
@@ -485,7 +497,8 @@ class Checker(v3.V3):
     """Turns what the model wrote into what the headset plays. One per turn."""
 
     def __init__(self, catalog: Catalog, world: WorldState, frame: list[float] | None = None, structures: bool = False,
-                 wide: bool | None = None, play: bool = False, gen: bool = False, only: tuple[str, ...] | None = None, shelf: bool = False):
+                 wide: bool | None = None, play: bool = False, gen: bool = False, only: tuple[str, ...] | None = None, shelf: bool = False,
+                 exactly: bool = False):
         self.catalog = catalog
         self.world = world
         world.catalog = catalog
@@ -495,6 +508,7 @@ class Checker(v3.V3):
         self.play = play                                   # the client plays the third version of the language (v3.py)
         self.gen = gen and play                            # ...and can fetch what is generated for it by URL
         self.shelf = shelf and play                        # its saves can be renamed, and deleted ones fetched back
+        self.exactly = exactly and play                    # it can change what stands by exact amounts (exact.py)
         self.only = only                                   # when set, the only statements this turn may write
         self.problem: str | None = None
         self.remark: str | None = None    # what the user should know of a statement that is played, but not quite as it was asked for
@@ -568,10 +582,10 @@ class Checker(v3.V3):
         stmt = handler(raw, strict) if op in ("spawn", "scatter", "give", "ride") else handler(raw)
         if stmt is None:
             return None
-        stmt = {"op": op, **{k: v for k, v in stmt.items() if v is not None}}
+        stmt = {"op": op, **{k: v for k, v in stmt.items() if v is not None}, **(dict.fromkeys(exact.cleared(raw, stmt)) if op == "modify" and self.exactly else {})}
         if op == "modify" and not stmt.keys() - {"op", "id"}:
             # nothing in it is something an edit can set: played, it would change nothing and still use up the user's one undo
-            self.problem = f'Nothing changed on "{stmt["id"]}": that is not something I can change about it.'
+            self.problem = self.remark or f'Nothing changed on "{stmt["id"]}": that is not something I can change about it.'
             return None
         t = num(raw.get("t"), 0.2, 120 if op == "sky" else 6)
         if t is not None and op in ("sky", "terrain", "clear", "spawn", "scatter", "remove", "modify"):
@@ -589,6 +603,8 @@ class Checker(v3.V3):
         """Does this statement of the third version say where something is? Then it needs to say where the user stood."""
         if op in ("road", "zone", "fx"):
             return "on" not in stmt or "push" in stmt.get("effect", {})     # what is fixed to a thing may still push a way
+        if op == "modify":
+            return "move" in stmt
         if op == "joint":     # an axis is written as the user faces too, even with no point given
             return True
         if op in ("when", "stage"):
@@ -837,7 +853,7 @@ class Checker(v3.V3):
         if out["path"]:
             out["speed"] = num(raw.get("speed"), 0.1, 40)
             out["loop"] = False if raw.get("loop") is False else None
-        return out
+        return out if not self.exactly or exact.onto(self, raw, out) else None
 
     def _scatter(self, raw, strict):
         asset = self.asset(raw.get("asset") or "cube", strict)
@@ -905,7 +921,12 @@ class Checker(v3.V3):
             out["count"] = int(num(raw.get("count"), 0, 300, 12))
         if self.play:
             self._modify_v3(raw, out)
+        if self.exactly:
+            exact.move(self, raw, out)
         return out
+
+    def _arrange(self, raw):
+        return exact.row(self, raw) if self.exactly else None
 
     def _remove(self, raw):
         target = name_of(raw.get("id"))

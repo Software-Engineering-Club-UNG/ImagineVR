@@ -426,7 +426,25 @@ namespace ImagineVR
             // what has a body does not come up round the user: it is put beside them, or left out (see Beside)
             if (!_world.Again) s.Fields.Remove(TookKey);
             bool firm = loose ? Largest(def, scale) >= Kicked : s.Flag("solid") && !Lives(def, behavior) && !s.TryPath("path", out _);
-            if (firm && copies.Exists(copy => InUser(def, Foot(copy.position, def.OnWater), copy.rotation, scale)))
+
+            // what is to stand on something goes there or nowhere (see Rest)
+            bool rests = !string.IsNullOrEmpty(s.Str("on"));
+            if (rests && s.Str(TookKey) != LeftOut)
+            {
+                Pose spot = default;
+                string why = !loose && Lives(def, behavior) ? "whoever walks about stands on the ground" : null;
+                if (why == null && Rest(s, def, scale, loose, firm, out spot, out why)) { copies = new List<Pose> { spot }; pos = spot.position; }
+                else
+                {
+                    s.Fields[TookKey] = LeftOut;
+                    if (s.Has("id")) Supersede(s.Str("id"));
+                    why = "it was not put on the " + s.Str("on").Replace('_', ' ') + ": " + why;
+                    _world.Note("the " + name.Replace('_', ' ') + ": " + why);
+                    _world.Placed(s, name, null, false, Vector3.zero, why);
+                    return null;
+                }
+            }
+            if (firm && !rests && copies.Exists(copy => InUser(def, Foot(copy.position, def.OnWater), copy.rotation, scale)))
             {
                 if (Beside(s.Str("id"), def, scale, frame.rotation, Lay, ref pos))
                 {
@@ -445,17 +463,17 @@ namespace ImagineVR
             if (took == LeftOut)
             {
                 if (s.Has("id")) Supersede(s.Str("id"));
-                _world.Placed(s, name, null, false, At(pos), "the user stands there, and there is no room for it beside them");
+                _world.Placed(s, name, null, false, rests ? pos : At(pos), rests ? "there was nowhere on that for it" : "the user stands there, and there is no room for it beside them");
                 return null;
             }
             Vector3 put = pos;
-            pos = At(put);
+            if (!rests) pos = At(put);
             // where it went is told as its statement measures it: in a room by the room
-            _world.Placed(s, name, def, standIn, pos, null, moved: took != Aside || indoors != s.Has("room") ? (Vector3?)null : indoors ? put : pos);
+            _world.Placed(s, name, def, standIn, pos, null, moved: rests ? Told(s, pos, def.OnWater) : took != Aside || indoors != s.Has("room") ? (Vector3?)null : indoors ? put : pos);
 
             if (loose)
             {
-                _world.Props.SpawnPhysics(s, def, copies, scale);
+                _world.Props.SpawnPhysics(s, def, copies, scale, rests);
                 return null;
             }
 
@@ -489,6 +507,7 @@ namespace ImagineVR
                 }
             }
             if (standIn) _world.AddLabel(g, name.Replace('_', ' '), pos, def.Bounds.size.y * scale.y + 0.35f);
+            if (!_world.Again) foreach (Group o in Standing(g.Id)) Reseat(o, s);      // (it takes the place of what they stood on)
             return g;
         }
 
@@ -1351,6 +1370,7 @@ namespace ImagineVR
         public void Resettle()
         {
             foreach (Group g in _order) { Settle(g); g.Dirty = true; }
+            Reseat();
         }
 
         // ------------------------------------------------------------------ drawing

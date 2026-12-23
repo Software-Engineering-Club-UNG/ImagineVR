@@ -86,6 +86,7 @@ namespace ImagineVR
         public void Record(Statement s)
         {
             if (s.Op == "clear") { Cleared(s); return; }
+            if (s.Moved != null) foreach (KeyValuePair<string, Dictionary<string, object>> each in s.Moved) Stands(each.Key, each.Value);
             if (!Keeps(s.Op)) return;
             var fields = new Dictionary<string, object>(s.Fields) { ["op"] = s.Op };
             fields.Remove("t"); fields.Remove("audio");     // `image_url` stays: a picture the server still has comes back
@@ -165,7 +166,9 @@ namespace ImagineVR
                         Drop("thing:" + id); Drop("modify:" + id);
                         return;
                     }
-                    Change(id, fields, s.Changed);
+                    // how far something was moved is not kept: where it came to is, by its own statement
+                    fields.Remove("move"); fields.Remove("turn"); fields.Remove("frame");
+                    if (fields.Count > 2) Change(id, fields, s.Changed);
                     if (s.Refilled != null) foreach (KeyValuePair<string, object> each in s.Refilled) Took(each.Key, each.Value);
                     return;
                 }
@@ -191,6 +194,18 @@ namespace ImagineVR
             Entry e = _entries[i];
             e.Fields = new Dictionary<string, object>(e.Fields);
             if (how != null) e.Fields[ObjectSystem.TookKey] = how; else e.Fields.Remove(ObjectSystem.TookKey);
+            _entries[i] = e;
+        }
+
+        /// <summary>A thing was put somewhere else: its own statement says so from now on.</summary>
+        void Stands(string id, Dictionary<string, object> where)
+        {
+            int i = Find("thing:" + id);
+            if (i < 0) return;      // made by a rule: it is saved with a statement of its own (see Saves.State.cs)
+            Entry e = _entries[i];
+            e.Fields = new Dictionary<string, object>(e.Fields);
+            foreach (string key in ObjectSystem.Placing) e.Fields.Remove(key);
+            foreach (KeyValuePair<string, object> pair in where) e.Fields[pair.Key] = pair.Value;
             _entries[i] = e;
         }
 

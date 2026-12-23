@@ -24,6 +24,7 @@ namespace ImagineVR
         {
             List<string> meant = Targets(s.Str("id"));
             if (meant.Count == 0) _world.Outcomes.Skipped(s, "nothing by that name is here");
+            if (s.Has("move") || s.Has("turn")) Shift(meant, s);
             s.Changed = new Dictionary<string, List<object>>();
             foreach (string id in meant)
             {
@@ -81,8 +82,10 @@ namespace ImagineVR
                 if (source.TryVec3("scale", out Vector3 left)) s.Changed[id] = List(left);
                 resized = (by - Vector3.one).sqrMagnitude > 0.0000001f;
                 if (resized) Grow(g, props, creatures, by);
+                if (resized) Reseat(g, s);
             }
             foreach (string key in Settings) if (s.Has(key)) source.Fields[key] = s.Fields[key];
+            foreach (string key in ThingSettings.Decorations) if (s.Clears(key)) source.Fields.Remove(key);
             if (s.Has("tint")) source.Fields["tint"] = s.Fields["tint"];
             if (s.Has("motion")) source.Fields["motion"] = s.Fields["motion"];
 
@@ -111,6 +114,10 @@ namespace ImagineVR
             }
 
             bool woken = g != null && Wake(g, s);
+
+            if (g != null) foreach (GameObject extra in g.Extras) if (extra != null) ThingSettings.Undress(extra, s);
+            foreach (Prop p in props) ThingSettings.Undress(p.gameObject, s);
+            foreach (Creature c in creatures) ThingSettings.Undress(c.gameObject, s);
 
             if (s.TryColor("tint", out Color tint))
             {

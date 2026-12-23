@@ -413,6 +413,9 @@ namespace ImagineVR
                 if (extra != null) foreach (Collider solid in extra.GetComponents<Collider>()) Physics.IgnoreCollision(a.Shape, solid);
         }
 
+        /// <summary>Is anything tied to this thing, or about to be?</summary>
+        public bool Ties(string id) => _entries.Exists(e => e.To == id || e.A == id);
+
         /// <summary>The body of what things hang from is not the one it was (see ObjectSystem.Refit): they pass through this one too.</summary>
         public void Refit(Group post)
         {

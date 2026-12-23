@@ -66,6 +66,18 @@ model calls at once (a director, modellers, a detail pass, a play pass), shown w
 requests like the one made (`shared/playbook`). The reference is `openrouter-api/imagine/v3.py`
 and `openrouter-api/imagine/prompts/`. Older headsets get the language above, unchanged.
 
+**Exact edits** (headsets that send `edits-v1`; `imagine/exact.py`, `ObjectSystem.Exact.cs`,
+`prompts/exact.md`): a `modify` can take a label, a sign or a light off a thing (`unset`), and `move`
+and `turn` one still thing by so much, counted from how it stands and as the user faces. What a save
+keeps and the next prompt says is where it came to, never that it was moved. What cannot be done
+exactly is not done at all, and the user is told why: several things of one name, one that moves or is
+loose, a wall in the way, or the user standing where something solid is to go. A `spawn` can stand
+`on` one still thing, with an `offset` along that one's own sides (`ObjectSystem.Onto.cs`): the headset
+finds the flat top in what is drawn of it, puts the thing there touching and clear of what else is on
+it, and says where that is. It goes along when that is moved, and is put nowhere when there is no room.
+`arrange` spaces three or more still things evenly between the first and the last it names: all of them,
+or none and why.
+
 Every worked example is played by the tests, from its lines to the turn after it. A new one needs a
 row in `shared/playbook-cases.json` (what it comes to, and what is said next) and somebody to play
 it in `PlaybookTests.Plays.cs`; until it has both, the tests fail and say so. After changing one,

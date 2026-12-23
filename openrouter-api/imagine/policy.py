@@ -12,7 +12,7 @@ repaired statement, for what a permitted kind can still be used to do.
 from __future__ import annotations
 
 # what a second call may not do to a place the director has just built
-_NOT_IN_A_PASS = frozenset(("clear", "sky", "terrain", "structure", "remove", "think", "weather", "ambience", "physics", "door", "saves"))
+_NOT_IN_A_PASS = frozenset(("clear", "sky", "terrain", "structure", "remove", "think", "weather", "ambience", "physics", "door", "saves", "arrange"))
 FORBIDDEN = {
     # it adds things. The game is the play pass's to write, and what the user is, rides and is told is not dressing
     "detail": _NOT_IN_A_PASS | {"say", "hud", "stage", "var", "zone", "when", "story", "player", "ride"},

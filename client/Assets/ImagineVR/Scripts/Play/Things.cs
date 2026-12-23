@@ -170,6 +170,20 @@ namespace ImagineVR
 
         static Vector3 Over(float height) => Vector3.up * Mathf.Max(height * 0.8f, 0.3f);
 
+        /// <summary>What a statement may give anything for a look, and a `modify` may take off it again.</summary>
+        public static readonly string[] Decorations = { "label", "sign", "light" };
+
+        /// <summary>Takes off a thing what a `modify` clears of its look: at once, as it may be given another in this same frame.</summary>
+        public static void Undress(GameObject host, Statement s)
+        {
+            foreach (string key in Decorations)
+            {
+                if (!s.Clears(key)) continue;
+                Object had = key == "light" ? (Object)host.GetComponent<LightSource>() : host.transform.Find(key == "label" ? "Label" : "Sign")?.gameObject;
+                if (had != null) Object.DestroyImmediate(had);
+            }
+        }
+
         /// <summary>A label over it, a sign on its front, a light: the look a statement may give anything.</summary>
         static void Look(World world, Statement s, GameObject host, float height, Bounds? bounds = null, Vector3? scale = null)
         {
@@ -318,6 +332,8 @@ namespace ImagineVR
         /// <summary>The world it is in, which it goes with; and the name it has there, if it has one.</summary>
         internal World World;
         internal string Id;
+        /// <summary>The thing it is on, when that is scenery with no body to go along with.</summary>
+        internal string On;
         ParticleSystem _ps;
         float _due;
 
@@ -397,7 +413,7 @@ namespace ImagineVR
             {
                 Rules.Subject on = world.Rules.Nearest(s.Str("on"), out bool found);
                 if (found && on.Object != null) { e.Follow = on.Object.transform; e.Offset = s.Vec("offset", Vector3.up * 0.5f); }
-                else go.transform.position = found ? on.Position : Vector3.zero;
+                else { go.transform.position = found ? on.Position : Vector3.zero; e.On = found ? on.Group : null; }
             }
             else
             {
@@ -425,6 +441,12 @@ namespace ImagineVR
             e.World = world;
             e.Begin();
             Passing.Add(e);
+        }
+
+        /// <summary>A thing was moved, and what is on it goes along.</summary>
+        internal static void Carry(string on, Vector3 by)
+        {
+            foreach (Emitter e in ById.Values) if (e != null && e.On == on && e.Follow == null) e.transform.position += by;
         }
 
         /// <summary>One is no longer there, however it went. (There may be another by its name already.)</summary>

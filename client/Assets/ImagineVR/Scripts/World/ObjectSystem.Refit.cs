@@ -17,6 +17,7 @@ namespace ImagineVR
         public void Refit(AssetDef was, AssetDef now)
         {
             int still = 0, moving = 0;
+            var anew = new List<Group>();
             foreach (Group g in _order)
             {
                 if (g.Removing) continue;      // it goes as what it was
@@ -41,7 +42,9 @@ namespace ImagineVR
                     moving++;
                 }
                 if (mine) Refit(g, was, now);
+                if (mine) anew.Add(g);
             }
+            foreach (Group g in anew) Reseat(g);
             int alive = 0;
             foreach (Creature c in Creature.All)
             {

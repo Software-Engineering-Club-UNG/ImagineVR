@@ -40,8 +40,12 @@ namespace ImagineVR
             /// <summary>Do the two take up the same room? Things that only touch, or that one stands on the other, do not.</summary>
             public bool Meets(in Block o)
             {
-                const float touch = 0.03f;
-                if (High - 0.1f < o.Low || o.High - 0.1f < Low) return false;
+                return High - 0.1f >= o.Low && o.High - 0.1f >= Low && Overlaps(o, 0.03f);
+            }
+
+            /// <summary>Seen from above, does one reach further than this into the other?</summary>
+            public bool Overlaps(in Block o, float touch)
+            {
                 Vector2 d = o.At - At;
                 float far = Half.x + Half.y + o.Half.x + o.Half.y;
                 if (d.sqrMagnitude > far * far) return false;
@@ -49,7 +53,8 @@ namespace ImagineVR
             }
 
             float Along(Vector2 axis, Vector2 d, in Block o) => Reach(axis) + o.Reach(axis) - Mathf.Abs(Vector2.Dot(axis, d));
-            float Reach(Vector2 axis) => Half.x * Mathf.Abs(Vector2.Dot(axis, Right)) + Half.y * Mathf.Abs(axis.y * Right.x - axis.x * Right.y);
+            /// <summary>How far it reaches along a way, from its middle.</summary>
+            public float Reach(Vector2 axis) => Half.x * Mathf.Abs(Vector2.Dot(axis, Right)) + Half.y * Mathf.Abs(axis.y * Right.x - axis.x * Right.y);
 
             /// <summary>How far a point of the floor is from it; nothing under it.</summary>
             public float Off(Vector2 p)

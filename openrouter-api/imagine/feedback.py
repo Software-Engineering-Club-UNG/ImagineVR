@@ -42,6 +42,7 @@ class Came(NamedTuple):
     used: str = ""              # the asset that stands in for the one that was asked for
     at: tuple = ()              # where it stands, in the world's own metres (in a room, the room's), if that is not where it was put
     stand: int | None = None    # how many of a scatter there are, if fewer than it says
+    rot: float | None = None    # its `rot_y` there, if it was moved by itself since
 
     @property
     def missing(self) -> bool:
@@ -116,7 +117,7 @@ def take(session, report: Report | None) -> None:
             at = said.get("at")
             at = tuple(vec(at, 3, -1e4, 1e4) or ()) if kind == "thing" else ()
             stand = said.get("stand")
-            world.came[key] = Came(did, why, _text(said.get("used"), 40), at, stand if type(stand) is int and stand >= 0 else None)
+            world.came[key] = Came(did, why, _text(said.get("used"), 40), at, stand if type(stand) is int and stand >= 0 else None, num(said.get("rot"), -360, 360))
         elif kind not in _KINDS.values() and kind not in _SINGLE:
             # a change, and not a thing: of the last turn's it is said once, and nothing found by an id that is here means that it went
             thing = f"thing:{name}"
@@ -124,6 +125,16 @@ def take(session, report: Report | None) -> None:
                 world.came.setdefault(thing, Came("gone", why))
             elif by[0] == last and last:
                 world.undone.append((kind, name, did, why))
+
+
+def placed(world, name: str) -> None:
+    """A thing has been put somewhere else: what was heard of where it stood before is no longer so."""
+    key = f"thing:{name}"
+    came = world.came.get(key)
+    if came is not None and came.did == "placed" and came.stand is None:
+        del world.came[key]
+    elif came is not None:
+        world.came[key] = came._replace(at=(), rot=None)
 
 
 def sent(world, stmt: dict, by: tuple[int, int]) -> None:
@@ -159,7 +170,10 @@ def moved(stmt: dict, came: Came | None, to_user) -> dict:
         return stmt
     out = {k: v for k, v in stmt.items() if k not in ("place", "distance", "height")}
     at = list(came.at) if stmt.get("room") else to_user(stmt.get("frame"), list(came.at))
-    return {**out, "at": [round(v, 2) + 0.0 for v in at]}
+    out["at"] = [round(v, 2) + 0.0 for v in at]
+    if came.rot is not None:
+        out["rot_y"] = came.rot
+    return out
 
 
 def notes(world) -> list[str]:

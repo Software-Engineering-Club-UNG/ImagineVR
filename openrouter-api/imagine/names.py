@@ -52,6 +52,8 @@ def renamed(stmt: dict, own: Named, ref: Named, make: Named, asset: Named) -> di
     for key in ("on", "a", "to", "target", "with", "zone", "strike"):
         if isinstance(out.get(key), str):
             out[key] = ref(out[key])
+    if op == "arrange":
+        out["ids"] = [ref(name) for name in out["ids"]]
     for key in ("test", "if"):
         if out.get(key):
             out[key] = expr.renamed(out[key], ref)

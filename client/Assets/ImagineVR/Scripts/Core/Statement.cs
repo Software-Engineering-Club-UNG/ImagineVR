@@ -22,6 +22,8 @@ namespace ImagineVR
         public Dictionary<string, List<object>> Changed;
         /// <summary>The scatters a `modify` had filled anew, by id, and what their own statements now say of how they fell (see ObjectSystem.Populate).</summary>
         public Dictionary<string, object> Refilled;
+        /// <summary>The things it put somewhere else, by id, and what their own statements now say of where they are (see ObjectSystem.Put).</summary>
+        public Dictionary<string, Dictionary<string, object>> Moved;
         /// <summary>The line it was of the reply to which request, when it came from the server; 0 when it did not, and -1 for a rule's (see Outcomes).</summary>
         public int Turn, Line;
 
@@ -29,7 +31,7 @@ namespace ImagineVR
         static readonly HashSet<string> WorldOps = new HashSet<string>
         {
             "say", "clear", "sky", "light", "fog", "terrain", "weather", "physics",
-            "spawn", "scatter", "give", "ride", "player", "modify", "remove", "ambience",
+            "spawn", "scatter", "give", "ride", "player", "modify", "arrange", "remove", "ambience",
             "make", "when", "structure", "door",
             // the third version (play-v1)
             "road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story",
@@ -81,6 +83,9 @@ namespace ImagineVR
         }
 
         public bool Has(string key) => Fields.TryGetValue(key, out object v) && v != null;
+
+        /// <summary>Does it say that there is to be none of this? A `modify` says so with a null; what it leaves out stays as it is.</summary>
+        public bool Clears(string key) => Fields.TryGetValue(key, out object v) && v == null;
 
         public string Str(string key, string fallback = null)
         {
@@ -237,7 +242,7 @@ namespace ImagineVR
         {
             "preset", "type", "material", "asset", "name", "kind", "event", "target", "loop", "count", "area", "place", "distance",
             "density", "size", "intensity", "gravity", "stars", "clouds", "moon", "aurora", "nebula",
-            "sun_elevation", "height", "scale", "tint", "color", "motion", "physics", "keep", "id",
+            "sun_elevation", "height", "on", "ids", "move", "turn", "scale", "tint", "color", "motion", "physics", "keep", "id",
         };
 
         /// <summary>How the statement reads as a tool call in the terminal, e.g. "sky(preset: golden_hour)".</summary>

@@ -24,6 +24,7 @@ namespace ImagineVR
             public string Key, Did, Used, Why;
             public Vector3? At;
             public int Stand = -1;      // how many of a scatter there are, when that is fewer than it says
+            public float? Rot;          // its `rot_y`, once it has been moved by itself
             public (int Turn, int Line) By;
         }
 
@@ -60,7 +61,12 @@ namespace ImagineVR
             _kept.RemoveAll(o => o.Key == done.Key);        // whatever it was before, this is what it is now
             if (done.Key.StartsWith("thing:", StringComparison.Ordinal)) _kept.RemoveAll(o => o.Key == "modify:" + done.Key.Substring(6));
             if (done.Did == null || own) return;
-            _kept.Add(done);
+            Keep(done);
+        }
+
+        void Keep(Outcome one)
+        {
+            _kept.Add(one);
             if (_kept.Count <= Most) return;
             int least = _kept.FindIndex(o => o.Did == "placed");
             _kept.RemoveAt(Mathf.Max(least, 0));
@@ -85,6 +91,18 @@ namespace ImagineVR
             if (stand >= 0 && stand < s.Int("count", 12) * 0.9f) _now.Stand = stand;     // one or two that found no room are not missed
             if (moved != null || Elsewhere(s, position)) _now.At = moved ?? position;
             if (_now.Did == null && (_now.At != null || _now.Stand >= 0)) _now.Did = "placed";
+        }
+
+        /// <summary>A thing that a statement put there has been put somewhere else since, or was to be and was not: this is where it stands, measured as for Placed, and its `rot_y` there.</summary>
+        public void Moved(string id, Vector3 at, float rot)
+        {
+            string key = "thing:" + id;
+            if (!_by.TryGetValue(key, out (int, int) by)) return;       // the server knows of no such thing
+            Outcome one = _kept.Find(o => o.Key == key) ?? new Outcome { Key = key, By = by, Did = "placed" };
+            _kept.Remove(one);
+            one.At = at;
+            one.Rot = rot;
+            Keep(one);
         }
 
         /// <summary>
@@ -165,7 +183,8 @@ namespace ImagineVR
             sb.Append("{\"k\":\"").Append(Plain(o.Key, 60)).Append("\",\"by\":[").Append(by.Turn).Append(',').Append(by.Line).Append("],\"did\":\"").Append(o.Did).Append('"');
             if (o.Used != null) sb.Append(",\"used\":\"").Append(Plain(o.Used, 40)).Append('"');
             if (o.At is Vector3 at)
-                sb.AppendFormat(CultureInfo.InvariantCulture, ",\"at\":[{0:0.##},{1:0.##},{2:0.##}]", at.x, at.y, at.z);
+                sb.AppendFormat(CultureInfo.InvariantCulture, o.Rot == null ? ",\"at\":[{0:0.##},{1:0.##},{2:0.##}]" : ",\"at\":[{0:0.###},{1:0.###},{2:0.###}]", at.x, at.y, at.z);
+            if (o.Rot is float rot) sb.AppendFormat(CultureInfo.InvariantCulture, ",\"rot\":{0:0.##}", rot);
             if (o.Stand >= 0) sb.Append(",\"stand\":").Append(o.Stand);
             if (!string.IsNullOrEmpty(o.Why)) sb.Append(",\"why\":\"").Append(Plain(o.Why, 80)).Append('"');
             return sb.Append('}').ToString();

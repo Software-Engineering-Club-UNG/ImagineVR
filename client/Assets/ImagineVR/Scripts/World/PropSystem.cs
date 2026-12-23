@@ -412,7 +412,8 @@ namespace ImagineVR
         string NextId(string kind) => kind + "_p" + (++_auto);
 
         /// <summary>One loose thing, or a run of them when the statement says `repeat`: a row of pins, a stack of crates.</summary>
-        public void SpawnPhysics(Statement s, AssetDef def, List<Pose> copies, Vector3 scale)
+        /// <param name="rests">They are just where they are to lie, on something (see ObjectSystem.Rest).</param>
+        public void SpawnPhysics(Statement s, AssetDef def, List<Pose> copies, Vector3 scale, bool rests = false)
         {
             string id = s.Str("id") ?? (s.AutoId = NextId("spawn"));
             _world.Objects.Supersede(id);
@@ -420,7 +421,7 @@ namespace ImagineVR
             foreach (Pose copy in copies)
             {
                 var at = new Vector3(copy.position.x, _world.SurfaceHeight(copy.position.x, copy.position.z) + copy.position.y, copy.position.z);
-                at.y = _world.Footing(at, at.y) + 0.05f;       // (put on a bridge, it is not put inside it)
+                at.y = rests ? at.y + 0.002f : _world.Footing(at, at.y) + 0.05f;       // (put on a bridge, it is not put inside it)
                 Create(def, id, at, copy.rotation, scale, tint);
             }
         }
