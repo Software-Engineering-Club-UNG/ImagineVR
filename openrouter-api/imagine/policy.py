@@ -12,14 +12,14 @@ repaired statement, for what a permitted kind can still be used to do.
 from __future__ import annotations
 
 # what a second call may not do to a place the director has just built
-_NOT_IN_A_PASS = frozenset(("clear", "sky", "terrain", "structure", "remove", "think", "weather", "ambience", "physics", "door", "saves", "arrange"))
+_NOT_IN_A_PASS = frozenset(("clear", "sky", "terrain", "structure", "remove", "think", "weather", "ambience", "physics", "door", "saves", "arrange", "style"))
 FORBIDDEN = {
     # it adds things. The game is the play pass's to write, and what the user is, rides and is told is not dressing
     "detail": _NOT_IN_A_PASS | {"say", "hud", "stage", "var", "zone", "when", "story", "player", "ride"},
     "play": _NOT_IN_A_PASS,
     # nobody asked for this turn, so it goes on from the place as it stands; only the user's own words empty it,
     # keep it, bring another back or delete one
-    "event": frozenset(("clear", "saves")),
+    "event": frozenset(("clear", "saves", "style")),
     "talk": frozenset(("saves",)),
 }
 # a modeller models, whatever else it has to say, and so does the director when asked for what it forgot to make

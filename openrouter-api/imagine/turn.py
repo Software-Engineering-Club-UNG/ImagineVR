@@ -28,7 +28,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import config, exact, feedback, gen, llm, private, refine, saves, stt, tts, v3
+from . import config, exact, feedback, gen, llm, private, refine, saves, stt, style, tts, v3
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -39,7 +39,7 @@ from .names import Names, Writer, in_world
 from .playable import TOKENS, Playable
 from .playbook import Playbook, intent, only_asks
 from .prompts import Prompts
-from .router import modules_for
+from .router import modules_for, styles
 from .session import Session
 from .statements import Statements, Turn
 
@@ -91,6 +91,7 @@ class Caps:
         self.gen = self.play and v3.GENERATED in offered
         self.shelf = self.play and saves.CAPABILITY in offered
         self.exactly = self.play and exact.CAPABILITY in offered
+        self.style = self.play and style.CAPABILITY in offered
 
     def interiors(self) -> str:
         from .structures import PROMPT, PROMPT_V1
@@ -455,7 +456,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             modules = [name for name in modules if name != "exact"]
         if caps.play and config.DEPTH == 0:
             modules = modules + ["geometry", "alone"]     # nobody else will model what it names, so it is told how
-        system = prompts.director(modules, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
+        # (not among `modules`: whoever comes after is told what the style is, and does not set it)
+        styled = ["style"] if kind == "user" and not answering and styles(text, brief.small) else []
+        system = prompts.director(modules + styled, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
         examples = "" if kind == "question" or answering else playbook.render(brief.wanted(text), config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
         content = told(lead[0], system, "\n\n" + QUESTION if kind == "question" else "", examples)
         director_model = None

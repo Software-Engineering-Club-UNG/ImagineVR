@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
+from . import style
 from .catalog import _stem, words
 
 HEADING = "THE BRIEF. What they said outright, and it comes before any idea of your own:"
@@ -239,6 +240,8 @@ class Brief:
                                           for fact in self.before if fact.kind != "keep" or ids(self.world, fact)]
         if before:
             lines.append(f"- Said before, and still so unless they {'ask for another place or ' if lead and turn.stood else ''}say otherwise now: {'; '.join(before)}.")
+        if style.of(self.world):
+            lines.append(f"- Built in the `style` of this place, above{', unless they ask for another' if lead and turn.stood else ''}: {style.HOW}.")
         if not lines and (lead or who == "event" or not turn.stood or turn.cleared):
             return ""
         if who != "event":
@@ -252,7 +255,7 @@ class Brief:
         called = _roots(f"{name} {about}")
         asked = [fact.said for fact in self.facts if fact.kind in ("count", "one") and fact.noun in called]
         never = _said([*self.before, *self.facts], "never")
-        return ("THEY ASKED FOR: " + "; ".join(asked) + ". You model one, and what is said of it holds.\n" if asked else "") + (f"NO PART OF IT, IN ANY FORM: {never}.\n" if never else "")
+        return style.told(self.world) + ("THEY ASKED FOR: " + "; ".join(asked) + ". You model one, and what is said of it holds.\n" if asked else "") + (f"NO PART OF IT, IN ANY FORM: {never}.\n" if never else "")
 
 
 def _said(facts, kind: str) -> str:

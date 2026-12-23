@@ -28,7 +28,7 @@ MAX_STATEMENTS = 800
 # what may stand in a saved place: nothing said, nothing that happens only once
 KEPT = frozenset(("sky", "light", "fog", "terrain", "weather", "ambience", "physics", "player", "make", "structure", "door",
                   "spawn", "scatter", "give", "ride", "modify", "remove", "when", "road", "zone", "var", "hud", "stage", "fx",
-                  "sfx", "music", "story", "joint", "sculpt"))
+                  "sfx", "music", "story", "joint", "sculpt", "style"))
 
 
 def check(raw: dict, shelf: bool = False) -> dict:

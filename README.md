@@ -78,6 +78,12 @@ it, and says where that is. It goes along when that is moved, and is put nowhere
 `arrange` spaces three or more still things evenly between the first and the last it names: all of them,
 or none and why.
 
+**The style of a place** (headsets that send `style-v1`; `imagine/style.py`, `prompts/style.md`): the director says once, in the
+answer it is writing anyway, what a new place is built in: a palette by role (`main`, `second`, `accent`, `glow`), finishes, and what
+has a colour of its own. Everyone who adds to the place is told of it, the modellers too, then and later. It is saved with the place, a
+`clear` ends it, and another one changes only what is built after it: nothing that stands is repainted, and nothing checks the
+colours a writer chose.
+
 Every worked example is played by the tests, from its lines to the turn after it. A new one needs a
 row in `shared/playbook-cases.json` (what it comes to, and what is said next) and somebody to play
 it in `PlaybookTests.Plays.cs`; until it has both, the tests fail and say so. After changing one,

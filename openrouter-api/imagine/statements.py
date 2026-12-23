@@ -101,6 +101,7 @@ class Statements:
         self.effects = effects
         self.waiting = Waiting(turn.lead)           # statements that need an asset made first, and what was written about them
         self.writers: dict[str, Writer] = {}        # the calls that write at once, and what each has called its things
+        self.style: dict | None = None              # what this turn has said the place is built in
         self.crafts: dict[str, dict] = {}           # name -> the rough version, for each asset being modelled in detail
         self.modelled = 0                           # how many modellers have been set to work, for the ones above and any since written again
 
@@ -184,6 +185,10 @@ class Statements:
             turn.cleared = True
             self.waiting.cleared(bool(stmt.get("everything")))
         self.checker.commit(stmt)
+        if op == "style":
+            self.style = raw
+            if not turn.caps.style:
+                return []       # it holds here for who builds next, though this headset would make nothing of it
         if op == "saves":
             return self._saves(stmt)
         if op == "say":
@@ -193,7 +198,10 @@ class Statements:
         if op in ("speak", "narrate"):
             turn.said.append(stmt["text"])     # something said is not something built: no "building", and the turn may still be only an answer
             return [self.speak(stmt)]
-        return self._built(op, raw, stmt, source)
+        out = self._built(op, raw, stmt, source)
+        if op == "clear" and self.style:
+            out += self._play(self.style, False, source)        # said a line too early, it was of the place to come
+        return out
 
     def _saves(self, stmt: dict) -> list[dict]:
         turn = self.turn

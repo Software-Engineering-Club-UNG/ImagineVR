@@ -68,6 +68,14 @@ def asks_for_a_game(text: str) -> bool:
     return bool({_stem(w) for w in said} & _A_GAME or _A_CONTEST.search(" ".join(said)))
 
 
+_STYLED = re.compile(r"\b(?:styles?|palette|theme|colou?r scheme|colou?rs|materials?|from now on)\b", re.I)
+
+
+def styles(text: str, small: bool) -> bool:
+    """Whether this may be the time to say what a place is built in: when something may be built that is not there yet, or they speak of it."""
+    return not small or bool(_STYLED.search(text or ""))
+
+
 def modules_for(text: str, world: WorldState | None = None, most: int = 3) -> list[str]:
     said = {_stem(w) for w in words(text or "")}
     scores = {name: len(said & index) for name, index in _INDEX.items()}

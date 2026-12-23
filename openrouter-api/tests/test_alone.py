@@ -60,4 +60,4 @@ def test_a_section_that_is_not_there_is_done_without(monkeypatch, tmp_path):
 def test_the_longest_it_can_be():
     sections = PROMPTS.alone
     assert len(sections["core"]) < 24_000
-    assert sum(len(sections[name]) for name in ("core", *MODULES, "geometry", "alone")) + len(structures.PROMPT) < 50_000
+    assert sum(len(sections[name]) for name in ("core", *MODULES, "style", "geometry", "alone")) + len(structures.PROMPT) < 50_000

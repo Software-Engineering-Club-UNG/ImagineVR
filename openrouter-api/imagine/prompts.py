@@ -9,6 +9,7 @@ a request to make it night should not pay for how to write a car chase.
     play.md         variables, zones, stages, health, rules: making a place a game
     ride.md         driving and flying, roads, traffic
     story.md        people who speak, stages of a story, the director being called back
+    style.md        the colours and finishes a place is built in, by whoever adds to it (style.py)
     exact.md        changing what stands by exact amounts, for a headset that says it can (exact.py)
     make.md         modelling one asset in detail: the whole prompt of a craft call
     detail_pass.md  the second call that dresses a place
