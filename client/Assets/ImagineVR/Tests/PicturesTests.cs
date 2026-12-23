@@ -84,6 +84,22 @@ namespace ImagineVR.Tests
             Assert.IsTrue(entry.Dead);
         }
 
+        /// <summary>The server pays for a picture only where this says one will be shown (gen.takes_a_picture).</summary>
+        [UnityTest]
+        public IEnumerator OnlyAPlainShapeOrTheCubeStoodInForAStrangerTakesAPicture()
+        {
+            const string Picture = ",\"at\":[0,0,6],\"image_url\":\"http://s/v1/gen/k1\"}";
+            Play("{\"op\":\"spawn\",\"id\":\"tree\",\"asset\":\"pine_tree\"" + Picture);
+            Play("{\"op\":\"make\",\"name\":\"tin_robot\",\"parts\":[{\"shape\":\"cube\",\"scale\":[1,1,1]}]}");
+            Play("{\"op\":\"spawn\",\"id\":\"robot\",\"asset\":\"tin_robot\"" + Picture);
+            yield return Frames(2);
+            Assert.AreEqual(0, _world.Pictures.OnShapes.Count);
+            Play("{\"op\":\"spawn\",\"id\":\"odd\",\"asset\":\"zzqx\"" + Picture);
+            yield return Frames(2);
+            Assert.AreEqual(1, _world.Pictures.OnShapes.Count);
+            Library.ForgetMade();
+        }
+
         [UnityTest]
         public IEnumerator OnlySoManyAreKept()
         {
