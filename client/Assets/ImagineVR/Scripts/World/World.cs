@@ -103,7 +103,7 @@ namespace ImagineVR
                 "stand_in", standIn, "at", position, "metres_from_user", Math.Round(distance, 2), "degrees_from_gaze", Math.Round(bearing, 1),
                 "in_view", Mathf.Abs(bearing) < 45f && distance < 60f, "problem", problem,
                 "still", still < 0 ? (object)null : still, "alive", alive < 0 ? (object)null : alive, "made", used != null && used.Made);
-            Outcomes.Placed(s, asked, used, standIn, position, problem);
+            Outcomes.Placed(s, asked, used, standIn, position, problem, still > 0 ? still : alive);
         }
 
         /// <summary>True until the first sky statement brings light into the dark room.</summary>
@@ -159,6 +159,13 @@ namespace ImagineVR
                 Debug.LogException(e);
             }
             finally { Outcomes.End(outer); }
+        }
+
+        /// <summary>The same for what a rule does, which is no statement of the server's.</summary>
+        public void ApplyOwn(Statement s)
+        {
+            s.Turn = -1;
+            Apply(s);
         }
 
         void ApplyOne(Statement s)

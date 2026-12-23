@@ -188,7 +188,10 @@ def _steps(world, entries, user_state: str, play_state: str, look: Look) -> tupl
             start(called.get(word, set()), base)
             if base == HELD:        # what is in their hands is told by its asset
                 start({key for key, stmt in things.items() if stmt["op"] == "give" and stmt.get("asset") == word}, base)
-    start({key for key in world.came if key in things}, LAST_TIME)      # what did not turn out as asked is what they are likely to speak of
+    # what did not turn out as it was asked is what they are likely to speak of; what a reply that broke off never brought may be a crowd
+    lost = {key for key, came in world.came.items() if came.did == "lost" and key in things}
+    start(lost, LAST_TIME)
+    steps.update({key: min(steps[key], LAST_TIME) for key in world.came if key in things and key not in lost})
     for age, name in enumerate(sorted(world.edits, key=world.edits.get, reverse=True)):
         if name in look.lately:
             start(stand_for(name), NEW)

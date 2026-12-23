@@ -23,10 +23,9 @@ from typing import NamedTuple
 
 from .fix import num, vec
 
-MOST = 4000                     # letters of the header that are looked at; the headset sends 2,400 at most
+MOST = 4000                     # letters of the header that are looked at; the headset sends 2,000 at most
 UNSENT = (float("inf"), 0)      # remembered, and not handed over: later than whatever was played
 AS_TOLD = (0, 0)                # by the headset's own account of the place (saves.restore), not by a line of ours
-FAR = 1.0                       # metres from where it was to stand that are worth a word
 _KINDS = {"spawn": "thing", "scatter": "thing", "give": "thing", "make": "made", "sfx": "sound",
           **{op: op for op in ("road", "zone", "fx", "joint", "var", "stage", "when")}}
 _SINGLE = frozenset(("sky", "terrain", "weather", "ambience", "physics", "fog", "light", "player", "ride", "hud", "music", "structure"))
@@ -42,6 +41,7 @@ class Came(NamedTuple):
     why: str = ""
     used: str = ""              # the asset that stands in for the one that was asked for
     at: tuple = ()              # where it stands, in the world's own metres, if that is not where it was put
+    stand: int | None = None    # how many of a scatter there are, if fewer than it says
 
     @property
     def missing(self) -> bool:
@@ -52,6 +52,7 @@ class Report(NamedTuple):
     turn: int
     played: tuple[int, int]
     of: list[dict]
+    more: bool = False          # there was not the room to say it all
 
 
 def key_of(stmt: dict) -> str | None:
@@ -77,7 +78,7 @@ def read(header: str | None) -> Report | None:
     if not isinstance(said, dict) or type(said.get("turn")) is not int or not 0 < said["turn"] < 1 << 31:
         return None
     of = said.get("of")
-    return Report(said["turn"], _line(said.get("played")) or (0, 0), [o for o in of if isinstance(o, dict)] if isinstance(of, list) else [])
+    return Report(said["turn"], _line(said.get("played")) or (0, 0), [o for o in of if isinstance(o, dict)] if isinstance(of, list) else [], bool(said.get("more")))
 
 
 def _text(value, most: int) -> str:
@@ -97,7 +98,8 @@ def take(session, report: Report | None) -> None:
     last, session.heard = session.heard, report.turn
     here = _standing(world)
     world.source = {key: by for key, by in world.source.items() if key in here}
-    world.came, world.undone = {}, []
+    world.came = {key: came for key, came in world.came.items() if key in here} if report.more else {}
+    world.undone = []
     for key, by in world.source.items():
         if by is not None and by > report.played:
             world.source[key] = UNSENT      # and it stays so when later lines have been played
@@ -112,7 +114,8 @@ def take(session, report: Report | None) -> None:
                 continue
             at = said.get("at")
             at = tuple(vec(at, 3, -1e4, 1e4) or ()) if kind == "thing" else ()
-            world.came[key] = Came(did, why, _text(said.get("used"), 40), at)
+            stand = said.get("stand")
+            world.came[key] = Came(did, why, _text(said.get("used"), 40), at, stand if type(stand) is int and stand >= 0 else None)
         elif kind not in _KINDS.values() and kind not in _SINGLE:
             # a change, and not a thing: of the last turn's it is said once, and nothing found by an id that is here means that it went
             thing = f"thing:{name}"
@@ -139,10 +142,13 @@ def mark(key: str, came: Came) -> str:
         return " (NOT THERE any more: the headset found nothing of that name to change)"
     if came.missing:
         return f" (NOT THERE: the headset {'failed on' if came.did == 'failed' else 'skipped'} it: {came.why or 'no reason given'})"
+    said = []
     if came.did == "instead":
         what = "a plain block with its name on" if came.used in ("", "cube") else f'"{came.used}"'
-        return f" (there, but as {what}: the headset has nothing of the name it was asked for)"
-    return ""
+        said.append(f"there, but as {what}: the headset has nothing of the name it was asked for")
+    if came.stand is not None:
+        said.append(f"{came.stand} of them stand: there was room for no more")
+    return f" ({'; '.join(said)})" if said else ""
 
 
 def moved(stmt: dict, came: Came | None, to_user) -> dict:
@@ -157,4 +163,4 @@ def notes(world) -> list[str]:
     """What there is to say that belongs to no one line."""
     out = ["(your last " + op + (f' of "{name}"' if name else "") + (" failed on the headset: " if did == "failed" else " did nothing: ")
            + (why or "no reason given") + ")" for op, name, did, why in world.undone]
-    return out + [ADVICE] if any(c.did != "placed" for c in world.came.values()) else out
+    return [*out, ADVICE] if any(came.did != "placed" for came in world.came.values()) else out
