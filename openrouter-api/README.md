@@ -106,6 +106,17 @@ small edits, questions and characters too. It goes into no session and no world,
 prefer the session remembers only that they did. The log quotes neither; with `IMAGINE_LOG_CONTENT=on` it may quote a line that a
 model wrote and that was dropped, and that can repeat one.
 
+### Only one part of the place
+
+"Redecorate only the market", "tidy up the kitchen", "add lamps, but only in the hall" set a limit (`imagine/area.py`). The part is a room
+of the interior, a zone, or the things that have the name, found by what is here and with no model call. One that is not known, or could
+be two, changes nothing: they are told what is known. Every writer of the turn is told of the limit, and every statement is held to it
+before it stands, whoever wrote it: the director, a pass, or whoever is asked to put the game right. A change to a group that is
+in and out of the part is made to those in it. What the whole place shares stays as it is: the sky, the ground, the rooms themselves, how
+a thing is made that stands elsewhere too, a counter, a rule that reaches out of it. What was left so is told once at the end, to be
+asked for by itself. The limit is of that one request. Without an "only" it takes a room that they name and nothing else asked for;
+"make the kitchen bigger", or brighter, is of the building and no such request.
+
 ### Which one is meant
 
 "Remove the tower" where there are two is answered with a question before any model is asked (`imagine/which.py`): "Which tower do you

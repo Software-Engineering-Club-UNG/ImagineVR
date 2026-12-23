@@ -647,10 +647,11 @@ def _together(tree: tuple, want: bool) -> list[tuple[tuple, bool]]:
 class Playable:
     """The game of one turn, watched over from its start to its closing words."""
 
-    def __init__(self, checker, play_state: str = "", watching: bool = True):
+    def __init__(self, checker, play_state: str = "", watching: bool = True, area=None):
         self.checker = checker
         self.world = checker.world
         self.watching = watching
+        self.area = area            # the only part of the place that may be changed (area.py), or None for all of it
         self.now = Now(self.world, play_state)
 
     def _game(self, world=None) -> Game:
@@ -725,6 +726,8 @@ class Playable:
 
     def _tried(self, stmts: list[dict]) -> list[dict]:
         """These statements, played, if they make things better. None of them, and nothing changed, if not."""
+        if self.area and stmts:     # half of what puts it right puts nothing right
+            stmts = [] if any(self.area.within(stmt, trial=True) != [stmt] for stmt in stmts) else stmts
         if not stmts:
             return []
         trial = _copy(self.world)
@@ -735,6 +738,8 @@ class Playable:
         if not {fault.key for fault in now.faults()} < {fault.key for fault in was.faults()} or was.ends() - now.ends():
             return []
         for stmt in stmts:
+            if self.area:
+                self.area.within(stmt)
             self.checker.commit(stmt)
         return stmts
 

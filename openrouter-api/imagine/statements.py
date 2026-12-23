@@ -8,6 +8,7 @@ in, and what the headset is sent for it comes out.
 
     admitted   what it means, whether the turn still has a use for it, whether whoever wrote it may
     repaired   or put off, until what it needs has been made, or dropped
+    within     as much of it as is about the one part of the place they want changed, if they said there is one
     accepted   the first moment at which anything has changed
 """
 
@@ -18,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from . import config, feedback, gen, policy, prefs, private, refine
+from .area import Area
 from .fix import name_of
 from .language import Checker, canonical
 from .names import Writer
@@ -61,6 +63,7 @@ class Turn:
     worth: Quality = Quality()              # whether they want a sketch, or more detail on what stands
     depth: int = field(default_factory=lambda: config.DEPTH)        # how many calls it may set to work: see config.py
     bound: Bound | None = None              # of several things they could have meant, the one that may go
+    area: Area | None = None                # the one part of the place that this is to change
     lead: tuple = ()                        # the call the turn stands or falls by
     edits: dict = field(default_factory=dict)       # what had been said of each thing before this turn
     here: frozenset = frozenset()           # all that stood here before it, by the names feedback.py has for things
@@ -139,9 +142,12 @@ class Statements:
         stmt, told = self._repaired(op, raw, strict, source)
         if stmt is None:
             return told
-        if not waited:      # what waited is older than all that is waiting behind it
+        within = [stmt] if self.turn.area is None else self.turn.area.within(stmt, asked=source == self.turn.lead)      # (what others think of adding, nobody misses)
+        if within and not waited:      # what waited is older than all that is waiting behind it
             self.waiting.overtaken(source, op, raw, self.session.world.structure)
-        return told + self._accepted(op, raw, stmt, source)
+        for each in within:
+            told = told + self._accepted(op, raw, each, source)
+        return told
 
     # ---- decided, and nothing changed by it
 
@@ -264,6 +270,8 @@ class Statements:
         if turn.unmet and not turn.changed:
             turn.said.append(turn.unmet)      # "painted it red": it was not, and the note has said so
             return []
+        if turn.area and turn.area.told() and not turn.changed:
+            return []       # nor was this done; what was left as it is they are told at the end
         if held := self.playable.held(turn.fallback_say, stmt):
             turn.fallback_say = held
             return []
