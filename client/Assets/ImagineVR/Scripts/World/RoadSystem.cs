@@ -18,10 +18,16 @@ namespace ImagineVR
             public float Width;
             public readonly List<List<Vector3>> Lines = new List<List<Vector3>>();
             public readonly List<bool> Loops = new List<bool>();
+            public List<Vector3> Through;       // the points its line was drawn through, when it was drawn as points
+            public readonly List<Ribbon> Ribbons = new List<Ribbon>();      // the surface of each line
+            public Statement Said;
+            public string Surface;              // what it is made of underfoot
             public GameObject Root;
             public readonly List<string> Groups = new List<string>();
+            public readonly List<Lamp> Lamps = new List<Lamp>();
             // a circuit
             public List<Vector3> Gates;
+            public float Reach;                 // how near a gate counts as through it
             public int Next = 1;
             public float LapStarted = -1f, Best = -1f;
             // a grid of streets, for building its blocks
@@ -32,8 +38,18 @@ namespace ImagineVR
             public int GridNX, GridNZ;
         }
 
+        /// <summary>A street lamp: the cross-section it stands at, how far from the middle, and its light, which is over its foot.</summary>
+        sealed class Lamp
+        {
+            public Ribbon By;
+            public int At;
+            public float Aside, Tall;
+            public Transform Light;
+        }
+
         readonly World _world;
         readonly Dictionary<string, Road> _roads = new Dictionary<string, Road>();
+        readonly List<Ribbon> _decks = new List<Ribbon>();      // of all the roads: those that are raised
         bool _hasStart;
         Vector3 _start;
         float _startYaw;
@@ -77,10 +93,12 @@ namespace ImagineVR
             Centrelines(s, frame, road);
             if (road.Lines.Count == 0) return;
             _roads[id] = road;
+            road.Said = s;
+            road.Surface = kind == "dirt" ? "dirt" : kind == "path" ? "gravel" : "asphalt";
             road.Root = new GameObject("Road_" + id);
             road.Root.transform.SetParent(_world.transform, false);
-            float raised = s.Num("height", 0f);
-            Draw(road, s, raised);
+            Pave(road, s);
+            Draw(road, s);
             Color tint = s.TryColor("tint", out Color t) ? t : Color.white;
 
             // where a ride starts: the start of the first line, in its right-hand lane, facing along it
@@ -102,7 +120,7 @@ namespace ImagineVR
                 if (dir.sqrMagnitude < 0.001f) dir = along;
                 dir.Normalize();
                 _start = a + Vector3.Cross(Vector3.up, dir) * (kind == "runway" || kind == "rail" ? 0f : road.Width * 0.25f);
-                _start.y = _world.SurfaceHeight(_start.x, _start.z) + raised;
+                _start.y = road.Ribbons[0].Raised ? road.Ribbons[0].Top(nearest) : _world.SurfaceHeight(_start.x, _start.z) + s.Num("height", 0f);
                 _startYaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
                 _hasStart = true;
             }
@@ -128,6 +146,7 @@ namespace ImagineVR
                 bool loop = s.Flag("loop");
                 road.Lines.Add(Smooth(written, loop));
                 road.Loops.Add(loop);
+                road.Through = written;
                 return;
             }
             string shape = s.Str("shape", "straight");
@@ -152,7 +171,11 @@ namespace ImagineVR
                     var rotated = new List<Vector3>(pts.GetRange(half, pts.Count - half));
                     rotated.AddRange(pts.GetRange(0, half));
                     pts = rotated;
-                    AddLine(road, pts, centre + turn * new Vector3(0f, 0f, r), turn * Quaternion.Euler(0f, 180f, 0f), true, w >= d);
+                    // (its straights in pieces: laid in one, they went through whatever rise there was between their ends)
+                    pts.Add(pts[0]);
+                    pts = Subdivide(pts, 10f);
+                    pts.RemoveAt(pts.Count - 1);
+                    AddLine(road, pts, centre + turn * new Vector3(0f, 0f, r), turn * Quaternion.Euler(0f, 180f, 0f), true, true);
                     return;
                 }
                 case "ring":
@@ -227,8 +250,8 @@ namespace ImagineVR
             return result;
         }
 
-        /// <summary>A line through the points the model wrote, rounded at the corners (Catmull-Rom).</summary>
-        static List<Vector3> Smooth(List<Vector3> pts, bool loop)
+        /// <summary>A line through the points the model wrote, rounded at the corners (Catmull-Rom). With `heights`, the same line through those heights instead of the points' own.</summary>
+        internal static List<Vector3> Smooth(List<Vector3> pts, bool loop, float[] heights = null)
         {
             var result = new List<Vector3>();
             int n = pts.Count;
@@ -237,19 +260,169 @@ namespace ImagineVR
             {
                 Vector3 p0 = pts[loop ? (i - 1 + n) % n : Mathf.Max(i - 1, 0)], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[loop ? (i + 2) % n : Mathf.Min(i + 2, n - 1)];
                 int steps = Mathf.Clamp(Mathf.CeilToInt(Vector3.Distance(p1, p2) / 4f), 2, 30);
+                if (heights != null)
+                {
+                    p0.y = heights[loop ? (i - 1 + n) % n : Mathf.Max(i - 1, 0)]; p1.y = heights[i]; p2.y = heights[(i + 1) % n];
+                    p3.y = heights[loop ? (i + 2) % n : Mathf.Min(i + 2, n - 1)];
+                }
                 for (int k = 0; k < steps; k++)
                 {
                     float t = k / (float)steps, t2 = t * t, t3 = t2 * t;
                     result.Add(0.5f * (2f * p1 + (-p0 + p2) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (-p0 + 3f * p1 - 3f * p2 + p3) * t3));
                 }
             }
-            if (!loop) result.Add(pts[n - 1]);
+            if (!loop) result.Add(heights == null ? pts[n - 1] : new Vector3(pts[n - 1].x, heights[n - 1], pts[n - 1].z));
             return result;
+        }
+
+        // ------------------------------------------------------------------ its surface
+
+        /// <summary>Works out where the surface of each line lies: all that follows is drawn, driven and stood on from that.</summary>
+        void Pave(Road road, Statement s)
+        {
+            string kind = road.Kind;
+            float half = road.Width * 0.5f, height = s.Num("height", 0f);
+            bool walks = HasWalks(kind, s);
+            float edge = half + (walks ? Pavement : kind == "track" ? 1f : 0f);
+            for (int i = 0; i < road.Lines.Count; i++)
+            {
+                var ribbon = new Ribbon(road.Lines[i], road.Loops[i], road.Through, half, edge, walks ? Kerb : 0f, kind == "rail" ? RailTop : 0f, height, kind == "bridge");
+                ribbon.Lay(_world.Terrain);
+                road.Ribbons.Add(ribbon);
+                if (ribbon.Raised) _decks.Add(ribbon);
+            }
+        }
+
+        const float Pavement = 2.6f, Kerb = 0.15f, RailTop = 0.13f;
+
+        static bool HasWalks(string kind, Statement s) => s.Has("sidewalks") ? s.Flag("sidewalks") : kind == "street";
+
+        /// <summary>The ground is new: every road that lay on it is laid again on this one.</summary>
+        public void Relay()
+        {
+            foreach (Road road in _roads.Values)
+            {
+                bool moved = false;
+                foreach (Ribbon ribbon in road.Ribbons) moved |= ribbon.Lay(_world.Terrain);
+                if (moved) Draw(road, road.Said);
+                Restand(road);
+            }
+        }
+
+        /// <summary>Its lamps go up or down with what they stand on. One on the ground is seen to with all else that stands there, but for its light.</summary>
+        void Restand(Road road)
+        {
+            Group g = road.Lamps.Count > 0 ? _world.Objects.Get(road.Id + "_lamps") : null;
+            foreach (Lamp lamp in road.Lamps)
+            {
+                Vector3 light = lamp.Light.position;
+                float foot = lamp.By.Raised ? lamp.By.At(lamp.At, lamp.Aside).y : Ground(light);
+                lamp.Light.position = new Vector3(light.x, foot + lamp.Tall, light.z);
+                if (g == null || !lamp.By.Raised) continue;
+                for (int i = 0; i < g.Items.Count; i++)
+                {
+                    Placement p = g.Items[i];
+                    if (Flat(p.Position - light) > 0.01f) continue;
+                    p.Position.y = foot;
+                    g.Items[i] = p;
+                    g.Dirty = true;
+                }
+            }
+        }
+
+        /// <summary>Is any road raised? With none, what stands on the ground need not ask.</summary>
+        public bool HasDecks => _decks.Count > 0;
+
+        /// <summary>The deck of a raised road here: the highest that is not above `top`.</summary>
+        public bool Deck(float x, float z, float top, out float height, out Vector3 up)
+        {
+            height = float.NegativeInfinity;
+            up = Vector3.up;
+            foreach (Ribbon deck in _decks)
+                if (deck.Under(x, z, top, out float h, out Vector3 way) && h > height) { height = h; up = way; }
+            return height > float.NegativeInfinity;
+        }
+
+        /// <summary>How much room there is over something standing here before the underside of a deck; infinity where there is none overhead.</summary>
+        public float Headroom(Vector3 feet)
+        {
+            float lowest = float.PositiveInfinity;
+            foreach (Ribbon deck in _decks) lowest = Mathf.Min(lowest, deck.Ceiling(feet.x, feet.z, feet.y + World.Step));
+            return lowest - feet.y;
+        }
+
+        /// <summary>Whether a deck lies between two things near one another, one on it and one beneath.</summary>
+        public bool Between(Vector3 a, Vector3 b)
+        {
+            Vector3 low = a.y < b.y ? a : b;
+            return low.y + Headroom(low) < Mathf.Max(a.y, b.y) + 0.5f;
+        }
+
+        /// <summary>What the road just under a point is made of, looking no further down than `reach`; null where there is no road.</summary>
+        public string Surface(Vector3 point, float reach)
+        {
+            string found = null;
+            float highest = float.NegativeInfinity;
+            foreach (Road road in _roads.Values)
+                foreach (Ribbon ribbon in road.Ribbons)
+                    // (a road on the ground is drawn straight from one cross-section to the next: a little over or under what stands there)
+                    if (ribbon.Under(point.x, point.z, point.y + 0.3f, out float h, out _) && h > highest && h > point.y - reach - (ribbon.Raised ? 0f : 0.4f)) { highest = h; found = road.Surface; }
+            return found;
+        }
+
+        /// <summary>
+        /// A route through these points. Where they are all on one road it goes along that road as it is
+        /// laid, round its bends and at its heights; any other goes straight from point to point.
+        /// </summary>
+        public Route Along(List<Vector3> path, bool loop)
+        {
+            var way = new List<Vector3>();
+            var along = new List<float>();
+            foreach (Road road in _roads.Values)
+                foreach (Ribbon ribbon in road.Ribbons)
+                    // (two points are no loop, on a road or off it: a straight way back would leave the road)
+                    if (ribbon.Follow(_world.Terrain, path, loop, way, along)) return new Route(way, loop, ribbon, along, path.Count > 2);
+            return new Route(path, loop);
+        }
+
+        const int MostJoints = 1000;
+
+        /// <summary>
+        /// A raised road has a body, for what is loose and for the user on foot. It is made from the same
+        /// cross-sections it is drawn from, without those a straight does not need, and of no more than so many.
+        /// </summary>
+        void Embody(Road road)
+        {
+            Mesh body = null;
+            if (road.Ribbons.Exists(r => r.Raised))
+            {
+                var corners = new List<Vector3>();
+                var triangles = new List<int>();
+                var joints = new List<List<int>>();
+                int all = int.MaxValue;
+                for (float slack = 0.02f; all > MostJoints && slack < 20f; slack *= 2f)
+                {
+                    joints.Clear();
+                    all = 0;
+                    foreach (Ribbon r in road.Ribbons) if (r.Raised) { joints.Add(r.Joints(slack)); all += joints[joints.Count - 1].Count; }
+                }
+                int k = 0;
+                foreach (Ribbon r in road.Ribbons) if (r.Raised) r.AddBody(joints[k++], corners, triangles);
+                body = new Mesh { name = "RoadBody_" + road.Id };
+                if (corners.Count > 65000) body.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                body.SetVertices(corners);
+                body.SetTriangles(triangles, 0);
+            }
+            MeshCollider solid = road.Root.GetComponent<MeshCollider>();
+            if (solid != null && solid.sharedMesh != null) Object.Destroy(solid.sharedMesh);
+            if (body == null) return;
+            if (solid == null) solid = road.Root.AddComponent<MeshCollider>();
+            solid.sharedMesh = body;
         }
 
         // ------------------------------------------------------------------ drawing it
 
-        void Draw(Road road, Statement s, float raised)
+        void Draw(Road road, Statement s)
         {
             var mb = new MeshBuilder();
             string kind = road.Kind;
@@ -257,32 +430,35 @@ namespace ImagineVR
                 : kind == "rail" ? new Color(0.42f, 0.36f, 0.3f) : kind == "bridge" ? Pal.Concrete : Pal.Asphalt;
             if (s.TryColor("tint", out Color tint)) surface = tint;
             bool markings = s.Has("markings") ? s.Flag("markings", true) : kind != "dirt" && kind != "path" && kind != "rail";
-            bool walks = s.Has("sidewalks") ? s.Flag("sidewalks") : kind == "street";
+            bool walks = HasWalks(kind, s);
             bool kerbs = kind == "track";
             bool barriers = s.Flag("barriers");
             float half = road.Width * 0.5f;
             for (int li = 0; li < road.Lines.Count; li++)
             {
-                List<Vector3> line = road.Lines[li];
-                bool loop = road.Loops[li];
-                int count = loop ? line.Count + 1 : line.Count;
-                Vector3 prevL = default, prevR = default, prevC = default;
+                Ribbon ribbon = road.Ribbons[li];
+                int lines = ribbon.Mid.Length, count = ribbon.Loop ? lines + 1 : lines;
+                // beside a road on the ground; on a raised one there is no beside
+                float barrier = ribbon.Raised ? ribbon.Edge - half - 0.1f : 1.4f;
+                Vector3 prevL = default, prevR = default, prevC = default, prevSide = default;
                 float dist = 0f;
                 for (int k = 0; k < count; k++)
                 {
-                    Vector3 c = line[k % line.Count];
-                    Vector3 next = line[loop ? (k + 1) % line.Count : Mathf.Min(k + 1, line.Count - 1)], prev = line[loop ? (k - 1 + line.Count) % line.Count : Mathf.Max(k - 1, 0)];
-                    Vector3 dir = next - prev;
-                    dir.y = 0f;
-                    if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
-                    dir.Normalize();
-                    Vector3 side = Vector3.Cross(Vector3.up, dir);
-                    Vector3 L = c - side * half, R = c + side * half;
-                    L.y = Ground(L) + 0.04f + raised; R.y = Ground(R) + 0.04f + raised; c.y = Ground(c) + 0.04f + raised;
+                    Vector3 c = ribbon.Mid[k % lines], L = ribbon.Left[k % lines], R = ribbon.Right[k % lines], side = ribbon.Side[k % lines];
                     if (k > 0)
                     {
                         float seg = Vector3.Distance(prevC, c);
                         mb.Col(surface).Quad(prevL, prevR, R, L, Vector3.up);
+                        if (ribbon.Raised)
+                        {
+                            // a deck is seen from beside and from below as well
+                            float wide = ribbon.Edge - half;
+                            Vector3 rim = Vector3.up * (walks ? Kerb : 0f), under = Vector3.down * Ribbon.Thick;
+                            Vector3 a = prevL - prevSide * wide, b = L - side * wide, d = prevR + prevSide * wide, e = R + side * wide;
+                            mb.Col(surface * 0.75f).Quad(a + rim, b + rim, b + under, a + under, -side);
+                            mb.Quad(d + rim, e + rim, e + under, d + under, side);
+                            mb.Col(surface * 0.6f).Quad(a + under, b + under, e + under, d + under, Vector3.down);
+                        }
                         if (markings && kind != "runway")
                         {
                             // dashes down the middle: yellow on a highway, white elsewhere
@@ -319,12 +495,12 @@ namespace ImagineVR
                         }
                         if (barriers)
                         {
-                            mb.Col(Pal.Steel).Box((prevL + L) * 0.5f - side * 1.4f + Vector3.up * 0.45f, Abs(Quaternion.LookRotation(dir) * new Vector3(0.12f, 0.5f, seg + 0.05f)));
-                            mb.Col(Pal.Steel).Box((prevR + R) * 0.5f + side * 1.4f + Vector3.up * 0.45f, Abs(Quaternion.LookRotation(dir) * new Vector3(0.12f, 0.5f, seg + 0.05f)));
+                            Barrier(mb, prevL - prevSide * barrier, L - side * barrier, prevSide, side);
+                            Barrier(mb, prevR + prevSide * barrier, R + side * barrier, prevSide, side);
                         }
                         dist += seg;
                     }
-                    prevL = L; prevR = R; prevC = c;
+                    prevL = L; prevR = R; prevC = c; prevSide = side;
                 }
             }
             if (road.Loops[0] && (kind == "track" || s.Int("checkpoints", 0) > 0))
@@ -339,11 +515,19 @@ namespace ImagineVR
                     for (int j = 0; j < 2; j++)
                     {
                         Vector3 at = c + side * (-half + road.Width * (i + 0.5f) / 12f) + dir * (j * 0.8f);
-                        at.y = Ground(at) + 0.06f;
+                        at.y = (road.Ribbons[0].Raised ? road.Ribbons[0].Mid[0].y : Ground(at)) + 0.06f;
                         mb.Col((i + j) % 2 == 0 ? Pal.White : Pal.Black).Box(at, new Vector3(road.Width / 12f, 0.02f, 0.8f));
                     }
             }
             Mesh mesh = mb.Build("Road_" + road.Id);
+            Embody(road);
+            MeshFilter shown = road.Root.GetComponent<MeshFilter>();
+            if (shown != null)
+            {
+                Object.Destroy(shown.sharedMesh);
+                shown.sharedMesh = mesh;
+                return;
+            }
             road.Root.AddComponent<MeshFilter>().sharedMesh = mesh;
             MeshRenderer mr = road.Root.AddComponent<MeshRenderer>();
             mr.sharedMaterial = _world.Objects.LitMaterial;
@@ -353,12 +537,20 @@ namespace ImagineVR
             props.SetColor("_Tint", Color.white);
             props.SetFloat("_Appear", 1f);
             mr.SetPropertyBlock(props);
-            road.Root.AddComponent<SurfaceTag>().Name = kind == "dirt" ? "dirt" : kind == "path" ? "gravel" : "asphalt";
+            road.Root.AddComponent<SurfaceTag>().Name = road.Surface;
         }
 
         float Ground(Vector3 p) => _world.Terrain.HeightAt(p.x, p.z);
 
-        static Vector3 Abs(Vector3 v) => new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+        /// <summary>A piece of barrier from one cross-section to the next, to the bend and the slope of the road: its two faces and its top.</summary>
+        static void Barrier(MeshBuilder mb, Vector3 from, Vector3 to, Vector3 fromSide, Vector3 toSide)
+        {
+            Vector3 low = Vector3.up * 0.2f, high = Vector3.up * 0.7f;
+            Vector3 a = from - fromSide * 0.06f, b = to - toSide * 0.06f, c = to + toSide * 0.06f, d = from + fromSide * 0.06f;
+            mb.Col(Pal.Steel).Quad(a + low, b + low, b + high, a + high, -toSide);
+            mb.Quad(d + low, c + low, c + high, d + high, toSide);
+            mb.Quad(a + high, b + high, c + high, d + high, Vector3.up);
+        }
 
         static void Mark(MeshBuilder mb, Vector3 a, Vector3 b, Vector3 side, float width, Color color)
         {
@@ -377,10 +569,11 @@ namespace ImagineVR
             road.Groups.Add(g.Id);
             float offset = road.Width * 0.5f + (road.Kind == "street" ? 2.2f : 1.2f);
             int placed = 0;
-            foreach (List<Vector3> line in road.Lines)
+            foreach (Ribbon ribbon in road.Ribbons)
             {
-                float since = 0f;
-                for (int i = 1; i < line.Count && placed < 120; i++)
+                Vector3[] line = ribbon.Mid;
+                float since = 0f, aside = ribbon.Raised ? Mathf.Min(offset, ribbon.Edge - 0.25f) : offset;
+                for (int i = 1; i < line.Length && placed < 120; i++)
                 {
                     since += Vector3.Distance(line[i - 1], line[i]);
                     if (since < 28f) continue;
@@ -391,11 +584,14 @@ namespace ImagineVR
                     foreach (float sign in new[] { -1f, 1f })
                     {
                         if (placed % 2 == 1 && sign < 0f) continue;      // staggered: one side, then the other
-                        Vector3 at = line[i] + side * offset * sign;
-                        g.Add(new Placement { Mesh = lamp.SceneryMesh, Position = new Vector3(at.x, 0f, at.z), Rotation = Quaternion.LookRotation(-side * sign), Scale = Vector3.one, Tint = Color.white, Grounded = true });
+                        Vector3 at = line[i] + side * aside * sign;
+                        // (on a deck its height is the deck's, whatever the ground beneath does)
+                        float foot = ribbon.Raised ? ribbon.At(i, aside).y : Ground(at), tall = lamp.Bounds.size.y * 0.9f;
+                        g.Add(new Placement { Mesh = lamp.SceneryMesh, Position = new Vector3(at.x, ribbon.Raised ? foot : 0f, at.z), Rotation = Quaternion.LookRotation(-side * sign), Scale = Vector3.one, Tint = Color.white, Grounded = !ribbon.Raised });
                         var light = new GameObject("lamp_light");
                         light.transform.SetParent(road.Root.transform, false);
-                        light.transform.position = new Vector3(at.x, Ground(at) + lamp.Bounds.size.y * 0.9f, at.z);
+                        light.transform.position = new Vector3(at.x, foot + tall, at.z);
+                        road.Lamps.Add(new Lamp { By = ribbon, At = i, Aside = aside, Tall = tall, Light = light.transform });
                         LightSource ls = light.AddComponent<LightSource>();
                         ls.Color = new Color(1f, 0.82f, 0.55f);
                         ls.Range = 11f;
@@ -535,12 +731,14 @@ namespace ImagineVR
             var groups = new Dictionary<AssetDef, Group>();
             for (int i = 0; i < count; i++)
             {
-                List<Vector3> line = road.Lines[i % road.Lines.Count];
-                bool loop = road.Loops[i % road.Lines.Count];
-                if (line.Count < 2) continue;
+                Ribbon ribbon = road.Ribbons[i % road.Ribbons.Count];
+                if (ribbon.Mid.Length < 2) continue;
                 float lane = road.Kind == "track" ? road.Width * (0.15f + 0.2f * (i % 3)) - road.Width * 0.3f : road.Width * 0.25f;
-                List<Vector3> route = loop ? Offset(line, lane, true) : Offset(line, lane, false);
-                if (!loop) { List<Vector3> back = Offset(line, -lane, false); back.Reverse(); route.AddRange(back); }
+                var way = new List<Vector3>();
+                var along = new List<float>();
+                Lane(ribbon, lane, false, way, along);
+                if (!ribbon.Loop) Lane(ribbon, -lane, true, way, along);
+                Route route = ribbon.Raised ? new Route(way, true, ribbon, along) : new Route(way, true);
                 AssetDef def = assets[rng.Next(assets.Count)];
                 if (!groups.TryGetValue(def, out Group g))
                 {
@@ -552,26 +750,23 @@ namespace ImagineVR
                 }
                 Color tint = Color.HSVToRGB((float)rng.NextDouble(), 0.5f, 0.85f);
                 if (def.Id == "taxi" || def.Id == "police_car" || def.Id == "bus") tint = Color.white;
-                g.Extras.Add(Mover.Create(_world, def, new Route(route, true), speed * Mathf.Lerp(0.8f, 1.15f, (float)rng.NextDouble()), (float)rng.NextDouble(), Vector3.one, tint, g.Id));
+                g.Extras.Add(Mover.Create(_world, def, route, speed * Mathf.Lerp(0.8f, 1.15f, (float)rng.NextDouble()), (float)rng.NextDouble(), Vector3.one, tint, g.Id));
             }
             foreach (Group g in groups.Values) ThingSettings.Apply(_world, Statement.Make("spawn", "id", g.Id, "asset", g.Asset), g.Id, false);
         }
 
-        static List<Vector3> Offset(List<Vector3> line, float by, bool loop)
+        /// <summary>One lane from end to end, or from the end back: so far to the right of the middle, at no height over the ground.</summary>
+        static void Lane(Ribbon ribbon, float right, bool back, List<Vector3> way, List<float> along)
         {
-            var result = new List<Vector3>(line.Count);
-            for (int k = 0; k < line.Count; k++)
+            int n = ribbon.Mid.Length;
+            for (int k = 0; k < n; k++)
             {
-                Vector3 next = line[loop ? (k + 1) % line.Count : Mathf.Min(k + 1, line.Count - 1)], prev = line[loop ? (k - 1 + line.Count) % line.Count : Mathf.Max(k - 1, 0)];
-                Vector3 dir = next - prev;
-                dir.y = 0f;
-                if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
-                Vector3 side = Vector3.Cross(Vector3.up, dir.normalized);
-                Vector3 p = line[k] + side * by;
+                int i = back ? n - 1 - k : k;
+                Vector3 p = ribbon.Mid[i] + ribbon.Side[i] * right;
                 p.y = 0f;
-                result.Add(p);
+                way.Add(p);
+                along.Add(i);
             }
-            return result;
         }
 
         /// <summary>People on the pavements, wandering as people do.</summary>
@@ -584,27 +779,44 @@ namespace ImagineVR
             float edge = road.Width * 0.5f + 1.3f;
             for (int i = 0; i < count; i++)
             {
-                List<Vector3> line = road.Lines[rng.Next(road.Lines.Count)];
+                int l = rng.Next(road.Lines.Count);
+                List<Vector3> line = road.Lines[l];
+                Ribbon ribbon = road.Ribbons[l];
                 Vector3 p = line[rng.Next(line.Count)];
                 int k = Mathf.Max(1, line.IndexOf(p));
                 Vector3 dir = line[k] - line[k - 1];
                 dir.y = 0f;
                 Vector3 side = Vector3.Cross(Vector3.up, dir.sqrMagnitude > 0.001f ? dir.normalized : Vector3.forward);
-                Vector3 at = p + side * edge * (rng.Next(2) == 0 ? -1f : 1f);
+                float aside = ribbon.Raised ? Mathf.Min(edge, ribbon.Edge - 0.5f) : edge;
+                Vector3 at = p + side * aside * (rng.Next(2) == 0 ? -1f : 1f);
+                double up = ribbon.Raised ? ribbon.At(line.IndexOf(p), aside).y - _world.SurfaceHeight(at.x, at.z) : 0.0;
                 string gid = road.Id + "_walker." + i;
                 _world.Objects.Spawn(Statement.Make("spawn", "id", gid, "asset", names[rng.Next(names.Count)], "behavior", "wander",
-                    "at", new List<object> { (double)at.x, 0.0, (double)at.z }));
+                    "at", new List<object> { (double)at.x, up, (double)at.z }));
                 road.Groups.Add(gid);
             }
         }
 
         // ------------------------------------------------------------------ a circuit
 
+        /// <summary>
+        /// Checkpoints evenly round the line, the first of them the finish. A lap is all of them in turn,
+        /// so there are never fewer than three (between two, there and back would do) and none
+        /// reaches as far as the next: standing between them is not going round.
+        /// </summary>
         void Circuit(Road road, int gates)
         {
-            List<Vector3> line = road.Lines[0];
-            road.Gates = new List<Vector3>();
-            for (int i = 0; i < gates; i++) road.Gates.Add(line[Mathf.RoundToInt(i * line.Count / (float)gates) % line.Count]);
+            var round = new Route(road.Lines[0], true);
+            road.Reach = road.Width * 0.8f + 4f;
+            float apart = 0f;
+            for (int n = Mathf.Max(gates, 3); n >= 3 && apart <= road.Reach * 2f; n--)
+            {
+                road.Gates = new List<Vector3>();
+                for (int i = 0; i < n; i++) road.Gates.Add(round.At(round.Length * i / n, out _));
+                apart = float.MaxValue;
+                for (int i = 0; i < n; i++) apart = Mathf.Min(apart, Flat(road.Gates[i] - road.Gates[(i + 1) % n]));
+            }
+            road.Reach = Mathf.Min(road.Reach, apart * 0.49f);
             road.Next = 1;
             road.LapStarted = -1f;
             _world.Play.Set("lap", 0.0);
@@ -619,7 +831,7 @@ namespace ImagineVR
             foreach (Road road in _roads.Values)
             {
                 if (road.Gates == null) continue;
-                float reach = road.Width * 0.8f + 4f;
+                float reach = road.Reach;
                 if (road.LapStarted < 0f)
                 {
                     // the clock starts as they cross the line the first time
@@ -628,7 +840,13 @@ namespace ImagineVR
                 }
                 _world.Play.Set("lap_time", System.Math.Round(Time.time - road.LapStarted, 1));
                 Vector3 gate = road.Gates[road.Next % road.Gates.Count];
-                if (Flat(p - gate) > reach) continue;
+                if (Flat(p - gate) > reach)
+                {
+                    // back along the road to the checkpoint before the last: that last one is still to be passed
+                    // (on the road itself there, not on another stretch of it that comes close by)
+                    if (road.Next > 1 && Flat(p - road.Gates[road.Next - 2]) < Mathf.Min(reach, road.Width * 0.5f + 1f)) road.Next--;
+                    continue;
+                }
                 if (road.Next % road.Gates.Count == 0)
                 {
                     float lap = Time.time - road.LapStarted;
@@ -638,8 +856,10 @@ namespace ImagineVR
                     _world.Play.Add("lap", 1);
                     road.LapStarted = Time.time;
                     road.Next = 1;
-                    _world.Rules.Fire("lap", new Rules.Subject { Asset = road.Id, Group = road.Id, Position = p });
-                    _world.Rules.Fire("lap", _world.Rules.OfPlayer());
+                    // one lap is one event: the user did it, on this road, and a rule may name either or neither
+                    Rules.Subject lapped = _world.Rules.OfPlayer();
+                    lapped.On = road.Id;
+                    _world.Rules.Fire("lap", lapped);
                 }
                 else
                 {
@@ -657,6 +877,7 @@ namespace ImagineVR
         {
             if (!_roads.TryGetValue(id, out Road road)) return;
             foreach (string gid in road.Groups) _world.Objects.Remove(gid, 0.3f);
+            foreach (Ribbon ribbon in road.Ribbons) _decks.Remove(ribbon);
             if (road.Root != null) Object.Destroy(road.Root);
             _roads.Remove(id);
         }

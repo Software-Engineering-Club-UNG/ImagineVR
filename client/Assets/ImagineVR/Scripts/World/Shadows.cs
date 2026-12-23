@@ -96,12 +96,14 @@ namespace ImagineVR
         }
 
         /// <summary>A shadow lying on the ground at (x, z), tilted to the slope there.</summary>
-        public static Matrix4x4 Matrix(TerrainSystem terrain, float x, float z, float floor, Quaternion yaw, Vector2 half, float fade)
+        public static Matrix4x4 Matrix(TerrainSystem terrain, float x, float z, float floor, Quaternion yaw, Vector2 half, float fade) => Matrix(terrain, x, z, floor, Vector3.up, yaw, half, fade);
+
+        static Matrix4x4 Matrix(TerrainSystem terrain, float x, float z, float floor, Vector3 level, Quaternion yaw, Vector2 half, float fade)
         {
             const float d = 0.6f;
             var normal = new Vector3(terrain.HeightAt(x - d, z) - terrain.HeightAt(x + d, z), 2f * d, terrain.HeightAt(x, z - d) - terrain.HeightAt(x, z + d));
             float ground = terrain.HeightAt(x, z);
-            if (floor > ground) { ground = floor; normal = Vector3.up; }   // on water, or a floor
+            if (floor > ground) { ground = floor; normal = level; }   // on water, or a floor
             normal.Normalize();
             float wide = Mathf.Max(half.x, half.y);
             var position = new Vector3(x, ground, z) + normal * (Lift + wide * 0.02f);
@@ -167,12 +169,14 @@ namespace ImagineVR
                 float wide = Mathf.Max(half.x, half.y);
                 if (wide < 0.02f) continue;
                 float floor = float.IsNaN(water) ? float.NegativeInfinity : water;
+                Vector3 level = Vector3.up;
+                if (world.Roads != null && world.Roads.HasDecks && world.Roads.Deck(at.x, at.z, bottom + World.Step, out float deck, out Vector3 up) && deck > floor) { floor = deck; level = up; }
                 float ground = Mathf.Max(terrain.HeightAt(at.x, at.z), floor);
                 // the higher it is, the wider and fainter its shadow, until it is gone
                 float height = Mathf.Max(0f, bottom - ground);
                 float fade = c.Fade * (1f - Mathf.Clamp01(height / (4f + wide * 6f)));
                 if (fade <= 0.01f) continue;
-                if (Scratch.Count < 400) Scratch.Add(Matrix(terrain, at.x, at.z, floor, yaw, half * (1f + height * 0.12f), fade));
+                if (Scratch.Count < 400) Scratch.Add(Matrix(terrain, at.x, at.z, floor, level, yaw, half * (1f + height * 0.12f), fade));
             }
             _renderer.enabled = Scratch.Count > 0;
             if (Scratch.Count > 0)

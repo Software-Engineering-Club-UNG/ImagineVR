@@ -322,6 +322,7 @@ namespace ImagineVR
                 c._home = Mathf.Clamp(flat.magnitude, 6f, 22f);
                 flat = flat.normalized * Mathf.Clamp(flat.magnitude, World.SafeRadius + 1f + capsule.radius, 24f);
             }
+            c._stands = world.SurfaceHeight(flat.x, flat.y) + Mathf.Max(0f, position.y);     // (put on a bridge, it starts up there)
             c._asked = new Vector3(position.x, 0f, position.z);
             c._madeAt = Time.frameCount;
             c._centre = new Vector3(flat.x, 0f, flat.y);
@@ -421,6 +422,7 @@ namespace ImagineVR
                     if (battle) Fight(toFoe, _foe);
                     else if (!_ally && (_role == "attack" || _role == "shoot")) Fight(toUser, null);
                     if (p.magnitude > World.Radius - 4f) p = p.normalized * (World.Radius - 4f);
+                    if (!battle && _mode != Mode.Chase && !Passable(p)) { p = new Vector3(transform.position.x, 0f, transform.position.z); _goal = p; _drift = Vector3.zero; }
                     if (_mode == Mode.Flee) _centre = Vector3.Lerp(_centre, p, dt * 0.5f);
 
                     Animate(pace, dt);
@@ -483,10 +485,35 @@ namespace ImagineVR
             float ground = _world.SurfaceHeight(p.x, p.z);
             float water = _world.Terrain.WaterY;
             if (!float.IsNaN(water)) ground = Mathf.Max(ground, water - _height * 0.4f);   // wades, but does not walk the sea bed
-            p.y = ground + _lift;
+            p.y = (_lift > 0f ? ground : Footing(p, ground, dt)) + _lift;
             transform.position = p;
             if ((_state == State.Arriving || _state == State.Walking) && heading.sqrMagnitude > 0.01f)
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(heading), 1f - Mathf.Exp(-dt * 5f));
+        }
+
+        float _stands;              // the height of what it stands on
+        bool _onDeck, _dropping;    // on the deck of a raised road; on its way down from one
+
+        /// <summary>What it stands on: the ground, or a deck it walked or was put on to.</summary>
+        float Footing(Vector3 p, float ground, float dt)
+        {
+            if (!_onDeck && !_dropping && (_world.Roads == null || !_world.Roads.HasDecks)) return _stands = ground;
+            float on = _world.Footing(new Vector3(p.x, _stands, p.z), ground);
+            if (_onDeck && _stands - on > World.Step) _dropping = true;
+            _onDeck = on > ground;
+            if (_dropping) { on = Mathf.Max(on, _stands - 8f * dt); _dropping = on > ground && !_onDeck; }
+            return _stands = on;
+        }
+
+        /// <summary>Out for a walk it does not step off the side of a bridge, nor in under one with no room for it.</summary>
+        bool Passable(Vector3 p)
+        {
+            if (_lift > 0f || _world.Roads == null || !_world.Roads.HasDecks) return true;
+            Vector3 from = transform.position, to = new Vector3(p.x, _stands, p.z);
+            from.y = _stands;
+            if (_onDeck && _world.Footing(to, float.NegativeInfinity) < _stands - World.Step && _world.SurfaceHeight(p.x, p.z) < _stands - World.Step) return false;
+            float room = _world.Roads.Headroom(to);
+            return room >= _height || room >= _world.Roads.Headroom(from) - 0.001f;
         }
 
         static readonly RaycastHit[] Feelers = new RaycastHit[4];

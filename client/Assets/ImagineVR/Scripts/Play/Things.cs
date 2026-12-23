@@ -276,7 +276,7 @@ namespace ImagineVR
                 SurfaceTag tag = hit.collider.GetComponentInParent<SurfaceTag>();
                 if (tag != null) return tag.Name;
             }
-            return world.Terrain.MaterialAt(point.x, point.z);
+            return world.MaterialAt(point, reach);
         }
 
         /// <summary>Resting or rolling on something: the ground, or a collider just under it.</summary>

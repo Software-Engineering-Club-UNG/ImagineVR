@@ -438,7 +438,7 @@ namespace ImagineVR
                 {
                     shifted.Clear();
                     foreach (Vector3 point in points) shifted.Add(point + (row[i].position - pos));
-                    var route = new Route(shifted, s.Flag("loop", true));
+                    Route route = _world.RouteThrough(shifted, s.Flag("loop", true));
                     GameObject mover = Mover.Create(_world, def, route, Mathf.Clamp(s.Num("speed", 4f), 0.1f, 40f), s.Num("start", 0f), scale, g.Tint, g.Id);
                     mover.GetComponent<Mover>().Member = i;
                     g.Extras.Add(mover);
@@ -571,12 +571,12 @@ namespace ImagineVR
         }
 
         /// <summary>Leaves a thing standing where its rider got off it, to be got back onto.</summary>
-        public Group Park(AssetDef def, Vector3 position, float yaw, Color tint)
+        public Group Park(AssetDef def, Vector3 position, float yaw, Color tint, float over = 0f)
         {
             Group g = Begin("parked_" + def.Id, "spawn", Statement.Make("spawn", "id", "parked_" + def.Id, "asset", def.Id), 0.3f);
             g.Asset = def.Id;
             g.Tint = tint;
-            g.Add(new Placement { Mesh = def.Mesh, Position = new Vector3(position.x, 0f, position.z), Rotation = Quaternion.Euler(0f, yaw, 0f), Scale = Vector3.one, Tint = Color.white, Grounded = true, OnWater = def.OnWater });
+            g.Add(new Placement { Mesh = def.Mesh, Position = new Vector3(position.x, over, position.z), Rotation = Quaternion.Euler(0f, yaw, 0f), Scale = Vector3.one, Tint = Color.white, Grounded = true, OnWater = def.OnWater });
             return g;
         }
 
