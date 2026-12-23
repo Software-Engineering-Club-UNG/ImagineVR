@@ -1,0 +1,810 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace ImagineVR.Tests
+{
+    /// <summary>
+    /// Somebody to play each of the examples: with the sticks, triggers and grips of a headset, to what
+    /// shared/playbook-cases.json says it comes to. A game is won by what wins it, never by setting its counters.
+    /// </summary>
+    public sealed partial class PlaybookTests
+    {
+        /// <summary>The play of an example, or null when nobody plays it.</summary>
+        IEnumerator Play(string example)
+        {
+            switch (example)
+            {
+                case "bowling": return PlayBowling();
+                case "city": return PlayCity();
+                case "coaster": return PlayCoaster();
+                case "dogfight": return PlayDogfight();
+                case "escape": return PlayEscape();
+                case "farm": return PlayFarm();
+                case "flight": return PlayFlight();
+                case "gallery": return PlayGallery();
+                case "gentle": return PlayGentle();
+                case "golf": return PlayGolf();
+                case "hockey": return PlayHockey();
+                case "hoops": return PlayHoops();
+                case "learn": return PlayLearn();
+                case "mini_golf": return PlayMiniGolf();
+                case "playground": return PlayPlayground();
+                case "quest": return PlayQuest();
+                case "race": return PlayRace();
+                case "rescue": return PlayRescue();
+                case "siege": return PlaySiege();
+                case "storm": return PlayStorm();
+                case "surprise": return PlaySurprise();
+                case "tanks": return PlayTanks();
+                case "treasure": return PlayTreasure();
+                case "zombies": return PlayZombies();
+            }
+            return null;
+        }
+
+        IEnumerator Win(float within)
+        {
+            yield return Until(() => Number("wins") > 0, within);
+            Assert.AreEqual(1, Number("wins"), "the goal was not reached");
+        }
+
+        // ------------------------------------------------------------------ hands
+
+        /// <summary>Walks up to something and presses it: an empty hand pointed at it, and the trigger.</summary>
+        IEnumerator WalkUpAndPress(string id, float near = 1.6f)
+        {
+            yield return WalkTo(Middle(id), near);
+            Vector3 at = Middle(id);
+            Hand(_rig.Head.position + Vector3.down * 0.25f + (at - _rig.Head.position).normalized * 0.35f, at);
+            yield return Click();
+        }
+
+        /// <summary>Something loose picked up where it lies, carried on foot, and let go over `to`.</summary>
+        IEnumerator Carry(Prop prop, Vector3 to, float near = 0.7f)
+        {
+            yield return WalkTo(prop.transform.position, 0.8f);
+            yield return Take(prop);
+            Hand(_rig.Head.position + _rig.Head.forward * 0.45f + Vector3.down * 0.35f, _rig.Head.position + _rig.Head.forward * 5f + Vector3.down * 0.35f);
+            yield return Seconds(0.3f);
+            yield return WalkTo(to, near);
+            Hand(new Vector3(to.x, to.y + 0.5f, to.z), new Vector3(to.x, to.y + 0.5f, to.z + 1f));
+            yield return Seconds(0.4f);
+            Grip(false);
+            yield return Seconds(0.8f);
+        }
+
+        /// <summary>What is held, let go of at `from` going `way` metres a second.</summary>
+        IEnumerator Throw(Vector3 from, Vector3 way)
+        {
+            Vector3 hand = way / 1.2f;      // a throw goes a little faster than the hand that threw it
+            Vector3 facing = new Vector3(way.x, 0f, way.z);
+            for (int i = 14; i >= 0; i--)
+            {
+                Vector3 at = from - hand * (i * Frame);
+                Hand(at, at + facing);
+                if (i == 0) Grip(false);
+                yield return null;
+            }
+            yield return null;
+        }
+
+        /// <summary>The velocity that takes something from one place to another in `seconds`.</summary>
+        static Vector3 Lob(Vector3 from, Vector3 to, float seconds) => (to - from) / seconds - 0.5f * Physics.gravity * seconds;
+
+        /// <summary>A club, a stick, a putter swung through a ball on the ground, its head moving `speed` along `way`.</summary>
+        IEnumerator Swing(Prop ball, Vector3 way, float speed)
+        {
+            Prop club = _rig.RightGrabber.Held;
+            Assert.IsNotNull(club, "nothing to swing");
+            way.y = 0f;
+            way.Normalize();
+            Vector3 over = ball.Shape.bounds.center + Vector3.up * (club.Length - 0.02f);
+            float run = 0.35f;
+            for (float d = -run; d < run; d += speed * Frame)
+            {
+                Vector3 at = over + way * d;
+                _rig.RightHand.SetPositionAndRotation(at, Quaternion.LookRotation(Vector3.down, way));
+                yield return null;
+                if (d < -run + speed * Frame * 1.5f) yield return Seconds(0.15f);     // drawn back, and held there a moment
+            }
+            Hand(over + way * run + Vector3.up * 1.2f, over + way * run + Vector3.up * 3f);
+            yield return null;
+        }
+
+        // ------------------------------------------------------------------ guns
+
+        /// <summary>Where to point for a shot to arrive as something moving does.</summary>
+        static Vector3 Lead(Vector3 from, Vector3 at, Vector3 moving, AssetDef gun)
+        {
+            if (gun.Hitscan) return at;
+            Vector3 aim = at;
+            for (int i = 0; i < 5; i++)
+            {
+                float t = Vector3.Distance(from, aim) / Mathf.Max(gun.ShotSpeed, 1f);
+                aim = at + moving * t - 0.5f * Physics.gravity * t * t;
+            }
+            return aim;
+        }
+
+        /// <summary>The held gun fired at `target` (null: nothing to shoot at just now) until `done`.</summary>
+        IEnumerator Shoot(Func<Vector3?> target, Func<bool> done, float within, float every = 0.3f)
+        {
+            AssetDef gun = _rig.RightGrabber.Held.Def;
+            Vector3? last = null;
+            Vector3 moving = Vector3.zero;
+            float next = Time.time + 0.2f, until = Time.time + within;
+            while (!done() && Time.time < until)
+            {
+                Vector3? now = target();
+                if (now.HasValue && last.HasValue)
+                {
+                    Vector3 step = (now.Value - last.Value) / Frame;
+                    if (step.magnitude < 40f) moving = Vector3.Lerp(moving, step, 0.25f); else moving = Vector3.zero;      // another one than before
+                }
+                last = now;
+                if (now.HasValue)
+                {
+                    Look(now.Value);
+                    Vector3 hand = _rig.Head.position + _rig.Head.right * 0.15f + Vector3.down * 0.2f + _rig.Head.forward * 0.3f;
+                    Hand(hand, Lead(hand, now.Value, moving, gun));
+                }
+                bool fire = now.HasValue && Time.time >= next;
+                if (fire) next = Time.time + every;
+                Pull(fire ? 1f : 0f);
+                yield return null;
+            }
+            Pull(0f);
+            yield return null;
+        }
+
+        // ------------------------------------------------------------------ rides
+
+        static Vector3 Level(Vector3 v) { v.y = 0f; return v; }
+
+        /// <summary>Degrees to the right of where the ride points.</summary>
+        float Off(Vector3 to) => Vector3.SignedAngle(Level(_rigObject.transform.forward), Level(to - _rigObject.transform.position), Vector3.up);
+        float Away(Vector3 to) => Level(to - _rigObject.transform.position).magnitude;
+
+        /// <summary>One frame at the wheel of something on the ground: towards `to`, no faster than `fastest`.</summary>
+        void Steer(Vector3 to, float fastest)
+        {
+            float off = Off(to), wanted = Mathf.Abs(off) > 50f ? Mathf.Min(4f, fastest) : Mathf.Abs(off) > 18f ? Mathf.Min(8f, fastest) : fastest;
+            Push(new Vector2(Mathf.Clamp(off / 22f, -1f, 1f), 0f), Vector2.zero);
+            float speed = _vehicle.Model.Speed;
+            Pull(speed < wanted ? 1f : 0f, speed > wanted + 1.5f ? 0.7f : 0f);
+        }
+
+        IEnumerator DriveTo(Vector3 to, float near, float fastest, float within = 90f, Func<bool> done = null)
+        {
+            for (float t = 0f; t < within && Away(to) > near && (done == null || !done()); t += Frame)
+            {
+                Steer(to, fastest);
+                yield return null;
+            }
+            Assert.IsTrue(Away(to) <= near || done != null && done(), "could not drive to " + to.ToString("F0") + ", and stands at " + _rigObject.transform.position.ToString("F1"));
+        }
+
+        IEnumerator Brake()
+        {
+            Push(Vector2.zero, Vector2.zero);
+            for (int i = 0; i < 1500 && _vehicle.Model.Speed > 0.5f; i++) { Pull(0f, 0.8f); yield return null; }
+            Pull(0f);
+            yield return Seconds(0.3f);
+        }
+
+        /// <summary>One frame of flying a plane towards a place: banked round to it, the nose up or down to its height.</summary>
+        void Pilot(Vector3 to, float steepest = 28f, float lever = 1f)
+        {
+            Vector3 at = _rigObject.transform.position;
+            DriveModel plane = _vehicle.Model;
+            float bank = Mathf.Clamp(Off(to) * 1.6f, -60f, 60f), nose = Mathf.Clamp(Mathf.Atan2(to.y - at.y, Mathf.Max(Away(to), 1f)) * Mathf.Rad2Deg, -steepest, steepest);
+            float roll = Mathf.Clamp((bank + plane.VisualRoll) / 12f, -1f, 1f), pull = Mathf.Clamp((nose + plane.VisualPitch) / 6f, -1f, 1f);
+            // back on the stick is up
+            Push(new Vector2(0f, Mathf.Clamp((lever - plane.ThrottleLever) * 20f, -1f, 1f)), new Vector2(roll, -pull));
+        }
+
+        IEnumerator FlyTo(Vector3 to, Func<bool> done, float within, string what)
+        {
+            for (float t = 0f; t < within && !done(); t += Frame)
+            {
+                Pilot(to);
+                yield return null;
+            }
+            Assert.IsTrue(done(), what + ": at " + _rigObject.transform.position.ToString("F0") + ", bound for " + to.ToString("F0"));
+        }
+
+        // ------------------------------------------------------------------ games of balls
+
+        IEnumerator PlayBowling()
+        {
+            Assert.AreEqual(1, Number("frame"));
+            Assert.AreEqual(0, Number("throws"));
+            var down = new List<int>();
+            int completed = 0;
+            // ten goes and more, at pins that physics decides about
+            float[] aim = { 0f, 0.08f, -0.08f, 0.16f, -0.16f };
+            for (int go = 0; completed < 9 && go < 20; go++)
+            {
+                int frame = Number("frame");
+                yield return Bowl(aim[go % aim.Length], 8f, down);
+                Assert.AreEqual(0, Number("wins"), "won after only " + completed + " frames");
+                if (Number("frame") != frame) { completed++; Assert.AreEqual(frame + 1, Number("frame")); }
+            }
+            Debug.Log("bowling: " + down.Count + " balls, pins down " + string.Join(",", down));
+            Assert.AreEqual(9, completed);
+            Assert.AreEqual(10, Number("frame"), "the tenth frame is the last the board shows");
+            int before = Number("score");
+            Fell("pins");
+            yield return Seconds(0.5f);
+            Assert.AreEqual(0, Number("wins"), "not until a ball of the tenth frame is in");
+            Prop ball = null;
+            yield return Until(() => (ball = GivenBall()) != null, 8f);
+            Roll(ball, 0f, 8f);
+            yield return Until(() => Number("wins") > 0, 10f);
+            Assert.AreEqual(1, Number("wins"), "a strike in the tenth ends the game");
+            Assert.AreEqual(before + 20, Number("score"), "the last frame is in the score shown");
+            Assert.AreEqual(1, Number("frame"), "a new game");
+            yield return Seconds(6f);
+            Assert.AreEqual(1, Number("wins"));
+            Assert.AreEqual(0, Number("score"));
+            yield return Bowl(0f, 8f, null);
+            Assert.AreEqual(1, Number("wins"), "the next game is not won by its first ball");
+        }
+
+        /// <summary>
+        /// The course as it is played: from the tee, under the windmill and into the cup, and where a putt
+        /// stops short the next is from there. Harder the further it is, and always straight at the cup.
+        /// </summary>
+        IEnumerator PlayMiniGolf()
+        {
+            var cup = new Vector3(0f, 0f, 12.4f);
+            var played = new System.Text.StringBuilder();
+            for (int go = 1; go <= 3; go++)
+            {
+                Prop ball = null;
+                yield return Until(() => (ball = GolfBall()) != null && ball.transform.position.z < 2f, 6f);
+                Assert.IsNotNull(ball, "no ball at the tee: " + played);
+                played.Append("\nhole ").Append(go).Append(" from ").Append(ball.transform.position.ToString("0.00"));
+                int strokes = 0, hole = Number("hole");
+                for (; strokes < 6 && Number("hole") == hole; strokes++)
+                {
+                    Vector3 to = Level(cup - ball.transform.position);
+                    _world.Rules.Fire("strike", Rules.Of(ball));
+                    ball.Unpark();
+                    ball.Body.linearVelocity = to.normalized * Mathf.Clamp(1f + to.magnitude * 0.55f, 1.2f, 8f);
+                    // until it is in, or has as good as stopped
+                    yield return Seconds(0.5f);
+                    yield return Until(() => Number("hole") != hole || ball == null || ball.Body.linearVelocity.magnitude < 0.05f, 12f);
+                    played.Append("; ").Append(Number("hole") != hole ? "in" : ball != null ? ball.transform.position.ToString("0.00") : "gone");
+                }
+                Assert.AreNotEqual(hole, Number("hole"), "never in the cup: " + played);
+                Assert.AreEqual(go / 3, Number("wins"), "after hole " + go);
+                yield return Seconds(1f);
+            }
+            Debug.Log("mini golf: " + played);
+        }
+
+        IEnumerator PlayGolf()
+        {
+            yield return Take(Given("golf_club"));
+            Prop ball = Only("golf_ball");
+            Vector3 pin = Middle("flag");
+            yield return Swing(ball, pin - ball.transform.position, 3f);
+            Assert.AreEqual(1, Number("strokes"), "the club never met the ball");
+            yield return Until(() => Away(ball.transform.position) > 10f, 5f);
+            Assert.Greater(ball.transform.position.z, 10f, "it goes down the fairway");
+            yield return Until(() => ball.Body.linearVelocity.magnitude < 0.1f, 40f);
+            Debug.Log("golf: the first stroke lies at " + ball.transform.position.ToString("F1"));
+            // wherever it lies, the next is played from the edge of the green: the way there is not what is tried here
+            ball.Unpark();
+            Vector3 lie = new Vector3(pin.x, 0f, pin.z - 2.5f);
+            ball.Body.position = ball.transform.position = new Vector3(lie.x, _world.SurfaceHeight(lie.x, lie.z) + 0.03f, lie.z);
+            ball.Body.linearVelocity = ball.Body.angularVelocity = Vector3.zero;
+            _vehicle.PlaceAt(new Vector3(lie.x - 0.6f, _world.SurfaceHeight(lie.x, lie.z), lie.z), 90f);
+            yield return Seconds(1.5f);
+            Assert.AreEqual(0, Number("wins"));
+            yield return Swing(ball, pin - ball.transform.position, 0.9f);
+            Assert.AreEqual(2, Number("strokes"));
+            yield return Win(10f);
+        }
+
+        IEnumerator PlayHockey()
+        {
+            yield return Take(Given("hockey_stick"));
+            for (int shot = 0; shot < 14 && Number("goals") < 3; shot++)
+            {
+                Prop puck = null;
+                yield return Until(() => (puck = Find(p => p.Def.Id == "hockey_puck" && p.transform.position.z < 3f)) != null, 12f);
+                Assert.IsNotNull(puck, "no puck to shoot, with " + Number("goals") + " in");
+                int goals = Number("goals");
+                _vehicle.PlaceAt(new Vector3(puck.transform.position.x - 0.7f, 0f, puck.transform.position.z - 0.5f), 0f);
+                yield return Seconds(0.3f);
+                // the corner that he is not in
+                Creature goalie = Who("goalie");
+                float him = goalie != null ? goalie.transform.position.x : Middle("goalie").x;
+                yield return Swing(puck, new Vector3(him > 0f ? -0.6f : 0.6f, 0f, 13.5f) - puck.transform.position, 6f);
+                yield return Until(() => Number("goals") > goals, 3f);
+            }
+            Debug.Log("hockey: " + Number("goals") + " goals");
+            yield return Win(1f);
+            Assert.AreEqual(3, Number("goals"));
+        }
+
+        IEnumerator PlayHoops()
+        {
+            Assert.IsTrue(_world.Play.ZoneCentre("net", out Vector3 _));
+            Vector3 hoop = Middle("hoop");
+            var ring = new Vector3(0f, 2.95f, 5.75f);       // where the ring of the library's hoop is, whatever the net says
+            var went = new System.Text.StringBuilder();
+            for (int go = 0; go < 8 && Number("baskets") < 2 && Number("clock") > 4; go++)
+            {
+                Prop ball = Find(p => p.Def.Id == "basketball" && Away(p.transform.position) < 3f);
+                if (ball == null) { yield return Seconds(1f); continue; }
+                int baskets = Number("baskets");
+                yield return Take(ball);
+                var from = new Vector3(0f, 2f, 1.4f);
+                yield return Throw(from, Lob(from, ring, 1.05f));
+                float nearest = 99f;
+                for (float t = 0f; t < 1.6f && ball != null; t += Frame)
+                {
+                    nearest = Mathf.Min(nearest, Vector3.Distance(ball.transform.position, ring));
+                    yield return null;
+                }
+                went.Append(Number("baskets") > baskets ? " in" : " missed by ").Append(nearest.ToString("0.00"));
+            }
+            Debug.Log("hoops, " + hoop.ToString("F1") + ":" + went);
+            Assert.AreEqual(2, Number("baskets"), "thrown through the ring:" + went);
+            yield return Win(31f);
+        }
+
+        // ------------------------------------------------------------------ places to walk and carry in
+
+        IEnumerator PlayEscape()
+        {
+            yield return Solve();
+            // once solved, the levers cannot take it back and lock them out of the key
+            Press("lever_crown");
+            Press("lever_raven");
+            yield return Seconds(0.3f);
+            Assert.AreEqual(2, Number("step"));
+            yield return TakeKey();
+            Assert.AreEqual(3, Number("step"));
+            yield return LeaveByTheFront();
+            Assert.Less(_rig.Head.position.z, -8.75f, "outside");
+            Assert.AreEqual(1, Number("wins"));
+            yield return Walk(_rigObject.transform.position, 0f, 3f);
+            yield return Walk(_rigObject.transform.position, 180f, 3f);
+            Assert.AreEqual(1, Number("wins"), "going out again is not escaping again");
+            // the clock is left to run out in the test of losing: here only that it cannot take back what is won
+            _world.Play.Set("clock", 0.2);
+            yield return Seconds(1f);
+            Assert.AreEqual(0, Number("losses"), "the clock cannot lose what is won");
+            // and shut behind them
+            FrontDoor(-9.6f, 0f);
+            yield return Seconds(1.5f);
+        }
+
+        IEnumerator PlayFarm()
+        {
+            Assert.Greater(Creature.All.Count, 10, "the herds");
+            List<Prop> bales = Every("hay");
+            Assert.AreEqual(4, bales.Count);
+            for (int i = 0; i < bales.Count; i++)
+            {
+                Assert.AreEqual(i, Number("fed"));
+                yield return Carry(bales[i], new Vector3(1.8f, 0.7f, 6f), 1.3f);
+            }
+            yield return Win(2f);
+        }
+
+        IEnumerator PlayGentle()
+        {
+            Vector3 basket = Middle("basket");
+            List<Prop> shells = Every("shells");
+            Assert.AreEqual(12, shells.Count);
+            for (int i = 0; i < shells.Count; i++)
+            {
+                yield return Carry(shells[i], basket + Vector3.up * 0.4f, 1.1f);
+                Assert.AreEqual(i + 1, Number("shells"), "shell " + (i + 1) + " let go over the basket");
+            }
+        }
+
+        IEnumerator PlayLearn()
+        {
+            int seen = 0;
+            foreach (string planet in new[] { "mercury", "venus", "earth", "mars", "jupiter", "saturn" })
+            {
+                yield return WalkUpAndPress(planet, planet == "jupiter" || planet == "saturn" ? 4.2f : 2.6f);
+                Assert.AreEqual(++seen, Number("visited"), planet);
+            }
+            yield return Win(1f);
+            yield return Click();
+            Assert.AreEqual(6, Number("visited"), "once each");
+        }
+
+        IEnumerator PlayPlayground()
+        {
+            Assert.AreEqual(0, Tipped("blocks"), "the latch holds the ball until it is let go");
+            Assert.AreEqual(0, Number("wins"));
+            Assert.Greater(Only("seat").transform.position.y, 0.4f, "the swing hangs");
+            yield return WalkUpAndPress("lever");
+            yield return Win(8f);
+            yield return Seconds(4f);
+            Assert.AreEqual(1, Number("wins"));
+        }
+
+        IEnumerator PlayTreasure()
+        {
+            yield return Take(Given("shovel"));
+            Prop shovel = _rig.RightGrabber.Held;
+            IEnumerator Dig(Vector3 to)
+            {
+                yield return WalkTo(to, 0.6f);
+                Vector3 at = _rig.Head.position + _rig.Head.forward * 0.4f + Vector3.down * 0.4f;
+                Hand(at, at + Vector3.down);
+                yield return Seconds(0.3f);
+                yield return Click();
+                yield return Seconds(1.2f);
+            }
+            yield return Dig(new Vector3(-5f, 0f, 8f));
+            Assert.IsNotNull(shovel);
+            Assert.Less(_world.Terrain.HeightAt(shovel.transform.position.x, shovel.transform.position.z), -0.1f, "it digs wherever it is used");
+            Assert.AreEqual(0, Number("found"));
+            for (int i = 0; i < 3; i++) yield return Dig(new Vector3(4f, 0f, 11f));
+            Assert.AreEqual(3, Number("found"));
+            yield return Win(3f);
+            Assert.Greater(Count("treasure_chest"), 0);
+        }
+
+        IEnumerator PlayStorm()
+        {
+            yield return Seconds(4f);
+            Assert.Less(_world.Play.PlayerHealth, 100f, "out in the storm it wears them down");
+            _rig.LeftGrabber.enabled = _rig.RightGrabber.enabled = false;
+            _vehicle.PlaceAt(new Vector3(0f, 0f, 6.1f), 0f);
+            yield return Seconds(0.2f);
+            Assert.IsTrue(_vehicle.Climber.TryTake(true), "the ladder is within reach");
+            _vehicle.Autopilot = Vector2.up;
+            for (int i = 0; i < 600 && _vehicle.Climber.Active; i++) yield return null;
+            for (int i = 0; i < 300 && Number("wins") < 1; i++) yield return null;
+            _vehicle.Autopilot = Vector2.zero;
+            yield return Seconds(1f);
+            Assert.AreEqual(4f, _rigObject.transform.position.y, 0.3f, "standing on the cliff");
+            yield return Win(2f);
+        }
+
+        // ------------------------------------------------------------------ guns
+
+        IEnumerator PlayGallery()
+        {
+            yield return Take(Given("target_pistol"));
+            string[] targets = { "row_near", "duck_a", "duck_b", "bullseye_far" };
+            int hits = 0;
+            foreach (string target in targets)
+            {
+                int score = Number("score");
+                yield return Shoot(() => Middle(target), () => Number("score") > score, 10f);
+                if (Number("score") > score) hits++;
+            }
+            Assert.AreEqual(4, hits, "a target of every kind can be hit; the score is " + Number("score"));
+            Assert.AreEqual(0, Number("wins"), "not until the time is up");
+            yield return Win(61f);
+            int last = Number("score");
+            yield return Shoot(() => Middle("row_near"), () => false, 3f);
+            Assert.AreEqual(last, Number("score"), "after the bell nothing counts");
+        }
+
+        IEnumerator PlayZombies()
+        {
+            yield return Take(Given("pump_shotgun"));
+            Vector3? Nearest()
+            {
+                Creature best = null;
+                float d = float.MaxValue;
+                foreach (Creature c in Creature.All)
+                {
+                    if (c == null || !c.Up || Health.IsDead(c.gameObject) || c.Def.Id != "zombie") continue;
+                    float away = Away(c.transform.position);
+                    if (away < d) { d = away; best = c; }
+                }
+                return best != null && d < 14f ? best.transform.position + Vector3.up * (best.Height * 0.6f) : (Vector3?)null;
+            }
+            foreach (string wave in new[] { "wave_1", "wave_2", "wave_3" })
+            {
+                Assert.AreEqual(wave, _world.Play.Stage);
+                yield return Shoot(Nearest, () => _world.Play.Stage != wave, 150f, 0.6f);
+                Assert.AreEqual(0, Number("losses"), "overrun in " + wave);
+            }
+            Assert.AreEqual("dawn", _world.Play.Stage, "with " + Number("kills") + " down");
+            Assert.AreEqual(24, Number("kills"), "six, nine, eight and the brute");
+            yield return Win(1f);
+        }
+
+        // ------------------------------------------------------------------ rides
+
+        IEnumerator PlayCity()
+        {
+            Debug.Log("city: from " + _rigObject.transform.position.ToString("F1") + " facing " + _rigObject.transform.eulerAngles.y);
+            Assert.IsTrue(_world.Play.ZoneCentre("pickup", out Vector3 pickup));
+            Assert.IsTrue(_world.Play.ZoneCentre("dropoff", out Vector3 dropoff));
+            yield return DriveTo(pickup, 3f, 10f);
+            Assert.Greater(Number("meter"), 0, "the meter runs");
+            yield return Brake();
+            yield return Seconds(2f);
+            Assert.AreEqual(0, Living("fare"), "she got in");
+            // up this street, and along the one the beam is on
+            yield return DriveTo(new Vector3(_rigObject.transform.position.x, 0f, dropoff.z - 6f), 8f, 14f);
+            yield return DriveTo(dropoff, 5f, 14f, 90f, () => Number("fares") > 0);
+            yield return Brake();
+            Assert.AreEqual(1, Number("fares"));
+        }
+
+        IEnumerator PlayCoaster()
+        {
+            float highest = 0f;
+            Vector3 from = _rigObject.transform.position;
+            int laps = Number("laps");
+            for (float t = 0f; t < 120f && Number("laps") == laps; t += Frame)
+            {
+                highest = Mathf.Max(highest, _rigObject.transform.position.y);
+                yield return null;
+            }
+            Assert.Greater(highest, 24f, "over the top");
+            Assert.AreEqual(laps + 1, Number("laps"), "and back at the station");
+            Assert.Less(Away(from), 12f);
+        }
+
+        IEnumerator PlayRace()
+        {
+            var road = Kept<IDictionary>(_world.Roads, "_roads")["track"];
+            var line = ((List<List<Vector3>>)road.GetType().GetField("Lines").GetValue(road))[0];
+            int Nearest()
+            {
+                int best = 0;
+                for (int i = 1; i < line.Count; i++) if (Away(line[i]) < Away(line[best])) best = i;
+                return best;
+            }
+            // the way they are facing
+            int at = Nearest(), way = Mathf.Abs(Off(line[(at + 4) % line.Count])) < 90f ? 1 : -1;
+            float began = Time.time;
+            for (int lap = 1; lap <= 3; lap++)
+            {
+                for (float t = 0f; t < 120f && Number("lap") < lap; t += Frame)
+                {
+                    if ((int)(t / Frame) % 6 == 0) at = Nearest();
+                    int ahead = at;
+                    while (Away(line[ahead]) < 14f) ahead = (ahead + way + line.Count) % line.Count;
+                    Steer(line[ahead], 20f);
+                    yield return null;
+                }
+                Assert.AreEqual(lap, Number("lap"), "round the circuit, and stands at " + _rigObject.transform.position.ToString("F1"));
+                Assert.AreEqual(lap == 3 ? 1 : 0, Number("wins"), "after lap " + lap);
+            }
+            Debug.Log("race: three laps in " + (Time.time - began).ToString("0") + " s, the best " + _world.Play.Number("best_lap"));
+            yield return Brake();
+        }
+
+        IEnumerator PlayRescue()
+        {
+            Assert.IsNotNull(_vehicle.Model, "flying the helicopter");
+
+            // straight through without slowing: nobody comes up
+            Vector3 dara = Climber("climber_a");
+            yield return LineUp(dara, 30f);
+            float fastest = 0f;
+            bool wasIn = false;
+            yield return Level(dara, Vector2.up, 8f, () =>
+            {
+                if (Ask("inside", "ledge_a") > 0f) { wasIn = true; fastest = Mathf.Max(fastest, _vehicle.Speed); }
+                return _vehicle.transform.position.z > dara.z + 12f;
+            });
+            Assert.IsTrue(wasIn, "flew through the beam");
+            Assert.Greater(fastest, 5f);
+            Assert.AreEqual(0, Number("aboard"), "too fast");
+
+            yield return Winch("climber_a", "ledge_a");
+            Assert.AreEqual(1, Number("aboard"));
+            yield return Seconds(1f);
+            Assert.AreEqual(1, Number("aboard"), "once");
+            yield return Land();
+            Assert.AreEqual(1, Number("saved"));
+            Assert.AreEqual(0, Number("aboard"));
+            Assert.AreEqual(0, Number("wins"));
+            yield return Land();
+            Assert.AreEqual(1, Number("saved"), "an empty helicopter saves no one");
+
+            yield return Winch("climber_b", "ledge_b");
+            Assert.AreEqual(1, Number("aboard"));
+            yield return Land();
+            Assert.AreEqual(2, Number("saved"));
+            Assert.AreEqual(1, Number("wins"));
+            yield return Land();
+            Assert.AreEqual(1, Number("wins"));
+            Assert.AreEqual(0, Number("losses"));
+        }
+
+        IEnumerator PlayFlight()
+        {
+            // full throttle down the runway, and off
+            Vector3 along = _rigObject.transform.forward * 400f;
+            Vector3 far = _rigObject.transform.position + along + Vector3.up * 60f;
+            for (float t = 0f; t < 60f && _vehicle.Model.Altitude < 15f; t += Frame) { Pilot(far); yield return null; }
+            Assert.Greater(_vehicle.Model.Altitude, 14f, "never took off, at " + _vehicle.Speed + " m/s");
+            for (int ring = 1; ring <= 4; ring++)
+            {
+                Assert.IsTrue(_world.Play.ZoneCentre("gate_" + ring, out Vector3 gate));
+                yield return FlyTo(gate, () => Number("rings") >= ring, 150f, "ring " + ring);
+                Assert.AreEqual(ring, Number("rings"));
+            }
+            Assert.AreEqual(0, Number("wins"), "not before she is down");
+            // round to the far end of the runway, and down it
+            yield return FlyTo(new Vector3(0f, 45f, 620f), () => Away(new Vector3(0f, 0f, 620f)) < 60f, 150f, "the approach");
+            yield return FlyTo(new Vector3(0f, 25f, 420f), () => Away(new Vector3(0f, 0f, 420f)) < 40f, 60f, "the end of the runway");
+            for (float t = 0f; t < 60f && _vehicle.Model.Airborne; t += Frame)
+            {
+                Pilot(new Vector3(0f, 0f, _rigObject.transform.position.z - 90f), 5f, 0.35f);
+                yield return null;
+            }
+            Assert.IsFalse(_vehicle.Model.Airborne, "not down");
+            yield return Brake();
+            yield return Win(2f);
+            // she is taxied to the hangar, and stopped again: that is not another landing
+            Push(Vector2.up, Vector2.zero);
+            yield return Seconds(3f);
+            Assert.Greater(_vehicle.Speed, 4f, "taxiing");
+            Push(Vector2.down, Vector2.zero);
+            yield return Seconds(2f);
+            yield return Brake();
+            yield return Seconds(1f);
+        }
+
+        IEnumerator PlayDogfight()
+        {
+            foreach (string bandit in new[] { "bandit_1", "bandit_2", "bandit_3", "ace" })
+            {
+                int kills = Number("kills");
+                float t = 0f, closest = 9999f;
+                Vector3 last = Middle(bandit), moving = Vector3.zero;
+                for (; t < 240f && Number("kills") == kills; t += Frame)
+                {
+                    Vector3 him = Middle(bandit), at = _rigObject.transform.position;
+                    moving = Vector3.Lerp(moving, (him - last) / Frame, 0.1f);
+                    last = him;
+                    float away = Vector3.Distance(him, at);
+                    closest = Mathf.Min(closest, away);
+                    Vector3 aim = away < 250f ? Lead(at, him, moving, _vehicle.Def) : him;
+                    Pilot(aim);
+                    Pull(away < 160f && Mathf.Abs(Off(aim)) < 5f ? 1f : 0f);
+                    yield return null;
+                }
+                Assert.AreEqual(kills + 1, Number("kills"), bandit + " was not shot down in " + t.ToString("0") + " s; as near as " + closest.ToString("0") + " m");
+                Debug.Log("dogfight: " + bandit + " down after " + t.ToString("0") + " s");
+            }
+            yield return Win(1f);
+        }
+
+        IEnumerator PlaySurprise()
+        {
+            Assert.IsTrue(_world.Play.ZoneCentre("at_beacon", out Vector3 beacon));
+            var way = new List<Vector3>();
+            for (int i = 0; i < 8; i++) way.Add(new Vector3(2f * i, 4f + 1.5f * i, 20f + 14f * i));
+            for (int i = 0; i < 8; i++) way.Add(new Vector3(40f - 10f * i, 18f + 0.5f * i, 150f + 10f * i));
+            way.Add(beacon);
+            foreach (Vector3 to in way)
+            {
+                float height = to.y;
+                for (float t = 0f; t < 40f && Away(to) > 2.5f && Number("wins") == 0; t += Frame)
+                {
+                    Hover(to, height);
+                    yield return null;
+                }
+            }
+            Debug.Log("surprise: " + Number("coins") + " coins");
+            yield return Win(1f);
+            Assert.Greater(Number("coins"), 8, "the trail leads through the coins");
+            // round the far side of it and back: they have been there
+            Vector3 past = beacon + (beacon - Level(_rigObject.transform.position)).normalized * 0f + Vector3.forward * 40f;
+            for (float t = 0f; t < 20f && Away(past) > 4f; t += Frame) { Hover(past, beacon.y); yield return null; }
+            for (float t = 0f; t < 20f && Away(beacon) > 4f; t += Frame) { Hover(beacon, beacon.y); yield return null; }
+        }
+
+        /// <summary>One frame on something that hovers: turned towards a place, and forward when it is ahead.</summary>
+        void Hover(Vector3 to, float height)
+        {
+            float off = Off(to), up = height - _rigObject.transform.position.y;
+            Push(new Vector2(0f, Mathf.Abs(off) < 30f ? Mathf.Clamp(Away(to) / 8f, 0.4f, 1f) : 0f), new Vector2(Mathf.Clamp(off / 20f, -1f, 1f), Mathf.Clamp(up / 3f, -1f, 1f)));
+        }
+
+        /// <summary>The gun of what they ride pointed with the right hand, and B.</summary>
+        IEnumerator Bombard(Func<Vector3?> target, Func<bool> done, float within, float every)
+        {
+            Vector3? last = null;
+            Vector3 moving = Vector3.zero;
+            float next = Time.time + 1f, until = Time.time + within;
+            while (!done() && Time.time < until)
+            {
+                Vector3? now = target();
+                if (now.HasValue && last.HasValue) moving = Vector3.Lerp(moving, Vector3.ClampMagnitude((now.Value - last.Value) / Frame, 20f), 0.1f);
+                last = now;
+                if (now.HasValue)
+                {
+                    Vector3 hand = _rig.Head.position + _rigObject.transform.rotation * new Vector3(0.25f, -0.2f, 0.4f);
+                    float flight = Vector3.Distance(hand, now.Value) / Mathf.Max(_vehicle.Def.ShotSpeed, 1f);
+                    Hand(hand, now.Value + moving * flight);
+                }
+                if (now.HasValue && Time.time >= next) { next = Time.time + every; yield return PressB(); }
+                else yield return null;
+            }
+        }
+
+        IEnumerator PlayTanks()
+        {
+            foreach (string foe in new[] { "foe_1", "foe_2" })
+            {
+                bool Down() => Ask("alive", foe) == 0f;
+                int shots = 0;
+                for (float t = 0f; t < 200f && !Down(); t += 4f)
+                {
+                    // near enough to hit something that moves
+                    if (Away(Middle(foe)) > 45f) yield return DriveTo(Middle(foe), 40f, 9f, 3f, () => true);
+                    Push(Vector2.zero, Vector2.zero);
+                    Pull(0f);
+                    if (Down()) break;
+                    yield return Bombard(() => Middle(foe), Down, 4f, 1.2f);
+                    shots++;
+                    Assert.AreEqual(0, Number("losses"), "knocked out by " + foe);
+                }
+                Assert.IsTrue(Down(), foe + " still fights, " + Away(Middle(foe)).ToString("0") + " m off");
+            }
+            yield return Win(2f);
+        }
+
+        IEnumerator PlaySiege()
+        {
+            Assert.AreEqual(4, Living("foes"), "nobody fights through a shut gate");
+            Assert.AreEqual("breach", _world.Play.Stage);
+            yield return Bombard(() => _world.Play.Stage == "breach" ? Middle("gate") : (Vector3?)null, () => _world.Play.Stage != "breach", 40f, 1.8f);
+            Assert.AreEqual("charge", _world.Play.Stage, "the gate did not fall");
+            yield return Win(40f);
+        }
+
+        // ------------------------------------------------------------------ the story
+
+        IEnumerator PlayQuest()
+        {
+            Assert.AreEqual("find_key", _world.Play.Stage);
+            yield return WalkTo(new Vector3(7f, 0f, 9f), 1.4f);
+            yield return Take(Only("gate_key"));
+            Assert.AreEqual("open_gate", _world.Play.Stage);
+            Hand(_rig.Head.position + _rig.Head.forward * 0.45f + Vector3.down * 0.35f, _rig.Head.position + _rig.Head.forward * 5f + Vector3.down * 0.35f);
+            yield return WalkTo(new Vector3(4f, 0f, 20f), 1f);
+            yield return WalkTo(new Vector3(4f, 0f, 28f), 2.5f);
+            Assert.AreEqual("dragon", _world.Play.Stage, "the gate opens to its key");
+            Assert.AreEqual(0, Count("gate"));
+            yield return Seconds(0.5f);
+            Grip(false);
+            yield return null;
+            Prop sword = Given("broadsword");
+            yield return Until(() => sword.Floating && _world.Props.WithinReach(sword), 6f);
+            yield return Take(sword);
+            Assert.AreEqual(1, Living("vharn"));
+            // it comes to them: each time it is near enough, a cut from the right and one from the left
+            float falls = 0f;
+            for (float t = 0f; t < 120f && Living("vharn") > 0; t += 0.4f)
+            {
+                Creature him = Who("vharn");
+                Look(new Vector3(him.transform.position.x, _rig.Head.position.y, him.transform.position.z));
+                Vector3 to = Level(him.transform.position - _rig.Head.position), side = Vector3.Cross(Vector3.up, to.normalized);
+                Vector3 mid = _rig.Head.position + Vector3.down * 0.4f + to.normalized * 0.5f;
+                float from = (int)(t / 0.4f) % 2 == 0 ? 0.6f : -0.6f;
+                for (int i = 0; i <= 14; i++) { Hand(mid + side * Mathf.Lerp(from, -from, i / 14f), mid + to * 3f + side * Mathf.Lerp(from, -from, i / 14f)); yield return null; }
+                yield return Seconds(0.2f);
+                falls = Mathf.Max(falls, 100f - _world.Play.PlayerHealth);
+            }
+            Assert.AreEqual(0, Living("vharn"), "Vharn still lives; he took " + falls + " off them");
+        }
+    }
+}

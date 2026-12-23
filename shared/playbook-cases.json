@@ -15,7 +15,7 @@
       "asks": "make it bigger", "main": "trough", "writes": [{"op": "modify", "id": "trough", "scale": 1.5}]},
     "flight": {"plays": "take off, four rings, and a landing", "then": ["wins 1", "rings 4"], "user": ["riding prop_plane"],
       "asks": "again", "main": "ring", "writes": ["rings", "ring", "ring_2", "ring_3", "ring_4", "g1", "g2", "g3", "g4"]},
-    "gallery": {"plays": "targets of every kind shot with the pistol until the time is up", "then": ["wins 1", "clock 0"], "user": ["holding target_pistol"],
+    "gallery": {"plays": "targets of every kind shot with the pistol until the time is up", "then": ["wins 1", "clock 0"], "user": ["holding target_pistol in the right hand"],
       "asks": "again", "main": "clock", "writes": ["score", "clock"]},
     "gentle": {"plays": "every shell dropped into the basket", "then": ["shells 12"],
       "asks": "make it bigger", "main": "fire", "writes": [{"op": "modify", "id": "fire", "scale": 1.8}]},
