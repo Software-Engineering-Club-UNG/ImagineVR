@@ -263,6 +263,6 @@ client/Assets/ImagineVR/Scripts/
   Library/   MeshBuilder and the asset recipes: every model is code, there are no art files
   Audio/     Sfx and AmbienceSystem: every sound is synthesised
 openrouter-api/imagine/
-  main.py (routes), turn.py (one turn), language.py (repairing statements, the world as the
+  main.py (routes), turn.py (one turn), statements.py (each line of it), language.py (repairing statements, the world as the
   server knows it), catalog.py, llm.py (OpenRouter streaming), stt.py, prompt.md
 ```

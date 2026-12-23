@@ -31,7 +31,7 @@ Old headsets (no `play-v1` in `X-Client-Capabilities`) get exactly the old promp
 | vehicles | | `App/Drive.cs`, `App/Vehicle.cs`, `World/Articulation.cs`, `Library/MeshBuilder.cs` (part capture) |
 | world | | `World/RoadSystem.cs`, `World/TerrainSystem.cs` (size, regions), `Library/Architecture.cs`, `Play/Things.cs` (surfaces, lights, effects), `Play/Lights.cs` |
 | sound | `tts.py` (voices) | `Audio/Synth.cs`, `Audio/Music.cs` |
-| model calls | `turn.py`, `prompts.py`, `prompts/*.md`, `router.py`, `playbook.py`, `gen.py` | `Net/TurnClient.cs`, `App/Conductor.cs`, `App/Conductor.Stop.cs`, `App/Halt.cs` (stop and undo buttons), `App/Saves.Undo.cs`, `App/ImagineApp.cs` |
+| model calls | `turn.py` (who is asked, and until when), `statements.py` (what becomes of each line), `prompts.py`, `prompts/*.md`, `router.py`, `playbook.py`, `gen.py` | `Net/TurnClient.cs`, `App/Conductor.cs`, `App/Conductor.Stop.cs`, `App/Halt.cs` (stop and undo buttons), `App/Saves.Undo.cs`, `App/ImagineApp.cs` |
 | library | `shared/catalog.json` (`since: 3` entries) | `Resources/LibraryV3.json` from `scripts/library_v3.py`, loaded by `Library/Assets.ThirdVersion.cs` |
 
 ## 3. QA checklist, in order

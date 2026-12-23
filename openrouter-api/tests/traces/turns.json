@@ -1,0 +1,5991 @@
+{
+ "build": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "diner",
+    "asset": "diner",
+    "at": [
+     -12.0,
+     0.0,
+     20.0
+    ]
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "var",
+    "name": "score",
+    "value": 0.0,
+    "label": "Score"
+   },
+   {
+    "op": "scatter",
+    "id": "d_cacti",
+    "asset": "cactus",
+    "count": 30,
+    "area": "around"
+   },
+   {
+    "op": "when",
+    "id": "p_hit",
+    "event": "hit",
+    "target": "cactus",
+    "do": [
+     {
+      "act": "add",
+      "var": "score",
+      "by": 1.0
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "d_car",
+    "asset": "barrel",
+    "at": [
+     1.0,
+     0.0,
+     2.0
+    ],
+    "physics": true
+   },
+   {
+    "op": "say",
+    "text": "Shoot the cacti."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   },
+   {
+    "who": "detail",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "play",
+    "options": {
+     "max_tokens": 4500
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 30 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}",
+   "{\"op\":\"spawn\",\"id\":\"diner\",\"asset\":\"diner\",\"at\":[-12.0,0.0,20.0]}",
+   "{\"op\":\"scatter\",\"id\":\"d_cacti\",\"asset\":\"cactus\",\"count\":30,\"area\":\"around\"}",
+   "{\"op\":\"spawn\",\"id\":\"d_car\",\"asset\":\"barrel\",\"at\":[1.0,0.0,2.0],\"physics\":true}",
+   "{\"op\":\"var\",\"name\":\"score\",\"value\":0.0,\"label\":\"Score\"}",
+   "{\"op\":\"when\",\"id\":\"p_hit\",\"event\":\"hit\",\"target\":\"cactus\",\"do\":[{\"act\":\"add\",\"var\":\"score\",\"by\":1.0}]}"
+  ],
+  "edits": [
+   "car",
+   "d_cacti",
+   "d_car",
+   "diner",
+   "muscle_car",
+   "p_hit",
+   "score"
+  ],
+  "rules": [
+   "p_hit"
+  ],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [
+   [
+    "a desert highway with a muscle car",
+    "Shoot the cacti."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 4,
+   "retries": 0,
+   "out": 789,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 134,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 509,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "detail",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 93,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "play",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 53,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "build, with voices and pictures": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk",
+    "image": "a red sky",
+    "image_url": "http://here/v1/gen/picture1"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "diner",
+    "asset": "diner",
+    "at": [
+     -12.0,
+     0.0,
+     20.0
+    ]
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "ad",
+    "asset": "cube",
+    "at": [
+     2.0,
+     0.0,
+     9.0
+    ],
+    "image": "a diner",
+    "image_url": "http://here/v1/gen/picture2"
+   },
+   {
+    "op": "spawn",
+    "id": "tree",
+    "asset": "pine_tree",
+    "at": [
+     2.0,
+     0.0,
+     12.0
+    ],
+    "image": "bark"
+   },
+   {
+    "op": "narrate",
+    "text": "It is late.",
+    "audio": "http://here/v1/audio/clip3.mp3"
+   },
+   {
+    "op": "var",
+    "name": "score",
+    "value": 0.0,
+    "label": "Score"
+   },
+   {
+    "op": "scatter",
+    "id": "d_cacti",
+    "asset": "cactus",
+    "count": 30,
+    "area": "around"
+   },
+   {
+    "op": "when",
+    "id": "p_hit",
+    "event": "hit",
+    "target": "cactus",
+    "do": [
+     {
+      "act": "add",
+      "var": "score",
+      "by": 1.0
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "d_car",
+    "asset": "barrel",
+    "at": [
+     1.0,
+     0.0,
+     2.0
+    ],
+    "physics": true
+   },
+   {
+    "op": "say",
+    "text": "Shoot the cacti.",
+    "audio": "http://here/v1/audio/clip4.mp3"
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   },
+   {
+    "who": "detail",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "play",
+    "options": {
+     "max_tokens": 4500
+    }
+   }
+  ],
+  "media": [
+   [
+    "sky",
+    "a red sky"
+   ],
+   [
+    "picture",
+    "a diner"
+   ],
+   [
+    "voice",
+    "It is late.",
+    "narrator"
+   ],
+   [
+    "voice",
+    "Shoot the cacti.",
+    "narrator"
+   ]
+  ],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\",\"image\":\"a red sky\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 30 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}",
+   "{\"op\":\"spawn\",\"id\":\"diner\",\"asset\":\"diner\",\"at\":[-12.0,0.0,20.0]}",
+   "{\"op\":\"spawn\",\"id\":\"ad\",\"asset\":\"cube\",\"at\":[2.0,0.0,9.0],\"image\":\"a diner\",\"image_url\":\"http://here/v1/gen/picture2\"}",
+   "{\"op\":\"spawn\",\"id\":\"tree\",\"asset\":\"pine_tree\",\"at\":[2.0,0.0,12.0],\"image\":\"bark\"}",
+   "{\"op\":\"scatter\",\"id\":\"d_cacti\",\"asset\":\"cactus\",\"count\":30,\"area\":\"around\"}",
+   "{\"op\":\"spawn\",\"id\":\"d_car\",\"asset\":\"barrel\",\"at\":[1.0,0.0,2.0],\"physics\":true}",
+   "{\"op\":\"var\",\"name\":\"score\",\"value\":0.0,\"label\":\"Score\"}",
+   "{\"op\":\"when\",\"id\":\"p_hit\",\"event\":\"hit\",\"target\":\"cactus\",\"do\":[{\"act\":\"add\",\"var\":\"score\",\"by\":1.0}]}"
+  ],
+  "edits": [
+   "ad",
+   "car",
+   "d_cacti",
+   "d_car",
+   "diner",
+   "muscle_car",
+   "p_hit",
+   "score",
+   "tree"
+  ],
+  "rules": [
+   "p_hit"
+  ],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [
+   [
+    "a desert highway",
+    "It is late. Shoot the cacti."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 4,
+   "retries": 0,
+   "out": 834,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 2,
+   "pictures": 2
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 179,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 509,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "detail",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 93,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "play",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 53,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "build, by one call": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "diner",
+    "asset": "diner",
+    "at": [
+     -12.0,
+     0.0,
+     20.0
+    ]
+   },
+   {
+    "op": "say",
+    "text": "The director's words."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 1 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}",
+   "{\"op\":\"spawn\",\"id\":\"diner\",\"asset\":\"diner\",\"at\":[-12.0,0.0,20.0]}"
+  ],
+  "edits": [
+   "car",
+   "diner",
+   "muscle_car"
+  ],
+  "rules": [],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [
+   [
+    "a desert highway",
+    "The director's words."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 1,
+   "retries": 0,
+   "out": 134,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 134,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "a dependency that is made": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "terrain",
+    "type": "flat"
+   },
+   {
+    "op": "note",
+    "text": "no zzzqqq in the library, making it"
+   },
+   {
+    "op": "make",
+    "name": "zzzqqq",
+    "kind": "animal",
+    "parts": [
+     {
+      "shape": "sphere"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "bob",
+    "asset": "zzzqqq",
+    "at": [
+     0.0,
+     0.0,
+     5.0
+    ]
+   },
+   {
+    "op": "modify",
+    "id": "bob",
+    "tint": "#FF0000"
+   },
+   {
+    "op": "say",
+    "text": "Here you are."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "missing",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "(you made \"zzzqqq\": animal, 1 parts)",
+   "{\"op\":\"spawn\",\"id\":\"bob\",\"asset\":\"zzzqqq\",\"at\":[0.0,0.0,5.0],\"tint\":\"#FF0000\"}"
+  ],
+  "edits": [
+   "bob",
+   "zzzqqq"
+  ],
+  "rules": [],
+  "made": [
+   "zzzqqq"
+  ],
+  "history": [
+   [
+    "meet bob",
+    "Here you are."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 2,
+   "retries": 0,
+   "out": 67,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 46,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "missing",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 21,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "a dependency nobody makes": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "note",
+    "text": "no zzzqqq in the library, making it"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "spawn",
+    "id": "bob",
+    "asset": "zzzqqq",
+    "at": [
+     0.0,
+     0.0,
+     5.0
+    ]
+   },
+   {
+    "op": "modify",
+    "id": "bob",
+    "tint": "#FF0000"
+   },
+   {
+    "op": "say",
+    "text": "Here you are."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "missing",
+    "options": {}
+   },
+   {
+    "who": "missing",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"spawn\",\"id\":\"bob\",\"asset\":\"zzzqqq\",\"at\":[0.0,0.0,5.0],\"tint\":\"#FF0000\"}"
+  ],
+  "edits": [
+   "bob"
+  ],
+  "rules": [],
+  "made": [],
+  "history": [
+   [
+    "meet bob",
+    "Here you are."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 3,
+   "retries": 1,
+   "out": 38,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 38,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "missing",
+    "attempt": 1,
+    "outcome": "failed",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   },
+   {
+    "who": "missing",
+    "attempt": 2,
+    "outcome": "failed",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   }
+  ]
+ },
+ "a dependency of the extras": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "diner",
+    "asset": "diner",
+    "at": [
+     -12.0,
+     0.0,
+     20.0
+    ]
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "var",
+    "name": "score",
+    "value": 0.0,
+    "label": "Score"
+   },
+   {
+    "op": "when",
+    "id": "p_hit",
+    "event": "hit",
+    "target": "cactus",
+    "do": [
+     {
+      "act": "add",
+      "var": "score",
+      "by": 1.0
+     }
+    ]
+   },
+   {
+    "op": "note",
+    "text": "no zzzqqq in the library, making it"
+   },
+   {
+    "op": "make",
+    "name": "zzzqqq",
+    "kind": "animal",
+    "parts": [
+     {
+      "shape": "sphere"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "d_bob",
+    "asset": "zzzqqq",
+    "at": [
+     0.0,
+     0.0,
+     5.0
+    ]
+   },
+   {
+    "op": "note",
+    "text": "part of the game can't work the way it is written, putting it right"
+   },
+   {
+    "op": "say",
+    "text": "Shoot the cacti. One thing here won't work yet: there is no cactus here."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   },
+   {
+    "who": "detail",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "play",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "missing",
+    "options": {}
+   },
+   {
+    "who": "repair",
+    "options": {
+     "max_tokens": 2000
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 30 parts)",
+   "(you made \"zzzqqq\": animal, 1 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}",
+   "{\"op\":\"spawn\",\"id\":\"diner\",\"asset\":\"diner\",\"at\":[-12.0,0.0,20.0]}",
+   "{\"op\":\"spawn\",\"id\":\"d_bob\",\"asset\":\"zzzqqq\",\"at\":[0.0,0.0,5.0]}",
+   "{\"op\":\"var\",\"name\":\"score\",\"value\":0.0,\"label\":\"Score\"}",
+   "{\"op\":\"when\",\"id\":\"p_hit\",\"event\":\"hit\",\"target\":\"cactus\",\"do\":[{\"act\":\"add\",\"var\":\"score\",\"by\":1.0}]}"
+  ],
+  "edits": [
+   "car",
+   "d_bob",
+   "diner",
+   "muscle_car",
+   "p_hit",
+   "score",
+   "zzzqqq"
+  ],
+  "rules": [
+   "p_hit"
+  ],
+  "made": [
+   "muscle_car",
+   "zzzqqq"
+  ],
+  "history": [
+   [
+    "a desert highway",
+    "Shoot the cacti. One thing here won't work yet: there is no cactus here."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 6,
+   "retries": 0,
+   "out": 734,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 134,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 509,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "detail",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 17,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "play",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 53,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "missing",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 21,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "repair",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   }
+  ]
+ },
+ "a writer that is blocked": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "diner",
+    "asset": "diner",
+    "at": [
+     -12.0,
+     0.0,
+     20.0
+    ]
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "scatter",
+    "id": "d_cacti",
+    "asset": "cactus",
+    "count": 30,
+    "area": "around"
+   },
+   {
+    "op": "var",
+    "name": "score",
+    "value": 0.0,
+    "label": "Score"
+   },
+   {
+    "op": "when",
+    "id": "p_hit",
+    "event": "hit",
+    "target": "cactus",
+    "do": [
+     {
+      "act": "add",
+      "var": "score",
+      "by": 1.0
+     }
+    ]
+   },
+   {
+    "op": "note",
+    "text": "ran out of time, so some of the detail is left out"
+   },
+   {
+    "op": "say",
+    "text": "Shoot the cacti."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   },
+   {
+    "who": "detail",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "play",
+    "options": {
+     "max_tokens": 4500
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 30 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}",
+   "{\"op\":\"spawn\",\"id\":\"diner\",\"asset\":\"diner\",\"at\":[-12.0,0.0,20.0]}",
+   "{\"op\":\"scatter\",\"id\":\"d_cacti\",\"asset\":\"cactus\",\"count\":30,\"area\":\"around\"}",
+   "{\"op\":\"var\",\"name\":\"score\",\"value\":0.0,\"label\":\"Score\"}",
+   "{\"op\":\"when\",\"id\":\"p_hit\",\"event\":\"hit\",\"target\":\"cactus\",\"do\":[{\"act\":\"add\",\"var\":\"score\",\"by\":1.0}]}"
+  ],
+  "edits": [
+   "car",
+   "d_cacti",
+   "diner",
+   "muscle_car",
+   "p_hit",
+   "score"
+  ],
+  "rules": [
+   "p_hit"
+  ],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [
+   [
+    "a desert highway",
+    "Shoot the cacti."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 4,
+   "retries": 0,
+   "out": 717,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 134,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 509,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "detail",
+    "attempt": 1,
+    "outcome": "cut off",
+    "out": 21,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 70.0
+   },
+   {
+    "who": "play",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 53,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "a pass and a modeller that fail": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "diner",
+    "asset": "diner",
+    "at": [
+     -12.0,
+     0.0,
+     20.0
+    ]
+   },
+   {
+    "op": "var",
+    "name": "score",
+    "value": 0.0,
+    "label": "Score"
+   },
+   {
+    "op": "scatter",
+    "id": "d_cacti",
+    "asset": "cactus",
+    "count": 30,
+    "area": "around"
+   },
+   {
+    "op": "spawn",
+    "id": "d_car",
+    "asset": "barrel",
+    "at": [
+     1.0,
+     0.0,
+     2.0
+    ],
+    "physics": true
+   },
+   {
+    "op": "say",
+    "text": "The director's words."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   },
+   {
+    "who": "detail",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "play",
+    "options": {
+     "max_tokens": 4500
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 1 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}",
+   "{\"op\":\"spawn\",\"id\":\"diner\",\"asset\":\"diner\",\"at\":[-12.0,0.0,20.0]}",
+   "{\"op\":\"scatter\",\"id\":\"d_cacti\",\"asset\":\"cactus\",\"count\":30,\"area\":\"around\"}",
+   "{\"op\":\"spawn\",\"id\":\"d_car\",\"asset\":\"barrel\",\"at\":[1.0,0.0,2.0],\"physics\":true}",
+   "{\"op\":\"var\",\"name\":\"score\",\"value\":0.0,\"label\":\"Score\"}"
+  ],
+  "edits": [
+   "car",
+   "d_cacti",
+   "d_car",
+   "diner",
+   "muscle_car",
+   "score"
+  ],
+  "rules": [],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [
+   [
+    "a desert highway",
+    "The director's words."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 4,
+   "retries": 0,
+   "out": 239,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 134,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "failed",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   },
+   {
+    "who": "detail",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 93,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "play",
+    "attempt": 1,
+    "outcome": "failed",
+    "out": 12,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "a game put right": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "diner",
+    "asset": "diner",
+    "at": [
+     -12.0,
+     0.0,
+     20.0
+    ]
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "var",
+    "name": "gold",
+    "value": 0.0
+   },
+   {
+    "op": "scatter",
+    "id": "d_cacti",
+    "asset": "cactus",
+    "count": 30,
+    "area": "around"
+   },
+   {
+    "op": "when",
+    "id": "p_rich",
+    "event": "becomes",
+    "target": "any",
+    "test": "silver > 3",
+    "do": [
+     {
+      "act": "win"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "d_car",
+    "asset": "barrel",
+    "at": [
+     1.0,
+     0.0,
+     2.0
+    ],
+    "physics": true
+   },
+   {
+    "op": "when",
+    "id": "p_hit",
+    "event": "hit",
+    "target": "nobody_at_all",
+    "do": [
+     {
+      "act": "add",
+      "var": "gold",
+      "by": 1.0
+     }
+    ]
+   },
+   {
+    "op": "note",
+    "text": "part of the game can't work the way it is written, putting it right"
+   },
+   {
+    "op": "when",
+    "id": "p_hit",
+    "event": "hit",
+    "target": "cactus",
+    "do": [
+     {
+      "act": "add",
+      "var": "gold",
+      "by": 1.0
+     }
+    ]
+   },
+   {
+    "op": "say",
+    "text": "The place is built, but the game in it can't be won yet: it waits for silver to go past 3, and silver never changes from 0. Get rich."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   },
+   {
+    "who": "detail",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "play",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "repair",
+    "options": {
+     "max_tokens": 2000
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 30 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}",
+   "{\"op\":\"spawn\",\"id\":\"diner\",\"asset\":\"diner\",\"at\":[-12.0,0.0,20.0]}",
+   "{\"op\":\"scatter\",\"id\":\"d_cacti\",\"asset\":\"cactus\",\"count\":30,\"area\":\"around\"}",
+   "{\"op\":\"spawn\",\"id\":\"d_car\",\"asset\":\"barrel\",\"at\":[1.0,0.0,2.0],\"physics\":true}",
+   "{\"op\":\"var\",\"name\":\"gold\",\"value\":0.0}",
+   "{\"op\":\"when\",\"id\":\"p_rich\",\"event\":\"becomes\",\"target\":\"any\",\"test\":\"silver > 3\",\"do\":[{\"act\":\"win\"}]}",
+   "{\"op\":\"when\",\"id\":\"p_hit\",\"event\":\"hit\",\"target\":\"cactus\",\"do\":[{\"act\":\"add\",\"var\":\"gold\",\"by\":1.0}]}"
+  ],
+  "edits": [
+   "car",
+   "d_cacti",
+   "d_car",
+   "diner",
+   "gold",
+   "muscle_car",
+   "p_hit",
+   "p_rich"
+  ],
+  "rules": [
+   "p_hit",
+   "p_rich"
+  ],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [
+   [
+    "a desert highway",
+    "The place is built, but the game in it can't be won yet: it waits for silver to go past 3, and silver never changes from 0. Get rich."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 5,
+   "retries": 0,
+   "out": 842,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 134,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 509,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "detail",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 93,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "play",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 68,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "repair",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 38,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "a game that is not": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "diner",
+    "asset": "diner",
+    "at": [
+     -12.0,
+     0.0,
+     20.0
+    ]
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "var",
+    "name": "gold",
+    "value": 0.0
+   },
+   {
+    "op": "scatter",
+    "id": "d_cacti",
+    "asset": "cactus",
+    "count": 30,
+    "area": "around"
+   },
+   {
+    "op": "when",
+    "id": "p_rich",
+    "event": "becomes",
+    "target": "any",
+    "test": "silver > 3",
+    "do": [
+     {
+      "act": "win"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "d_car",
+    "asset": "barrel",
+    "at": [
+     1.0,
+     0.0,
+     2.0
+    ],
+    "physics": true
+   },
+   {
+    "op": "when",
+    "id": "p_hit",
+    "event": "hit",
+    "target": "nobody_at_all",
+    "do": [
+     {
+      "act": "add",
+      "var": "gold",
+      "by": 1.0
+     }
+    ]
+   },
+   {
+    "op": "note",
+    "text": "part of the game can't work the way it is written, putting it right"
+   },
+   {
+    "op": "say",
+    "text": "The place is built, but the game in it can't be won yet: it waits for silver to go past 3, and silver never changes from 0; and there is no nobody at all here. Get rich."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   },
+   {
+    "who": "detail",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "play",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "repair",
+    "options": {
+     "max_tokens": 2000
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 30 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}",
+   "{\"op\":\"spawn\",\"id\":\"diner\",\"asset\":\"diner\",\"at\":[-12.0,0.0,20.0]}",
+   "{\"op\":\"scatter\",\"id\":\"d_cacti\",\"asset\":\"cactus\",\"count\":30,\"area\":\"around\"}",
+   "{\"op\":\"spawn\",\"id\":\"d_car\",\"asset\":\"barrel\",\"at\":[1.0,0.0,2.0],\"physics\":true}",
+   "{\"op\":\"var\",\"name\":\"gold\",\"value\":0.0}",
+   "{\"op\":\"when\",\"id\":\"p_rich\",\"event\":\"becomes\",\"target\":\"any\",\"test\":\"silver > 3\",\"do\":[{\"act\":\"win\"}]}",
+   "{\"op\":\"when\",\"id\":\"p_hit\",\"event\":\"hit\",\"target\":\"nobody_at_all\",\"do\":[{\"act\":\"add\",\"var\":\"gold\",\"by\":1.0}]}"
+  ],
+  "edits": [
+   "car",
+   "d_cacti",
+   "d_car",
+   "diner",
+   "gold",
+   "muscle_car",
+   "p_hit",
+   "p_rich"
+  ],
+  "rules": [
+   "p_hit",
+   "p_rich"
+  ],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [
+   [
+    "a desert highway",
+    "The place is built, but the game in it can't be won yet: it waits for silver to go past 3, and silver never changes from 0; and there is no nobody at all here. Get rich."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 5,
+   "retries": 0,
+   "out": 804,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 134,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 509,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "detail",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 93,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "play",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 68,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "repair",
+    "attempt": 1,
+    "outcome": "failed",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   }
+  ]
+ },
+ "the director is cut off": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "error",
+    "message": "I lost my connection to the AI partway through. What's built so far stays; try again.",
+    "retryable": true
+   },
+   {
+    "op": "done",
+    "outcome": "failed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 1 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}"
+  ],
+  "edits": [
+   "car",
+   "muscle_car"
+  ],
+  "rules": [],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [],
+  "talk": {},
+  "budget": {
+   "outcome": "failed",
+   "requests": 2,
+   "retries": 0,
+   "out": 106,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "failed",
+    "out": 106,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   }
+  ]
+ },
+ "the director says nothing": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "error",
+    "message": "The AI took too long to answer. Try again.",
+    "retryable": true
+   },
+   {
+    "op": "done",
+    "outcome": "failed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "(empty: the dark room)"
+  ],
+  "edits": [],
+  "rules": [],
+  "made": [],
+  "history": [],
+  "talk": {},
+  "budget": {
+   "outcome": "failed",
+   "requests": 1,
+   "retries": 0,
+   "out": 0,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "cut off",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 70.0
+   }
+  ]
+ },
+ "asked again": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "say",
+    "text": "Here you are."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [
+   [
+    "make it dusk",
+    "Here you are."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 2,
+   "retries": 1,
+   "out": 18,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "failed",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   },
+   {
+    "who": "director",
+    "attempt": 2,
+    "outcome": "ok",
+    "out": 18,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "left early": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}"
+  ],
+  "edits": [],
+  "rules": [],
+  "made": [],
+  "history": [],
+  "talk": {},
+  "budget": {
+   "outcome": "abandoned",
+   "requests": 1,
+   "retries": 0,
+   "out": 21,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "cut off",
+    "out": 21,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "left while the extras write": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "diner",
+    "asset": "diner",
+    "at": [
+     -12.0,
+     0.0,
+     20.0
+    ]
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "scatter",
+    "id": "d_cacti",
+    "asset": "cactus",
+    "count": 30,
+    "area": "around"
+   },
+   {
+    "op": "var",
+    "name": "score",
+    "value": 0.0,
+    "label": "Score"
+   },
+   {
+    "op": "when",
+    "id": "p_hit",
+    "event": "hit",
+    "target": "cactus",
+    "do": [
+     {
+      "act": "add",
+      "var": "score",
+      "by": 1.0
+     }
+    ]
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   },
+   {
+    "who": "detail",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "play",
+    "options": {
+     "max_tokens": 4500
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 30 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}",
+   "{\"op\":\"spawn\",\"id\":\"diner\",\"asset\":\"diner\",\"at\":[-12.0,0.0,20.0]}",
+   "{\"op\":\"scatter\",\"id\":\"d_cacti\",\"asset\":\"cactus\",\"count\":30,\"area\":\"around\"}",
+   "{\"op\":\"var\",\"name\":\"score\",\"value\":0.0,\"label\":\"Score\"}",
+   "{\"op\":\"when\",\"id\":\"p_hit\",\"event\":\"hit\",\"target\":\"cactus\",\"do\":[{\"act\":\"add\",\"var\":\"score\",\"by\":1.0}]}"
+  ],
+  "edits": [
+   "car",
+   "d_cacti",
+   "diner",
+   "muscle_car",
+   "p_hit",
+   "score"
+  ],
+  "rules": [
+   "p_hit"
+  ],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [],
+  "talk": {},
+  "budget": {
+   "outcome": "abandoned",
+   "requests": 4,
+   "retries": 0,
+   "out": 703,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 134,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 509,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "detail",
+    "attempt": 1,
+    "outcome": "cut off",
+    "out": 21,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "play",
+    "attempt": 1,
+    "outcome": "cut off",
+    "out": 39,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "an edit": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "modify",
+    "id": "car",
+    "tint": "#00FF00"
+   },
+   {
+    "op": "think",
+    "text": "Green."
+   },
+   {
+    "op": "say",
+    "text": "Here you are."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0],\"tint\":\"#00FF00\"}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [
+   [
+    "make the car green",
+    "Here you are."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 1,
+   "retries": 0,
+   "out": 30,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 30,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "an edit of nothing": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "note",
+    "text": "Nothing changed on \"car\": that is not something I can change about it."
+   },
+   {
+    "op": "done",
+    "outcome": "answered"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [
+   [
+    "make the car green",
+    "Nothing changed on \"car\": that is not something I can change about it."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "answered",
+   "requests": 1,
+   "retries": 0,
+   "out": 18,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 18,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "another place": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "clear"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand",
+    "size": "vast"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "diner",
+    "asset": "diner",
+    "at": [
+     -12.0,
+     0.0,
+     20.0
+    ]
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     },
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       0.6,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "var",
+    "name": "score",
+    "value": 0.0,
+    "label": "Score"
+   },
+   {
+    "op": "scatter",
+    "id": "d_cacti",
+    "asset": "cactus",
+    "count": 30,
+    "area": "around"
+   },
+   {
+    "op": "when",
+    "id": "p_hit",
+    "event": "hit",
+    "target": "cactus",
+    "do": [
+     {
+      "act": "add",
+      "var": "score",
+      "by": 1.0
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "d_car",
+    "asset": "barrel",
+    "at": [
+     1.0,
+     0.0,
+     2.0
+    ],
+    "physics": true
+   },
+   {
+    "op": "say",
+    "text": "Shoot the cacti."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   },
+   {
+    "who": "detail",
+    "options": {
+     "max_tokens": 4500
+    }
+   },
+   {
+    "who": "play",
+    "options": {
+     "max_tokens": 4500
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"terrain\",\"type\":\"dunes\",\"material\":\"sand\",\"size\":\"vast\"}",
+   "(you made \"muscle_car\": vehicle, 30 parts)",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"muscle_car\",\"at\":[3.0,0.0,8.0]}",
+   "{\"op\":\"spawn\",\"id\":\"diner\",\"asset\":\"diner\",\"at\":[-12.0,0.0,20.0]}",
+   "{\"op\":\"scatter\",\"id\":\"d_cacti\",\"asset\":\"cactus\",\"count\":30,\"area\":\"around\"}",
+   "{\"op\":\"spawn\",\"id\":\"d_car\",\"asset\":\"barrel\",\"at\":[1.0,0.0,2.0],\"physics\":true}",
+   "{\"op\":\"var\",\"name\":\"score\",\"value\":0.0,\"label\":\"Score\"}",
+   "{\"op\":\"when\",\"id\":\"p_hit\",\"event\":\"hit\",\"target\":\"cactus\",\"do\":[{\"act\":\"add\",\"var\":\"score\",\"by\":1.0}]}"
+  ],
+  "edits": [
+   "car",
+   "d_cacti",
+   "d_car",
+   "diner",
+   "muscle_car",
+   "p_hit",
+   "score"
+  ],
+  "rules": [
+   "p_hit"
+  ],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [
+   [
+    "a desert instead",
+    "Shoot the cacti."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 4,
+   "retries": 0,
+   "out": 793,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 138,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 509,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "detail",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 93,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "play",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 53,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "a load": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "saves",
+    "act": "load",
+    "name": "home"
+   },
+   {
+    "op": "say",
+    "text": "Here you are."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   },
+   {
+    "who": "craft",
+    "options": {
+     "max_tokens": 9000,
+     "temperature": 0.6
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "(you made \"muscle_car\": vehicle, 1 parts)",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "muscle_car",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [
+   [
+    "load home",
+    "(load home) Here you are."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 2,
+   "retries": 0,
+   "out": 95,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 95,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "craft",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   }
+  ]
+ },
+ "a question": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "say",
+    "text": "Here you are."
+   },
+   {
+    "op": "done",
+    "outcome": "answered"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [
+   [
+    "how do I get in?",
+    "Here you are."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "answered",
+   "requests": 1,
+   "retries": 0,
+   "out": 24,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "question",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 24,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "nothing for us": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "done",
+    "outcome": "ignored"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [],
+  "talk": {},
+  "budget": {
+   "outcome": "ignored",
+   "requests": 1,
+   "retries": 0,
+   "out": 4,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 4,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "nothing of use": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "spawn",
+    "id": "cube_1",
+    "asset": "cube",
+    "place": "front"
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"spawn\",\"id\":\"cube_1\",\"asset\":\"cube\",\"at\":[0.0,0.0,4.0]}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "cube_1",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [
+   [
+    "blah",
+    ""
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 1,
+   "retries": 0,
+   "out": 8,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 8,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "talk": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "speak",
+    "id": "tom",
+    "text": "Arr.",
+    "audio": "http://here/v1/audio/clip1.mp3"
+   },
+   {
+    "op": "speak",
+    "id": "tom",
+    "text": "Who asks?",
+    "audio": "http://here/v1/audio/clip2.mp3"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "give",
+    "id": "sword",
+    "asset": "sword"
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "npc",
+    "options": {
+     "max_tokens": 700,
+     "temperature": 0.9
+    }
+   }
+  ],
+  "media": [
+   [
+    "voice",
+    "Arr.",
+    null
+   ],
+   [
+    "voice",
+    "Who asks?",
+    null
+   ]
+  ],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"give\",\"id\":\"sword\",\"asset\":\"sword\"}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "score",
+   "sword",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [],
+  "talk": {
+   "tom": [
+    [
+     "hello",
+     "Arr. Who asks?"
+    ]
+   ]
+  },
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 1,
+   "retries": 0,
+   "out": 39,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 2,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "talk",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 39,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "talk without an answer": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "speak",
+    "id": "tom",
+    "text": "Hm."
+   },
+   {
+    "op": "done",
+    "outcome": "answered"
+   }
+  ],
+  "asked": [
+   {
+    "who": "npc",
+    "options": {
+     "max_tokens": 700,
+     "temperature": 0.9
+    }
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [],
+  "talk": {
+   "tom": [
+    [
+     "hello",
+     "Hm."
+    ]
+   ]
+  },
+  "budget": {
+   "outcome": "answered",
+   "requests": 1,
+   "retries": 0,
+   "out": 0,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "talk",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   }
+  ]
+ },
+ "an event": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "narrate",
+    "text": "It tolls.",
+    "audio": "http://here/v1/audio/clip1.mp3"
+   },
+   {
+    "op": "note",
+    "text": "no crow in the library, making it"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "spawn",
+    "id": "bat",
+    "asset": "crown",
+    "place": "front"
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "event",
+    "options": {}
+   },
+   {
+    "who": "missing",
+    "options": {}
+   }
+  ],
+  "media": [
+   [
+    "voice",
+    "It tolls.",
+    "narrator"
+   ]
+  ],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"spawn\",\"id\":\"bat\",\"asset\":\"crown\",\"at\":[0.0,0.0,4.0]}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bat",
+   "bell",
+   "car",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [
+   [
+    "(it happened) the bell rang",
+    "It tolls."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 2,
+   "retries": 0,
+   "out": 40,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 1,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "event",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 40,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   },
+   {
+    "who": "missing",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   }
+  ]
+ },
+ "an event nothing comes of": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "done",
+    "outcome": "ignored"
+   }
+  ],
+  "asked": [
+   {
+    "who": "event",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [],
+  "talk": {},
+  "budget": {
+   "outcome": "ignored",
+   "requests": 1,
+   "retries": 0,
+   "out": 0,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "event",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 0,
+    "began": 0.0,
+    "first": null,
+    "ended": 0.0
+   }
+  ]
+ },
+ "an older headset": {
+  "sent": [
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "think",
+    "text": "A desert highway at dusk."
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "terrain",
+    "type": "dunes",
+    "material": "sand"
+   },
+   {
+    "op": "make",
+    "name": "muscle_car",
+    "kind": "vehicle",
+    "parts": [
+     {
+      "shape": "cube",
+      "scale": [
+       1.8,
+       1.2,
+       4.4
+      ],
+      "color": "#C02020"
+     }
+    ]
+   },
+   {
+    "op": "spawn",
+    "id": "car",
+    "asset": "muscle_car",
+    "at": [
+     3.0,
+     0.0,
+     8.0
+    ]
+   },
+   {
+    "op": "clear"
+   },
+   {
+    "op": "say",
+    "text": "The director's words."
+   },
+   {
+    "op": "say",
+    "text": "Shoot the cacti."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "(you made \"muscle_car\": vehicle, 1 parts)"
+  ],
+  "edits": [
+   "muscle_car"
+  ],
+  "rules": [],
+  "made": [
+   "muscle_car"
+  ],
+  "history": [
+   [
+    "a desert highway",
+    "The director's words. Shoot the cacti."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 1,
+   "retries": 0,
+   "out": 187,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 187,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ },
+ "said aloud": {
+  "sent": [
+   {
+    "op": "transcript",
+    "text": "make it dusk"
+   },
+   {
+    "op": "status",
+    "state": "thinking"
+   },
+   {
+    "op": "status",
+    "state": "building"
+   },
+   {
+    "op": "sky",
+    "preset": "dusk"
+   },
+   {
+    "op": "say",
+    "text": "Here you are."
+   },
+   {
+    "op": "done",
+    "outcome": "world_changed"
+   }
+  ],
+  "asked": [
+   {
+    "who": "director",
+    "options": {}
+   }
+  ],
+  "media": [],
+  "still running": 0,
+  "world": [
+   "{\"op\":\"terrain\",\"type\":\"flat\"}",
+   "{\"op\":\"sky\",\"preset\":\"dusk\"}",
+   "{\"op\":\"structure\",\"id\":\"house\",\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6}]}",
+   "{\"op\":\"spawn\",\"id\":\"tom\",\"asset\":\"pirate\",\"at\":[3.0,0.0,12.0],\"persona\":\"Gruff.\"}",
+   "{\"op\":\"spawn\",\"id\":\"car\",\"asset\":\"sports_car\",\"at\":[8.0,0.0,12.0]}",
+   "{\"op\":\"var\",\"name\":\"score\"}",
+   "{\"op\":\"when\",\"id\":\"bell\",\"event\":\"press\",\"target\":\"car\",\"do\":[{\"act\":\"add\",\"var\":\"score\"}]}"
+  ],
+  "edits": [
+   "bell",
+   "car",
+   "score",
+   "tom"
+  ],
+  "rules": [
+   "bell"
+  ],
+  "made": [],
+  "history": [
+   [
+    "make it dusk",
+    "Here you are."
+   ]
+  ],
+  "talk": {},
+  "budget": {
+   "outcome": "world_changed",
+   "requests": 1,
+   "retries": 0,
+   "out": 18,
+   "skipped": [],
+   "late": [],
+   "over": {},
+   "voices": 0,
+   "pictures": 0
+  },
+  "calls": [
+   {
+    "who": "director",
+    "attempt": 1,
+    "outcome": "ok",
+    "out": 18,
+    "began": 0.0,
+    "first": 0.0,
+    "ended": 0.0
+   }
+  ]
+ }
+}
