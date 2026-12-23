@@ -5,8 +5,9 @@ using UnityEngine;
 namespace ImagineVR
 {
     /// <summary>
-    /// What gives way so that the user is not shut in: something with a body that would come up round them where they stand is
-    /// put beside them, and is left out when there is nowhere beside them. They themselves are never moved for it.
+    /// What gives way so that the user can move about: something with a body that would come up round them where they stand is
+    /// put beside them, and is left out when there is nowhere beside them. They themselves are never moved for it. And what is
+    /// arranged in a room keeps out of what stands there, and out of the way from one door to the next.
     /// Where it went is written into its statement, and so it goes there again whenever that is played again.
     /// </summary>
     public sealed partial class ObjectSystem
@@ -42,11 +43,20 @@ namespace ImagineVR
                 const float touch = 0.03f;
                 if (High - 0.1f < o.Low || o.High - 0.1f < Low) return false;
                 Vector2 d = o.At - At;
+                float far = Half.x + Half.y + o.Half.x + o.Half.y;
+                if (d.sqrMagnitude > far * far) return false;
                 return Along(Right, d, o) > touch && Along(new Vector2(-Right.y, Right.x), d, o) > touch && Along(o.Right, d, o) > touch && Along(new Vector2(-o.Right.y, o.Right.x), d, o) > touch;
             }
 
             float Along(Vector2 axis, Vector2 d, in Block o) => Reach(axis) + o.Reach(axis) - Mathf.Abs(Vector2.Dot(axis, d));
             float Reach(Vector2 axis) => Half.x * Mathf.Abs(Vector2.Dot(axis, Right)) + Half.y * Mathf.Abs(axis.y * Right.x - axis.x * Right.y);
+
+            /// <summary>How far a point of the floor is from it; nothing under it.</summary>
+            public float Off(Vector2 p)
+            {
+                Vector2 d = p - At;
+                return new Vector2(Mathf.Max(Mathf.Abs(Vector2.Dot(d, Right)) - Half.x, 0f), Mathf.Max(Mathf.Abs(d.y * Right.x - d.x * Right.y) - Half.y, 0f)).magnitude;
+            }
 
             public Vector2 Corner(int i) => At + Right * (i < 2 ? Half.x : -Half.x) + new Vector2(-Right.y, Right.x) * (i % 2 == 0 ? Half.y : -Half.y);
         }
@@ -201,13 +211,14 @@ namespace ImagineVR
         // ------------------------------------------------------------------ in a room
 
         /// <summary>
-        /// What is arranged in a room, each where it can stand: one that would come up round the user goes to the nearest
-        /// place on the floor that is free, or along its wall, and is left out when there is none.
+        /// What is arranged in a room, each where it can stand: inside its walls, clear of the user, of what stands there and of
+        /// one another, out of the doorways and of what swings in them, and leaving a way to walk from each door to the others.
+        /// One that is not goes to the nearest place on the floor that is free, or along its wall, and is left out when there is
+        /// none. Those that are well where they are stay there: with nothing in the way it is the arrangement it always was.
         /// </summary>
-        /// <param name="left">How many were left out.</param>
-        List<Pose> Fitted(StructureSystem.Room room, Pose pose, Statement s, AssetDef def, List<Pose> spots, float size, out int left)
+        /// <param name="size">How big they are, and how big the biggest may be.</param>
+        List<Pose> Fitted(StructureSystem.Room room, Pose pose, Statement s, AssetDef def, List<Pose> spots, float size, float most)
         {
-            left = 0;
             if (_world.Again)
             {
                 if (!(s.Fields.TryGetValue(TookKey, out object said) && said is List<object> kept)) return spots;
@@ -221,39 +232,71 @@ namespace ImagineVR
                 return again;
             }
             s.Fields.Remove(TookKey);
-            bool firm = s.Flag("solid") || s.Flag("physics") && Largest(def, Vector3.one * size) >= Kicked;
-            Vector3 scale = Vector3.one * size;
-            bool Wrong(Pose spot, float spare) => firm && InUser(def, Foot(spot.position, def.OnWater), spot.rotation, scale, spare);
-            if (!spots.Exists(spot => Wrong(spot, 0f))) return spots;
+            Vector3 scale = Vector3.one * size, biggest = Vector3.one * most;
+            bool firm = s.Flag("solid") || s.Flag("physics") && Largest(def, biggest) >= Kicked;
+            // what is low (a rug, a cushion) is in nobody's way, and lies under other things
+            bool stands = def.Bounds.max.y * size >= 0.3f;
+            List<Block> there = stands ? Around(pose.position, new Vector2(room.Size.x, room.Size.z).magnitude * 0.5f, s.Str("id")) : new List<Block>();
+            // (what hangs on a wall or over the floor hung there before without being minded)
+            there.RemoveAll(b => b.Low > pose.position.y + 0.9f);
+            int already = there.Count;
+            if (stands) Doorways(room, pose, there);
+            List<Vector2> route = null;
 
-            // those that are well where they are stay there
-            var fitted = new List<Pose>(spots);
-            List<Block> there = Around(pose.position, new Vector2(room.Size.x, room.Size.z).magnitude * 0.5f, s.Str("id"));
+            Block Whole(Pose spot, Vector3 big) => Block.Of(def.Bounds, Foot(spot.position, def.OnWater), spot.rotation, big);
+            bool Good(Pose spot, float spare)
+            {
+                Vector3 foot = Foot(spot.position, def.OnWater);
+                if (!Within(room, pose, Block.Of(def.Bounds, foot, spot.rotation, biggest)) || firm && InUser(def, foot, spot.rotation, biggest, spare)) return false;
+                Block all = Block.Of(def.Bounds, foot, spot.rotation, scale);
+                if (stands && Meets(def, foot, spot.rotation, scale, all, there)) return false;
+                if (stands && route != null && all.Low < pose.position.y + Headway) foreach (Vector2 step in route) if (all.Off(step) < Walks) return false;
+                return true;
+            }
+
             var gone = new bool[spots.Count];
-            for (int i = 0; i < spots.Count; i++)
-                if (Wrong(spots[i], 0f)) gone[i] = true;
-                else there.Add(Block.Of(def.Bounds, Foot(spots[i].position, def.OnWater), spots[i].rotation, scale));
-            bool walls = s.Str("arrange", "loose") == "walls", full = false;
-            List<Vector2> near = null;
+            var mine = new List<(Block, int)>();
+            int wrong = 0;
             for (int i = 0; i < spots.Count; i++)
             {
-                if (!gone[i] || full) continue;
-                near ??= Steps(Mathf.Max(room.Size.x, room.Size.z));
-                full = true;
-                foreach (Vector2 step in near)
+                if (!Good(spots[i], 0f)) { gone[i] = true; wrong++; continue; }
+                Block all = Whole(spots[i], scale);
+                there.Add(all);
+                mine.Add((all, i));
+            }
+            if (stands && room.OpenSides.Count > 1)
+            {
+                route = Route(room, pose, there, already, mine);
+                if (route != null)
+                    foreach ((Block block, int i) in mine)
+                        if (block.Low < pose.position.y + Headway && route.Exists(step => block.Off(step) < Walks)) { gone[i] = true; wrong++; there.Remove(block); }
+            }
+            if (wrong == 0) return spots;
+
+            var fitted = new List<Pose>(spots);
+            bool walls = s.Str("arrange", "loose") == "walls";
+            Quaternion square = Quaternion.Euler(0f, -s.Num("rot_y"), 0f);
+            float full = float.NaN;     // the way those face that there is no more room for
+            for (int i = 0; i < spots.Count; i++)
+            {
+                if (!gone[i]) continue;
+                float faces = spots[i].rotation.eulerAngles.y;
+                if (Mathf.Abs(Mathf.DeltaAngle(faces, full)) < 1f) continue;
+                // what stands against a wall is moved along it, unless it is through it
+                bool along = walls && Within(room, pose, Whole(spots[i], biggest));
+                foreach (Vector2 step in Steps(Mathf.Max(room.Size.x, room.Size.z)))
                 {
-                    if (walls && step.y != 0f) continue;
-                    var spot = new Pose(spots[i].position + (walls ? spots[i].rotation : pose.rotation) * new Vector3(step.x, 0f, step.y), spots[i].rotation);
-                    Vector3 foot = Foot(spot.position, def.OnWater);
-                    Block all = Block.Of(def.Bounds, foot, spot.rotation, scale);
-                    if (!Within(room, pose, all) || Wrong(spot, 0.1f) || Meets(def, foot, spot.rotation, scale, all, there)) continue;
+                    if (along && step.y != 0f) continue;
+                    var spot = new Pose(spots[i].position + (walls ? spots[i].rotation * square : pose.rotation) * new Vector3(step.x, 0f, step.y), spots[i].rotation);
+                    if (!Good(spot, 0.1f)) continue;
                     fitted[i] = spot;
-                    there.Add(all);
-                    gone[i] = full = false;
+                    there.Add(Whole(spot, scale));
+                    gone[i] = false;
                     break;
                 }
+                if (gone[i] && !along) full = faces;
             }
-            for (int i = spots.Count - 1; i >= 0; i--) if (gone[i]) { fitted.RemoveAt(i); left++; }
+            for (int i = spots.Count - 1; i >= 0; i--) if (gone[i]) fitted.RemoveAt(i);
             var took = new List<object>();
             Quaternion back = Quaternion.Inverse(pose.rotation);
             foreach (Pose spot in fitted)
@@ -265,19 +308,113 @@ namespace ImagineVR
             return fitted;
         }
 
-        /// <summary>Places to try round one that will not do, a quarter of a metre apart, nearest first.</summary>
-        static List<Vector2> Steps(float reach)
+        /// <summary>How far from the middle of someone who walks through a room things have to stay, and how high over the floor what they walk under begins.</summary>
+        const float Walks = 0.32f, Headway = 1.9f;
+
+        /// <summary>The floor inside each doorway that has to be free to come in by, and for the door where it is one that swings in.</summary>
+        void Doorways(StructureSystem.Room room, Pose pose, List<Block> there)
+        {
+            foreach (string side in room.OpenSides)
+            {
+                Vector3 inwards = pose.rotation * Quaternion.Euler(0f, Yaw(side), 0f) * Vector3.back, doorway = pose.position - inwards * (Across(room, side) * 0.5f);
+                // (an open door stands along one side of this)
+                bool door = _world.Structures.SwingsInto(doorway, inwards);
+                float deep = door ? 1.3f : 0.8f;
+                Vector3 middle = doorway + inwards * (deep * 0.5f);
+                there.Add(new Block { At = new Vector2(middle.x, middle.z), Right = new Vector2(inwards.z, -inwards.x), Half = new Vector2(door ? 0.7f : 0.6f, deep * 0.5f), Low = pose.position.y, High = pose.position.y + Headway + 0.1f });
+            }
+        }
+
+        static float Across(StructureSystem.Room room, string side) => side == "north" || side == "south" ? room.Size.z : room.Size.x;
+
+        byte[] _floor = new byte[0];
+        int[] _from = new int[0];
+
+        /// <summary>
+        /// The way someone walks from the first door of a room to each of the others: round what stands there, and through as little
+        /// as can be of what is being put there (`mine`), which is to go elsewhere then. Null when they could not walk there as it is.
+        /// </summary>
+        List<Vector2> Route(StructureSystem.Room room, Pose pose, List<Block> there, int already, List<(Block, int)> mine)
+        {
+            float cell = Mathf.Max(0.1f, Mathf.Max(room.Size.x, room.Size.z) / 100f);
+            // the floor in squares, from wall to wall as far as the middle of someone can go
+            float wide = room.Size.x * 0.5f - 0.1f - Walks, deep = room.Size.z * 0.5f - 0.1f - Walks;
+            if (wide < 0f || deep < 0f) return null;
+            int nx = Mathf.FloorToInt(wide / cell), nz = Mathf.FloorToInt(deep / cell), w = nx * 2 + 1, h = nz * 2 + 1;
+            if (_floor.Length < w * h) { _floor = new byte[w * h]; _from = new int[w * h]; }
+            Array.Clear(_floor, 0, w * h);
+            Quaternion back = Quaternion.Inverse(pose.rotation);
+            Vector2 On(int k) { Vector3 at = pose.position + pose.rotation * new Vector3((k % w - nx) * cell, 0f, (k / w - nz) * cell); return new Vector2(at.x, at.z); }
+            void Lay(in Block b, byte what)
+            {
+                if (b.Low > pose.position.y + Headway || b.High < pose.position.y + 0.15f) return;
+                Vector3 at = back * (new Vector3(b.At.x, pose.position.y, b.At.y) - pose.position), right = back * new Vector3(b.Right.x, 0f, b.Right.y);
+                Block here = b;
+                here.At = new Vector2(at.x, at.z);
+                here.Right = new Vector2(right.x, right.z);
+                float reach = b.Half.magnitude + Walks;
+                for (int x = Mathf.Max(Mathf.CeilToInt((at.x - reach) / cell), -nx), x1 = Mathf.Min(Mathf.FloorToInt((at.x + reach) / cell), nx); x <= x1; x++)
+                    for (int z = Mathf.Max(Mathf.CeilToInt((at.z - reach) / cell), -nz), z1 = Mathf.Min(Mathf.FloorToInt((at.z + reach) / cell), nz); z <= z1; z++)
+                    {
+                        if (here.Off(new Vector2(x * cell, z * cell)) < Walks) _floor[(z + nz) * w + x + nx] = what;
+                    }
+            }
+            foreach ((Block block, int _) in mine) Lay(block, 1);
+            for (int i = 0; i < already; i++) Lay(there[i], 2);
+
+            // each doorway, a step inside it
+            var doors = new List<int>();
+            foreach (string side in room.OpenSides)
+            {
+                Vector3 at = Quaternion.Euler(0f, Yaw(side), 0f) * Vector3.forward * (Across(room, side) * 0.5f);
+                doors.Add((Mathf.Clamp(Mathf.RoundToInt(at.z / cell), -nz, nz) + nz) * w + Mathf.Clamp(Mathf.RoundToInt(at.x / cell), -nx, nx) + nx);
+            }
+            doors.Sort();       // (a set has no order of its own)
+            var route = new List<Vector2>();
+            var now = new Queue<int>();
+            var later = new Queue<int>();
+            for (int d = 1; d < doors.Count; d++)
+            {
+                // Outwards from the first door over all that is free, then a step further through what is in the way, and so on.
+                Array.Fill(_from, -1, 0, w * h);
+                now.Clear();
+                later.Clear();
+                if (_floor[doors[0]] == 2 || _floor[doors[d]] == 2) continue;
+                _from[doors[0]] = doors[0];
+                now.Enqueue(doors[0]);
+                while (_from[doors[d]] < 0 && now.Count + later.Count > 0)
+                {
+                    if (now.Count == 0) (now, later) = (later, now);
+                    int k = now.Dequeue(), x = k % w, z = k / w;
+                    if (x > 0) Step(k, k - 1);
+                    if (x < w - 1) Step(k, k + 1);
+                    if (z > 0) Step(k, k - w);
+                    if (z < h - 1) Step(k, k + w);
+                }
+                if (_from[doors[d]] < 0) continue;      // shut off already
+                for (int k = doors[d]; ; k = _from[k]) { route.Add(On(k)); _floor[k] = 0; if (k == doors[0]) break; }
+            }
+            return route.Count > 0 ? route : null;
+
+            void Step(int k, int to)
+            {
+                if (_from[to] >= 0 || _floor[to] == 2) return;
+                _from[to] = k;
+                (_floor[to] == 0 ? now : later).Enqueue(to);
+            }
+        }
+
+        /// <summary>Steps to try from one place that will not do, a quarter of a metre apart, as far as `reach`: a ring further out each time.</summary>
+        static IEnumerable<Vector2> Steps(float reach)
         {
             const float apart = 0.25f;
-            int n = Mathf.CeilToInt(reach / apart);
-            var steps = new List<Vector2>();
-            for (int i = -n; i <= n; i++) for (int k = -n; k <= n; k++) if (i != 0 || k != 0) steps.Add(new Vector2(i, k) * apart);
-            steps.Sort((a, b) =>
-            {
-                int nearer = a.sqrMagnitude.CompareTo(b.sqrMagnitude);
-                return nearer != 0 ? nearer : a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y);
-            });
-            return steps;
+            for (int ring = 1, n = Mathf.CeilToInt(reach / apart); ring <= n; ring++)
+                for (int aside = 0; aside <= ring; aside++)
+                    for (int turn = 0; turn < (aside == 0 || aside == ring ? 4 : 8); turn++)
+                    {
+                        float x = turn < 4 ? aside : -aside, y = ring;
+                        yield return (turn % 4 == 0 ? new Vector2(x, y) : turn % 4 == 1 ? new Vector2(y, -x) : turn % 4 == 2 ? new Vector2(-x, -y) : new Vector2(-y, x)) * apart;
+                    }
         }
 
         internal static float Largest(AssetDef def, Vector3 scale)

@@ -417,6 +417,13 @@ namespace ImagineVR
             pose = room != null ? new Pose(root.transform.TransformPoint(room.Center), root.transform.rotation) : Pose.identity;
             return room != null;
         }
+        /// <summary>Does a door swing into this room at the middle of that side of it? Its own swing out of it, a neighbour's may come in.</summary>
+        public bool SwingsInto(Vector3 doorway, Vector3 inwards)
+        {
+            foreach (StructureDoor door in doors.Values)
+                if (door != null && (door.Way(out Vector3 swings) - doorway).sqrMagnitude < 0.1f && Vector3.Dot(swings, inwards) > 0.5f) return true;
+            return false;
+        }
         public Vector3 RoomPosition(string id, Vector3 local) => TryRoomPose(id, out Pose pose) ? Statement.InWorld(pose, local) : local;
         public bool Contains(Vector3 p)
         {

@@ -707,14 +707,15 @@ namespace ImagineVR
         /// (lockers, shelves, machines). Otherwise spread over the floor, clear of each other and of
         /// the doorways. A grid depends only on the room and the count, so two scatters of the same
         /// count pair up: chairs shifted a little by `at` sit behind their desks.
+        /// Any of them that would be in the way there goes elsewhere in the room, or is left out (see Fitted).
         /// Positions come back in the world, with y as height above the room's floor.
         /// </summary>
         public List<Pose> InRoom(StructureSystem.Room room, Pose pose, Statement s, AssetDef def, int count, float sMin, float sMax, System.Random rng)
         {
             List<Pose> spots = Arranged(room, pose, s, def, count, sMin, sMax, rng);
-            bool walls = s.Str("arrange") == "walls" && spots.Count < count;
-            spots = Fitted(room, pose, s, def, spots, Mathf.Max(sMin, sMax), out int left);
-            if (walls || left > 0) _world.Note((walls ? "the walls have room for " : "there is room for ") + spots.Count + " of the " + count + " (" + s.Str("asset", def.Id) + ")");
+            bool walls = s.Str("arrange") == "walls";
+            spots = Fitted(room, pose, s, def, spots, walls ? Mathf.Max(sMin, sMax) : (sMin + sMax) * 0.5f, Mathf.Max(sMin, sMax));
+            if (spots.Count < count && !_world.Again) _world.Note((walls ? "the walls have room for " : "there is room for ") + spots.Count + " of the " + count + " (" + s.Str("asset", def.Id) + ")");
             return spots;
         }
 

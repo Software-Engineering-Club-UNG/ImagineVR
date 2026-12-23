@@ -172,16 +172,30 @@ namespace ImagineVR.Tests
             return null;
         }
 
-        /// <summary>Is one thing that is written down as `Stood` writes it in the way on a road, or of the user?</summary>
-        bool InTheWay(string one, AssetDef def)
+        /// <summary>Is one thing that is written down as `Stood` writes it in the way on a road, or of the user, or in something that stood there before it?</summary>
+        bool InTheWay(string one, AssetDef def, string id)
         {
-            string[] v = one.Split(' ');
-            if (v.Length != 5) return false;
+            string[] v = one.Replace("loose ", "").Split(' ');
             float[] n = v.Select(each => float.Parse(each, CultureInfo.InvariantCulture)).ToArray();
             var p = new Placement(def.Mesh, new Vector3(n[0], n[1], n[2]), n[3], n[4], Color.white);
             Vector3 to = Quaternion.Inverse(p.Rotation) * (_rig.Head.position - p.Position) / n[4];
             to.y = def.Bounds.center.y;
-            return OnARoad(p, def) || Away(def.Bounds.ClosestPoint(to), to) * n[4] < 0.3f;
+            if (OnARoad(p, def) || Away(def.Bounds.ClosestPoint(to), to) * n[4] < 0.3f) return true;
+            foreach (Group g in _world.Objects.Groups)
+            {
+                if (g.Id == id || g.Asset == null || _world.Structures.RoomAt(p.Position) == null) continue;
+                Bounds other = Library.Asset(g.Asset).Bounds;
+                foreach (Placement q in g.Items)
+                    for (int i = 0; i <= 20; i++)
+                        for (int k = 0; k <= 20; k++)
+                        {
+                            var on = new Vector3(Mathf.Lerp(def.Bounds.min.x, def.Bounds.max.x, i / 20f), 0f, Mathf.Lerp(def.Bounds.min.z, def.Bounds.max.z, k / 20f)) * n[4];
+                            Vector3 within = Quaternion.Inverse(q.Rotation) * (p.Position + p.Rotation * on - q.Position) / q.Scale.x;
+                            within.y = other.center.y;
+                            if (other.Contains(within)) return true;
+                        }
+            }
+            return false;
         }
 
         /// <summary>
@@ -221,7 +235,7 @@ namespace ImagineVR.Tests
                     {
                         AssetDef def = Library.Asset(s.Str("asset"));
                         string[] young = stood.Split(';');
-                        List<string> before = old.Split(';').Where(each => each.Split(' ').Length == 5).ToList(), moved = before.FindAll(each => InTheWay(each, def));
+                        List<string> before = old.Split(';').Where(each => each.Split(' ').Length >= 5).ToList(), moved = before.FindAll(each => InTheWay(each, def, id));
                         // and the rest of it is where it was, but for one or two that the first have taken the place of
                         int left = before.Count(each => !moved.Contains(each) && !young.Any(one => Differs(each, one) == null));
                         differs = differs == null || moved.Count == 0 ? "nothing of it stood in the way: " + old : left > moved.Count / 4 ? left + " went that were in nobody's way, with " + moved.Count + " that were\n was " + old + "\n is " + stood : null;
