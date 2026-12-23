@@ -295,7 +295,7 @@ class _Lines:
 def _craft(prompts: Prompts, rough: dict, brief: str, held: str = "") -> Ask:
     """One asset to be modelled in detail. `held` is what the whole build is held to, as far as it is about this."""
     does = refine.does(rough)
-    content = CRAFT.format(name=rough["name"], kind=rough["kind"], brief=brief, held=held, does=DOES.format(does=does) if does else "",
+    content = CRAFT.format(name=rough["name"].removeprefix("own_"), kind=rough["kind"], brief=brief, held=held, does=DOES.format(does=does) if does else "",
                            blockout=json.dumps(rough["parts"], separators=(",", ":")))
     return Ask(prompts.craft(), content, config.CRAFT_MODEL, {"max_tokens": 9000, "temperature": 0.6}, attempts=1)
 

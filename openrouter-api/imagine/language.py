@@ -13,9 +13,9 @@ import itertools
 import math
 from collections import deque
 
-from . import air, exact, feedback, joints, targets, v3
+from . import air, exact, feedback, joints, names, targets, v3
 from .catalog import Catalog
-from .fix import color, flag, name_of, num, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
+from .fix import color, flag, name_of, num, own_name, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
 from .waiting import spoken_of
 
 STREAM_OPS = ("transcript", "status", "note", "think", "say", "error", "done")
@@ -281,6 +281,13 @@ class WorldState:
         """The ids of every thing a `modify` of this name changes."""
         return targets.targets(name, self.things, self.catalog, self.made)
 
+    def uses(self, asset: str) -> bool:
+        """Whether anything here is one of these, or would bring one."""
+        used: set[str] = set()
+        for stmt in (*self.globals.values(), *self.things.values(), *self.extras.values(), *self.rules.values()):
+            names.renamed(stmt, str, str, str, lambda name: used.add(name) or name)
+        return asset in used
+
     def apply(self, stmt: dict) -> None:
         op, name = stmt["op"], stmt.get("id") or stmt.get("name")
         name = name if isinstance(name, str) else ""
@@ -517,6 +524,8 @@ class Checker(v3.V3):
         self.missing: list[str] = []      # asset names used that neither the catalog nor a `make` provides
         self.made_now: set[str] = set()
         self.called = lambda name: name   # what the world calls a thing that whoever is writing calls this (names.py)
+        self.theirs = lambda asset: False  # whether an asset is another's, who writes at the same time
+        self.making = ""                  # the asset that is being read just now
 
     @property
     def limit(self) -> float:
@@ -530,14 +539,33 @@ class Checker(v3.V3):
 
     # ---- assets
 
-    def knows(self, asset: str) -> bool:
+    def _made(self, asset: str) -> bool:
         # (one the headset failed to make is remembered and not had: named again, it is made again)
-        made = asset in self.world.made and not (f"made:{asset}" in self.world.came and self.world.came[f"made:{asset}"].missing)
-        return made or asset in self.made_now or self.catalog.has("asset", asset)
+        return asset in self.made_now or asset in self.world.made and not (f"made:{asset}" in self.world.came and self.world.came[f"made:{asset}"].missing)
 
-    def asset(self, value, strict: bool) -> str | None:
+    def knows(self, asset: str) -> bool:
+        return self._made(asset) or self.catalog.has("asset", asset)
+
+    def makes(self, raw: dict) -> str:
+        """What the asset a `make` defines is called. The library gives up none of its names (`Library.Register`), so one that is taken gets one of its own."""
+        name = name_of(raw.get("name") or raw.get("id") or raw.get("asset"), "thing")
+        return own_name(name) if self.catalog.has("asset", name) else name
+
+    def meant(self, name: str, scale=None) -> str:
+        """
+        Of a name in the library, the asset that was made under it: from the moment it is made, and in later turns for as long
+        as something here is one. A plain shape pulled out to a floor or a wall is still that shape, whatever was named after it.
+        """
+        own = own_name(name)
+        if not self._made(own) or not self.catalog.has("asset", name) or own == self.making or self.theirs(own):
+            return name
+        if name in PLAIN and isinstance(scale, list) and len(set(map(str, scale))) > 1:
+            return name
+        return own if own in self.made_now or self.world.uses(own) else name
+
+    def asset(self, value, strict: bool, scale=None) -> str | None:
         """The asset a statement names. With `strict`, an unknown one returns None and is remembered as missing."""
-        name = name_of(value)
+        name = self.meant(name_of(value), scale)
         if not name:
             return None
         if self.knows(name):
@@ -737,7 +765,7 @@ class Checker(v3.V3):
         return {k: v for k, v in part.items() if v is not None}
 
     def _make(self, raw):
-        name = name_of(raw.get("name") or raw.get("id") or raw.get("asset"), "thing")
+        self.making = name = self.makes(raw)
         most = v3.MAX_PARTS if self.play else MAX_PARTS
         parts = [p for p in (self._part(r) for r in (raw.get("parts") if isinstance(raw.get("parts"), list) else [])[:most]) if p]
         if not parts:
@@ -764,6 +792,7 @@ class Checker(v3.V3):
             out["grip"] = vec(raw.get("grip"), 3, -5, 5)
         if self.play:
             self._make_v3(raw, out)
+        self.making = ""
         self.made_now.add(name)
         if name in self.missing:
             self.missing.remove(name)
@@ -822,7 +851,7 @@ class Checker(v3.V3):
             self._common_v3(raw, out)
 
     def _spawn(self, raw, strict):
-        asset = self.asset(raw.get("asset") or "cube", strict)
+        asset = self.asset(raw.get("asset") or "cube", strict, raw.get("scale"))
         if asset is None:
             return None
         out = {"id": name_of(raw.get("id")) or self.world.next_id(asset + "_"), "asset": asset}
@@ -899,7 +928,8 @@ class Checker(v3.V3):
         asset = self.asset(raw.get("asset") or "cube", strict)
         if asset is None:
             return None
-        return {"id": name_of(raw.get("id")) or asset, "asset": asset, "tint": color(raw.get("tint", raw.get("color")))}
+        said = name_of(raw.get("asset"))        # what it is spoken of as from here on, also when what was made is called otherwise
+        return {"id": name_of(raw.get("id")) or (said if own_name(said) == asset else asset), "asset": asset, "tint": color(raw.get("tint", raw.get("color")))}
 
     def _ride(self, raw, strict):
         if str(raw.get("asset", "")).strip().lower() in ("none", "", "off"):

@@ -45,7 +45,7 @@ def cleared(raw: dict, out: dict) -> list[str]:
 # ---------------------------------------------------------------------------- one thing, somewhere else
 
 def plain(name: str) -> str:
-    return name.replace("_", " ")
+    return name.removeprefix("own_").replace("_", " ")
 
 
 def steady(checker, name: str) -> tuple[str | None, str]:

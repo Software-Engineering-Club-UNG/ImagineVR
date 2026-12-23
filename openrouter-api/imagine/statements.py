@@ -165,7 +165,7 @@ class Statements:
             raw = refine.over(self.crafts[source[1]], raw)
             if raw is None:
                 return None
-        elif op == "make" and self.turn.worth.finer and source == self.turn.lead and (stands := self.session.world.models.get(name_of(raw.get("name")))):
+        elif op == "make" and self.turn.worth.finer and source == self.turn.lead and (stands := self.session.world.models.get(self.checker.makes(raw))):
             if not raw.get("parts") and not (raw.get("refine") and self._has_modellers(who)):
                 return None     # nothing about it would be another
             raw = refine.finer(stands, raw)
@@ -180,6 +180,7 @@ class Statements:
         who, checker = source[0], self.checker
         writer = self.writers.get(who)
         checker.called = writer.called if writer else str
+        checker.theirs = writer.is_anothers if writer else lambda asset: False
         stmt = checker.repair(raw, strict)
         if stmt is None:
             if checker.problem:

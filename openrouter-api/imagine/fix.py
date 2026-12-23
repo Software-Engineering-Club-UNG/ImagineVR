@@ -40,6 +40,11 @@ def name_of(value, fallback: str = "") -> str:
     return shorten(text) or fallback
 
 
+def own_name(name: str) -> str:
+    """What a made thing is called that was named after one of the headset's library."""
+    return shorten("own_" + name)
+
+
 def finite(value) -> bool:
     """A number a float can hold: not NaN, not infinite, and not a whole number hundreds of digits long."""
     try:
