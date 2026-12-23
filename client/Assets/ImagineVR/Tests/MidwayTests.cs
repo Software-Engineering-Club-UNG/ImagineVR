@@ -265,5 +265,239 @@ namespace ImagineVR.Tests
             StandsAt(new Vector3(2f, 0f, 2f), "nobody has fallen");
             Assert.AreEqual(0f, _world.Play.PlayerMax);
         }
+
+        // ------------------------------------------------------------------ what was put off to later
+
+        /// <summary>The ball is gone at once, the throw is counted 2.5 seconds later and the next ball given after 3.</summary>
+        [UnityTest]
+        public IEnumerator ABowlerWhoIsAwayWhileTheBallIsGetsItBackAndTheThrowIsCounted([Values(false, true)] bool undone, [Values(0.3f, 4f)] float later)
+        {
+            foreach (string line in Sent.Lines("bowling")) Play(line);
+            yield return Ground();
+            yield return Seconds(3f);
+            Prop ball = GivenBall();
+            Assert.IsNotNull(ball, "precondition");
+            ball.Drop();
+            ball.Body.position = ball.transform.position = new Vector3(0f, 0.6f, 19.9f);     // straight into the pit, past the pins
+            yield return Until(() => GivenBall() == null, 1f);
+            yield return Seconds(1f);
+            Assert.AreEqual(0, Number("throws"), "precondition: not counted yet");
+            yield return AwayAndBack(undone, later);
+            Assert.IsNull(GivenBall(), "not given yet");
+            Assert.AreEqual(0, Number("throws"));
+            float counted = 0f, given = 0f;
+            yield return Took(() => Number("throws") > 0, 4f, t => counted = t);
+            yield return Took(() => GivenBall() != null, 2f, t => given = t);
+            Assert.AreEqual(1.5f, counted, 0.15f, "what was left of it, and being away is no part of that");
+            Assert.AreEqual(0.5f, given, 0.1f);
+            yield return Seconds(4f);
+            Assert.AreEqual(1, Number("throws"), "counted once");
+            Assert.AreEqual(1, _world.Props.All.Count(p => p != null && p.Given && p.Def.Id == "bowling_ball"), "one ball");
+            Assert.AreEqual(10, Count("pins"));
+        }
+
+        static string Letter(string letter, float delay) => "{\"act\":\"set\",\"var\":\"log\",\"text\":\"{log}" + letter + "\",\"delay\":" + delay.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "}";
+
+        [UnityTest]
+        public IEnumerator WhatWasPutOffIsDoneOnceAndInItsOrder([Values(false, true)] bool undone, [Values(0.3f, 4f)] float later)
+        {
+            yield return Field();
+            Counters("n");
+            Play("{\"op\":\"var\",\"name\":\"log\",\"text\":\"-\"}");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"start\",\"do\":[" + Letter("a", 0.5f) + "," + Letter("e", 2.5f) + "," + Letter("b", 2f) + ",{\"act\":\"set\",\"var\":\"n\",\"to\":5,\"delay\":2},{\"act\":\"add\",\"var\":\"n\",\"delay\":2}," + Letter("c", 2f) + "," + Letter("d", 2f) + "]}");
+            yield return Seconds(1f);
+            Assert.AreEqual("-a", _world.Play.Var("log"), "precondition: some of it is done");
+            for (int go = 0; go < 2; go++)
+            {
+                yield return AwayAndBack(undone, later);
+                Assert.AreEqual("-a", _world.Play.Var("log"));
+            }
+            yield return Seconds(0.8f);
+            Assert.AreEqual("-a", _world.Play.Var("log"), "a second was left, however often they were away");
+            yield return Seconds(0.4f);
+            Assert.AreEqual("-abcd", _world.Play.Var("log"));
+            Assert.AreEqual(6, Number("n"), "set to five, and then one more");
+            yield return Seconds(2f);
+            Assert.AreEqual("-abcde", _world.Play.Var("log"));
+            Assert.AreEqual(6, Number("n"));
+        }
+
+        /// <summary>The turn taken back is the one that made the rule, or that took it away: what waits is what waited before it.</summary>
+        [UnityTest]
+        public IEnumerator UndoingARuleTakesWhatItHadPutOffWithItAndBringsBackWhatWasWaitingBefore()
+        {
+            yield return Field();
+            Play("{\"op\":\"var\",\"name\":\"log\",\"text\":\"-\"}");
+            Play("{\"op\":\"when\",\"id\":\"old\",\"event\":\"start\",\"do\":[" + Letter("a", 2f) + "]}");
+            yield return Seconds(0.5f);
+            _saves.BeginTurn("another rule");
+            _saves.Mark();
+            Play("{\"op\":\"remove\",\"id\":\"old\"}");
+            Play("{\"op\":\"when\",\"id\":\"new\",\"event\":\"start\",\"do\":[" + Letter("b", 1f) + "]}");
+            yield return Seconds(0.5f);
+            Assert.IsTrue(_saves.Undo());
+            yield return Loaded();
+            yield return Seconds(3f);
+            Assert.AreEqual("-a", _world.Play.Var("log"));
+        }
+
+        // ---- whom it is done to
+
+        /// <summary>Where the ones of a row still stand, from left to right.</summary>
+        List<int> Row(string kind)
+        {
+            var at = new List<float>();
+            if (kind == "loose") foreach (Prop p in Every("row")) at.Add(p.transform.position.x);
+            else if (kind == "living") foreach (Creature c in Creature.All) { if (c != null && c.GroupId == "row") at.Add(c.transform.position.x); }
+            else if (_world.Objects.Get("row") != null) foreach (Placement p in _world.Objects.Get("row").Items) at.Add(p.Position.x);
+            return at.ConvertAll(x => Mathf.RoundToInt(x / 4f)).OrderBy(x => x).ToList();
+        }
+
+        /// <summary>
+        /// One of three is to be taken away, shrunk and painted in a moment, and that one it is, though everything is made anew
+        /// meanwhile. If it has gone by itself, nothing is done to its neighbours in its place.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator WhatIsPutOffIsDoneToTheOneItWasAboutOrToNone([Values("loose", "living", "still", "near")] string kind, [Values(0, 1, 2)] int away, [Values(false, true)] bool gone)
+        {
+            yield return Field();
+            Counters("n");
+            string asset = kind == "living" ? "sheep" : "crate", more = kind == "loose" ? ",\"physics\":true" : kind == "living" ? ",\"behavior\":\"guard\"" : "";
+            Play("{\"op\":\"spawn\",\"id\":\"row\",\"asset\":\"" + asset + "\",\"at\":[-4,0,9],\"repeat\":3,\"step\":[4,0,0]" + more + "}");
+            yield return Seconds(1f);
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"" + (kind == "near" ? "near" : "hit") + "\",\"target\":\"row\",\"radius\":2,\"do\":[{\"act\":\"add\",\"var\":\"n\",\"delay\":1},{\"act\":\"tint\",\"color\":\"#FF0000\",\"delay\":1.1},{\"act\":\"scale\",\"by\":2,\"delay\":1.2},{\"act\":\"remove\",\"delay\":1.3}]}");
+            Group g = _world.Objects.Get("row");
+            Hittable post = kind == "still" ? Hittable.All.Find(h => h.Group == "row" && Mathf.Abs(h.transform.position.x) < 1f) : null;
+            Prop crate = kind == "loose" ? Every("row").Find(p => Mathf.Abs(p.transform.position.x) < 1f) : null;
+            Creature sheep = kind == "living" ? Creature.All.Find(c => c.GroupId == "row" && Mathf.Abs(c.transform.position.x) < 1f) : null;
+            if (kind == "near")
+            {
+                _vehicle.PlaceAt(new Vector3(0f, 0f, 7.5f), 0f);
+                yield return Seconds(0.2f);
+                _vehicle.PlaceAt(Vector3.zero, 0f);
+            }
+            else _world.Rules.Fire("hit", post != null ? Rules.Of(post) : crate != null ? Rules.Of(crate) : Rules.Of(sheep));
+            yield return Seconds(0.3f);
+            if (gone)
+            {
+                if (crate != null) _world.Props.Destroy(crate);
+                else if (sheep != null) UnityEngine.Object.Destroy(sheep.gameObject);
+                else _world.Objects.Take(g, g.Items.FindIndex(p => Mathf.Abs(p.Position.x) < 1f));
+                yield return null;
+            }
+            CollectionAssert.AreEqual(gone ? new[] { -1, 1 } : new[] { -1, 0, 1 }, Row(kind), "precondition");
+            if (away > 0) yield return AwayAndBack(away == 2);
+            CollectionAssert.AreEqual(gone ? new[] { -1, 1 } : new[] { -1, 0, 1 }, Row(kind), "nothing yet");
+            yield return Seconds(2f);
+            CollectionAssert.AreEqual(new[] { -1, 1 }, Row(kind));
+            Assert.AreEqual(1, Number("n"), "and what is about nobody is done all the same");
+            foreach (Prop p in Every("row")) { Assert.AreEqual(Color.white, p.Tint); Assert.AreEqual(1f, p.transform.localScale.x, 0.01f); }
+            if (kind == "living") foreach (Creature c in Creature.All) if (c != null && c.GroupId == "row") Assert.AreEqual(1f, c.transform.localScale.x, 0.01f);
+            // (scenery is painted a row at a time, as one thing, while the one it is about is there)
+            if (gone && _world.Objects.Get("row") != null) Assert.AreEqual(Color.white, _world.Objects.Get("row").Tint);
+        }
+
+        /// <summary>One of two has died and is to come back; the other is hurt, and is nobody's to mend.</summary>
+        [UnityTest]
+        public IEnumerator WhoeverIsToComeBackIsAwayUntilThenAndNobodyElseIsTouched([Values(0, 1, 2)] int away)
+        {
+            yield return Field();
+            Counters("deaths");
+            Play("{\"op\":\"spawn\",\"id\":\"flock\",\"asset\":\"sheep\",\"at\":[-3,0,9],\"repeat\":2,\"step\":[6,0,0],\"behavior\":\"guard\",\"health\":5}");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"die\",\"target\":\"flock\",\"do\":[{\"act\":\"add\",\"var\":\"deaths\"},{\"act\":\"respawn\",\"delay\":5}]}");
+            yield return Seconds(1f);
+            List<Creature> flock = Creature.All.FindAll(c => c.GroupId == "flock");
+            Rules.Subject blow = Rules.Of(flock[0]);
+            blow.Amount = 5f;
+            Health.Strike(_world, blow);
+            blow = Rules.Of(flock[1]);
+            blow.Amount = 2f;
+            Health.Strike(_world, blow);
+            yield return Seconds(3f);
+            if (away > 0) yield return AwayAndBack(away == 2);
+            yield return Seconds(1f);
+            Assert.AreEqual(1, Ask("alive", "flock"), "not yet");
+            Assert.AreEqual(1, Living("flock"));
+            yield return Seconds(6f);
+            Assert.AreEqual(2, Ask("alive", "flock"));
+            Assert.AreEqual(2, Living("flock"));
+            CollectionAssert.AreEquivalent(new[] { 5f, 3f }, Creature.All.FindAll(c => c.GroupId == "flock").ConvertAll(c => c.GetComponent<Health>().Hp));
+            Assert.AreEqual(1, Number("deaths"));
+        }
+
+        /// <summary>Something loose is gone as it respawns, and stood up again a moment later.</summary>
+        [UnityTest]
+        public IEnumerator ALooseThingThatWasOnItsWayBackComesBackOnce([Values(false, true)] bool undone)
+        {
+            yield return Field();
+            Play("{\"op\":\"spawn\",\"id\":\"box\",\"asset\":\"crate\",\"at\":[0,0,8],\"physics\":true}");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"hit\",\"target\":\"crate\",\"do\":[{\"act\":\"respawn\"}]}");
+            yield return Seconds(1f);
+            int Crates() => _world.Props.All.Count(p => p != null && p.Def.Id == "crate");
+            _world.Rules.Fire("hit", Rules.Of(Find(p => p.Def.Id == "crate")));
+            yield return Seconds(0.5f);
+            Assert.AreEqual(0, Crates(), "precondition");
+            yield return AwayAndBack(undone);
+            Assert.AreEqual(0, Crates());
+            float took = 0f;
+            yield return Took(() => Crates() > 0, 3f, t => took = t);
+            Assert.AreEqual(1f, took, 0.1f);
+            yield return Seconds(2f);
+            Assert.AreEqual(1, Crates());
+        }
+
+        // ---- more of it than there is room for, and nonsense
+
+        [UnityTest]
+        public IEnumerator MoreThanASaveHasRoomForDoesNotKeepAPlaceFromBeingSaved()
+        {
+            yield return Field();
+            Counters("n");
+            var acts = new List<string>();
+            for (int i = 0; i < 20; i++) acts.Add("{\"act\":\"add\",\"var\":\"n\",\"by\":\"n % 20 == " + i + "\",\"delay\":3,\"why\":\"" + new string('x', 3000) + "\"}");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"lap\",\"do\":[" + string.Join(",", acts) + "]}");
+            for (int i = 0; i < 12; i++) _world.Rules.Fire("lap", _world.Rules.OfPlayer());
+            yield return AwayAndBack(false);
+            Assert.LessOrEqual(new FileInfo(Path.Combine(_folder, "w-kept.ndjson")).Length, 200 * 1024);
+            Assert.AreEqual(0, Number("n"));
+            yield return Seconds(4f);
+            Assert.Greater(Number("n"), 10, "the first of them, in their order");
+        }
+
+        [UnityTest]
+        public IEnumerator NonsenseInWhatWasPutOffIsPassedOver()
+        {
+            string Later(string left, string act, string who = "{\"group\":\"posts\",\"asset\":\"rock\",\"at\":[0,0,9]}") => "{\"in\":" + left + ",\"do\":" + act + ",\"who\":" + who + "}";
+            const string add = "{\"act\":\"add\",\"var\":\"n\",\"delay\":1}", take = "{\"act\":\"remove\",\"delay\":1}";
+            var list = new List<string>
+            {
+                "7", "null", "[]", "{}", "\"x\"", Later("\"soon\"", add), Later("null", add), Later("1", "[1]"), Later("1", "{}"), Later("1", add, "3"), Later("1", add, "null"),
+                Later("-5", add), Later("1e999", add),       // due at once, and in no more than the second that it was put off
+                Later("1", "{\"act\":7,\"delay\":\"x\"}"), Later("1", "{\"act\":\"set\",\"var\":[1],\"to\":{},\"delay\":1}"), Later("0", "{\"act\":\"enable\"}"), Later("0", "{\"act\":\"spawn\",\"count\":-9,\"asset\":[],\"at\":\"nowhere\"}"),
+                // about one that is not there: never about its neighbours
+                Later("1", take, "{\"group\":\"posts\",\"at\":[0,0,9],\"gone\":true}"), Later("1", take, "{\"group\":\"posts\",\"at\":\"x\",\"h\":[99,99,0]}"), Later("1", take, "{\"group\":\"posts\",\"h\":\"x\"}"),
+                Later("1", take, "{\"group\":\"posts\",\"i\":[50,0,50]}"), Later("1", take, "{\"group\":\"boxes\",\"p\":12}"), Later("1", take, "{\"group\":\"boxes\",\"p\":-1}"), Later("1", take, "{\"group\":\"boxes\",\"p\":\"x\"}"), Later("1", take, "{\"group\":\"boxes\",\"c\":0}"),
+                Later("1", take, "{\"group\":7,\"p\":0}"), Later("1", take, "{\"p\":0,\"c\":0,\"h\":[],\"i\":[]}"),
+            };
+            for (int i = 0; i < 1000; i++) list.Add(Later("1", add));
+            string[] place =
+            {
+                "{\"op\":\"terrain\",\"type\":\"flat\",\"material\":\"concrete\"}", "{\"op\":\"var\",\"name\":\"n\",\"value\":0}",
+                "{\"op\":\"spawn\",\"id\":\"posts\",\"asset\":\"rock\",\"at\":[-4,0,9],\"repeat\":3,\"step\":[4,0,0],\"solid\":true}",
+                "{\"op\":\"spawn\",\"id\":\"boxes\",\"asset\":\"crate\",\"at\":[-4,0,5],\"physics\":true,\"repeat\":2,\"step\":[8,0,0]}",
+                "{\"op\":\"state\",\"k\":\"game\",\"vars\":{\"n\":0}}",
+            };
+            foreach (string later in new[] { "[" + string.Join(",", list) + "]", "7", "{\"in\":1}" })
+            {
+                Kept("odd", place.Append("{\"op\":\"state\",\"k\":\"later\",\"list\":" + later + "}").ToArray());
+                yield return Loaded();
+                yield return Seconds(2.5f);
+                Assert.AreEqual(3, _world.Objects.Get("posts").Items.Count);
+                Assert.AreEqual(2, Every("boxes").Count);
+                if (later[0] != '[') { Assert.AreEqual(0, Number("n")); continue; }
+                Assert.Greater(Number("n"), 200, "the sound ones are done");
+                Assert.LessOrEqual(Number("n"), 256, "and no more of them than can wait at once");
+            }
+        }
     }
 }

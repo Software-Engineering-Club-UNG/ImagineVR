@@ -4,7 +4,7 @@ namespace ImagineVR
 {
     public sealed partial class Creature
     {
-        /// <summary>Dead for good: not to be found in a save.</summary>
+        /// <summary>Dead, and for good unless it is `Awaited`: then not to be found in a save.</summary>
         public bool Finished => StayDown || Health.IsDead(gameObject);
         /// <summary>Where it is, or where it will be back, if it is down for a moment.</summary>
         public Vector3 Home => Up ? transform.position : _centre;
@@ -25,6 +25,13 @@ namespace ImagineVR
             _asked = _centre = _goal = new Vector3(at.x, 0f, at.z);
             _madeAt = -1;
             _pause = 1f;
+        }
+
+        /// <summary>Dead and out of sight, until the `respawn` that is on its way for it.</summary>
+        public void StayAway()
+        {
+            StayDown = Awaited = true;
+            Vanish();
         }
     }
 }

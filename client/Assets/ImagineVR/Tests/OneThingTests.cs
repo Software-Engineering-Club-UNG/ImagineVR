@@ -125,7 +125,7 @@ namespace ImagineVR.Tests
             Play("{\"op\":\"give\",\"id\":\"one\",\"asset\":\"cube\"}");
             yield return Seconds(1f);
             Is("one", 0, 1, 0, "given");
-            _world.Play.Reset("one", 0f);     // what it once was does not come back
+            _world.Play.Reset("one");     // what it once was does not come back
             yield return Seconds(1f);
             Is("one", 0, 1, 0, "given, and reset");
             Play("{\"op\":\"spawn\",\"id\":\"one\",\"asset\":\"sheep\",\"at\":[0,0,6],\"behavior\":\"guard\"}");

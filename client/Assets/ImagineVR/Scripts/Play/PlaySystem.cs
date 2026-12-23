@@ -36,7 +36,6 @@ namespace ImagineVR
         readonly Dictionary<string, StageDef> _stages = new Dictionary<string, StageDef>();
         readonly Dictionary<string, Statement> _sources = new Dictionary<string, Statement>();
         readonly Dictionary<Prop, Track> _tracks = new Dictionary<Prop, Track>();
-        readonly List<(float at, string target)> _resets = new List<(float, string)>();
         readonly HashSet<string> _hittable = new HashSet<string>();
         readonly Zones _zones;
         bool _goal;         // what the line says to do is a stage's goal, and nothing else has been said since
@@ -432,10 +431,9 @@ namespace ImagineVR
         }
 
         /// <summary>Stands a group (or every group an id is the root of) back where it began, remaking whatever was lost.</summary>
-        public void Reset(string target, float delay)
+        public void Reset(string target)
         {
             if (string.IsNullOrEmpty(target)) return;
-            if (delay > 0.01f) { _resets.Add((Time.time + delay, target)); return; }
             var ids = new List<string>();
             var probe = new Rules.Subject();
             foreach (string id in _sources.Keys) { probe.Group = id; probe.Asset = _sources[id].Str("asset"); if (id == target || Rules.Names(target, probe) && id.StartsWith(target, StringComparison.Ordinal)) ids.Add(id); }
@@ -594,7 +592,7 @@ namespace ImagineVR
             DesktopPress();
         }
 
-        /// <summary>What goes by the clock: counters that run, a stage's time, what is on its way back, and how long the fallen lie there.</summary>
+        /// <summary>What goes by the clock: counters that run, a stage's time, and how long the fallen lie there.</summary>
         void Clocks(float dt)
         {
             foreach (string name in _order)
@@ -609,9 +607,6 @@ namespace ImagineVR
 
             if (Stage != null && _stages.TryGetValue(Stage, out StageDef stage) && stage.Timeout > 0f && Time.time - _stageStarted > stage.Timeout)
                 GoStage(!string.IsNullOrEmpty(stage.Fail) ? stage.Fail : stage.Next ?? Stage);
-
-            for (int i = _resets.Count - 1; i >= 0; i--)
-                if (Time.time >= _resets[i].at) { string target = _resets[i].target; _resets.RemoveAt(i); Reset(target, 0f); }
 
             if (_deadUntil > 0f && Time.time >= _deadUntil)
             {
@@ -715,7 +710,6 @@ namespace ImagineVR
             _stages.Clear();
             _sources.Clear();
             _tracks.Clear();
-            _resets.Clear();
             _hittable.Clear();
             _zones.Clear();
             Stage = null;

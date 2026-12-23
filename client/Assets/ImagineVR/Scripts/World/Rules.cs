@@ -49,6 +49,8 @@ namespace ImagineVR
             public string On;
             /// <summary>Nothing happened to it: it was time (`every`).</summary>
             public bool Routine;
+            /// <summary>It was one thing, and that did not come back with the place it was in: it is gone, whatever else goes by its name.</summary>
+            public bool Lost;
             public GameObject Object => Creature != null ? Creature.gameObject : Prop != null ? Prop.gameObject : Hit != null ? Hit.gameObject : null;
         }
 
@@ -262,7 +264,6 @@ namespace ImagineVR
             if (delay > 0.01f || _depth >= MaxDepth || !Room())
             {
                 PutOff(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
-                if (act == "respawn" && !a.Has("target") && subject.Creature != null) subject.Creature.Awaited = true;
             }
             else Do(a, subject, frame);
             return took && !a.Has("target");
@@ -290,7 +291,13 @@ namespace ImagineVR
             int i = _pending.Count;
             while (i > 0 && _pending[i - 1].At > p.At) i--;
             _pending.Insert(i, p);
+            Statement a = Statement.Wrap(p.Action);
+            if (p.Subject.Creature != null && a.Str("act") == "respawn" && !a.Has("target")) p.Subject.Creature.Awaited = true;
         }
+
+        /// <summary>What is loose, or scenery, is stood up again as it was in a moment. That waits with the rest, and so is not lost if the place is left before.</summary>
+        void StandAgain(in Subject subject, float delay) =>
+            PutOff(new Pending { At = Time.time + delay, Action = new Dictionary<string, object> { ["act"] = "reset", ["delay"] = (double)delay }, Subject = subject, Frame = Pose.identity });
 
         public void Tick(float dt)
         {
@@ -298,7 +305,8 @@ namespace ImagineVR
             // from here on waits for the next frame, even if it is due at once, or a stage that goes to
             // itself would use up every frame.
             int from = _putOff;
-            while (_pending.Count > 0 && _pending[0].At <= Time.time && _pending[0].Order < from && Room())
+            if (_world.Restoring) Hold(dt);
+            else while (_pending.Count > 0 && _pending[0].At <= Time.time && _pending[0].Order < from && Room())
             {
                 Pending p = _pending[0];
                 _pending.RemoveAt(0);
@@ -354,8 +362,9 @@ namespace ImagineVR
         static int NumberOf(in Subject s) => s.Item > 0 ? s.Item : s.Creature != null ? s.Creature.Number : s.Prop != null ? s.Prop.Number : s.Hit != null ? s.Hit.Number : 0;
 
         /// <summary>Was it a thing, and is it no longer there? (A zone and the user are not things.)</summary>
-        bool Gone(in Subject s)
+        public bool Gone(in Subject s)
         {
+            if (s.Lost) return true;
             if (s.Item > 0) { Group g = _world.Objects.Get(s.Group); return g == null || g.IndexOf(s.Item) < 0; }
             return s.Object == null && (!(s.Creature is null) || !(s.Prop is null) || !(s.Hit is null));
         }
@@ -486,12 +495,12 @@ namespace ImagineVR
                         int index = row != null ? row.IndexOf(subject.Item) : -1;
                         if (index >= 0) _world.Objects.Take(row, index);
                     }
-                    else if (subject.Group != null && !subject.Player) _world.Objects.Remove(subject.Group, 0.4f);
+                    else if (subject.Group != null && !subject.Player && !Gone(subject)) _world.Objects.Remove(subject.Group, 0.4f);
                     break;
                 case "respawn":
                     if (subject.Creature != null) subject.Creature.Respawn();
-                    else if (subject.Prop != null) { string id = subject.Prop.GroupId; _world.Props.Destroy(subject.Prop); play.Reset(id, 1.5f); }
-                    else if (subject.Group != null && !subject.Player) play.Reset(subject.Group, 0.1f);     // scenery: stood up again as it was
+                    else if (subject.Prop != null) { _world.Props.Destroy(subject.Prop); StandAgain(subject, 1.5f); }
+                    else if (subject.Group != null && !subject.Player) StandAgain(subject, 0.1f);
                     break;
                 case "spawn": Spawn(a, at, frame); break;
                 case "tint":
@@ -499,14 +508,14 @@ namespace ImagineVR
                     {
                         if (subject.Creature != null) subject.Creature.SetTint(tint);
                         else if (subject.Prop != null) subject.Prop.SetTint(tint);
-                        else if (subject.Group != null) { Group g = _world.Objects.Get(subject.Group); if (g != null) g.Tint = tint; }
+                        else if (subject.Group != null && !Gone(subject)) { Group g = _world.Objects.Get(subject.Group); if (g != null) g.Tint = tint; }
                     }
                     break;
                 case "scale":
                     if (subject.Object == null || subject.Hit != null && subject.Hit.GetComponent<Mover>() == null)
                     {
                         // still scenery: the one that was hit, or the whole group named
-                        Group still = subject.Group != null && !subject.Player ? _world.Objects.Get(subject.Group) : null;
+                        Group still = subject.Group != null && !subject.Player && !Gone(subject) ? _world.Objects.Get(subject.Group) : null;
                         if (still != null) _world.Objects.Scale(still, Mathf.Clamp(a.Num("by", 1.5f), 0.1f, 10f), subject.Hit != null ? subject.Hit.transform.position : (Vector3?)null);
                     }
                     else
@@ -557,7 +566,7 @@ namespace ImagineVR
                 case "objective": play.SetObjective(Expr.Fill(a.Str("text", ""), play)); break;
                 case "win": play.Finish(true, Expr.Fill(a.Str("text", "You win!"), play), a.Has("sound") ? a.Str("sound") : "fanfare"); break;
                 case "lose": play.Finish(false, Expr.Fill(a.Str("text", "Game over"), play), a.Has("sound") ? a.Str("sound") : "lose"); break;
-                case "reset": play.Reset(a.Str("target") ?? subject.Group, 0f); break;
+                case "reset": play.Reset(a.Str("target") ?? subject.Group); break;
                 case "stage": play.GoStage(a.Str("go", "next")); break;
                 case "checkpoint":
                     play.Checkpoint = a.TryVec3("at", out Vector3 cp) ? Statement.InWorld(frame, cp) : _world.Head != null ? _world.Head.position : at;

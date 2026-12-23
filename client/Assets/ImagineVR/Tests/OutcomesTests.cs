@@ -212,7 +212,7 @@ namespace ImagineVR.Tests
         {
             Play(1, 6, Spawn("keep", "castle_wall", ",\"place\":\"front\""));
             yield return null;
-            _world.Play.Reset("keep", 0f);
+            _world.Play.Reset("keep");
             yield return null;
             Assert.AreEqual("placed", Said()["thing:keep"]["did"]);
             Assert.AreEqual("1,6", By(Said()["thing:keep"]));

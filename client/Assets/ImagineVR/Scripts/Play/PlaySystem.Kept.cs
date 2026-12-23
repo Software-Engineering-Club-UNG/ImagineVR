@@ -49,10 +49,6 @@ namespace ImagineVR
         }
 
         /// <summary>What has moved or tipped is taken as it now lies: no `tip` or `rest` for having been put there.</summary>
-        public void Forget()
-        {
-            _tracks.Clear();
-            _resets.Clear();
-        }
+        public void Forget() => _tracks.Clear();
     }
 }

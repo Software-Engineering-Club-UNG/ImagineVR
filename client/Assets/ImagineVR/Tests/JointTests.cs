@@ -112,7 +112,7 @@ namespace ImagineVR.Tests
         {
             Ball("{\"op\":\"joint\",\"id\":\"r\",\"kind\":\"rope\",\"a\":\"ball\",\"to\":[0,4,6]}");
             yield return Seconds(0.5f);
-            _world.Play.Reset("ball", 0f);
+            _world.Play.Reset("ball");
             yield return Seconds(0.5f);
             Assert.AreEqual(1, _world.Joints.Holding("r"), "made again with the thing");
             Assert.AreEqual(1, Only("ball").Joined);
