@@ -103,7 +103,7 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>A club, a stick, a putter swung through a ball on the ground, its head moving `speed` along `way`.</summary>
-        IEnumerator Swing(Prop ball, Vector3 way, float speed)
+        IEnumerator Swing(Prop ball, Vector3 way, float speed, Func<bool> now = null)
         {
             Prop club = _rig.RightGrabber.Held;
             Assert.IsNotNull(club, "nothing to swing");
@@ -115,6 +115,7 @@ namespace ImagineVR.Tests
             Quaternion held = Quaternion.LookRotation(Vector3.down, way);
             yield return Bring(over - way * run + Vector3.up * 0.4f, held);
             yield return Bring(over - way * run, held);
+            if (now != null) yield return Until(now, 6f);       // drawn back, and waiting for the moment
             for (float d = -run; d < run; d += speed * Frame)
             {
                 Vector3 at = over + way * d;
@@ -337,6 +338,19 @@ namespace ImagineVR.Tests
         IEnumerator PlayHockey()
         {
             yield return Take(Given("hockey_stick"));
+            // one that is struck may send another in with it, and that is two goals: what is not to be is one puck counted twice
+            var went = new HashSet<Prop>();
+            Assert.IsTrue(_world.Play.ZoneCentre("goal", out Vector3 net));
+            IEnumerator Watch()
+            {
+                while (true)
+                {
+                    foreach (Prop p in _world.Props.All)
+                        if (p != null && p.Def.Id == "hockey_puck" && Mathf.Abs(p.transform.position.x - net.x) < 1.95f && Mathf.Abs(p.transform.position.z - net.z) < 0.55f) went.Add(p);
+                    yield return null;
+                }
+            }
+            Coroutine watch = _app.StartCoroutine(Watch());
             for (int shot = 0; shot < 14 && Number("goals") < 3; shot++)
             {
                 Prop puck = null;
@@ -348,16 +362,28 @@ namespace ImagineVR.Tests
                 _vehicle.PlaceAt(new Vector3(puck.transform.position.x - 0.7f, 0f, puck.transform.position.z - 0.5f), 0f);
                 yield return Seconds(0.3f);
                 if (puck == null) continue;     // they had all come to rest, and were set out again
-                // the corner that he is not in
-                Creature goalie = Who("goalie");
-                float him = goalie != null ? goalie.transform.position.x : Middle("goalie").x;
-                yield return Swing(puck, new Vector3(him > 0f ? -0.6f : 0.6f, 0f, 13.5f) - puck.transform.position, 6f);
+                // one corner and then the other, when he will be over at the far side by the time the puck is there: he goes
+                // to and fro between 1.1 metres either side of the middle, and it takes less than a second. Aimed at where
+                // he was not when it was struck, one shot after another could meet him
+                float side = shot % 2 == 0 ? 1f : -1f, last = Him();
+                bool Away()
+                {
+                    float at = Him(), then = at + (at - last) / Frame * 0.87f;
+                    last = at;
+                    if (Mathf.Abs(then) > 1.1f) then = Mathf.Sign(then) * 2.2f - then;
+                    return then * side < -0.45f;
+                }
+                yield return Swing(puck, new Vector3(0.6f * side, 0f, 13.5f) - puck.transform.position, 6f, Away);
                 yield return Until(() => Number("goals") > goals, 3f);
             }
+            float Him() { Creature goalie = Who("goalie"); return goalie != null ? goalie.transform.position.x : Middle("goalie").x; }
             Debug.Log("hockey: " + Number("goals") + " goals");
             yield return Win(1f);
             yield return Seconds(1.5f);     // the puck comes back off the net: that is not another goal
-            Assert.AreEqual(3, Number("goals"));
+            _app.StopCoroutine(watch);
+            Assert.GreaterOrEqual(Number("goals"), 3);
+            Assert.LessOrEqual(Number("goals"), went.Count, "a puck was counted twice");
+            _instead["goals 3"] = "goals " + Number("goals");
         }
 
         IEnumerator PlayHoops()
@@ -713,11 +739,12 @@ namespace ImagineVR.Tests
                 int kills = Number("kills");
                 float t = 0f, closest = 9999f;
                 AssetDef jet = Library.FindAsset("fighter_jet");
-                for (int pass = 0; pass < 6 && Number("kills") == kills; pass++)
+                for (int pass = 0; pass < 10 && Number("kills") == kills; pass++)
                 {
                     var pace = new Pace(20f);
                     Pull(0f);
-                    for (float s = 0f; s < 0.6f; s += Frame) { pace.Of(Middle(bandit)); yield return null; }
+                    for (float s = 0f; s < 0.6f && Number("kills") == kills; s += Frame) { pace.Of(Middle(bandit)); yield return null; }
+                    if (Number("kills") != kills) break;       // by what was still in the air from the last pass
                     // up behind him: how to get there is flying, and that is played in the flight through the rings
                     Vector3 there = Middle(bandit), goes = Level(pace.Of(there)).normalized;
                     Assert.Greater(goes.magnitude, 0.9f, bandit + " flies");

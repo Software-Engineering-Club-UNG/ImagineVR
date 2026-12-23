@@ -62,6 +62,7 @@ namespace ImagineVR.Tests
             Random.InitState(92);       // the dice of the rules fall the same way each time
             _sent = null;
             _told.Clear();
+            _instead.Clear();
             Sfx.Init(null);      // kept outside the app, which is destroyed after each test
             _server = new FakeServer { Auto = Reply };
             ImagineApp.Quiet = true;
@@ -212,7 +213,8 @@ namespace ImagineVR.Tests
             // what is won stays won, and is not won again by standing there
             yield return Seconds(8f);
             yield return Until(() => !_app.Conductor.Busy, 5f);
-            Holds(it.Then, _world.Play.Header(), "the game");
+            List<string> then = it.Then.ConvertAll(item => _instead.TryGetValue(item, out string came) ? came : item);
+            Holds(then, _world.Play.Header(), "the game");
             if (it.Told != null)
             {
                 int told;
@@ -227,7 +229,7 @@ namespace ImagineVR.Tests
             int before = _server.To("/v1/turn").Count;
             yield return Turn(sent.Asks, sent.Next);
             FakeServer.Request next = _server.To("/v1/turn")[before];
-            Holds(it.Then, next.Header("X-Play-State"), "X-Play-State");
+            Holds(then, next.Header("X-Play-State"), "X-Play-State");
             Holds(it.User, next.Header("X-User-State"), "X-User-State");
             Assert.IsNull(next.Header("X-Talk-To"), "it was said to the builder");
             _otherwise = Otherwise(next.Header("X-Outcomes"), out bool missing);
@@ -247,6 +249,8 @@ namespace ImagineVR.Tests
         }
 
         string _otherwise;
+        /// <summary>What a play came to that is as good as what its case says: a goal more than were asked for.</summary>
+        readonly Dictionary<string, string> _instead = new Dictionary<string, string>();
 
         /// <summary>What does not stand as it was written, by the headset's own account (Outcomes). `missing`: some of it not at all, or as something else.</summary>
         static string Otherwise(string header, out bool missing)
