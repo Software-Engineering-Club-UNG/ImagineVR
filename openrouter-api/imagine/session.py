@@ -65,31 +65,49 @@ class Session:
 class SessionStore:
     def __init__(self):
         self._sessions: dict[str, Session] = {}
+        self._next_sweep = 0.0
 
     def find(self, session_id: str) -> Session | None:
         """The session of that id, unless this server has none: it was never here, or went with a restart or for want of use."""
-        self._sweep()
+        now = time.monotonic()
+        self._sweep(now)
         session = self._sessions.get(session_id)
-        if session is not None:
-            session.touch()
+        if session is None:
+            return None
+        if self._idle(session, now):        # it may be long before all are next looked over, and it is gone already
+            del self._sessions[session_id]
+            return None
+        session.touch()
         return session
 
     def get(self, session_id: str) -> Session:
-        session = self.find(session_id)
-        if session is None:
-            session = self._sessions[session_id] = Session(session_id)
+        return self.find(session_id) or self.create(session_id)
+
+    def create(self, session_id: str) -> Session:
+        """A new session, for one who has just asked for it and found none."""
+        session = self._sessions[session_id] = Session(session_id)
         return session
 
     async def reset(self, session_id: str) -> None:
-        session = self._sessions.get(session_id)
+        session = self.find(session_id)
         if session:
             async with session.lock:
                 session.reset()
                 session.touch()
 
-    def _sweep(self) -> None:
-        cutoff = time.monotonic() - config.SESSION_IDLE_SECONDS
-        for sid in [s for s, sess in self._sessions.items() if sess.last_active < cutoff and not sess.lock.locked()]:
+    @staticmethod
+    def _idle(session: Session, now: float) -> bool:
+        return session.last_active < now - config.SESSION_IDLE_SECONDS and not session.lock.locked()
+
+    def _sweep(self, now: float) -> None:
+        """
+        Lets go of the idle ones nobody has asked after. That means looking at every session there is, so it
+        is done only now and then, and not by every request.
+        """
+        if now < self._next_sweep:
+            return
+        self._next_sweep = now + config.SESSION_SWEEP_SECONDS
+        for sid in [s for s, sess in self._sessions.items() if self._idle(sess, now)]:
             del self._sessions[sid]
 
     def __len__(self) -> int:

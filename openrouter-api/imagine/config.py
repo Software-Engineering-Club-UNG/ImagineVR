@@ -122,6 +122,7 @@ MAX_AUDIO_SECONDS = 30
 FIRST_TOKEN_SECONDS = float(_env("IMAGINE_FIRST_TOKEN_SECONDS", "30"))
 STALL_SECONDS = float(_env("IMAGINE_STALL_SECONDS", "15"))
 SESSION_IDLE_SECONDS = 30 * 60
+SESSION_SWEEP_SECONDS = 60      # how often the sessions nobody asks after are looked over for ones to let go
 TURNS_PER_MINUTE = 20
 EVENTS_PER_MINUTE = 6       # times a minute a world may ask the director what happens next
 EVENT_GAP_SECONDS = 4.0

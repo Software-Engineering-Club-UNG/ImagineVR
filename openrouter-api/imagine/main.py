@@ -183,7 +183,7 @@ async def turn(
             # (one new enough to say so) tells it what does, in /v1/session/restore, and sends the same turn once more.
             log.info("turn for %.8s turned away: its place is not known here", x_session_id)
             raise HTTPException(status_code=409, detail="this server does not know the place you are in: restore it, then ask again")
-        session = state.sessions.get(x_session_id)
+        session = state.sessions.create(x_session_id)
     if event:
         if not session.allow_event():
             raise HTTPException(status_code=429, detail="the story is being told as fast as it can be")
