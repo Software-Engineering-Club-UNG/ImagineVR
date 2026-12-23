@@ -6,10 +6,13 @@ may change only what is its own to change. That is decided here, once, on what a
 server remembers or reaches the headset, so what is turned away leaves no trace of itself.
 
 `may_write` is asked of the kind of a statement before it is even repaired; `may_play` of the
-repaired statement, for what a permitted kind can still be used to do.
+repaired statement, for what a permitted kind can still be used to do; and `only_adds`, when they want more detail on what
+stands, for whether it leaves that as it is.
 """
 
 from __future__ import annotations
+
+from . import feedback
 
 # what a second call may not do to a place the director has just built
 _NOT_IN_A_PASS = frozenset(("clear", "sky", "terrain", "structure", "remove", "think", "weather", "ambience", "physics", "door", "saves", "arrange", "style", "prefs"))
@@ -49,3 +52,27 @@ def may_play(who: str, stmt: dict, world) -> bool:
         return False      # none of them left is `remove` by another name
     # one ride at a time: the one the director put them in stays under them
     return stmt["op"] != "ride" or stmt["asset"] != "none" and "ride" not in world.globals
+
+
+def only_adds(stmt: dict, world, here: frozenset, takes: bool = False) -> bool:
+    """
+    Whether what stood when the turn began (`here`) is still there afterwards, where it is and as far on as it was: nothing is put
+    down again (the user may have carried it off), taken away unless they asked for that too (`takes`), or counted, sent or healed
+    from the beginning.
+    """
+    op = stmt["op"]
+    if op in ("clear", "structure") or op == "ride" and "ride" in world.globals:
+        return False
+    if op == "remove" or op == "modify" and stmt.get("count") == 0:
+        return takes or f"thing:{stmt['id']}" in feedback.standing(world) - here
+    if op == "modify":
+        return "health" not in stmt
+    if op == "player":
+        return not stmt.keys() & {"health", "at"}
+    if op == "stage" and ("go" in stmt or stmt.get("first")):
+        return False
+    if op == "terrain":     # another kind of ground, or a larger one, is another place
+        now = world.globals.get("terrain", {})
+        return all(stmt.get(key, now.get(key)) == now.get(key) for key in ("type", "size"))
+    key = feedback.key_of(stmt) or ""
+    return ":" not in key or op == "make" or key not in here

@@ -19,7 +19,6 @@ import logging
 import re
 from pathlib import Path
 
-from . import config
 from .catalog import _STOP, _stem, words
 
 log = logging.getLogger("imagine.playbook")
@@ -205,7 +204,7 @@ class Playbook:
         scored.sort(key=lambda pair: -pair[0])
         return [example for _score, example in scored[:most]]
 
-    def render(self, text: str, most: int = 2, world=None) -> str:
+    def render(self, text: str, most: int = 2, world=None, modelled: bool = True) -> str:
         found = self.nearest(text, most, world)
         shown = HEADING + "\n\n" + "\n\n".join(e.render() for e in found) if found else ""
-        return shown if config.DEPTH else _REFINE.sub("", shown)        # with no modellers, no example asks for one
+        return shown if modelled else _REFINE.sub("", shown)        # with no modellers, no example asks for one

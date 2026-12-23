@@ -106,6 +106,36 @@ small edits, questions and characters too. It goes into no session and no world,
 prefer the session remembers only that they did. The log quotes neither; with `IMAGINE_LOG_CONTENT=on` it may quote a line that a
 model wrote and that was dropped, and that can repeat one.
 
+### Only one part of the place
+
+"Redecorate only the market", "tidy up the kitchen", "add lamps, but only in the hall" set a limit (`imagine/area.py`). The part is a room
+of the interior, a zone, or the things that have the name, found by what is here and with no model call. One that is not known, or could
+be two, changes nothing: they are told what is known. Every writer of the turn is told of the limit, and every statement is held to it
+before it stands, whoever wrote it: the director, a pass, or whoever is asked to put the game right. A change to a group that is
+in and out of the part is made to those in it. What the whole place shares stays as it is: the sky, the ground, the rooms themselves, how
+a thing is made that stands elsewhere too, a counter, a rule that reaches out of it. What was left so is told once at the end, to be
+asked for by itself. The limit is of that one request. Without an "only" it takes a room that they name and nothing else asked for;
+"make the kitchen bigger", or brighter, is of the building and no such request.
+
+### Which one is meant
+
+"Remove the tower" where there are two is answered with a question before any model is asked (`imagine/which.py`): "Which tower do you
+mean: the one 7 m ahead on your left or the one 15 m behind you on the right?" Nothing is changed, so there is nothing to undo. What they
+answer is held to the ids of those that were read out, as they stood then; if one has gone, moved or changed since, or two minutes have
+passed, or they have spoken of something else, they are asked again. In the turn that follows only the one they chose can go, whatever the
+model writes, and an answer that is none takes away neither. It is asked only of one single thing that is to go or to be replaced, by a
+name that several have. "The red tower", "the tower on the left", "both towers" and "tower 2" say which, and go on as they came, as does
+whatever lives, moves or lies loose: nobody here knows where that is by now.
+
+### A quick sketch, or more detail
+
+`IMAGINE_DEPTH` is what a request gets by itself and the most any can get. Somebody who asks for "a quick sketch of a harbour" gets one
+call that writes the ground, the big pieces and the whole game: no modellers, no dressing, no pictures. A client can ask for the same
+beside the words (`X-Quality: sketch`; anything else, or nothing, is what the server does by itself). "Now add detail" then sets the
+modellers and the detail pass to work on what stands: `imagine/policy.py` keeps every thing, id, rule and counter where and as it is,
+and what was made is made finer in place. "More detail on the castle" is that one thing and no dressing. `imagine/quality.py` reads
+this from the words with no model call; it is of that one request, and what is not plainly one of the two is an ordinary request.
+
 ### A world too big to show whole
 
 Each call is shown the world as the statements that built it. When that would go over `IMAGINE_PROMPT_LETTERS`,

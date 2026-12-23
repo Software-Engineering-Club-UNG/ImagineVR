@@ -234,6 +234,7 @@ class WorldState:
         self.globals: dict[str, dict] = {}      # sky, terrain, weather, ambience, physics, player, ride
         self.things: dict[str, dict] = {}       # id -> spawn | scatter | give
         self.made: dict[str, dict] = {}         # name -> a one-line summary of a `make`
+        self.models: dict[str, dict] = {}       # and the `make` itself, for when it is to be made finer
         self.rules: dict[str, dict] = {}        # id -> when
         self.structure: dict | None = None
         self.extras: dict[str, dict] = {}       # "road:main", "zone:cup", "var:score", "stage:gate", "fx:fire_1" -> the statement
@@ -387,6 +388,7 @@ class WorldState:
             self.story = {**(self.story or {}), **{k: v for k, v in stmt.items() if k != "op"}}
         elif op == "make":
             self.made[stmt["name"]] = {"kind": stmt.get("kind", "thing"), "parts": len(stmt["parts"]), "fires": "fires" in stmt}
+            self.models[stmt["name"]] = stmt
         elif op == "structure":
             self.things = {k: v for k, v in self.things.items() if not v.get("room")}
             self.structure = stmt

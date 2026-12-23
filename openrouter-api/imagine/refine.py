@@ -42,6 +42,14 @@ def over(rough: dict, raw: dict) -> dict | None:
     return out
 
 
+def finer(stands: dict, raw: dict) -> dict:
+    """The line to check for a thing that is there and is written again only to have more detail: `stands` is its `make`. With no parts it is as it was, for a modeller to go on from."""
+    out = over(stands, raw) or dict(stands)
+    if raw.get("refine"):
+        out["refine"] = raw["refine"]
+    return out
+
+
 def _any(parts: list, key: str, value) -> bool:
     return any(part.get(key) == value for part in parts)
 
