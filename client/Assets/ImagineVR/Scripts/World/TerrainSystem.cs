@@ -27,6 +27,11 @@ namespace ImagineVR
         public Color Low, High;
         public float LevelHeight;   // filled in when the ground is made: the height it is levelled to
 
+        /// <summary>Does it give the ground the form that one does?</summary>
+        public bool SameForm(in TerrainRegion other) =>
+            Box == other.Box && Level == other.Level && Mathf.Abs(Height - other.Height) < 0.001f && Mathf.Abs(Blend - other.Blend) < 0.001f && (At - other.At).sqrMagnitude < 0.0001f &&
+            (Box ? (Size - other.Size).sqrMagnitude < 0.0001f && Mathf.Abs(Mathf.DeltaAngle(Yaw, other.Yaw)) < 0.01f : Mathf.Abs(Radius - other.Radius) < 0.001f);
+
         /// <summary>How much of the region is at this point: 1 inside, falling to 0 across the blend at its edge.</summary>
         public float Weight(float x, float z)
         {
@@ -626,8 +631,6 @@ namespace ImagineVR
             public GameObject Root, Water;
             public Material Mat, WaterMat;
             public TerrainData Data;
-            public Color Tint = Color.white, GridColor = new Color(0f, 1f, 1f);
-            public float Grid;
         }
 
         readonly Transform _parent;
@@ -647,6 +650,12 @@ namespace ImagineVR
         TerrainFeature _features;
         float _roughness;
         string _patches;
+        // and so is how it is painted over: ground of another material keeps that, as the server and a save have it
+        Color _tint, _gridColor;
+        Color? _waterColor;
+        float _grid;
+        bool _carry;        // the ground being made is the ground there is, painted or shaped anew in places: what was dug in it stays
+        readonly List<TerrainRegion> _shaped = new List<TerrainRegion>();       // but not where it is given a form it did not have
 
         public event Action Changed;   // heights changed: things standing on the ground should re-settle
         public Color EdgeColor = new Color(1f, 0.55f, 0.25f, 1f);
@@ -679,6 +688,7 @@ namespace ImagineVR
         {
             _parent = parent;
             _safeRadius = safeRadius;
+            Unpaint();
             _terrainShader = Shader.Find("ImagineVR/Terrain");
             _waterShader = Shader.Find("ImagineVR/Water");
             for (int i = 0; i < _colliders.Length; i++)
@@ -706,31 +716,33 @@ namespace ImagineVR
             return layer != null && layer.Data != null && layer.Data.Shape != TerrainShape.None ? layer.Data.HeightAt(x, z) : 0f;
         }
 
-        public void Apply(Statement s, bool synchronous = false)
+        /// <param name="anew">The place it is for is a new one: the same kind of ground again is other ground.</param>
+        public void Apply(Statement s, bool synchronous = false, bool anew = false)
         {
             Library.EnsureLoaded();
-            bool rebuild = _current == null && _pending == null;
+            // `rebuild`: it is to be drawn again. `land`: as other ground than it was, and what was dug in that is gone.
+            bool rebuild = _current == null && _pending == null, land = rebuild;
             TerrainType type = _type;
             if (s.Has("type"))
             {
                 TerrainType wanted = Library.Resolve(Library.TerrainTypes, s.Str("type"));
-                if (wanted != null && wanted != _type) { type = wanted; rebuild = true; _material = wanted.Material; _amp = wanted.Height; NewGround(s); }
+                if (wanted != null && (anew || wanted != _type)) { type = wanted; land = true; _material = wanted.Material; _amp = wanted.Height; NewGround(s); }
             }
-            if (type == null) { type = Library.TerrainTypes[0]; _material = type.Material; _amp = type.Height; rebuild = true; NewGround(s); }
+            if (type == null) { type = Library.TerrainTypes[0]; _material = type.Material; _amp = type.Height; land = true; NewGround(s); }
             if (s.Has("material"))
             {
                 GroundMaterial m = Library.Resolve(Library.GroundMaterials, s.Str("material"));
                 if (m != null && m.Id != _material) { _material = m.Id; rebuild = true; }
             }
-            if (s.Has("height")) { float a = Mathf.Clamp01(s.Num("height")); if (!Mathf.Approximately(a, _amp)) { _amp = a; rebuild = true; } }
-            if (s.Has("seed")) { int sd = s.Int("seed"); if (sd != _seed) { _seed = sd; rebuild = true; } }
-            if (s.Has("features")) { TerrainFeature f = TerrainRecipe.Parse(s.StrList("features")); if (f != _features) { _features = f; rebuild = true; } }
-            if (s.Has("roughness")) { float ro = Mathf.Clamp01(s.Num("roughness")); if (!Mathf.Approximately(ro, _roughness)) { _roughness = ro; rebuild = true; } }
+            if (s.Has("height")) { float a = Mathf.Clamp01(s.Num("height")); if (!Mathf.Approximately(a, _amp)) { _amp = a; land = true; } }
+            if (s.Has("seed")) { int sd = s.Int("seed"); if (sd != _seed) { _seed = sd; land = true; } }
+            if (s.Has("features")) { TerrainFeature f = TerrainRecipe.Parse(s.StrList("features")); if (f != _features) { _features = f; land = true; } }
+            if (s.Has("roughness")) { float ro = Mathf.Clamp01(s.Num("roughness")); if (!Mathf.Approximately(ro, _roughness)) { _roughness = ro; land = true; } }
             if (s.Has("size"))
             {
                 string size = s.Str("size");
                 float scale = size == "vast" ? 9.6f : size == "wide" ? 3.2f : 1f;
-                if (!Mathf.Approximately(scale, _scale)) { _scale = scale; rebuild = true; }
+                if (!Mathf.Approximately(scale, _scale)) { _scale = scale; land = true; }
             }
             if (s.Has("regions"))
             {
@@ -753,6 +765,9 @@ namespace ImagineVR
                     if (r.Fields.TryGetValue("size", out object sz) && sz is List<object> two && two.Count == 2) region.Size = new Vector2(System.Convert.ToSingle(two[0]), System.Convert.ToSingle(two[1]));
                     list.Add(region);
                 }
+                if (_job == null || !_carry) _shaped.Clear();
+                foreach (TerrainRegion region in list)
+                    if ((region.Level || region.Height != 0f) && !Array.Exists(_regions, r => r.SameForm(region))) _shaped.Add(region);
                 _regions = list.ToArray();
                 rebuild = true;
             }
@@ -764,15 +779,18 @@ namespace ImagineVR
             }
             _type = type;
             Complete(s);
+            Paint(s);
 
-            if (!rebuild)
+            if (!rebuild && !land)
             {
-                ApplyLook(_pending ?? _current, s);
+                ApplyLook(_pending ?? _current);
                 return;
             }
 
             FinishTransition();
-            ForgetEdits();
+            if (land) ForgetEdits();
+            // (while other ground is on its way, the one there is is not what this one goes on from)
+            _carry = !land && (_job == null || _carry);
             GroundMaterial mat = Library.Resolve(Library.GroundMaterials, _material) ?? Library.GroundMaterials[0];
             bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
             GroundMaterial patches = _patches != null ? Library.Resolve(Library.GroundMaterials, _patches) : null;
@@ -803,6 +821,7 @@ namespace ImagineVR
         /// </summary>
         void Complete(Statement s)
         {
+            if (!s.Has("type")) s.Fields["type"] = _type.Id;
             if (!s.Has("seed")) s.Fields["seed"] = (double)_seed;
             if (!s.Has("size")) s.Fields["size"] = _scale > 5f ? "vast" : _scale > 2f ? "wide" : "normal";
             if (!s.Has("height")) s.Fields["height"] = (double)_amp;
@@ -823,6 +842,7 @@ namespace ImagineVR
             _features = TerrainFeature.None;
             _roughness = 0f;
             _patches = null;
+            Unpaint();
             if (!s.Has("seed")) _seed = 1 + (int)(DateTime.UtcNow.Ticks % 99989);
         }
 
@@ -852,19 +872,32 @@ namespace ImagineVR
             Changed?.Invoke();
         }
 
-        void ApplyLook(Layer layer, Statement s)
+        void Unpaint()
+        {
+            _tint = Color.white;
+            _gridColor = new Color(0f, 1f, 1f);
+            _waterColor = null;
+            _grid = 0f;
+        }
+
+        void Paint(Statement s)
+        {
+            if (s.TryColor("tint", out Color c)) _tint = c;
+            if (s.Has("grid")) _grid = Mathf.Clamp01(s.Num("grid"));
+            if (s.TryColor("grid_color", out c)) _gridColor = c;
+            if (s.TryColor("water_color", out c)) _waterColor = c;
+        }
+
+        void ApplyLook(Layer layer)
         {
             if (layer == null) return;
-            if (s.TryColor("tint", out Color c)) layer.Tint = c;
-            if (s.Has("grid")) layer.Grid = Mathf.Clamp01(s.Num("grid"));
-            if (s.TryColor("grid_color", out c)) layer.GridColor = c;
             if (layer.Mat != null)
             {
-                layer.Mat.SetColor(TintId, layer.Tint);
-                layer.Mat.SetFloat(GridAmountId, layer.Grid);
-                layer.Mat.SetColor(GridColorId, layer.GridColor);
+                layer.Mat.SetColor(TintId, _tint);
+                layer.Mat.SetFloat(GridAmountId, _grid);
+                layer.Mat.SetColor(GridColorId, _gridColor);
             }
-            if (layer.WaterMat != null && s.TryColor("water_color", out c)) layer.WaterMat.SetColor(ColorId, c);
+            if (layer.WaterMat != null && _waterColor.HasValue) layer.WaterMat.SetColor(ColorId, _waterColor.Value);
         }
 
         void StartRing(float seconds)
@@ -898,7 +931,7 @@ namespace ImagineVR
             if (layer.WaterMat != null) UnityEngine.Object.Destroy(layer.WaterMat);
         }
 
-        Layer Build(TerrainData data, Statement s)
+        Layer Build(TerrainData data)
         {
             var layer = new Layer { Data = data };
             layer.Root = new GameObject("Terrain");
@@ -943,7 +976,7 @@ namespace ImagineVR
                 wr.sharedMaterial = layer.WaterMat;
                 wr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
-            ApplyLook(layer, s);
+            ApplyLook(layer);
             return layer;
         }
 
@@ -1147,6 +1180,9 @@ namespace ImagineVR
                 }
                 else
                 {
+                    if (_carry && _current != null) Carry(_current.Data, job.Result);
+                    _carry = false;
+                    _shaped.Clear();
                     if (_current != null)
                     {
                         _old = _current;
@@ -1156,7 +1192,7 @@ namespace ImagineVR
                         if (_old.WaterMat != null) { _old.WaterMat.SetFloat(ModeId, 1f); _old.WaterMat.SetFloat(RevealId, 0f); }
                         _current = null;
                     }
-                    _pending = Build(job.Result, _jobStatement);
+                    _pending = Build(job.Result);
                     BuildCollider(job.Result);
                     StartRing(_jobStatement != null ? _jobStatement.T(3f) : 3f);
                     Changed?.Invoke();

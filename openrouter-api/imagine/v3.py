@@ -291,7 +291,7 @@ class V3:
                 if region["radius"] is None and region["size"] is None:
                     region["radius"] = 6.0
                 regions.append({k: v for k, v in region.items() if v is not None})
-            out["regions"] = regions or None
+            out["regions"] = regions if regions or not raw["regions"] else None     # none at all: they are taken away
 
     def _modify_v3(self, raw: dict, out: dict) -> None:
         out["behavior"] = pick(raw.get("behavior"), BEHAVIORS)
