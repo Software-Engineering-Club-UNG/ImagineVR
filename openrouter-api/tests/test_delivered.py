@@ -274,3 +274,35 @@ def test_after_a_stop_what_never_came_is_missing_and_what_they_took_away_is_not(
     saves.restore(after, stands, CATALOG, place.session)
     found = {one.need.said: (one.state, one.have) for one in after.wanted.look(after.world, CATALOG)}
     assert found["four tents"] == (MISSING, 2) and found["two lanterns"] == (MISSING, 0)
+
+
+# ---------------------------------------------------------------------------- called otherwise
+
+RIVAL = {"op": "make", "name": "rival", "kind": "vehicle", "parts": [{"shape": "cube", "scale": [2, 1, 4], "color": "#C02020"}]}
+
+
+@pytest.mark.parametrize("text, said, stmts", [
+    ("build a castle with four towers", "four towers", [spawn(f"turret_{n}", "cube") for n in range(4)]),
+    ("a race against two cars", "two cars", [RIVAL, spawn("rival_1", "rival"), spawn("rival_2", "rival")]),
+    ("a table with six chairs", "six chairs", [spawn("table", "table"), spawn("stools", "cube", repeat=6, step=[1, 0, 0])]),
+])
+def test_as_many_of_something_with_a_name_of_its_own_may_be_what_they_asked_for(text, said, stmts):
+    place = Place(text, *stmts).hears(*(came(s["id"], n, "placed") for n, s in enumerate(stmts, 1) if s["op"] == "spawn"))
+    assert place.state(said) == UNKNOWN
+
+
+@pytest.mark.parametrize("stmts", [
+    [spawn("wall", "cube")],                                            # too few of them
+    [spawn(f"{name}", "cube") for name in ("wall", "gate", "well", "moat")],     # four, and each is another thing
+    [spawn(f"horse_{n}", "horse") for n in range(4)],                   # four of what everybody knows
+    [spawn(f"stall_{n}", "cube") for n in range(4)],                    # four of the other thing they asked for
+])
+def test_but_not_just_anything_is(stmts):
+    place = Place("build a castle with four towers and four stalls", *stmts).hears(*(came(s["id"], n, "placed") for n, s in enumerate(stmts, 1)))
+    assert place.state("four towers") == MISSING
+
+
+@pytest.mark.parametrize("kind", ["animal", "creature", "monster"])
+def test_a_dragon_they_call_a_wyrm_is_not_said_to_be_missing(kind):
+    wyrm = {"op": "make", "name": "wyrm", "kind": kind, "parts": [{"shape": "cube", "scale": [2, 1, 4], "color": "#207020"}]}
+    assert Place("give me a dragon to fight", wyrm, spawn("wyrm", "wyrm")).hears(came("wyrm", 2, "placed")).state("a dragon") == UNKNOWN

@@ -305,8 +305,22 @@ def _nobody_knows_who(world, catalog) -> bool:
     return False
 
 
-def check(need: Need, world, catalog, had: dict = {}) -> Found:
-    """What has become of one thing they asked for. `had`: what it was before, and how many each of those came to."""
+def _as_many(need: Need, short: int, others: list[Need], world, catalog) -> bool:
+    """Whether as many as are wanting stand here of some one sort that was made for this, or put together of plain shapes: four "turrets" may be the four towers."""
+    if short < 2:
+        return False
+    sorts: dict = {}
+    for key, thing in world.things.items():
+        asset = thing.get("asset")
+        if not (asset in world.made or _entry(catalog, asset).get("primitive")) or any(is_one(world, key, thing, other, catalog) for other in others):
+            continue
+        sort = asset if asset in world.made else brief._roots(key) - _DIGITS
+        sorts[sort] = sorts.get(sort, 0) + _amount(world, key)
+    return max(sorts.values(), default=0) >= short
+
+
+def check(need: Need, world, catalog, had: dict = {}, others: list[Need] = []) -> Found:
+    """What has become of one thing they asked for. `had`: what it was before, and how many each of those came to. `others`: what else they asked for."""
     if need.kind == "keep":
         gone = tuple(key for key in need.kept if key not in world.things)
         return Found(need, MISSING, gone, len(need.kept) - len(gone)) if gone else Found(need, MET, need.kept, len(need.kept))
@@ -344,8 +358,8 @@ def check(need: Need, world, catalog, had: dict = {}) -> Found:
         return Found(need, MET if sure >= need.least and able else UNKNOWN, ids, have)
     if failed or any((came := world.came.get(f"thing:{key}")) and came.stand is not None for key in here):       # the headset has said what became of it
         return Found(need, MISSING, ids, have, _why(world, [f"thing:{key}" for key in (*failed, *here)]))
-    others = sum(_amount(world, key) for key in maybe if stands(world, f"thing:{key}") is not False)
-    if not need.sure or have + others >= need.least or (_brought if need.does == "ride" else _elsewhere)(world, need):
+    likely = sum(_amount(world, key) for key in maybe if stands(world, f"thing:{key}") is not False)
+    if not need.sure or have + likely >= need.least or (_brought if need.does == "ride" else _elsewhere)(world, need) or _as_many(need, need.least - have, others, world, catalog):
         return Found(need, UNKNOWN, (*ids, *maybe), have)
     certain = have > need.before or need.does == "ride" or lives and not _nobody_knows_who(world, catalog) or need.kind == "count" and not lives and _known(need, catalog)
     return Found(need, MISSING if certain else UNKNOWN, ids, have)
@@ -433,7 +447,7 @@ class Wanted:
         for item in self.items:
             if item.settled:
                 continue
-            one = check(item.need, world, catalog, item.had)
+            one = check(item.need, world, catalog, item.had, [other.need for other in self.items if other.need.noun != item.need.noun])
             for key in one.ids:
                 if key in world.things and not _not_there(world, key, item.need):
                     item.had.setdefault(key, _amount(world, key))

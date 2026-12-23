@@ -23,6 +23,12 @@ STREAM_OPS = ("transcript", "status", "note", "think", "say", "error", "done")
 SHAPES = ("cube", "sphere", "blob", "cylinder", "cone", "capsule", "pyramid", "wedge", "dome",
           "torus", "disc", "lathe", "slab", "tube")
 KINDS = ("thing", "tool", "animal", "person", "vehicle", "flyer")
+# and what they are called instead: a dragon of the kind "creature" was a thing, and stood there like one
+KIND_ALIASES = {**dict.fromkeys("creature monster beast pet bird fish insect dragon dinosaur".split(), "animal"),
+                **dict.fromkeys("human humanoid character npc people villager".split(), "person"),
+                **dict.fromkeys("car truck boat ship bike motorcycle train".split(), "vehicle"),
+                **dict.fromkeys("plane airplane aircraft helicopter spaceship spacecraft drone".split(), "flyer"),
+                **dict.fromkeys("weapon gun".split(), "tool")}
 AREAS = ("around", "front", "behind", "left", "right", "ring", "edges", "everywhere", "sky")
 PLACES = ("front", "left", "right", "behind", "center", "above")
 BEHAVIORS = ("wander", "chase", "flee", "still")
@@ -771,7 +777,7 @@ class Checker(v3.V3):
         parts = [p for p in (self._part(r) for r in (raw.get("parts") if isinstance(raw.get("parts"), list) else [])[:most]) if p]
         if not parts:
             parts = [{"shape": "cube", "scale": [0.5, 0.5, 0.5], "color": "#C8C8D0"}]
-        out = {"name": name, "kind": pick(raw.get("kind"), KINDS, "thing"), "parts": parts}
+        out = {"name": name, "kind": KIND_ALIASES.get(name_of(raw.get("kind")), pick(raw.get("kind"), KINDS, "thing")), "parts": parts}
         fires = raw.get("fires")
         if fires is not None and fires is not False:
             fires = fires if isinstance(fires, dict) else {}
