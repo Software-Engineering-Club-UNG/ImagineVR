@@ -9,8 +9,9 @@
 #   scripts/check.sh apk                  the headset build. Slow and large: only to put it on a headset.
 #
 # Compile errors show up in `play`; no build is needed to find them. Results go to $CHECK_OUT
-# (default: a folder under $TMPDIR). Pictures from the editor do not prove that a build draws the
-# same thing: when a shader or a material changes, use `build` as well.
+# (default: a new folder under $TMPDIR for each run, whose path is printed). A second run is refused
+# a $CHECK_OUT, or a player being built, that another is still using. Pictures from the editor do not
+# prove that a build draws the same thing: when a shader or a material changes, use `build` as well.
 # `look` and `build` pass only if Unity exits well and this run made every picture: one at each of
 # $SNAP_TIMES and a `_final_` one, each way in $SNAP_YAWS. What it made before failing is kept.
 # A step that hangs is stopped; $CHECK_TIMEOUT, in seconds, replaces the limit on each step.
@@ -20,8 +21,21 @@ VERSION=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion
 # Named every time: an APK build leaves the project set to Android, where the controller tests cannot run.
 MAC="-buildTarget StandaloneOSX"
 UNITY=${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}
-OUT=${CHECK_OUT:-${TMPDIR:-/tmp}/imaginevr-check}; mkdir -p "$OUT"
+case "${1:-}" in play|look|build|catalog|server|apk) ;; *) sed -n '2,17p' "$0"; exit 2 ;; esac
+if [ -n "${CHECK_OUT:-}" ]; then
+    OUT=$CHECK_OUT; mkdir -p "$OUT" || exit 2
+else
+    tmp=${TMPDIR:-/tmp}
+    OUT=$(mktemp -d "${tmp%/}/imaginevr-check.XXXXXX") || exit 2
+    echo "results: $OUT"
+fi
 export CHECK_OUT="$OUT"      # tests leave what they found there too: $OUT/playbooks
+# hold <descriptor> <file>: this run's alone for as long as it lasts, or stop here. The system lets go of it however the run ends.
+hold() {
+    eval "exec $1>>\"\$2\"" || exit 2
+    python3 -I scripts/snapshots.py lock "$1" || { echo "FAILED: another check is using $(dirname "$2"): nothing was touched"; exit 1; }
+}
+hold 9 "$OUT/check.lock"
 errors() { grep -E 'error CS|Shader error|another Unity instance|No valid Unity' "$1" | sort -u | head -20; }
 limited() { local seconds=${CHECK_TIMEOUT:-$1}; shift; python3 -I scripts/snapshots.py limit "$seconds" "$@"; }
 
@@ -50,12 +64,34 @@ play)
     [ -f "$OUT/play.xml" ] || { echo "no results: see $OUT/play.log"; exit 1; }
     python3 -I - "$OUT/play.xml" "$code" <<'PY'
 import sys, xml.etree.ElementTree as E
-run = E.parse(sys.argv[1]).getroot()
+report = sys.argv[1]
+def unreadable(why):
+    print('FAILED:', why, 'in', report)
+    sys.exit(1)
+try:
+    run = E.parse(report).getroot()
+except (E.ParseError, OSError) as error:
+    unreadable('no report can be read (%s)' % error)
+if run.tag != 'test-run':
+    unreadable('no test run is reported')
 for case in run.iter('test-case'):
     if case.get('result') == 'Failed':
         print('FAILED', case.get('fullname'), '|', ' '.join((case.findtext('.//message') or '').split())[:400], '|', ' '.join((case.findtext('.//stack-trace') or '').split())[:300])
-print(run.get('passed'), 'of', run.get('total'), 'passed')
-failed = run.get('total') == '0' or run.get('failed') != '0'
+names = ('total', 'passed', 'failed', 'skipped', 'inconclusive')
+try:
+    total, passed, failures, skipped, inconclusive = (int(run.get(name)) for name in names)
+except (TypeError, ValueError):
+    unreadable('the counts of ' + ', '.join(names) + ' are not all there')
+print(passed, 'of', total, 'passed,', skipped, 'skipped,', inconclusive, 'inconclusive')
+# "Skipped" is what a whole run with one ignored test among its passes may be called, so only these are failures
+result = run.get('result') or ''
+failed = failures != 0
+if result.split(':')[0].split('(')[0] not in ('Passed', 'Skipped', 'Inconclusive'):
+    print("FAILED: the run's result is '%s', in %s" % (result, report))
+    failed = True
+if passed < 1:
+    print('FAILED: no test passed, in', report)
+    failed = True
 if not failed and sys.argv[2] != '0':
     print('FAILED: the tests passed but Unity exited with code', sys.argv[2])
     failed = True
@@ -69,6 +105,7 @@ look)
 build)
     shift; [ $# -gt 0 ] || { echo "build needs at least one .ndjson"; exit 2; }
     player=client/Builds/ImagineVRCheck.app
+    mkdir -p client/Builds; hold 8 client/Builds/check.lock    # every output folder shares the one player
     rm -rf "$player" "$OUT/build.log"    # a player left from before must not stand in for this one
     limited 3600 "$UNITY" -batchmode -quit -projectPath client $MAC -executeMethod ImagineVR.EditorTools.Builder.BuildMacCheck -logFile "$OUT/build.log"
     code=$?; errors "$OUT/build.log"; grep 'ImagineVR check build:' "$OUT/build.log"; [ $code = 0 ] || exit $code
@@ -89,5 +126,4 @@ apk)
     "$UNITY" -batchmode -projectPath client -buildTarget Android -executeMethod ImagineVR.EditorTools.Builder.BuildAndroid -logFile "$OUT/apk.log"
     code=$?; errors "$OUT/apk.log"; grep 'ImagineVR build:' "$OUT/apk.log"; exit $code
     ;;
-*) sed -n '2,17p' "$0"; exit 2 ;;
 esac

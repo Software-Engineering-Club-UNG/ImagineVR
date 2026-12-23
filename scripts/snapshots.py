@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """What check.sh cannot do in bash 3.2 on a Mac: a time limit, and reading back what a snapshot run made.
 
+    snapshots.py lock DESCRIPTOR              lock the open file; non-zero if somebody else has it
     snapshots.py limit SECONDS command...     run it; stop it and all it started after SECONDS (exit 124)
     snapshots.py verify DIR RUN EXIT TIMES YAWS PROBE script...
                                               zero only if run RUN exited well and made every picture
@@ -8,11 +9,14 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import signal
+import struct
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 
@@ -56,6 +60,15 @@ def limit(seconds: float, command: list[str]) -> int:
     return code if code >= 0 else 128 - code
 
 
+def lock(descriptor: int) -> int:
+    """The lock belongs to the open file, so the shell that handed it over keeps it after this has ended."""
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 1
+    return 0
+
+
 def _manifest(folder: Path, run: str) -> list[dict]:
     lines = []
     try:
@@ -72,12 +85,62 @@ def _manifest(folder: Path, run: str) -> list[dict]:
     return lines
 
 
-def _is_picture(path: Path) -> bool:
+# colour type: samples in a pixel, the bit depths it may have
+_PNG_KINDS = {0: (1, (1, 2, 4, 8, 16)), 2: (3, (8, 16)), 3: (1, (1, 2, 4, 8)), 4: (2, (8, 16)), 6: (4, (8, 16))}
+# where each pass of an interlaced picture starts and how far it steps: x, y, dx, dy
+_ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+
+
+def _fault(path: Path) -> str | None:
+    """What keeps the file from being decoded as a PNG, or None: every chunk, and every row of pixels."""
     try:
-        with path.open("rb") as picture:
-            return picture.read(8) == b"\x89PNG\r\n\x1a\n"
-    except OSError:
-        return False
+        data = path.read_bytes()
+    except OSError as error:
+        return error.strerror or "cannot be read"
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return "not a PNG"
+    chunks, at = [], 8
+    while not chunks or chunks[-1][0] != b"IEND":
+        length = int.from_bytes(data[at:at + 4], "big")
+        end = at + 12 + length
+        if end > len(data):
+            return "cut short"
+        if zlib.crc32(data[at + 4:end - 4]) != int.from_bytes(data[end - 4:end], "big"):
+            return f"a damaged {data[at + 4:at + 8].decode('latin-1')} chunk"
+        chunks.append((data[at + 4:at + 8], data[at + 8:end - 4]))
+        at = end
+    kind, header = chunks[0]
+    if kind != b"IHDR" or len(header) != 13:
+        return "no header"
+    width, height, depth, colour, packing, filtering, interlace = struct.unpack(">IIBBBBB", header)
+    if not width or not height:
+        return "no size"
+    samples, depths = _PNG_KINDS.get(colour, (0, ()))
+    if depth not in depths or packing or filtering or interlace > 1:
+        return "a header no PNG has"
+    if colour == 3 and all(name != b"PLTE" for name, _ in chunks):
+        return "no palette"
+    rows = []       # of each pass: how many, and the bytes in each with the one that says how it is filtered
+    for x, y, dx, dy in _ADAM7 if interlace else ((0, 0, 1, 1),):
+        across, down = (width - x + dx - 1) // dx, (height - y + dy - 1) // dy
+        if across and down:
+            rows.append((down, 1 + (across * samples * depth + 7) // 8))
+    expected = sum(down * stride for down, stride in rows)
+    if expected > 1 << 29:
+        return f"too large to be a picture of ours ({width} by {height})"
+    stream = zlib.decompressobj()
+    try:
+        pixels = stream.decompress(b"".join(body for name, body in chunks if name == b"IDAT"), expected + 1)
+    except zlib.error:
+        return "damaged pixel data"
+    if len(pixels) != expected or not stream.eof:
+        return "the pixel data is not the size the header says"
+    start = 0
+    for down, stride in rows:
+        if max(pixels[start:start + down * stride:stride]) > 4:
+            return "damaged pixel data"
+        start += down * stride
+    return None
 
 
 def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe: bool, scripts: list[str]) -> int:
@@ -98,13 +161,18 @@ def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe:
     elif done[-1].get("code") != 0:
         problems.append(f"the run reported failure {done[-1].get('code'):g} (see the log)")
 
+    def kept(number: float) -> float:
+        """A number as the runner writes it down: a C# float, to four places."""
+        return round(struct.unpack("f", struct.pack("f", number))[0], 4)
+
     def same(value, wanted) -> bool:
         if isinstance(wanted, str) or isinstance(value, str):
             return value == wanted
-        return value is not None and abs(value - wanted) < 1e-3
+        return value is not None and kept(value) == kept(wanted)
 
     fresh = []
-    for script in scripts:
+    claimed: dict[str, tuple] = {}     # file: the one capture it is
+    for script in dict.fromkeys(scripts):
         mine = [e for e in entries if e.get("script") == script]
         if not os.path.isfile(script):
             problems.append(f"missing script {script}")
@@ -114,9 +182,16 @@ def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe:
                 found = [e for e in mine if same(e.get("time"), moment) and same(e.get("yaw"), yaw)]
                 path = folder / found[-1]["file"] if found else None
                 label = moment if isinstance(moment, str) else f"t={moment:g}"
-                if path is None or not _is_picture(path):
-                    problems.append(f"no picture of {script} at {label}, yaw {yaw:g}")
-                else:
+                fault = None if path is None else _fault(path)
+                if path is None or fault:
+                    problems.append(f"no picture of {script} at {label}, yaw {yaw:g}" + (f": {path}: {fault}" if fault else ""))
+                    continue
+                asked = (script, moment if isinstance(moment, str) else kept(moment), kept(yaw))
+                # by its name as a Mac's disk reads it, where capitals do not tell files apart
+                first = claimed.setdefault(found[-1]["file"].lower(), asked)
+                if first != asked:
+                    problems.append(f"{path} is given both for {script} at {label}, yaw {yaw:g} and for another capture")
+                elif path not in fresh:
                     fresh.append(path)
         census = [e for e in mine if e.get("census")]
         if not census:
@@ -125,10 +200,12 @@ def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe:
             problems.append(f"{script} never settled: its final picture and census are of an unfinished world")
     if probe:
         path = folder / "probe.png"
-        if any(e.get("probe") for e in entries) and _is_picture(path):
+        made = any(e.get("probe") for e in entries)
+        fault = _fault(path) if made else None
+        if made and not fault:
             fresh.append(path)
         else:
-            problems.append("no instancing probe")
+            problems.append("no instancing probe" + (f": {path}: {fault}" if fault else ""))
 
     print(f"made by this run ({len(fresh)} pictures):")
     for path in fresh:
@@ -142,6 +219,8 @@ def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) == 2 and argv[0] == "lock":
+        return lock(int(argv[1]))
     if len(argv) >= 3 and argv[0] == "limit":
         return limit(float(argv[1]), argv[2:])
     if len(argv) >= 7 and argv[0] == "verify":

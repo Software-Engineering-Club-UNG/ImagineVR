@@ -8,24 +8,35 @@ from __future__ import annotations
 
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import zlib
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+from snapshots import _fault  # noqa: E402
 
 # Plays both the editor and the player it "builds": what it does is chosen by $FAKE.
 FAKE = r'''#!/usr/bin/env python3
-import json, os, signal, subprocess, sys, time
+import json, os, signal, struct, subprocess, sys, time, zlib
 args = sys.argv[1:]
 def arg(name, fallback=""):
     return args[args.index(name) + 1] if name in args else fallback
 mode = os.environ.get("FAKE", "ok")
 log = arg("-logFile")
-open(log, "w").write("fake\n")
+open(log, "w").write("fake %s\n" % mode)
+def wait_to_be_released():
+    """Holds the run open, its results written and not yet read, so that another can be run across it."""
+    if "READY" in os.environ:
+        open(os.environ["READY"], "w").close()
+        until = time.time() + 30
+        while not os.path.exists(os.environ["RELEASE"]) and time.time() < until:
+            time.sleep(0.02)
 if "ImagineVR.EditorTools.Catalog.Export" in args:
     if mode != "silent":
         open(log, "a").write("ImagineVR: exported catalog 1.0.fake\n")
@@ -33,7 +44,11 @@ if "ImagineVR.EditorTools.Catalog.Export" in args:
             open("shared/catalog.json", "a").write("more\n")
     sys.exit(0)
 if "-runTests" in args:
-    open(arg("-testResults"), "w").write('<test-run total="1" passed="1" failed="0"/>')
+    open(arg("-testResults"), "w").write(os.environ.get("REPORT", '<test-run result="Passed" total="1" passed="1" failed="0" skipped="0" inconclusive="0"/>'))
+    left = os.path.join(os.environ["CHECK_OUT"], "playbooks")
+    os.makedirs(left, exist_ok=True)
+    open(os.path.join(left, "report.txt"), "w").write(mode)
+    wait_to_be_released()
     sys.exit(3 if mode == "crash" else 0)
 if "ImagineVR.EditorTools.Builder.BuildMacCheck" in args:
     if mode == "build-fails":
@@ -50,7 +65,28 @@ out, run = arg("-snapOut"), arg("-snapRun")
 def note(**line):
     with open(os.path.join(out, "manifest.ndjson"), "a") as manifest:
         manifest.write(json.dumps(dict(run=run, **line)) + "\n")
-failed = 0
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+def picture(file, stage):
+    """A PNG of 4 by 3 pixels, or the damage $DAMAGE names done to those of one stage."""
+    damage = os.environ.get("DAMAGE", "") if stage == os.environ.get("STAGE") else ""
+    rows = (b"\0" + bytes(12)) * 3
+    if damage == "missing-rows":
+        rows = rows[:13]
+    if damage == "bad-filter":
+        rows = b"\x09" + rows[1:]
+    packed = zlib.compress(rows)
+    if damage == "bad-stream":
+        packed = packed[:2] + b"\xff\xff" + packed[4:]
+    whole = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 3, 8, 2, 0, 0, 0)) + chunk(b"IDAT", packed) + chunk(b"IEND", b"")
+    if damage == "signature":
+        whole = whole[:8]
+    if damage == "cut-short":
+        whole = whole[:-20]
+    if damage == "bad-crc":
+        whole = whole.replace(struct.pack(">I", zlib.crc32(b"IDAT" + packed)), b"\0\0\0\0")
+    open(os.path.join(out, file), "wb").write(whole)
+failed, used = 0, set()
 for script in arg("-snapScripts").split(";"):
     if not os.path.isfile(script):
         failed = 1
@@ -60,7 +96,10 @@ for script in arg("-snapScripts").split(";"):
     for t in moments:
         for yaw in arg("-snapYaws").split(","):
             file = "%s_%s_y%s.png" % (name, t, yaw)
-            open(os.path.join(out, file), "wb").write(b"\x89PNG\r\n\x1a\nfake")
+            if mode != "one-name" and file in used:     # as the runner does for two scripts of one name
+                file = "%s-%s" % (os.path.basename(os.path.dirname(script)), file)
+            used.add(file)
+            picture(file, "final" if t == "final" else "timed")
             note(script=script, time=t, yaw=float(yaw), file=file)
             if mode == "hang":
                 # something of its own, holding the same output, as Unity's workers do
@@ -70,9 +109,10 @@ for script in arg("-snapScripts").split(";"):
     note(script=script, census=True, settled=mode != "unsettled")
     open(os.path.join(out, "census.ndjson"), "a").write('{"scene":"%s"}\n' % name)
 if arg("-snapProbe") == "1":
-    open(os.path.join(out, "probe.png"), "wb").write(b"\x89PNG\r\n\x1a\nfake")
+    picture("probe.png", "probe")
     note(probe=True, file="probe.png")
 note(done=True, code=failed)
+wait_to_be_released()
 sys.exit(133 if mode == "crash" else failed)
 '''
 
@@ -98,12 +138,83 @@ class CheckTest(unittest.TestCase):
         path.write_text('{"op":"sky","preset":"morning"}\n')
         return str(path)
 
+    def command(self, args, fake, env):
+        return dict(args=["/bin/bash", str(self.root / "scripts" / "check.sh"), *args],
+                    env={**os.environ, "UNITY": str(self.unity), "FAKE": fake, "CHECK_OUT": str(self.root / "out"), **env})
+
     def check(self, *args, fake="ok", **env):
-        done = subprocess.run(
-            ["/bin/bash", str(self.root / "scripts" / "check.sh"), *args],
-            env={**os.environ, "UNITY": str(self.unity), "FAKE": fake, "CHECK_OUT": str(self.root / "out"), **env},
-            capture_output=True, text=True, timeout=50)
+        done = subprocess.run(**self.command(args, fake, env), capture_output=True, text=True, timeout=50)
         return done.returncode, done.stdout + done.stderr
+
+    def start(self, *args, fake="ok", **env):
+        """A check held open after its stand-in has written everything, until `finish`."""
+        ready, release = self.root / ("ready%d" % len(list(self.root.glob("ready*")))), self.root / "release"
+        run = subprocess.Popen(**self.command(args, fake, {"READY": str(ready), "RELEASE": str(release), **env}),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(run.kill)
+        until = time.time() + 30
+        while not ready.exists() and run.poll() is None and time.time() < until:
+            time.sleep(0.02)
+        self.assertTrue(ready.exists(), "the run never got as far as Unity")
+        return run
+
+    def finish(self, run):
+        (self.root / "release").touch()
+        said = run.communicate(timeout=50)[0]
+        return run.returncode, said
+
+    def test_runs_at_once_with_no_folder_given_each_get_their_own(self):
+        tmp = self.root / "tmp"
+        tmp.mkdir()
+        own = dict(CHECK_OUT="", TMPDIR=str(tmp) + "/")
+        for kind, scripts, made in (("play", ([], []), ("play.xml", "play.log", "playbooks/report.txt")),
+                                    ("look", ([self.a], [self.b]), ("look.log", "look/manifest.ndjson", "look/census.ndjson", "look/profile"))):
+            first = self.start(kind, *scripts[0], **own)
+            code, said = self.check(kind, *scripts[1], fake="crash", **own)
+            self.assertNotEqual(0, code, said)
+            other = Path(said.split("results: ", 1)[1].splitlines()[0])
+            code, said = self.finish(first)
+            self.assertEqual(0, code, said)
+            mine = Path(said.split("results: ", 1)[1].splitlines()[0])
+            self.assertNotEqual(mine, other)
+            for folder in (mine, other):
+                self.assertEqual(tmp, folder.parent)
+                for name in made:
+                    if name != "look/profile":      # the stand-in makes no profile
+                        self.assertTrue((folder / name).exists(), folder / name)
+            self.assertIn("fake ok", (mine / (kind + ".log")).read_text())
+            self.assertIn("fake crash", (other / (kind + ".log")).read_text())
+            (self.root / "release").unlink()
+
+    def test_a_folder_that_is_in_use_is_refused_and_left_alone(self):
+        for kind, scripts, made in (("play", [], "play.xml"), ("look", [self.a], "look/manifest.ndjson")):
+            first = self.start(kind, *scripts)
+            before = (self.root / "out" / made).read_bytes()
+            code, said = self.check(kind, *scripts, fake="crash")
+            self.assertNotEqual(0, code, said)
+            self.assertIn("another check is using " + str(self.root / "out"), said)
+            self.assertEqual(before, (self.root / "out" / made).read_bytes())
+            code, said = self.finish(first)
+            self.assertEqual(0, code, said)
+            (self.root / "release").unlink()
+            code, said = self.check(kind, *scripts)
+            self.assertEqual(0, code, said)
+
+    def test_one_player_is_not_built_over_while_another_run_has_it(self):
+        first = self.start("build", self.a)
+        code, said = self.check("build", self.b, CHECK_OUT=str(self.root / "other"))
+        self.assertNotEqual(0, code, said)
+        self.assertIn("another check is using", said)
+        code, said = self.finish(first)
+        self.assertEqual(0, code, said)
+
+    def test_a_run_that_was_killed_does_not_keep_the_folder(self):
+        run = self.start("play")
+        run.kill()
+        (self.root / "release").touch()
+        run.communicate(timeout=50)
+        code, said = self.check("play")
+        self.assertEqual(0, code, said)
 
     def test_a_good_run_of_two_scripts_passes_and_names_what_it_made(self):
         for kind in ("look", "build"):
@@ -164,6 +275,93 @@ class CheckTest(unittest.TestCase):
         code, said = self.check("play", fake="crash")
         self.assertNotEqual(0, code, said)
         self.assertIn("exited with code 3", said)
+
+    @staticmethod
+    def report(result="Passed", passed=0, failed=0, skipped=0, inconclusive=0):
+        return '<test-run result="%s" total="%d" passed="%d" failed="%d" skipped="%d" inconclusive="%d"/>' % (
+            result, passed + failed + skipped + inconclusive, passed, failed, skipped, inconclusive)
+
+    def test_a_run_in_which_nothing_passed_fails(self):
+        for report in (self.report("Skipped:Ignored", skipped=10), self.report("Inconclusive", inconclusive=3),
+                       self.report("Passed", skipped=2, inconclusive=1), self.report("Passed")):
+            code, said = self.check("play", REPORT=report)
+            self.assertNotEqual(0, code, report + said)
+            self.assertIn("no test passed", said)
+            self.assertIn(str(self.root / "out" / "play.xml"), said)
+
+    def test_skips_among_passes_are_counted_and_allowed(self):
+        for result in ("Passed", "Skipped:Ignored", "Skipped(Child)"):
+            code, said = self.check("play", REPORT=self.report(result, passed=4, skipped=2, inconclusive=1))
+            self.assertEqual(0, code, said)
+            self.assertIn("4 of 7 passed, 2 skipped, 1 inconclusive", said)
+
+    def test_a_report_that_is_broken_or_says_it_failed_fails(self):
+        good = self.report(passed=1)
+        broken = ["", good[:-10], "<test-suite/>", good.replace(' result="Passed"', ""), good.replace("Passed", "Failed(Child)", 1)]
+        broken += [good.replace(' %s="%d"' % (name, count), "") for name, count in
+                   (("total", 1), ("passed", 1), ("failed", 0), ("skipped", 0), ("inconclusive", 0))]
+        broken.append(good.replace('passed="1"', 'passed="many"'))
+        for report in broken:
+            code, said = self.check("play", REPORT=report)
+            self.assertNotEqual(0, code, report + said)
+            self.assertIn(str(self.root / "out" / "play.xml"), said)
+            self.assertNotIn("Traceback", said)
+
+    def test_a_failed_test_fails_and_is_named(self):
+        report = self.report("Failed(Child)", passed=2, failed=1).replace("/>", '><test-case fullname="A.B" result="Failed"/></test-run>')
+        code, said = self.check("play", REPORT=report)
+        self.assertNotEqual(0, code, said)
+        self.assertIn("FAILED A.B", said)
+
+    def test_a_picture_that_cannot_be_decoded_fails_and_is_named(self):
+        for damage in ("signature", "cut-short", "bad-crc", "bad-stream", "missing-rows", "bad-filter"):
+            for kind, stage, named in (("look", "timed", "t=2, yaw 90: "), ("look", "final", "at final, yaw 0: "),
+                                       ("build", "probe", "no instancing probe: ")):
+                code, said = self.check(kind, self.a, DAMAGE=damage, STAGE=stage, SNAP_TIMES="2", SNAP_YAWS="0,90")
+                self.assertNotEqual(0, code, damage + said)
+                self.assertIn(named, said)
+                out = self.root / "out" / kind
+                self.assertIn(str(out / ("probe.png" if stage == "probe" else "a_%s_y" % ("final" if stage == "final" else "2.0"))), said)
+                for kept in ("manifest.ndjson", "census.ndjson"):
+                    self.assertIn(str(out / kept), said)
+
+    def test_every_kind_of_png_and_one_the_size_of_a_capture_is_accepted(self):
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+        def png(width, height, depth, colour, interlace, rows):
+            palette = chunk(b"PLTE", bytes(6)) if colour == 3 else b""
+            packed = zlib.compress(rows)
+            path = self.root / "picture.png"
+            path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth, colour, 0, 0, interlace))
+                             + palette + chunk(b"IDAT", packed[:5]) + chunk(b"IDAT", packed[5:]) + chunk(b"IEND", b""))
+            return path
+
+        for colour, samples, depths in ((0, 1, (1, 2, 4, 8, 16)), (2, 3, (8, 16)), (3, 1, (1, 2, 4, 8)), (4, 2, (8, 16)), (6, 4, (8, 16))):
+            for depth in depths:
+                self.assertIsNone(_fault(png(5, 3, depth, colour, 0, (bytes(1 + (5 * samples * depth + 7) // 8)) * 3)), (colour, depth))
+        # the seven passes of a 3 by 3 picture: two of them are empty
+        self.assertIsNone(_fault(png(3, 3, 8, 0, 1, bytes(2 + 2 + 3 + 2 + 2 + 4))))
+        for colour, samples in ((2, 3), (6, 4)):
+            path = png(1280, 720, 8, colour, 0, (b"\x04" + os.urandom(1280 * samples)) * 720)
+            start = time.time()
+            self.assertIsNone(_fault(path))
+            self.assertLess(time.time() - start, 2)
+
+    def test_two_captures_given_one_file_fail(self):
+        other = self.root / "other"
+        other.mkdir()
+        same_named = self.script("other/a")
+        code, said = self.check("look", self.a, same_named)
+        self.assertEqual(0, code, said)
+        code, said = self.check("look", self.a, same_named, fake="one-name")
+        self.assertNotEqual(0, code, said)
+        self.assertIn("for another capture", said)
+
+    def test_values_that_round_alike_are_each_looked_for(self):
+        code, said = self.check("look", self.a, SNAP_TIMES="2.01,2.02,2.02", SNAP_YAWS="10.1,10.2")
+        self.assertEqual(0, code, said)
+        self.assertIn("made by this run (6 pictures)", said)
 
     def test_a_catalog_that_differs_from_the_library_fails(self):
         for name in ("shared/catalog.json", "client/Assets/ImagineVR/Resources/CatalogVersion.txt"):
