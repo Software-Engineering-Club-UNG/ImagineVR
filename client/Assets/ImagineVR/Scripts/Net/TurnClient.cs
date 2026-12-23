@@ -19,6 +19,7 @@ namespace ImagineVR
         public bool FromUser;       // said or typed by the user, and so addressed to someone
         public string Recipient;    // who it was said to, fixed when it was said: a character's id, or null for the builder
         public float StartedAt;
+        public bool Forgotten;      // the server did not know the place it is about: it was told, and asked once more
 
         public void Push(Statement s)
         {
@@ -48,7 +49,7 @@ namespace ImagineVR
     public enum RestoreState { InStep, Telling, Behind }
 
     /// <summary>Talks to the server: posts a request and feeds each line of the streamed reply into a Turn as it arrives.</summary>
-    public sealed class TurnClient : MonoBehaviour
+    public sealed partial class TurnClient : MonoBehaviour
     {
         public ImagineSettings Settings;
         public World World;
@@ -64,6 +65,10 @@ namespace ImagineVR
         public Func<string> UserState;
         /// <summary>The game as the headset keeps it ("score 3; stage wave_2; health 80"), for the model. Sent with every turn.</summary>
         public Func<string> PlayState;
+        /// <summary>What became here of what the server sent before the request of this number, in this session, in so many letters (see Outcomes). Sent with every turn; none waits for it.</summary>
+        public Func<int, string, int, string> Outcomes;
+        /// <summary>For what the headset says of itself in one request: some proxies take no more than 8 KB of headers.</summary>
+        const int MostSaid = 6500;
         /// <summary>The id of the character the user is facing and close to, whom what they say is addressed to; null for the builder.</summary>
         public Func<string> TalkTo;
 
@@ -91,6 +96,7 @@ namespace ImagineVR
             foreach (Turn turn in _open) turn.Closed = true;   // their requests stop on the next frame
             _open.Clear();
             _telling++;         // a place that was still to be told is left too
+            _lostTalk = false;
             _retryAt = Never;
             SessionId = Guid.NewGuid().ToString("N");
             Became(RestoreState.InStep);
@@ -193,14 +199,18 @@ namespace ImagineVR
                 Lines++;
                 bool ok = Statement.TryParse(line, out Statement s);
                 SessionLog.Write("recv", "turn", Number, "line", line, "understood", ok);
-                if (ok) _turn.Push(s);
+                if (ok) { s.Turn = Number; s.Line = Lines; _turn.Push(s); }
             }
         }
 
         IEnumerator Run(Turn turn, byte[] body, string contentType)
         {
             _open.Add(turn); // include turns waiting for playback or snapshot upload in cancellation
-            try { yield return RunCurrent(turn, body, contentType); }
+            try
+            {
+                yield return RunCurrent(turn, body, contentType);
+                if (turn.Forgotten) yield return Again(turn, body, contentType);
+            }
             finally { _open.Remove(turn); }
         }
 
@@ -219,6 +229,7 @@ namespace ImagineVR
                 yield break;
             }
             string session = SessionId;     // now, and not when it was said: a place may have been loaded since
+            SayWhatIsLost(turn);
             // they were speaking to someone who has gone since: it is not quietly told to anyone else
             if (!string.IsNullOrEmpty(turn.Recipient) && !StillThere(turn.Recipient))
             {
@@ -242,6 +253,9 @@ namespace ImagineVR
                 string play = PlayState != null ? PlayState() : null;
                 if (!string.IsNullOrEmpty(play)) request.SetRequestHeader("X-Play-State", Ascii(play));
                 if (!string.IsNullOrEmpty(turn.Recipient)) request.SetRequestHeader("X-Talk-To", turn.Recipient);
+                string outcomes = Outcomes?.Invoke(handler.Number, session, MostSaid - (state ?? "").Length - Mathf.Min((play ?? "").Length, 900));
+                if (!string.IsNullOrEmpty(outcomes)) request.SetRequestHeader("X-Outcomes", outcomes);
+                if (Built != null && Built()) request.SetRequestHeader("X-Session-Expected", "yes");
                 SessionLog.Write("send", "turn", handler.Number, "type", contentType, "bytes", body.Length, "pose", pose,
                     "text", contentType == "application/json" ? Encoding.UTF8.GetString(body) : null, "session", session);
                 float started = Time.realtimeSinceStartup;
@@ -275,6 +289,10 @@ namespace ImagineVR
                 {
                     Doubt = true;
                     turn.Fail("The server rejected this app's token.");
+                }
+                else if (request.responseCode == 409)
+                {
+                    Unknown(turn);
                 }
                 else if (request.responseCode == 429)
                 {

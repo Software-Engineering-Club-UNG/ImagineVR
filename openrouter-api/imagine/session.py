@@ -17,6 +17,7 @@ class Session:
         self.history: deque[tuple[str, str]] = deque(maxlen=6)  # (user text, assistant reply)
         self.lock = asyncio.Lock()  # one turn at a time
         self.last_active = time.monotonic()
+        self.heard = 0      # the last request whose account of what became of things was taken (feedback.py), by the headset's count
         self._turn_times: deque[float] = deque(maxlen=config.TURNS_PER_MINUTE)
         self._event_times: deque[float] = deque(maxlen=config.EVENTS_PER_MINUTE)
 
@@ -65,12 +66,18 @@ class SessionStore:
     def __init__(self):
         self._sessions: dict[str, Session] = {}
 
-    def get(self, session_id: str) -> Session:
+    def find(self, session_id: str) -> Session | None:
+        """The session of that id, unless this server has none: it was never here, or went with a restart or for want of use."""
         self._sweep()
         session = self._sessions.get(session_id)
+        if session is not None:
+            session.touch()
+        return session
+
+    def get(self, session_id: str) -> Session:
+        session = self.find(session_id)
         if session is None:
             session = self._sessions[session_id] = Session(session_id)
-        session.touch()
         return session
 
     async def reset(self, session_id: str) -> None:
