@@ -31,6 +31,7 @@ ASK = """THE GAME ABOVE CANNOT BE PLAYED AS IT IS. These parts of it can never h
 Put that right, and nothing else. Write only `when`, `var`, `zone`, `stage` or `spawn` lines, {most} at most. One with an id
 that is there already takes the place of that one, so write it whole and change as little as you can. No `think`, no `say`."""
 MOST = 6                # statements a repair may write
+TOKENS = 2000           # and the most it may write to say them
 SPOKEN = 320            # letters of a `say` (language.py)
 
 CLOSED, TALK, DIRECTED = 0, 1, 2      # who may yet add to it: nobody, a character spoken to, the director called back
@@ -226,9 +227,13 @@ class Game:
         facts = Facts(self, alive)
         return any(action["act"] == act and facts.may(owner, action) for owner in alive for action in self.does[owner])
 
+    def ends(self) -> set[str]:
+        """The ways it is written to end. An open-ended place has none, and needs none."""
+        return {action["act"] for actions in self.does.values() for action in actions} & {"win", "lose"}
+
     def lost(self) -> bool:
         """Is there a win in it, and no way to any?"""
-        return any(action["act"] == "win" for actions in self.does.values() for action in actions) and not self._doing(self.alive, "win")
+        return "win" in self.ends() and not self._doing(self.alive, "win")
 
     def faults(self) -> list[Fault]:
         """
@@ -249,7 +254,12 @@ class Game:
             given.add(first)
         for owner in self.does:
             found += all_of_it.slips(owner)
-        return list({fault.key: fault for fault in reversed(found)}.values())[::-1]
+        return [fault for fault in list({fault.key: fault for fault in reversed(found)}.values())[::-1] if not self._taken_away(fault)]
+
+    def _taken_away(self, fault: Fault) -> bool:
+        """Was what is missing spoken of after the rule about it was written? Then it was there, and is gone because it was to go."""
+        edits = self.world.edits
+        return fault.kind == "target" and edits.get(fault.name, 0) > edits.get(fault.owner.split(":", 1)[1], 0)
 
 
 def _listed(road: dict, key: str, usual: tuple) -> Iterable[str]:
@@ -355,9 +365,9 @@ class Facts:
         declared = only(counter.get("value") or 0.0) if counter else None
         if counter and self.game.fresh("var:" + name):
             return declared
-        if name in now.values:
+        if name in now.values:      # or what it starts from, should the world have been emptied since
             was = now.values[name]
-            return None if isinstance(was, str) else only(was).join(declared) if declared else only(was)
+            return None if isinstance(was, str) else only(was).join(declared or only(0.0))
         return only(0.0) if not counter and now.whole else ANY
 
     def _circuit(self) -> bool:
@@ -639,8 +649,12 @@ class Playable:
         """
         if not self.watching or not self.world.rules and not any(key.startswith("stage:") for key in self.world.extras):
             return []
-        game = self._game()
-        return [fault for fault in game.faults() if any(map(game.fresh, (fault.owner, *fault.uses)))]
+        try:
+            game = self._game()
+            return [fault for fault in game.faults() if any(map(game.fresh, (fault.owner, *fault.uses)))]
+        except Exception:  # noqa: BLE001 - a saved place may hold statements no checker would have let through: what cannot be read is not called broken
+            log.exception("could not tell whether this game can be played")
+            return []
 
     def mend(self, written: list[dict] | None = None) -> list[dict]:
         """
@@ -648,7 +662,8 @@ class Playable:
         Each is tried on a copy of the world and looked at again: nothing is sent that does not leave fewer faults
         than there were and no new one. These are the statements to send; the world remembers them.
         """
-        out = self._tried(self._rewritten(written)) if written else []
+        better = self._rewritten(written) if written and self.faults() else []
+        out = self._tried(better) or [stmt for alone in better for stmt in self._tried([alone])]
         again = True
         while again:
             again = False
@@ -662,11 +677,20 @@ class Playable:
         return out
 
     def ask(self) -> str:
-        """What the model is asked, once, of what is left."""
+        """What the model is asked, once, of what is left. Nothing when there is nothing to ask."""
         faults = self.faults()
         for fault in faults:
             log.warning("this game cannot be played as written: %s", fault)
-        return ASK.format(faults="\n".join(f"- {fault}" for fault in faults[:MOST]), most=MOST)
+        return ASK.format(faults="\n".join(f"- {fault}" for fault in faults[:MOST]), most=MOST) if faults else ""
+
+    def held(self, before: dict | None, stmt: dict) -> dict | None:
+        """
+        A `say` that must wait for the end of the turn, for what it announces cannot work as it stands. None when it can
+        be said now. (What is missing may be the next line: at the end it is known.) `before` is one that waits already.
+        """
+        if not self.watching or not before and not self.faults():
+            return None
+        return {**stmt, "text": before["text"] + _fitting(stmt, SPOKEN - len(before["text"]))} if before else stmt
 
     def told(self, closing: dict | None) -> dict | None:
         """The last words of the turn. They may have been written by somebody who thought it would work: then they say what does not."""
@@ -693,8 +717,9 @@ class Playable:
         trial = _copy(self.world)
         for stmt in stmts:
             trial.apply(stmt)
-        before = {fault.key for fault in self._game().faults()}
-        if not {fault.key for fault in self._game(trial).faults()} < before:
+        was, now = self._game(), self._game(trial)
+        # a game is not mended by taking its end away
+        if not {fault.key for fault in now.faults()} < {fault.key for fault in was.faults()} or was.ends() - now.ends():
             return []
         for stmt in stmts:
             self.checker.commit(stmt)
