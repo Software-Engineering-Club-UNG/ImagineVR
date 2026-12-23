@@ -23,6 +23,8 @@ namespace ImagineVR
         public float StartedAt;
         public string Said;         // the words, once they are known; null for a story's
         public bool Sent;           // the server has it, and remembers what it answers whether or not that is played
+        public bool Private;        // they may be saying what they prefer of everything: the log has none of it (see Preferences)
+        public bool Preferred;      // what they prefer went with it, and the answer may speak of that
         public bool Forgotten;      // the server did not know the place it is about: it was told, and asked once more
 
         public void Push(Statement s)
@@ -70,6 +72,8 @@ namespace ImagineVR
         public Func<string> PlayState;
         /// <summary>What became here of what the server sent before the request of this number, in this session, in so many letters (see Outcomes). Sent with every turn; none waits for it.</summary>
         public Func<int, string, int, string> Outcomes;
+        /// <summary>What the user prefers in every place, as far as they have it switched on, or null (see Preferences). Sent with every turn, and kept by no one but this headset.</summary>
+        public Func<string> Preferences;
         /// <summary>For what the headset says of itself in one request: some proxies take no more than 8 KB of headers.</summary>
         const int MostSaid = 6500;
         /// <summary>The id of the character the user is facing and close to, whom what they say is addressed to; null for the builder.</summary>
@@ -80,8 +84,9 @@ namespace ImagineVR
         /// picture shaders run, generated pictures (gen-v1). Voices need only play-v1. Its saves can be renamed, and
         /// deleted ones fetched back (saves-v2); what stands can be changed by exact amounts (edits-v1).
         /// It keeps with a place the colours and finishes it is built in (style-v1): that is for the server's writers, and changes nothing here.
+        /// And it keeps what the user prefers in every place (prefs-v1).
         /// </summary>
-        public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,gen-v1" : "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1";
+        public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,gen-v1" : "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1";
 
         /// <summary>A turn failed in a way the last check may not know of: the server is worth asking about again.</summary>
         public bool Doubt;
@@ -120,7 +125,7 @@ namespace ImagineVR
 
         public Turn SendText(string text)
         {
-            var turn = new Turn { StartedAt = Time.time, Said = text, FromUser = true, Recipient = TalkTo?.Invoke() };
+            var turn = new Turn { StartedAt = Time.time, Said = text, FromUser = true, Recipient = TalkTo?.Invoke(), Private = ImagineVR.Preferences.Spoken(text) };
             byte[] body = Encoding.UTF8.GetBytes(MiniJson.Serialize(new Dictionary<string, object> { ["text"] = text }));
             StartCoroutine(Run(turn, body, "application/json"));
             return turn;
@@ -203,7 +208,8 @@ namespace ImagineVR
                 if (line.Trim().Length == 0) return;   // the server's keep-alive
                 Lines++;
                 bool ok = Statement.TryParse(line, out Statement s);
-                SessionLog.Write("recv", "turn", Number, "line", line, "understood", ok);
+                if (ok && (s.Op == "transcript" && ImagineVR.Preferences.Spoken(s.Str("text")) || s.Op == "prefs" && s.Str("act") != "applied")) _turn.Private = true;
+                SessionLog.Write("recv", "turn", Number, "line", ok ? ImagineVR.Preferences.ForLog(_turn, s, line) : _turn.Private ? null : line, "understood", ok);
                 if (ok) { s.Turn = Number; s.Line = Lines; _turn.Push(s); }
             }
         }
@@ -258,11 +264,14 @@ namespace ImagineVR
                 string play = PlayState != null ? PlayState() : null;
                 if (!string.IsNullOrEmpty(play)) request.SetRequestHeader("X-Play-State", Ascii(play));
                 if (!string.IsNullOrEmpty(turn.Recipient)) request.SetRequestHeader("X-Talk-To", turn.Recipient);
-                string outcomes = Outcomes?.Invoke(handler.Number, session, MostSaid - (state ?? "").Length - Mathf.Min((play ?? "").Length, 900));
+                string preferences = Preferences?.Invoke();
+                if (!string.IsNullOrEmpty(preferences)) request.SetRequestHeader("X-Preferences", preferences);
+                turn.Preferred = !string.IsNullOrEmpty(preferences);
+                string outcomes = Outcomes?.Invoke(handler.Number, session, MostSaid - (state ?? "").Length - Mathf.Min((play ?? "").Length, 900) - (preferences ?? "").Length);
                 if (!string.IsNullOrEmpty(outcomes)) request.SetRequestHeader("X-Outcomes", outcomes);
                 if (Built != null && Built()) request.SetRequestHeader("X-Session-Expected", "yes");
                 SessionLog.Write("send", "turn", handler.Number, "type", contentType, "bytes", body.Length, "pose", pose,
-                    "text", contentType == "application/json" ? Encoding.UTF8.GetString(body) : null, "session", session);
+                    "text", contentType == "application/json" && !turn.Private ? Encoding.UTF8.GetString(body) : null, "session", session);
                 float started = Time.realtimeSinceStartup;
                 turn.Sent = true;
                 UnityWebRequestAsyncOperation op = request.SendWebRequest();

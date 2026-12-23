@@ -19,6 +19,7 @@ from typing import NamedTuple
 
 from . import style
 from .catalog import _stem, words
+from .prefs import Prefs
 
 HEADING = "THE BRIEF. What they said outright, and it comes before any idea of your own:"
 FREE = "Whatever else you add is your own choice, and not something they asked for."
@@ -201,11 +202,12 @@ def ids(world, fact: Fact) -> list[str]:
 class Brief:
     """What one turn is held to. Read when it begins, and told to each writer as it is asked."""
 
-    def __init__(self, text: str, world, asked: tuple[Fact, ...] = (), small: bool = False):
+    def __init__(self, text: str, world, asked: tuple[Fact, ...] = (), small: bool = False, given: Prefs = Prefs()):
         self.world = world
         self.small = small      # a change to one thing, by one writer who has it before them: that costs what it always did
         self.facts, loose = read(text)
         self.before = still(asked, text, self.facts, loose)
+        self.prefs = given.once(text, _said(self.facts, "never"))       # theirs in every place, and so in none's memory: see prefs.py
 
     def wanted(self, text: str) -> str:
         """The request without what there is to be none of: "no enemies" is not answered like a request for a battle."""
@@ -220,6 +222,9 @@ class Brief:
 
     def tell(self, who: str, turn) -> str:
         """As much as this call needs, which may be nothing."""
+        return self._of_this_place(who, turn) + self.prefs.tell()
+
+    def _of_this_place(self, who: str, turn) -> str:
         if who in ("talk", "question"):
             return ""
         lead = who in ("director", "missing")
@@ -255,7 +260,7 @@ class Brief:
         called = _roots(f"{name} {about}")
         asked = [fact.said for fact in self.facts if fact.kind in ("count", "one") and fact.noun in called]
         never = _said([*self.before, *self.facts], "never")
-        return style.told(self.world) + ("THEY ASKED FOR: " + "; ".join(asked) + ". You model one, and what is said of it holds.\n" if asked else "") + (f"NO PART OF IT, IN ANY FORM: {never}.\n" if never else "")
+        return style.told(self.world) + ("THEY ASKED FOR: " + "; ".join(asked) + ". You model one, and what is said of it holds.\n" if asked else "") + (f"NO PART OF IT, IN ANY FORM: {never}.\n" if never else "") + self.prefs.of()
 
 
 def _said(facts, kind: str) -> str:

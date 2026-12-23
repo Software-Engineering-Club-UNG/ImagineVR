@@ -101,6 +101,11 @@ the old oak"). The director, both passes and a repair are told all of it, in the
 the thing it models, and what there is to be none of. It holds until they say something else about the same thing, or the place is
 cleared. What is not plainly said is left alone, and a small edit is told none of it.
 
+What the player prefers in every place comes with the request (`X-Preferences`, `imagine/prefs.py`) and is told to every call,
+small edits, questions and characters too. It goes into no session and no world, and of a turn in which they said what they
+prefer the session remembers only that they did. The log quotes neither; with `IMAGINE_LOG_CONTENT=on` it may quote a line that a
+model wrote and that was dropped, and that can repeat one.
+
 ### A world too big to show whole
 
 Each call is shown the world as the statements that built it. When that would go over `IMAGINE_PROMPT_LETTERS`,

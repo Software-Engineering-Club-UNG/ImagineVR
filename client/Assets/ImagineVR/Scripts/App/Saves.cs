@@ -890,7 +890,7 @@ namespace ImagineVR
         /// <summary>The save of this name. When `near`, a name that holds it or is held by it will do if only one does.</summary>
         string Find(string name, bool near, out string found) => Find(name, near, out found, out _);
 
-        static bool Near(string key, string other) => (" " + other + " ").Contains(" " + key + " ") || (" " + key + " ").Contains(" " + other + " ");
+        internal static bool Near(string key, string other) => (" " + other + " ").Contains(" " + key + " ") || (" " + key + " ").Contains(" " + other + " ");
 
         /// <summary>`like` are the names near to it, when it is none of them.</summary>
         string Find(string name, bool near, out string found, out List<string> like)

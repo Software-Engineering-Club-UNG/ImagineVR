@@ -28,7 +28,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import config, exact, feedback, gen, llm, private, refine, saves, stt, style, tts, v3
+from . import config, exact, feedback, gen, llm, prefs, private, refine, saves, stt, style, tts, v3
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -92,6 +92,7 @@ class Caps:
         self.shelf = self.play and saves.CAPABILITY in offered
         self.exactly = self.play and exact.CAPABILITY in offered
         self.style = self.play and style.CAPABILITY in offered
+        self.prefs = self.play and prefs.CAPABILITY in offered
 
     def interiors(self) -> str:
         from .structures import PROMPT, PROMPT_V1
@@ -369,7 +370,7 @@ def _why(failure: Exception | None, begun: bool) -> str:
 async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, ledger: Ledger, end: dict, *, text: str | None = None,
                     audio: bytes | None = None, base_url: str = "", frame: list | None = None,
                     user_state: str = "", capabilities: str = "", play_state: str = "", talk_to: str = "",
-                    event: str = "", playbook: Playbook | None = None) -> AsyncIterator[dict]:
+                    event: str = "", playbook: Playbook | None = None, preferences: str = "") -> AsyncIterator[dict]:
     """Everything a turn sends but its `done`: `end` is that, and says it failed until it is known not to have."""
     started = time.perf_counter()
     caps = Caps(capabilities)
@@ -392,7 +393,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         ledger.mark("transcribed")
 
     text = (event or text or "").strip()[:600]
-    log.info("turn %.8s heard %s, user at %s", session.id, private.content(text), frame or "the middle")
+    preferring = caps.prefs and not event and not talking and prefs.asks(text)
+    log.info("turn %.8s heard %s, user at %s", session.id, "(what they prefer)" if preferring else private.content(text), frame or "the middle")
     yield {"op": "status", "state": "thinking"}
 
     if config.OFFLINE:
@@ -405,13 +407,14 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     kind = "user"
     if event:
         kind = "event"
-    elif not talking and only_asks(text, session.world):
+    elif not talking and not (preferring and prefs.named(text)) and only_asks(text, session.world):      # ("what are my preferences?" is the headset's to answer)
         kind = "question"
     elif talking:
         kind = "talk"
     turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to)
     lead = turn.lead
-    brief = Brief(text if kind == "user" else "", session.world, session.asked, small=intent(text, session.world) == "edit")
+    brief = Brief(text if kind == "user" else "", session.world, session.asked, small=intent(text, session.world) == "edit",
+                  given=prefs.read(preferences) if caps.prefs else prefs.Prefs())
     interiors = caps.interiors()
     checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen, shelf=caps.shelf, exactly=caps.exactly,
                       only=TALK_OPS if kind == "talk" else None)
@@ -456,9 +459,14 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             modules = [name for name in modules if name != "exact"]
         if caps.play and config.DEPTH == 0:
             modules = modules + ["geometry", "alone"]     # nobody else will model what it names, so it is told how
-        # (not among `modules`: whoever comes after is told what the style is, and does not set it)
-        styled = ["style"] if kind == "user" and not answering and styles(text, brief.small) else []
-        system = prompts.director(modules + styled, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
+        # (not among `modules`: whoever comes after is told what these are, and does not set them)
+        own = ["style"] if kind == "user" and not answering and styles(text, brief.small) else []
+        if preferring and kind == "user" and not answering:
+            if prefs.named(text):
+                modules = [name for name in modules if name not in ("saves", "shelf")]      # "forget that preference" is of no saved world
+            if "saves" not in modules:
+                own.append("prefs")         # and "remember this place" is of nothing else
+        system = prompts.director(modules + own, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
         examples = "" if kind == "question" or answering else playbook.render(brief.wanted(text), config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
         content = told(lead[0], system, "\n\n" + QUESTION if kind == "question" else "", examples)
         director_model = None
@@ -466,6 +474,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     sought: set[str] = set()                # the missing assets the model has been asked to make
     ignored = False
     lines = _Lines(deadline, ledger)
+    applied = brief.prefs.applied() if kind == "user" and not brief.small and not preferring else None       # shown with the first of what is built by them
     statements = Statements(turn, session, checker, playable, _Going(lines, ledger, prompts, base_url, brief))
     waiting = statements.waiting
 
@@ -530,6 +539,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                 continue
             # a character handing over "a key" means the nearest key there is: nothing waits to be made in a conversation
             for stmt in statements.play(raw, strict=kind != "talk", source=source):
+                if applied:
+                    yield applied
+                    applied = None
                 yield stmt
 
         if lost is not None and not isinstance(lost, llm.LLMError):
@@ -591,9 +603,13 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             return
         yield {"op": "say", "text": "I couldn't work out how to build that. Try saying it another way."}
         turn.said.append("")
-    if kind == "user" and not turn.loading:
+    if turn.preferring:
+        # what they prefer is on their headset, and neither their words nor the answer to them stay here: once it is off or gone it is in no prompt again
+        session.asked = () if turn.cleared else brief.before
+        session.history.append(("(they changed what they prefer)", ""))
+    elif kind == "user" and not turn.loading:
         session.asked = brief.after(turn.cleared)
-    if kind != "talk":
+    if kind != "talk" and not turn.preferring:
         session.history.append((("(it happened) " if kind == "event" else "") + text, " ".join(turn.said)[:300]))
     session.touch()
     log.info("turn done: kind=%s changed=%s statements=%d crafts=%d, %.2fs", kind, turn.changed, turn.placed, statements.modelled, time.perf_counter() - started)
