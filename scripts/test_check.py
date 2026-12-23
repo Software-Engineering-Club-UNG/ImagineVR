@@ -86,7 +86,7 @@ def picture(file, stage):
     if damage == "bad-crc":
         whole = whole.replace(struct.pack(">I", zlib.crc32(b"IDAT" + packed)), b"\0\0\0\0")
     open(os.path.join(out, file), "wb").write(whole)
-failed = 0
+failed, used = 0, set()
 for script in arg("-snapScripts").split(";"):
     if not os.path.isfile(script):
         failed = 1
@@ -96,6 +96,9 @@ for script in arg("-snapScripts").split(";"):
     for t in moments:
         for yaw in arg("-snapYaws").split(","):
             file = "%s_%s_y%s.png" % (name, t, yaw)
+            if mode != "one-name" and file in used:     # as the runner does for two scripts of one name
+                file = "%s-%s" % (os.path.basename(os.path.dirname(script)), file)
+            used.add(file)
             picture(file, "final" if t == "final" else "timed")
             note(script=script, time=t, yaw=float(yaw), file=file)
             if mode == "hang":
@@ -344,6 +347,21 @@ class CheckTest(unittest.TestCase):
             start = time.time()
             self.assertIsNone(_fault(path))
             self.assertLess(time.time() - start, 2)
+
+    def test_two_captures_given_one_file_fail(self):
+        other = self.root / "other"
+        other.mkdir()
+        same_named = self.script("other/a")
+        code, said = self.check("look", self.a, same_named)
+        self.assertEqual(0, code, said)
+        code, said = self.check("look", self.a, same_named, fake="one-name")
+        self.assertNotEqual(0, code, said)
+        self.assertIn("for another capture", said)
+
+    def test_values_that_round_alike_are_each_looked_for(self):
+        code, said = self.check("look", self.a, SNAP_TIMES="2.01,2.02,2.02", SNAP_YAWS="10.1,10.2")
+        self.assertEqual(0, code, said)
+        self.assertIn("made by this run (6 pictures)", said)
 
     def test_a_catalog_that_differs_from_the_library_fails(self):
         for name in ("shared/catalog.json", "client/Assets/ImagineVR/Resources/CatalogVersion.txt"):

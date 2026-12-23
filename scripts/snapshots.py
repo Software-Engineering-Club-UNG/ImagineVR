@@ -161,13 +161,18 @@ def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe:
     elif done[-1].get("code") != 0:
         problems.append(f"the run reported failure {done[-1].get('code'):g} (see the log)")
 
+    def kept(number: float) -> float:
+        """A number as the runner writes it down: a C# float, to four places."""
+        return round(struct.unpack("f", struct.pack("f", number))[0], 4)
+
     def same(value, wanted) -> bool:
         if isinstance(wanted, str) or isinstance(value, str):
             return value == wanted
-        return value is not None and abs(value - wanted) < 1e-3
+        return value is not None and kept(value) == kept(wanted)
 
     fresh = []
-    for script in scripts:
+    claimed: dict[str, tuple] = {}     # file: the one capture it is
+    for script in dict.fromkeys(scripts):
         mine = [e for e in entries if e.get("script") == script]
         if not os.path.isfile(script):
             problems.append(f"missing script {script}")
@@ -180,7 +185,13 @@ def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe:
                 fault = None if path is None else _fault(path)
                 if path is None or fault:
                     problems.append(f"no picture of {script} at {label}, yaw {yaw:g}" + (f": {path}: {fault}" if fault else ""))
-                else:
+                    continue
+                asked = (script, moment if isinstance(moment, str) else kept(moment), kept(yaw))
+                # by its name as a Mac's disk reads it, where capitals do not tell files apart
+                first = claimed.setdefault(found[-1]["file"].lower(), asked)
+                if first != asked:
+                    problems.append(f"{path} is given both for {script} at {label}, yaw {yaw:g} and for another capture")
+                elif path not in fresh:
                     fresh.append(path)
         census = [e for e in mine if e.get("census")]
         if not census:

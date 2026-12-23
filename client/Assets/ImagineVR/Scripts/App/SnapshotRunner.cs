@@ -21,6 +21,10 @@ namespace ImagineVR
     /// at the asked times there is a `final` one, taken once the script has played and the world has
     /// stopped changing; the census goes with that. `manifest.ndjson` names what this run made, and
     /// scripts/check.sh believes nothing else.
+    ///
+    /// A picture is named for its script, time and yaw. Where two that were asked for would be named
+    /// alike (`scene.ndjson` from two folders, yaws 10.1 and 10.2) the names say more; the census
+    /// calls a script what its pictures do. What is asked for twice is taken once.
     /// </summary>
     public sealed class SnapshotRunner : MonoBehaviour
     {
@@ -44,7 +48,8 @@ namespace ImagineVR
         int _code, _scenes;
         bool _finished, _settled;
         string _dataRoot;
-        readonly HashSet<string> _written = new HashSet<string>();
+        readonly HashSet<string> _written = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);    // as a Mac's disk does
+        Dictionary<float, string> _timeNames, _yawNames;
         readonly List<GameObject> _atStart = new List<GameObject>();
 
         bool _bare, _probe;
@@ -168,8 +173,75 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>The values that the manifest, which keeps four places, can tell apart.</summary>
+        static float[] Distinct(float[] values)
+        {
+            var seen = new HashSet<double>();
+            var kept = new List<float>();
+            foreach (float v in values) if (seen.Add(System.Math.Round((double)v, 4))) kept.Add(v);
+            return kept.ToArray();
+        }
+
+        /// <summary>Each value as a file name writes it: briefly, or in full if another would read the same.</summary>
+        static Dictionary<float, string> Labels(float[] values, string brief)
+        {
+            var alike = new Dictionary<string, int>();
+            foreach (float v in values)
+            {
+                string label = v.ToString(brief, CultureInfo.InvariantCulture);
+                alike[label] = alike.TryGetValue(label, out int n) ? n + 1 : 1;
+            }
+            var names = new Dictionary<float, string>();
+            foreach (float v in values)
+            {
+                string label = v.ToString(brief, CultureInfo.InvariantCulture);
+                names[v] = alike[label] == 1 ? label : v.ToString("0.####", CultureInfo.InvariantCulture);
+            }
+            return names;
+        }
+
+        /// <summary>
+        /// What each script is called: its file's name. Those that share one take their folder's too, or a
+        /// number made from the whole path if that does not tell them apart. The order they came in is no part of it.
+        /// </summary>
+        static Dictionary<string, string> Names(string[] scripts)
+        {
+            var sameFile = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
+            foreach (string file in scripts)
+            {
+                string name = Path.GetFileNameWithoutExtension(file);
+                sameFile[name] = sameFile.TryGetValue(name, out int n) ? n + 1 : 1;
+            }
+            var names = new Dictionary<string, string>();
+            var taken = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
+            foreach (string file in scripts)
+            {
+                string name = Path.GetFileNameWithoutExtension(file);
+                if (sameFile[name] > 1) name += "-" + Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(file)));
+                names[file] = name;
+                taken[name] = taken.TryGetValue(name, out int n) ? n + 1 : 1;
+            }
+            foreach (string file in scripts)
+            {
+                if (taken[names[file]] == 1) continue;
+                uint hash = 2166136261;
+                foreach (char c in Path.GetFullPath(file)) hash = unchecked((hash ^ c) * 16777619);
+                names[file] = Path.GetFileNameWithoutExtension(file) + "-" + hash.ToString("x8");
+            }
+            return names;
+        }
+
         IEnumerator Run()
         {
+            Times = Distinct(Times);
+            System.Array.Sort(Times);     // each is waited for in turn
+            Yaws = Distinct(Yaws);
+            _timeNames = Labels(Times, "0.#");
+            _yawNames = Labels(Yaws, "0");
+            var scripts = new List<string>();
+            foreach (string file in ScriptFiles) if (!scripts.Contains(file)) scripts.Add(file);
+            ScriptFiles = scripts.ToArray();
+            Dictionary<string, string> names = Names(ScriptFiles);
             float longest = 0f;
             foreach (float t in Times) longest = Mathf.Max(longest, t);
             _deadline = Time.realtimeSinceStartup + (longest + PlaybackLimit + SettleLimit + 30f) * Mathf.Max(1, ScriptFiles.Length) + 60f;
@@ -226,7 +298,7 @@ namespace ImagineVR
                     Bare(app);
                 }
                 used = true;
-                yield return Shoot(app, Path.GetFileNameWithoutExtension(file), File.ReadAllText(file), file);
+                yield return Shoot(app, names[file], File.ReadAllText(file), file);
             }
             if (_probe) yield return Probe(app);
             Finish(0);
@@ -300,7 +372,7 @@ namespace ImagineVR
         {
             app.World.Objects.Census(out int renderers, out int items, out int triangles);
             app.World.Structures.Census(out int structureRenderers, out int structureTriangles);
-            string line = "{\"scene\":\"" + name + "\",\"groups\":" + app.World.Objects.Count + ",\"renderers\":" + renderers + ",\"items\":" + items +
+            string line = "{\"scene\":" + MiniJson.Serialize(name) + ",\"groups\":" + app.World.Objects.Count + ",\"renderers\":" + renderers + ",\"items\":" + items +
                 ",\"triangles\":" + triangles + ",\"alive\":" + Creature.All.Count + ",\"props\":" + app.World.Props.All.Count +
                 ",\"rules\":" + app.World.Rules.Count + ",\"riding\":\"" + (app.World.Vehicle != null ? app.World.Vehicle.Asset : null) + "\",\"editor\":" + (Application.isEditor ? "true" : "false") +
                 ",\"structure_zones\":" + app.World.Structures.ZoneCount + ",\"structure_doors\":" + app.World.Structures.DoorCount +
@@ -362,7 +434,7 @@ namespace ImagineVR
         IEnumerator Shoot(ImagineApp app, string name, string script, string source)
         {
             Random.InitState(1);
-            if (script != null) app.Conductor.SubmitScript(script, name.Replace('-', ' '));
+            if (script != null) app.Conductor.SubmitScript(script, Path.GetFileNameWithoutExtension(source).Replace('-', ' '));
             float start = Time.time;
             foreach (float t in Times)
             {
@@ -384,8 +456,8 @@ namespace ImagineVR
                 yield return null;   // (WaitForEndOfFrame never fires in batch mode)
                 yield return null;
                 app.Hud.Place();     // this is before the frame's LateUpdate: a fast ride has left the HUD a frame behind
-                string when = t < 0f ? "final" : "t" + t.ToString("0.#", CultureInfo.InvariantCulture);
-                string file = string.Format(CultureInfo.InvariantCulture, "{0}_{1}_y{2:0}.png", name, when, yaw);
+                string when = t < 0f ? "final" : "t" + _timeNames[t];
+                string file = name + "_" + when + "_y" + _yawNames[yaw] + ".png";
                 if (!_written.Add(file))
                 {
                     Debug.LogError("Snapshot: two pictures would both be " + file);

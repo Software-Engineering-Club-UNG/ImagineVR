@@ -196,6 +196,49 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator ScriptsAndNumbersThatWouldBeNamedAlikeEachGetTheirOwnPicture()
+        {
+            string Under(string folder, int cubes)
+            {
+                Directory.CreateDirectory(Path.Combine(_root, folder));
+                string path = Path.Combine(_root, folder, "scene.ndjson");
+                File.Move(Cubes("unplaced", cubes), path);
+                return path;
+            }
+            string before = Under("before", 1), after = Under("after", 3), lone = Cubes("lone", 1);
+
+            var runs = new List<List<string>>();
+            foreach (string[] order in new[] { new[] { before, after, lone }, new[] { lone, after, before, after } })
+            {
+                SnapshotRunner r = Start(order);
+                r.Times = new[] { 1.02f, 1.01f, 1.02f };
+                r.Yaws = new[] { 10.1f, 10.2f, 90f };
+                yield return Finished();
+                Assert.AreEqual(0, _exit);
+
+                var made = new List<string>();
+                foreach (var line in Lines("manifest.ndjson"))
+                    if (line.ContainsKey("time"))
+                    {
+                        string file = (string)line["file"];
+                        Assert.IsTrue(File.Exists(Path.Combine(_out, file)), file);
+                        made.Add(line["script"] + " " + line["time"] + " " + line["yaw"] + " " + file);
+                    }
+                Assert.AreEqual(3 * 3 * 3, made.Count, "each script, at both times and at the end, each way");
+                made.Sort(System.StringComparer.Ordinal);
+                runs.Add(made);
+                CollectionAssert.Contains(made, before + " 1.01 10.1 scene-before_t1.01_y10.1.png");
+                CollectionAssert.Contains(made, after + " 1.02 10.2 scene-after_t1.02_y10.2.png");
+                CollectionAssert.Contains(made, lone + " final 90 lone_final_y90.png");
+                Dictionary<string, string> census = Census();
+                Assert.AreEqual(1.0, MiniJson.ParseObject(census["scene-before"])["groups"]);
+                Assert.AreEqual(3.0, MiniJson.ParseObject(census["scene-after"])["groups"]);
+                Stop();
+            }
+            CollectionAssert.AreEqual(runs[0], runs[1], "the order of the asking changed what things are called");
+        }
+
+        [UnityTest]
         public IEnumerator AStalledScriptTimesOutAndTheNextStartsClean()
         {
             string stalled = Cubes("stalled", 3), next = Cubes("next", 1);
