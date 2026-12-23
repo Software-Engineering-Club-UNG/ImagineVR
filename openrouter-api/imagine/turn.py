@@ -28,20 +28,19 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import config, feedback, gen, llm, policy, private, refine, stt, tts, v3
+from . import config, feedback, gen, llm, private, refine, stt, tts, v3
 from .budget import Ledger, Request
 from .catalog import Catalog
 from .deadline import Deadline
-from .fix import name_of
 from .focus import Look
-from .language import Checker, canonical, parse_line
+from .language import Checker, parse_line
 from .names import Names, Writer, in_world
 from .playable import TOKENS, Playable
 from .playbook import Playbook, only_asks
 from .prompts import Prompts
-from .router import asks_for_a_game, modules_for
+from .router import modules_for
 from .session import Session
-from .waiting import PLACES, Waiting
+from .statements import Statements, Turn
 
 log = logging.getLogger("imagine.turn")
 
@@ -77,9 +76,6 @@ MOST_UNREAD = 64
 # statements that lay out a new place: seeing one of these is what makes a turn worth the extra calls
 QUESTION = ("THIS IS A QUESTION. Answer it in one `say`, from the world and the state of play you have been shown: what to do and which control does it. "
             "For a puzzle, give a hint and not the answer unless they ask for that. Do nothing for them: no other statement is played.")
-_LAYS_OUT = frozenset(("terrain", "structure", "road", "clear"))
-_STANDS = frozenset(("spawn", "scatter", "road", "structure"))
-A_PLACE = 6         # new things written at once where something stands already: an addition this large is a place of its own
 
 
 class Caps:
@@ -330,6 +326,31 @@ async def _transcribe(audio: bytes, hint: str, deadline: Deadline, replying: boo
     return await deadline.wait(asyncio.shield(job))
 
 
+class _Going:
+    """What the statements of a turn set going (statements.Effects), for the real thing."""
+
+    def __init__(self, lines: _Lines, ledger: Ledger, prompts: Prompts, base_url: str):
+        self.lines, self.ledger, self.prompts, self.base_url = lines, ledger, prompts, base_url
+
+    def voice(self, text: str, voice: str | None) -> str | None:
+        if not tts.enabled():
+            return None
+        self.ledger.asked["voices"] += 1
+        return f"{self.base_url}/v1/audio/{tts.start(text, voice)}"
+
+    def picture(self, kind: str, prompt: str) -> str | None:
+        if not gen.enabled():
+            return None
+        self.ledger.asked["pictures"] += 1
+        return f"{self.base_url}/v1/gen/{gen.start(kind, prompt)}"
+
+    def model(self, rough: dict, brief: str, nth: int) -> bool:
+        return self.lines.start(("craft", rough["name"], nth), _craft(self.prompts, rough, brief), partial(_craft_lines, brief))
+
+    def drop(self, *kind: str) -> None:
+        self.lines.drop(*kind)
+
+
 def _sorry(message: str) -> dict:
     return {"op": "error", "message": message, "retryable": True}
 
@@ -384,26 +405,20 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         kind = "question"
     elif talking:
         kind = "talk"
-    lead = ("director" if kind == "user" else kind,)      # the call the turn stands or falls by
+    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to)
+    lead = turn.lead
     interiors = caps.interiors()
     checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen,
                       only=TALK_OPS if kind == "talk" else None)
     playable = Playable(checker, play_state, watching=caps.play and kind != "question")
 
-    unmet = ""                              # what they were told of the first thing asked for that could not be done
-    cleared = False                         # what the headset said of the user was said in a place that is gone
-    edits = dict(session.world.edits)       # what had been said of each thing before this turn
-    had_rooms = bool(session.world.structure)
-    stood = had_rooms or bool(session.world.things or any(key.startswith("road:") for key in session.world.extras))
-    added = 0                               # what the director has put here that was not here in any form
-
     def told(who: str, instructions: str, also: str = "", examples: str = "") -> str:
         """What a call is told beside its instructions: the world, or what bears on this of one too big to show, then the request."""
-        state = ("", "") if cleared else (user_state, play_state if caps.play else "")
+        state = ("", "") if turn.cleared else (user_state, play_state if caps.play else "")
         most = max(config.PROMPT_LETTERS - len(instructions) - len(also), 1) if config.PROMPT_LETTERS else 0
         about = f"{text} {talk_to}" if kind == "talk" else text
         look = Look(most, about, session.history[-1][0] if session.history else "",
-                    [name for name, when in session.world.edits.items() if edits.get(name) != when])
+                    [name for name, when in session.world.edits.items() if turn.edits.get(name) != when])
         if kind == "talk":
             told_so = build_talk_content(session, talk_to, text, checker.frame, *state, look)
         else:
@@ -432,159 +447,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         content = told(lead[0], system, "\n\n" + QUESTION if kind == "question" else "", examples)
         director_model = None
 
-    waiting = Waiting(lead)                 # statements that need an asset made first, and what was written about them
     sought: set[str] = set()                # the missing assets the model has been asked to make
-    said: list[str] = []
-    changed = False
-    building = False
     ignored = False
-    loading = False                         # a saved place replaces this one: nothing else of this turn is built
-    laid_out = False                        # the director is building a new place: worth the extra calls
-    placed = 0
-    crafts: dict[str, dict] = {}            # name -> the rough version, for each asset being modelled in detail
-    modelled = 0                            # how many modellers have been set to work, for the ones above and any since written again
-    writers: dict[str, Writer] = {}         # the calls that write at once, and what each has called its things
-    last_say: dict | None = None            # what is said when everything is built
-    fallback_say: dict | None = None
     lines = _Lines(deadline, ledger)
-
-    def enriching() -> bool:
-        """
-        Is this a new place, to be dressed and given a game? Where something stood already, laying out is not enough: a road
-        made wider is an edit, and whoever asked for it wants nothing else. There it takes a clear, a large addition, or their asking for a game.
-        """
-        if stood and not cleared and added < A_PLACE and not asks_for_a_game(text):
-            return False
-        return caps.play and kind == "user" and config.DEPTH >= 2 and laid_out and prompts.modular and not loading
-
-    def speak(stmt: dict) -> dict:
-        """A statement someone hears: given the address its voice will be at."""
-        if tts.enabled() and (stmt["op"] == "say" or caps.play):
-            ledger.asked["voices"] += 1
-            voice = stmt.get("voice") or (session.world.things.get(stmt.get("id") or "", {}).get("voice") if stmt["op"] == "speak" else None)
-            stmt["audio"] = f"{base_url}/v1/audio/{tts.start(stmt['text'], voice or ('narrator' if stmt['op'] != 'speak' else None))}"
-        return stmt
-
-    def play(raw: dict, strict: bool, source: tuple) -> list[dict]:
-        """What the headset is sent for one line, and then for whatever was waiting for just that."""
-        out = play_one(raw, strict, source)
-        while ready := waiting.ready(checker.knows):
-            for entry in ready:
-                out += play_one(entry.raw, strict, entry.source, waited=True)
-        return out
-
-    def play_one(raw: dict, strict: bool, source: tuple, waited: bool = False) -> list[dict]:
-        """
-        What the headset is sent for one line. A line passes, in this order: what it means, whether the turn still has
-        a use for it, whether whoever wrote it may, its repair, whether that may be played; only then does the world change.
-        """
-        nonlocal changed, building, laid_out, cleared, placed, modelled, last_say, fallback_say, loading, unmet, added
-        op = canonical(raw.get("op"), caps.play)
-        who = source[0]
-        if op is None or loading and op not in policy.AFTER_A_LOAD:
-            return []
-        if not policy.may_write(who, op, session.world):
-            log.info("%s is not the %s call's to write: %s", op, who, private.content(raw))
-            return []
-        if who == "craft":
-            # it is this asset and no other, whatever the modeller called it, and it does what the director said it does
-            raw = refine.over(crafts[source[1]], raw)
-            if raw is None:
-                return []
-        elif who == "talk" and op == "say":
-            raw = {**raw, "op": "speak"}     # a character does not talk through the terminal
-        if who == "talk" and op in ("speak", "say") and not raw.get("id"):
-            raw = {**raw, "id": talk_to}
-
-        if strict and not waited and waiting.holds(source, op, raw):
-            waiting.add(source, op, raw)
-            return []
-        writer = writers.get(who)
-        checker.called = writer.called if writer else str
-        stmt = checker.repair(raw, strict)
-        if stmt is None:
-            if checker.problem:
-                problem, checker.problem = checker.problem, None
-                if source != lead:
-                    return []       # only of what the user asked for do they need to know that it did not work
-                unmet = unmet or problem
-                return [{"op": "note", "text": problem}]
-            asset = name_of(raw.get("asset")) if strict and op in PLACES else ""
-            if asset and not checker.knows(asset):
-                waiting.overtaken(source, op, raw, None)
-                waiting.add(source, op, raw, asset)
-            else:
-                log.info("%s dropped, nothing in it could be used: %s", op, private.content(raw))
-            return []
-        if writer:
-            stmt = writer.resolve(stmt, named=op == "give" or bool(name_of(raw.get("id"))))
-        if not policy.may_play(who, stmt, session.world):
-            log.info("%s is not the %s call's to do: %s", op, who, private.content(stmt))
-            return []
-        if not waited:      # what waited is older than all that is waiting behind it
-            waiting.overtaken(source, op, raw, session.world.structure)
-        if op == "clear":
-            cleared = True
-            waiting.cleared(bool(stmt.get("everything")))
-        checker.commit(stmt)
-        if op == "saves":
-            if stmt["act"] == "load" and not loading:
-                # the place as it was is what stands if the load fails, so nothing written for it may still turn up
-                loading = True
-                playable.watching = False
-                waiting.cleared(everything=True)
-                lines.drop("craft")
-            said.append("(%s %s)" % (stmt["act"], stmt.get("name") or "the world"))
-            return [stmt]
-
-        if op == "say":
-            if who == "director" and enriching():
-                fallback_say = stmt            # the play pass will know better what there is to do
-                return []
-            if who == "play":
-                last_say = stmt
-                return []
-            if unmet and not changed:
-                said.append(unmet)      # "painted it red": it was not, and the note has said so
-                return []
-            if held := playable.held(fallback_say, stmt):
-                fallback_say = held
-                return []
-            said.append(stmt["text"])
-            return [speak(stmt)]
-        if op == "think":
-            return [stmt]
-        if op in ("speak", "narrate"):
-            said.append(stmt["text"])     # something said is not something built: no "building", and the turn may still be only an answer
-            return [speak(stmt)]
-        if op in _LAYS_OUT and source == lead:
-            laid_out = True
-        if op in _STANDS and source == lead and stmt.get("id") not in edits and not (op == "structure" and had_rooms):
-            added += 1
-        if op == "make" and who not in policy.ONLY and crafts.pop(stmt["name"], None):
-            lines.drop("craft", stmt["name"])      # written again: the version being modelled is not the one that is meant
-        if op == "make" and "refine" in stmt:
-            brief = stmt.pop("refine")
-            if caps.play and config.DEPTH >= 1 and kind == "user" and who not in policy.ONLY and prompts.modular \
-                    and modelled < config.CRAFTS:
-                rough = {**stmt, "fires": False} if raw.get("fires") is False else stmt      # refused, not forgotten
-                if lines.start(("craft", stmt["name"], placed), _craft(prompts, rough, brief), partial(_craft_lines, brief)):
-                    crafts[stmt["name"]] = rough
-                    modelled += 1
-        if caps.gen and gen.enabled():
-            wanted = "sky" if op == "sky" else "picture" if op in ("spawn", "scatter") else None
-            shows = wanted == "sky" or (wanted and gen.takes_a_picture(
-                catalog, stmt["asset"], stmt["asset"] in checker.made_now or stmt["asset"] in session.world.made))
-            if shows and stmt.get("image"):
-                ledger.asked["pictures"] += 1
-                stmt["image_url"] = f"{base_url}/v1/gen/{gen.start(wanted, stmt['image'])}"
-        out = []
-        if not building:
-            building = True
-            out.append({"op": "status", "state": "building"})
-        changed = True
-        placed += 1
-        return out + [stmt]
+    statements = Statements(turn, session, checker, playable, _Going(lines, ledger, prompts, base_url))
+    waiting = statements.waiting
 
     def make_missing() -> list[dict]:
         """Asks, once, for whatever has been named that nobody has."""
@@ -621,11 +488,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     for stmt in make_missing():       # before the extras: it is what they asked for
                         yield stmt
                     ledger.kept.pop("missing", None)
-                    if enriching() and placed >= 3:
+                    if turn.enriching() and turn.placed >= 3:
                         given, spoken = in_world(session.world)
                         given |= waiting.ids()
                         names = Names(given, spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
-                        writers.update({name: Writer(names, name[0]) for name in PASS})
+                        statements.writers.update({name: Writer(names, name[0]) for name in PASS})
                         passes = {}
                         for name in PASS:
                             instructions = prompts.for_pass(name, modules, interiors)
@@ -646,7 +513,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                 ignored = True     # not addressed to us: silence is the right answer
                 continue
             # a character handing over "a key" means the nearest key there is: nothing waits to be made in a conversation
-            for stmt in play(raw, strict=kind != "talk", source=source):
+            for stmt in statements.play(raw, strict=kind != "talk", source=source):
                 yield stmt
 
         if lost is not None and not isinstance(lost, llm.LLMError):
@@ -659,11 +526,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             yield {"op": "note", "text": "that is as much as I can do in one go, so some of the detail is left out; ask for more and I'll carry on"}
         for entry in waiting.rest():
             # what nobody made is played anyway: the headset stands the nearest thing, or a labelled block, in for it
-            for stmt in play(entry.raw, strict=False, source=entry.source):
+            for stmt in statements.play(entry.raw, strict=False, source=entry.source):
                 yield stmt
         if not finished:
             log.warning("turn %.8s: the %s call did not finish: %s", session.id, lead[0], private.failure(lost) if lost else "out of time")
-            yield _sorry(_why(lost, changed or bool(said)))
+            yield _sorry(_why(lost, turn.changed or bool(turn.said)))
             return
         # everything is written, so now it shows whether the game can be played
         for stmt in playable.mend():
@@ -680,39 +547,39 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                         log.warning("the repair call failed: %s", private.failure(item[2]))
                 for stmt in playable.mend(written):
                     yield stmt
-        closing = playable.told(last_say or fallback_say)
+        closing = playable.told(turn.last_say or turn.fallback_say)
         if closing is not None and kind == "talk":
             yield {"op": "note", "text": closing["text"]}      # the terminal does not talk over a character
         elif closing is not None:
-            said.append(closing["text"])
-            yield speak(closing)
+            turn.said.append(closing["text"])
+            yield statements.speak(closing)
     finally:
         await lines.stop()
 
-    if kind == "question" and not said:
-        said.append("I'm not sure about that one. Ask me another way, or tell me what to change.")
-        yield speak({"op": "say", "text": said[0]})
-    if ignored and not changed and not said:
+    if kind == "question" and not turn.said:
+        turn.said.append("I'm not sure about that one. Ask me another way, or tell me what to change.")
+        yield statements.speak({"op": "say", "text": turn.said[0]})
+    if ignored and not turn.changed and not turn.said:
         end["outcome"] = "ignored"
         return
     if kind == "talk":
-        if not said:
+        if not turn.said:
             reply = checker.check({"op": "speak", "id": talk_to, "text": "Hm."})
             if reply:
-                said.append(reply["text"])
-                yield speak(reply)
-        dialogue.append((text, " ".join(said)[:300]))
-    elif not changed and not said:
+                turn.said.append(reply["text"])
+                yield statements.speak(reply)
+        dialogue.append((text, " ".join(turn.said)[:300]))
+    elif not turn.changed and not turn.said:
         if kind == "event":
             end["outcome"] = "ignored"
             return
         yield {"op": "say", "text": "I couldn't work out how to build that. Try saying it another way."}
-        said.append("")
+        turn.said.append("")
     if kind != "talk":
-        session.history.append((("(it happened) " if kind == "event" else "") + text, " ".join(said)[:300]))
+        session.history.append((("(it happened) " if kind == "event" else "") + text, " ".join(turn.said)[:300]))
     session.touch()
-    log.info("turn done: kind=%s changed=%s statements=%d crafts=%d, %.2fs", kind, changed, placed, modelled, time.perf_counter() - started)
-    end["outcome"] = "world_changed" if changed else "answered"
+    log.info("turn done: kind=%s changed=%s statements=%d crafts=%d, %.2fs", kind, turn.changed, turn.placed, statements.modelled, time.perf_counter() - started)
+    end["outcome"] = "world_changed" if turn.changed else "answered"
 
 
 _stt_slots = asyncio.Semaphore(1)

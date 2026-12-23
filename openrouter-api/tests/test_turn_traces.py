@@ -44,8 +44,8 @@ UNPLAYABLE = [{"op": "var", "name": "gold"}, {"op": "when", "id": "p_rich", "eve
 TURNS = {
     "build": (BUILT, {"text": "a desert highway with a muscle car"}),
     "build, with voices and pictures": ({**BUILT, "director": [{"op": "sky", "preset": "dusk", "image": "a red sky"}, *DIRECTOR[2:-1],
-                                         {"op": "make", "name": "poster", "parts": [{"shape": "cube", "scale": [2, 3, 0.1]}]},
-                                         {"op": "spawn", "id": "ad", "asset": "poster", "at": [2, 0, 9], "image": "a diner"},
+                                         {"op": "spawn", "id": "ad", "asset": "cube", "at": [2, 0, 9], "image": "a diner"},
+                                         {"op": "spawn", "id": "tree", "asset": "pine_tree", "at": [2, 0, 12], "image": "bark"},
                                          {"op": "narrate", "text": "It is late."}, DIRECTOR[-1]]}, {"text": "a desert highway", "media": True}),
     "build, by one call": ({"director": DIRECTOR}, {"text": "a desert highway", "depth": 0}),
     "a dependency that is made": ({"director": [*TOWN[:1], BOB, {"op": "modify", "id": "bob", "tint": "#FF0000"}, SAY], "missing": [MADE]}, {"text": "meet bob"}),
