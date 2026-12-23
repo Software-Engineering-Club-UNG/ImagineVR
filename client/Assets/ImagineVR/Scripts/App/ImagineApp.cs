@@ -396,16 +396,14 @@ namespace ImagineVR
 
         /// <summary>
         /// Says whether things can be built, and goes on asking, so that a warning lifts by itself once
-        /// its cause is put right. Asking again neither clears the scene nor makes the server forget.
+        /// its cause is put right. Asking neither clears the scene nor makes the server forget: the conversation
+        /// is one it has never seen (TurnClient.NewSession), and may be under way before the first answer is here.
         /// </summary>
         public IEnumerator WatchServer()
         {
             Terminal.Blank();
             Terminal.Raw(Terminal.Tag(Terminal.Blue, Terminal.Dot) + " " + Terminal.Tag(Terminal.Text, "<b>connect</b>") + Terminal.Tag(Terminal.Dim, "(" + Terminal.Plain(_settings.ServerUrl) + ")"), 12 + _settings.ServerUrl.Length);
-            string first = Client.SessionId;
             yield return CheckServer();
-            // only on starting up: later it would lose the conversation, as it would a place loaded since
-            if (Online && Client.SessionId == first) yield return Client.ResetSession();
             while (true)
             {
                 float due = Time.unscaledTime + RecheckSeconds * (Server == ServerState.Ready ? 4f : 1f);

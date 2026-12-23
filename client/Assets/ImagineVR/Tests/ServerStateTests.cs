@@ -31,7 +31,7 @@ namespace ImagineVR.Tests
             {
                 Auto = r =>
                 {
-                    if (_slow && r.Path == "/v1/health") return;
+                    if (_slow && r.Path == "/v1/health" || r.Path == "/v1/turn") return;      // the test answers these
                     if (_down) r.Answer(503);
                     else if (r.Path == "/v1/session/restore" && (_refuse || _lost)) r.Answer(_refuse ? 401 : 500);
                     else if (r.Path == "/v1/health") r.Answer(200, "{\"ok\":true,\"model\":\"" + (_noModel ? "offline" : "anthropic/claude-sonnet-4.5") + "\"}");
@@ -145,7 +145,7 @@ namespace ImagineVR.Tests
             yield return Shows();
             StringAssert.Contains("Ready", Plain(Named("Status")));
             Assert.IsNotNull(_app.World.Objects.Get("kept"));
-            Assert.AreEqual(1, _server.To("/v1/session/reset").Count, "made to forget only when the app started, if ever");
+            Assert.AreEqual(0, _server.To("/v1/session/reset").Count, "never made to forget");
         }
 
         volatile bool _slow, _lost;     // the first question is left waiting; or a place told to the server does not get there
@@ -208,6 +208,97 @@ namespace ImagineVR.Tests
             yield return Until(() => _app.Server == ServerState.Ready, "ready");
             for (float end = Time.realtimeSinceStartup + 0.3f; Time.realtimeSinceStartup < end;) yield return null;
             foreach (FakeServer.Request r in _server.To("/v1/session/reset")) Assert.AreNotEqual(_app.Client.SessionId, r.Header("X-Session-Id"));
+        }
+
+        const string Done = "{\"op\":\"done\",\"outcome\":\"talked\"}\n";
+
+        List<FakeServer.Request> Turns => _server.To("/v1/turn");
+
+        /// <summary>Asks for something, answers it, and hands back what was sent.</summary>
+        IEnumerator Asked(string text, string reply, Action<FakeServer.Request> sent)
+        {
+            int before = Turns.Count;
+            _app.Conductor.SubmitText(text);
+            yield return Until(() => Turns.Count == before + 1, "'" + text + "' to be sent");
+            StringAssert.Contains(text, Turns[before].Body);
+            Turns[before].Answer(200, reply + Done);
+            yield return Until(() => !_app.Conductor.Busy, "the answer to '" + text + "'");
+            sent(Turns[before]);
+        }
+
+        /// <summary>The first question about the server's health is answered at last, and the app has gone on from there to ask the next one.</summary>
+        IEnumerator HealthComesLate()
+        {
+            Assert.AreEqual(ServerState.Unchecked, _app.Server);
+            _slow = false;
+            _server.To("/v1/health")[0].Answer(200, "{\"ok\":true,\"model\":\"m\"}");
+            yield return Until(() => _server.To("/v1/health").Count >= 2, "the next check");
+            Assert.AreEqual(ServerState.Ready, _app.Server);
+        }
+
+        /// <summary>What is said, or built, while the app is still finding out about the server is not lost when it has (#181).</summary>
+        [UnityTest]
+        public IEnumerator TheFirstConversationIsKeptWhenTheFirstCheckIsAnsweredLate([Values(false, true)] bool builds)
+        {
+            yield return null;
+            _slow = true;
+            _app.StartCoroutine(_app.WatchServer());
+            yield return Until(() => _server.To("/v1/health").Count == 1, "the first question");
+            FakeServer.Request first = null, second = null;
+            yield return Asked("my name is Ann", builds ? "{\"op\":\"spawn\",\"id\":\"kept\",\"asset\":\"knight\"}\n" : "{\"op\":\"say\",\"text\":\"hello Ann\"}\n", r => first = r);
+
+            yield return HealthComesLate();
+            Assert.AreEqual(0, _server.To("/v1/session/reset").Count, "the server was not told to forget it");
+            yield return Asked("what is my name", "", r => second = r);
+            Assert.AreEqual(first.Header("X-Session-Id"), second.Header("X-Session-Id"), "it is the same conversation");
+            Assert.AreEqual(builds ? "yes" : null, second.Header("X-Session-Expected"));
+            Assert.AreEqual(0, _server.To("/v1/session/restore").Count, "and nothing had to be told again");
+            Assert.AreEqual(builds, _app.World.Objects.Get("kept") != null);
+        }
+
+        /// <summary>A turn that is still being answered when the check comes through is not cut off, nor forgotten.</summary>
+        [UnityTest]
+        public IEnumerator ABuildUnderWayWhenTheFirstCheckIsAnsweredGoesOn()
+        {
+            yield return null;
+            _slow = true;
+            _app.StartCoroutine(_app.WatchServer());
+            yield return Until(() => _server.To("/v1/health").Count == 1, "the first question");
+            _app.Conductor.SubmitText("a castle");
+            yield return Until(() => Turns.Count == 1, "the castle to be asked for");
+            Turns[0].Send("{\"op\":\"spawn\",\"id\":\"one\",\"asset\":\"knight\"}\n");
+            yield return Until(() => _app.World.Objects.Get("one") != null, "the first of it");
+            yield return HealthComesLate();
+            Turns[0].Answer(200, "{\"op\":\"spawn\",\"id\":\"two\",\"asset\":\"knight\"}\n" + Done);
+            yield return Until(() => !_app.Conductor.Busy, "the rest of it");
+            Assert.IsNotNull(_app.World.Objects.Get("two"));
+            Assert.IsFalse(Turns[0].HungUp);
+            Assert.AreEqual(0, _server.To("/v1/session/reset").Count);
+            Assert.AreEqual(0, _server.To("/v1/session/restore").Count);
+        }
+
+        [UnityTest]
+        public IEnumerator StartingOverMeetsTheServerAfreshAndTheChecksAfterItForgetNothing([Values(false, true)] bool beforeTheFirstCheck)
+        {
+            yield return null;
+            _slow = true;
+            _app.StartCoroutine(_app.WatchServer());
+            yield return Until(() => _server.To("/v1/health").Count == 1, "the first question");
+            FakeServer.Request old = null, fresh = null, later = null;
+            yield return Asked("my name is Ann", "", r => old = r);
+            if (beforeTheFirstCheck) _app.ResetEverything("test");
+            yield return HealthComesLate();
+            if (!beforeTheFirstCheck) _app.ResetEverything("test");
+            yield return Asked("hello", "", r => fresh = r);
+            string session = fresh.Header("X-Session-Id");
+            Assert.AreNotEqual(old.Header("X-Session-Id"), session, "a clean conversation");
+
+            int checks = _server.To("/v1/health").Count;
+            yield return Until(() => _server.To("/v1/health").Count >= checks + 2, "more checks");
+            yield return Asked("and again", "", r => later = r);
+            Assert.AreEqual(session, later.Header("X-Session-Id"));
+            foreach (FakeServer.Request r in _server.To("/v1/session/reset")) Assert.AreEqual(old.Header("X-Session-Id"), r.Header("X-Session-Id"), "only the old one is forgotten");
+            Assert.AreEqual(beforeTheFirstCheck ? 0 : 1, _server.To("/v1/session/reset").Count);
         }
 
         [UnityTest]

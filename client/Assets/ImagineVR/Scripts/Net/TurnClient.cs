@@ -55,7 +55,6 @@ namespace ImagineVR
     {
         public ImagineSettings Settings;
         public World World;
-        string _resettingSession;
         public string SessionId { get; private set; }
         public string CatalogVersion = "";
         /// <summary>
@@ -220,7 +219,7 @@ namespace ImagineVR
         IEnumerator RunCurrent(Turn turn, byte[] body, string contentType)
         {
             Conductor conductor = GetComponent<Conductor>();
-            while (_resettingSession == SessionId || conductor != null && !conductor.IsCurrent(turn)) { if (turn.Closed) yield break; yield return null; }
+            while (conductor != null && !conductor.IsCurrent(turn)) { if (turn.Closed) yield break; yield return null; }
             // what the server remembers is another place: it is told of this one first, or the turn is given back
             if (!turn.Closed) RetryRestore();
             while (Restored == RestoreState.Telling) { if (turn.Closed) yield break; yield return null; }
@@ -461,19 +460,16 @@ namespace ImagineVR
             }
         }
 
-        /// <summary>Tells the server to forget a conversation: this one, or an old one that was replaced.</summary>
-        public IEnumerator ResetSession(string session = null)
+        /// <summary>Tells the server to forget a conversation that was replaced. Never the one there is: something may have been said in it.</summary>
+        public IEnumerator ResetSession(string old)
         {
-            string target = session ?? SessionId;
-            if (target == SessionId) _resettingSession = target;
             using (var request = new UnityWebRequest(Url("/v1/session/reset"), UnityWebRequest.kHttpVerbPOST))
             {
                 request.downloadHandler = new DownloadHandlerBuffer();
-                Headers(request, target);
+                Headers(request, old);
                 request.timeout = 5;
                 yield return request.SendWebRequest();
             }
-            if (_resettingSession == target) _resettingSession = null;
         }
     }
 }
