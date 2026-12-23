@@ -320,6 +320,43 @@ namespace ImagineVR.Tests
             }
         }
 
+        /// <summary>
+        /// The course as it is played: from the tee, under the windmill and into the cup, and where a putt
+        /// stops short the next is from there. Harder the further it is, and always straight at the cup.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator MiniGolfIsPlayedFromTheTeeUnderTheWindmillToAWin()
+        {
+            yield return Build("mini_golf");
+            var cup = new Vector3(0f, 0f, 12.4f);
+            var played = new System.Text.StringBuilder();
+            for (int go = 1; go <= 3; go++)
+            {
+                Prop ball = null;
+                yield return Until(() => (ball = GolfBall()) != null && ball.transform.position.z < 2f, 6f);
+                Assert.IsNotNull(ball, "no ball at the tee: " + played);
+                played.Append("\nhole ").Append(go).Append(" from ").Append(ball.transform.position.ToString("0.00"));
+                int strokes = 0, hole = Number("hole");
+                for (; strokes < 6 && Number("hole") == hole; strokes++)
+                {
+                    Vector3 to = cup - ball.transform.position;
+                    to.y = 0f;
+                    _world.Rules.Fire("strike", Rules.Of(ball));
+                    ball.Unpark();
+                    ball.Body.linearVelocity = to.normalized * Mathf.Clamp(1f + to.magnitude * 0.55f, 1.2f, 8f);
+                    // until it is in, or has as good as stopped
+                    yield return Seconds(0.5f);
+                    yield return Until(() => Number("hole") != hole || ball == null || ball.Body.linearVelocity.magnitude < 0.05f, 12f);
+                    played.Append("; ").Append(Number("hole") != hole ? "in" : ball != null ? ball.transform.position.ToString("0.00") : "gone");
+                }
+                SessionLog.Write("played", "course", played.ToString());
+                Assert.AreNotEqual(hole, Number("hole"), "never in the cup: " + played);
+                Assert.AreEqual(go / 3, Number("wins"), "after hole " + go);
+                yield return Seconds(1f);
+            }
+            Debug.Log("mini golf: " + played);
+        }
+
         // ------------------------------------------------------------------ the escape room
 
         void Press(string id)
