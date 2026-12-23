@@ -1,6 +1,7 @@
 """What the server offers the model of the third version's library is what the headset builds."""
 
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,11 @@ def test_every_new_asset_has_parts_in_the_same_order_and_category():
         assert row["category"] == wanted["category"] and row["parts"], row["id"]
         if wanted.get("holdable"):
             assert {"tool", "hold", "ball"} & set(row.get("flags", [])), f"{row['id']} is offered as something to hold"
+
+
+def test_the_library_file_is_what_its_script_writes():
+    script = runpy.run_path(str(ROOT / "scripts" / "library_v3.py"), run_name="compared")
+    assert LIBRARY == json.loads(json.dumps(script["build"]())), "run: python3 scripts/library_v3.py"
 
 
 def test_the_catalog_marks_them_as_new_and_is_written_as_unity_writes_it():

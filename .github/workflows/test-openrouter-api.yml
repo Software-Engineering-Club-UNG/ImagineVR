@@ -1,17 +1,42 @@
 name: Test openrouter-api
 
+# The paths are openrouter-api, shared and each file elsewhere that the server tests read; they fail if one is missed.
 on:
   push:
     branches: [main]
     paths:
       - 'openrouter-api/**'
       - 'shared/**'
+      - 'client/Assets/ImagineVR/Tests/*.txt'
+      - 'client/Assets/ImagineVR/Resources/CatalogVersion.txt'
+      - 'client/Assets/ImagineVR/Resources/ImagineSettings.asset'
+      - 'client/Assets/ImagineVR/Resources/LibraryV3.json'
+      - 'client/Assets/ImagineVR/Scripts/Core/Statement.cs'
+      - 'client/Assets/ImagineVR/Scripts/Library/Assets.HeldExpansion.cs'
+      - 'client/Assets/ImagineVR/Scripts/Net/ImagineSettings.cs'
+      - 'client/Assets/ImagineVR/Scripts/Net/TurnClient.cs'
+      - 'client/Assets/ImagineVR/Scripts/World/TerrainSystem.cs'
+      - 'scripts/catalog.py'
+      - 'scripts/catalog_additions.json'
+      - 'scripts/library_v3.py'
       - '.github/workflows/test-openrouter-api.yml'
   pull_request:
     branches: [main]
     paths:
       - 'openrouter-api/**'
       - 'shared/**'
+      - 'client/Assets/ImagineVR/Tests/*.txt'
+      - 'client/Assets/ImagineVR/Resources/CatalogVersion.txt'
+      - 'client/Assets/ImagineVR/Resources/ImagineSettings.asset'
+      - 'client/Assets/ImagineVR/Resources/LibraryV3.json'
+      - 'client/Assets/ImagineVR/Scripts/Core/Statement.cs'
+      - 'client/Assets/ImagineVR/Scripts/Library/Assets.HeldExpansion.cs'
+      - 'client/Assets/ImagineVR/Scripts/Net/ImagineSettings.cs'
+      - 'client/Assets/ImagineVR/Scripts/Net/TurnClient.cs'
+      - 'client/Assets/ImagineVR/Scripts/World/TerrainSystem.cs'
+      - 'scripts/catalog.py'
+      - 'scripts/catalog_additions.json'
+      - 'scripts/library_v3.py'
       - '.github/workflows/test-openrouter-api.yml'
   workflow_dispatch:
 
