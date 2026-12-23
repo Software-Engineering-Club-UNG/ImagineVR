@@ -99,6 +99,137 @@ namespace ImagineVR.Tests
             seconds(Time.time - from);
         }
 
+        // ------------------------------------------------------------------ where they wake
+
+        /// <summary>The rule action `checkpoint`, from a rule written where this frame is.</summary>
+        void Mark(Pose frame, params float[] at)
+        {
+            var action = new Dictionary<string, object> { ["act"] = "checkpoint" };
+            if (at.Length == 3) action["at"] = new List<object> { (double)at[0], (double)at[1], (double)at[2] };
+            _world.Rules.RunActions(new List<Dictionary<string, object>> { action }, frame);
+        }
+
+        /// <summary>Off somewhere else, killed, and looked at on the very frame they are up again, before anything has had time to drop or lift them.</summary>
+        IEnumerator DiesAndWakesAt(Vector3 feet, string why)
+        {
+            _vehicle.PlaceAt(Away, 0f);
+            yield return Seconds(0.5f);
+            _vehicle.enabled = false;       // no walking or falling: they are where they are put
+            _world.Play.HurtPlayer(1000f, Vector3.zero);
+            yield return Until(() => _world.Play.PlayerHealth > 0f, 5f);
+            Assert.Greater(_world.Play.PlayerHealth, 0f);
+            Vector3 head = _rig.Head.position;
+            Assert.Less(Vector2.Distance(new Vector2(feet.x, feet.z), new Vector2(head.x, head.z)), 0.1f, why + ": they stand at " + head.ToString("F2"));
+            Assert.AreEqual(feet.y, _rigObject.transform.position.y, 0.05f, why + ": their feet");
+            _vehicle.enabled = true;
+        }
+
+        IEnumerator Mortal(float eyes = 1.6f)
+        {
+            yield return Field();
+            _rig.enabled = false;       // the desktop rig holds the camera at its own height
+            _rig.Head.localPosition = new Vector3(0f, eyes, 0f);
+            Play("{\"op\":\"player\",\"health\":100}");
+        }
+
+        [UnityTest]
+        public IEnumerator ACheckpointWhereTheyStandIsWhereTheirFeetAre([Values(1.1f, 1.7f)] float eyes)
+        {
+            yield return Mortal(eyes);
+            _vehicle.PlaceAt(Camp, 0f);
+            yield return Seconds(0.5f);
+            Mark(Pose.identity);
+            yield return DiesAndWakesAt(Camp, "where it was noted");
+        }
+
+        [UnityTest]
+        public IEnumerator ACheckpointNamedAtNoHeightIsOnTheGroundThere([Values("raise", "dig")] string ground)
+        {
+            yield return Mortal();
+            _world.Terrain.Sculpt(TerrainSystem.ModeOf(ground), 8f, 8f, 5f, 2.5f);
+            yield return Ground();
+            yield return Seconds(1f);
+            float high = _world.SurfaceHeight(8f, 8f);
+            Assert.Greater(Mathf.Abs(high), 1f, "there is a hill, or a hollow");
+            Mark(Pose.identity, 8f, 0f, 8f);
+            Assert.AreEqual(high, _world.Play.Checkpoint.y, 0.05f);
+            yield return DiesAndWakesAt(new Vector3(8f, high, 8f), ground);
+        }
+
+        [UnityTest]
+        public IEnumerator ACheckpointIsSeenFromWhereItsRuleWasWrittenOnce()
+        {
+            yield return Mortal();
+            _world.Terrain.Sculpt(TerrainSystem.ModeOf("raise"), 13f, 3f, 5f, 2f);
+            yield return Ground();
+            yield return Seconds(1f);
+            Mark(new Pose(new Vector3(10f, 0f, 5f), Quaternion.Euler(0f, 90f, 0f)), 2f, 0.5f, 3f);
+            yield return DiesAndWakesAt(new Vector3(13f, _world.SurfaceHeight(13f, 3f) + 0.5f, 3f), "two ahead and three to the right of a rule written facing east");
+        }
+
+        /// <summary>A block to stand on, and the height of its top.</summary>
+        IEnumerator Platform(float[] top)
+        {
+            Play("{\"op\":\"spawn\",\"id\":\"plinth\",\"asset\":\"cube\",\"at\":[6,0,6],\"scale\":[4,1.2,4],\"solid\":true}");
+            yield return Seconds(1.5f);
+            Physics.SyncTransforms();
+            Assert.IsTrue(Physics.Raycast(new Vector3(6f, 20f, 6f), Vector3.down, out RaycastHit hit, 30f));
+            Assert.Greater(hit.point.y, 0.5f, "there is a block there");
+            top[0] = hit.point.y;
+        }
+
+        [UnityTest]
+        public IEnumerator ACheckpointOnAPlatformIsUpThereAlsoAfterALoad([Values(false, true)] bool loaded)
+        {
+            yield return Mortal();
+            var top = new float[1];
+            yield return Platform(top);
+            _vehicle.PlaceAt(new Vector3(6f, top[0], 6f), 0f);
+            yield return Seconds(0.5f);
+            Mark(Pose.identity);
+            if (loaded) yield return AwayAndBack(false);
+            _rig.Head.localPosition = new Vector3(0f, 1.6f, 0f);
+            yield return DiesAndWakesAt(new Vector3(6f, top[0], 6f), "on the block");
+        }
+
+        [UnityTest]
+        public IEnumerator ACheckpointNotedInARideIsOnTheGroundUnderIt([Values("horse", "helicopter")] string ride)
+        {
+            yield return Mortal();
+            _vehicle.PlaceAt(Camp, 0f);
+            Play("{\"op\":\"ride\",\"asset\":\"" + ride + "\"" + (ride == "helicopter" ? ",\"altitude\":12" : "") + "}");
+            yield return Seconds(2f);
+            Assert.IsTrue(_vehicle.Riding);
+            Vector3 head = _rig.Head.position;
+            Assert.Greater(_rigObject.transform.position.y + _rig.Head.localPosition.y, 1f);
+            Mark(Pose.identity);
+            _vehicle.Dismount();
+            yield return DiesAndWakesAt(new Vector3(head.x, 0f, head.z), "under where they were");
+        }
+
+        /// <summary>A save from before: the checkpoint it holds is as high as their eyes were, or as written with no regard to the ground.</summary>
+        [UnityTest]
+        public IEnumerator AnOldCheckpointPutsThemOnWhatIsThereNeitherAboveNorUnderIt([Values("eyes", "platform", "hill")] string where)
+        {
+            yield return Mortal();
+            var top = new float[1];
+            yield return Platform(top);
+            _world.Terrain.Sculpt(TerrainSystem.ModeOf("raise"), -10f, -10f, 5f, 2.5f);
+            yield return Ground();
+            yield return Seconds(1f);
+            Vector3 was = where == "eyes" ? new Vector3(6f, 1.6f, -5f) : where == "platform" ? new Vector3(6f, top[0] + 1.6f, 6f) : new Vector3(-10f, 0f, -10f);
+            float feet = where == "eyes" ? 0f : where == "platform" ? top[0] : _world.SurfaceHeight(-10f, -10f);
+            _world.Play.Resume(Parsed("{\"op\":\"state\",\"k\":\"game\",\"vars\":{},\"objective\":\"\",\"hp\":100,\"max\":100,\"checkpoint\":["
+                + was.x + "," + was.y.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + was.z + "]}"));
+            yield return DiesAndWakesAt(new Vector3(was.x, feet, was.z), where);
+        }
+
+        static Statement Parsed(string line)
+        {
+            Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
+            return s;
+        }
+
         // ------------------------------------------------------------------ fallen, and not up yet
 
         static readonly Vector3 Camp = new Vector3(6f, 0f, -5f), Away = new Vector3(-7f, 0f, 3f);

@@ -517,7 +517,7 @@ namespace ImagineVR
                 foreach (string name in board.show ?? new List<string>())
                 {
                     object v = Play.Var(name);
-                    string value = v is double d ? (Mathf.Abs((float)d - Mathf.Round((float)d)) < 0.01f ? Mathf.RoundToInt((float)d).ToString() : d.ToString("0.0")) : v.ToString();
+                    string value = Play.ClockFace(name) ?? (v is double d ? (Mathf.Abs((float)d - Mathf.Round((float)d)) < 0.01f ? Mathf.RoundToInt((float)d).ToString() : d.ToString("0.0")) : v.ToString());
                     lines.Append(Whole(name.Replace('_', ' ').ToUpperInvariant() + "  <b>" + value + "</b>")).Append('\n');
                 }
                 board.text.text = lines.ToString().TrimEnd('\n');

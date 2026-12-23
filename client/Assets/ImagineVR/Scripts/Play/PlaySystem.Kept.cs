@@ -16,6 +16,8 @@ namespace ImagineVR
             if (PlayerMax > 0f) { all["hp"] = (double)PlayerHealth; all["max"] = (double)PlayerMax; }
             if (_deadUntil > 0f) all["down"] = (double)Mathf.Max(_deadUntil - Time.time, 0f);
             if (Checkpoint != Vector3.zero) all["checkpoint"] = new List<object> { (double)Checkpoint.x, (double)Checkpoint.y, (double)Checkpoint.z };
+            // (an older headset reads the same place, and it is what it takes it for)
+            if (all.ContainsKey("checkpoint") && !_asEyes) all["feet"] = true;
             return all;
         }
 
@@ -39,7 +41,11 @@ namespace ImagineVR
             // (a save from before this was written has the goal itself to go by)
             _goal = Stage != null && s.Flag("goal", Objective.Length > 0 && Objective == _stages[Stage].Goal);
             if (s.Has("max")) { PlayerMax = s.Num("max"); PlayerHealth = Mathf.Clamp(s.Num("hp", PlayerMax), 0f, PlayerMax); }
-            if (s.TryVec3("checkpoint", out Vector3 at)) Checkpoint = at;
+            if (s.TryVec3("checkpoint", out Vector3 at))
+            {
+                Checkpoint = at;
+                _asEyes = !s.Flag("feet");
+            }
             // Whoever had fallen has paid for it, and lies there for what was left of it. A save from before that was
             // written says only that they have no health: nothing else would ever get them up.
             _deadUntil = PlayerMax > 0f && PlayerHealth <= 0f ? Time.time + Mathf.Clamp(s.Num("down", Fallen), 0f, Fallen) : -1f;

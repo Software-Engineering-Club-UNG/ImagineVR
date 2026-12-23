@@ -26,6 +26,27 @@ namespace ImagineVR
             return _world.Footing(new Vector3(head.x, _rig.transform.position.y, head.z), _world.SurfaceHeight(head.x, head.z));
         }
 
+        static readonly RaycastHit[] Beneath = new RaycastHit[16];
+
+        /// <summary>
+        /// The height of what would hold someone let down from `from`: the highest thing under it that stays put,
+        /// or else the ground, the floor, the deck or the water there. Never below the ground, whatever `from` is.
+        /// </summary>
+        public float Landing(Vector3 from)
+        {
+            float ground = _world.Footing(from, _world.SurfaceHeight(from.x, from.z), 0.05f), water = _world.Terrain.WaterY;
+            if (!float.IsNaN(water) && water > ground && water <= from.y + 0.05f) ground = water;
+            float reach = from.y + 0.05f - ground, y = ground;
+            if (reach <= 0f) return ground;
+            int n = Physics.RaycastNonAlloc(from + Vector3.up * 0.05f, Vector3.down, Beneath, reach, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                Collider c = Beneath[i].collider;
+                if (c.attachedRigidbody == null && c != walker && c.GetComponentInParent<Creature>() == null) y = Mathf.Max(y, Beneath[i].point.y);
+            }
+            return y;
+        }
+
         /// <summary>The edge of a low deck in the way of someone walking: they step up on to it, as they would on to a pavement.</summary>
         bool KerbAhead(Vector3 movement)
         {

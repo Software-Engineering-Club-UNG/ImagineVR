@@ -62,7 +62,22 @@ namespace ImagineVR
         public string Objective { get; private set; } = "";
         public float PlayerHealth { get; private set; }
         public float PlayerMax { get; private set; }
-        public Vector3 Checkpoint = Vector3.zero;
+        /// <summary>Where the fallen wake: where their feet go.</summary>
+        public Vector3 Checkpoint
+        {
+            get => _checkpoint;
+            set { _checkpoint = value; _asEyes = false; }
+        }
+        Vector3 _checkpoint;
+        bool _asEyes;       // it is from a save made before a checkpoint said where the feet are: its height may be their eyes', or heed no ground
+
+        /// <summary>The checkpoint as a place to stand. One from an old save is what is under it there, looked for only now that the place is all back.</summary>
+        Vector3 WakingPlace()
+        {
+            Vector3 at = Checkpoint;
+            if (_asEyes && _world.Vehicle != null) at.y = _world.Vehicle.Landing(at);
+            return at;
+        }
         /// <summary>Whose side the user is on: `player`, unless a `player` statement gives them a `team`.</summary>
         public string Team { get; private set; } = "player";
         public bool Active => _order.Count > 0 || Stage != null || PlayerMax > 0f || Objective.Length > 0 || _zones.Count > 0;
@@ -147,7 +162,7 @@ namespace ImagineVR
                 else
                 {
                     double d = (double)v;
-                    if (def.As == "time") text = TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling(d))).ToString(d >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
+                    if (def.As == "time") text = ClockFace(name);
                     else text = Math.Abs(d - Math.Round(d)) < 0.01 ? ((long)Math.Round(d)).ToString(CultureInfo.InvariantCulture) : d.ToString("0.0", CultureInfo.InvariantCulture);
                     if (def.As == "bar" && def.Max > 0 && def.Max < double.MaxValue) fill = Mathf.Clamp01((float)(d / def.Max));
                     else if (def.Max < double.MaxValue && def.Max > 0 && def.As == "number") text += "/" + ((long)def.Max).ToString(CultureInfo.InvariantCulture);
@@ -155,6 +170,26 @@ namespace ImagineVR
                 list.Add((name, def.Label, text, fill));
             }
             return list;
+        }
+
+        /// <summary>
+        /// The second a clock shows. What is left of a countdown is rounded up, so that it shows 0:00 only when it
+        /// has run out; time gone by is rounded down. What is shown and when it is drawn again both go by this.
+        /// </summary>
+        static long ShownSecond(double seconds, double rate)
+        {
+            const double Drift = 1e-6;      // a second added up frame by frame may miss being whole by a hair
+            return (long)Math.Max(0.0, rate < 0 ? Math.Ceiling(seconds - Drift) : Math.Floor(seconds + Drift));
+        }
+
+        /// <summary>A counter that is a clock as it is written, "4:05" or "1:00:00", on the strip and on a board; null for any other.</summary>
+        public string ClockFace(string name)
+        {
+            if (!_defs.TryGetValue(name, out VarDef def) || def.As != "time" || !(Var(name) is double seconds)) return null;
+            long s = ShownSecond(seconds, def.Rate);
+            // (split once it is rounded, or 59:59.5 left is 60:00)
+            return (s < 3600 ? (s / 60).ToString(CultureInfo.InvariantCulture) : (s / 3600).ToString(CultureInfo.InvariantCulture) + ":" + (s / 60 % 60).ToString("00"))
+                + ":" + (s % 60).ToString("00");
         }
 
         /// <summary>What the headset tells the server of the game: "score 3; frame 2; stage wave_2; health 80".</summary>
@@ -527,12 +562,21 @@ namespace ImagineVR
                 if (standing && down || tipped && !down) continue;
                 n++;
             }
-            if (!standing && !tipped)
+            if (alive)
+            {
                 foreach (Hittable h in Hittable.All)
-                    if (h != null && Rules.Names(name, Rules.Of(h)) && (!alive || h.GetComponent<Health>() != null && !Health.IsDead(h.gameObject))) n++;
-            if (!alive && !standing && !tipped)
+                    if (h != null && Rules.Names(name, Rules.Of(h)) && h.GetComponent<Health>() != null && !Health.IsDead(h.gameObject)) n++;
+            }
+            else if (!standing && !tipped)
+                // scenery: what stands there and what travels. Whatever is beside those (their bodies, labels, lights,
+                // turning pieces) is part of one of them, and living things are counted above.
                 foreach (Group g in _world.Objects.Groups)
-                    if (g.Items.Count > 0 && g.Extras.Count == 0 && Rules.Names(name, new Rules.Subject { Group = g.Id, Asset = g.Asset })) n += g.Items.Count;
+                {
+                    if (!Rules.Names(name, new Rules.Subject { Group = g.Id, Asset = g.Asset })) continue;
+                    n += g.Items.Count;
+                    foreach (GameObject extra in g.Extras)
+                        if (extra != null && extra.TryGetComponent(out Mover _)) n++;
+                }
             return n;
         }
 
@@ -601,8 +645,8 @@ namespace ImagineVR
                     double next = Math.Min(Math.Max(v + def.Rate * dt, def.Min), def.Max);
                     if (def.As == "time" && def.Rate < 0) next = Math.Max(next, 0);
                     _vars[name] = next;
-                    // a clock is a change worth testing for only when its whole seconds change
-                    if (Math.Floor(next) != Math.Floor(v)) { _world.Rules.Changed(); if (Hud != null) Hud.Changed(); }
+                    // a clock is a change worth testing for, or drawing, only when its whole seconds change, or the one it shows
+                    if (Math.Floor(next) != Math.Floor(v) || def.As == "time" && ShownSecond(next, def.Rate) != ShownSecond(v, def.Rate)) { _world.Rules.Changed(); if (Hud != null) Hud.Changed(); }
                 }
 
             if (Stage != null && _stages.TryGetValue(Stage, out StageDef stage) && stage.Timeout > 0f && Time.time - _stageStarted > stage.Timeout)
@@ -614,7 +658,7 @@ namespace ImagineVR
                 if (PlayerHealth <= 0f)
                 {
                     PlayerHealth = PlayerMax;
-                    MovePlayer(Checkpoint, float.NaN);
+                    MovePlayer(WakingPlace(), float.NaN);
                     if (Hud != null) Hud.Changed();
                 }
             }

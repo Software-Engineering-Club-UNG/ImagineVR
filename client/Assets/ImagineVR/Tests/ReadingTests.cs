@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using TMPro;
@@ -57,6 +58,95 @@ namespace ImagineVR.Tests
                 int at = seen.IndexOf(reading, System.StringComparison.Ordinal);
                 Assert.GreaterOrEqual(at, 0, reading + " in " + seen);
                 Assert.AreEqual(text.textInfo.characterInfo[at].lineNumber, text.textInfo.characterInfo[at + reading.Length - 1].lineNumber, reading);
+            }
+        }
+
+        // ------------------------------------------------------------------ clocks
+
+        static readonly System.Text.RegularExpressions.Regex Bold = new System.Text.RegularExpressions.Regex("<b>([^<#]*)</b>");
+
+        void Line(string line) => Apply(Parse(line));
+
+        /// <summary>One clock, on the strip and on a board, with nothing else going on that would have either drawn again.</summary>
+        void Clock(double value, double rate)
+        {
+            Line("{\"op\":\"var\",\"name\":\"clock\",\"value\":" + value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + ",\"rate\":" + rate.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"min\":0,\"as\":\"time\",\"label\":\"Time\"}");
+            Line("{\"op\":\"hud\",\"board\":{\"id\":\"wall\",\"show\":[\"clock\"]}}");
+        }
+
+        static string Reads(TextMeshPro text) => Bold.Match(text.text ?? "").Groups[1].Value;
+        TextMeshPro Board => _root.transform.Find("Board_wall").GetComponentInChildren<TextMeshPro>();
+
+        /// <summary>Each thing the strip and the board have said in turn, over so much time gone by in steps of these sizes.</summary>
+        IEnumerator Watch(List<string> strip, List<string> board, float seconds, params float[] steps)
+        {
+            float from = Time.time;
+            for (int i = 0; Time.time - from < seconds; i++)
+            {
+                Time.captureDeltaTime = steps[i % steps.Length];
+                yield return null;
+                if (_hud.Strip.gameObject.activeSelf) Note(strip, Reads(_hud.Strip.GetComponentInChildren<TextMeshPro>()));
+                Note(board, Reads(Board));
+            }
+            Time.captureDeltaTime = 0f;
+
+            static void Note(List<string> said, string now) { if (now.Length > 0 && (said.Count == 0 || said[said.Count - 1] != now)) said.Add(now); }
+        }
+
+        [UnityTest]
+        public IEnumerator ACountdownShowsItsLastSecondAndStopsAtNothing([Values(false, true)] bool uneven)
+        {
+            // (what the rule does draws nothing again, so that the clock alone is what has it drawn)
+            int fired = 0;
+            _world.Play.Spoke += (id, text, voice) => fired++;
+            Clock(2, -1);
+            Line("{\"op\":\"when\",\"id\":\"out\",\"event\":\"becomes\",\"test\":\"clock <= 0\",\"do\":[{\"act\":\"narrate\",\"text\":\"Out of time\"}]}");
+            var strip = new List<string>();
+            var board = new List<string>();
+            yield return Watch(strip, board, 4f, uneven ? new[] { 0.013f, 0.27f, 0.04f, 0.19f } : new[] { 0.2f });
+            CollectionAssert.AreEqual(new[] { "0:02", "0:01", "0:00" }, strip, "on the strip");
+            CollectionAssert.AreEqual(new[] { "0:02", "0:01", "0:00" }, board, "on the board");
+            Assert.AreEqual(1, fired, "it ran out once");
+        }
+
+        [UnityTest]
+        public IEnumerator ACountUpStartsAtNothingAndShowsASecondOnceOneHasGone()
+        {
+            Clock(0, 1);
+            var strip = new List<string>();
+            var board = new List<string>();
+            yield return Watch(strip, board, 0.7f, 0.1f);
+            CollectionAssert.AreEqual(new[] { "0:00" }, strip);
+            CollectionAssert.AreEqual(new[] { "0:00" }, board);
+            yield return Watch(strip, board, 0.8f, 0.1f);
+            CollectionAssert.AreEqual(new[] { "0:00", "0:01" }, strip);
+            CollectionAssert.AreEqual(new[] { "0:00", "0:01" }, board);
+        }
+
+        [UnityTest]
+        public IEnumerator MinutesAndHoursAreCountedAfterTheSecondIsRounded()
+        {
+            foreach ((double value, double rate, string[] said) in new[]
+            {
+                (3600.0, 0.0, new[] { "1:00:00" }),
+                (86400.0, 0.0, new[] { "24:00:00" }),
+                (3599.5, -1.0, new[] { "1:00:00", "59:59" }),
+                (3599.5, 1.0, new[] { "59:59", "1:00:00" }),
+                (60.5, -1.0, new[] { "1:01", "1:00" }),
+                (59.5, 1.0, new[] { "0:59", "1:00" }),
+            })
+            {
+                Clock(value, rate);
+                var strip = new List<string>();
+                var board = new List<string>();
+                Time.captureDeltaTime = 0.11f;
+                yield return null;
+                yield return null;
+                yield return Watch(strip, board, 0.8f, 0.11f);
+                // (the first of them may have been said while it settled)
+                CollectionAssert.AreEqual(said, strip, value + " at " + rate + ", on the strip");
+                CollectionAssert.AreEqual(said, board, value + " at " + rate + ", on the board");
             }
         }
 
