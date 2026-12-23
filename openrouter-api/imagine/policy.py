@@ -25,7 +25,9 @@ FORBIDDEN = {
 # a modeller models, whatever else it has to say, and so does the director when asked for what it forgot to make
 ONLY = {"craft": frozenset(("make",)), "missing": frozenset(("make",)),
         # whoever is asked to put a game right writes rules, and what they wait for (playable.py)
-        "repair": frozenset(("when", "var", "zone", "stage", "spawn"))}
+        "repair": frozenset(("when", "var", "zone", "stage", "spawn")),
+        # and whoever is asked a question answers it: a door is not opened for somebody who wants to know how
+        "question": frozenset(("say",))}
 # once a saved place has been asked for, what is said is still said; anything built would be built on what is about to go
 AFTER_A_LOAD = frozenset(("say", "think", "speak", "narrate", "saves"))
 

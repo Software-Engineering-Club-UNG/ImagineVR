@@ -37,7 +37,7 @@ from .focus import Look
 from .language import Checker, canonical, parse_line
 from .names import Names, Writer, in_world
 from .playable import TOKENS, Playable
-from .playbook import Playbook
+from .playbook import Playbook, only_asks
 from .prompts import Prompts
 from .router import asks_for_a_game, modules_for
 from .session import Session
@@ -75,6 +75,8 @@ STOP_SECONDS = 1.0      # how long calls that are no longer wanted are given to 
 # holds up no model, and one that has stopped reading costs its turn some hundred KB at most, not all that eight models can write.
 MOST_UNREAD = 64
 # statements that lay out a new place: seeing one of these is what makes a turn worth the extra calls
+QUESTION = ("THIS IS A QUESTION. Answer it in one `say`, from the world and the state of play you have been shown: what to do and which control does it. "
+            "For a puzzle, give a hint and not the answer unless they ask for that. Do nothing for them: no other statement is played.")
 _LAYS_OUT = frozenset(("terrain", "structure", "road", "clear"))
 _STANDS = frozenset(("spawn", "scatter", "road", "structure"))
 A_PLACE = 6         # new things written at once where something stands already: an addition this large is a place of its own
@@ -378,13 +380,15 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     kind = "user"
     if event:
         kind = "event"
+    elif not talking and only_asks(text, session.world):
+        kind = "question"
     elif talking:
         kind = "talk"
     lead = ("director" if kind == "user" else kind,)      # the call the turn stands or falls by
     interiors = caps.interiors()
     checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen,
                       only=TALK_OPS if kind == "talk" else None)
-    playable = Playable(checker, play_state, watching=caps.play)
+    playable = Playable(checker, play_state, watching=caps.play and kind != "question")
 
     unmet = ""                              # what they were told of the first thing asked for that could not be done
     cleared = False                         # what the headset said of the user was said in a place that is gone
@@ -424,8 +428,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         if caps.play and config.DEPTH == 0:
             modules = modules + ["geometry", "alone"]     # nobody else will model what it names, so it is told how
         system = prompts.director(modules, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
-        examples = playbook.render(text, config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
-        content = told(lead[0], system, examples=examples)
+        examples = "" if kind == "question" else playbook.render(text, config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
+        content = told(lead[0], system, "\n\n" + QUESTION if kind == "question" else "", examples)
         director_model = None
 
     waiting = Waiting(lead)                 # statements that need an asset made first, and what was written about them
@@ -685,6 +689,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     finally:
         await lines.stop()
 
+    if kind == "question" and not said:
+        said.append("I'm not sure about that one. Ask me another way, or tell me what to change.")
+        yield speak({"op": "say", "text": said[0]})
     if ignored and not changed and not said:
         end["outcome"] = "ignored"
         return
