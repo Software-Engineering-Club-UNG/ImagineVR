@@ -608,7 +608,7 @@ namespace ImagineVR
                 {
                     var music = new Dictionary<string, object>(a.Fields) { ["op"] = "music" };
                     music.Remove("act");
-                    _world.Apply(Statement.Wrap(music).WithOp("music"));
+                    _world.ApplyOwn(Statement.Wrap(music).WithOp("music"));
                     break;
                 }
                 case "fade": play.Fade(a.Num("seconds", 1f), a.TryColor("color", out Color fc) ? fc : Color.black); break;
@@ -624,7 +624,7 @@ namespace ImagineVR
                     change.Remove("target");
                     change.Remove("delay");
                     change.Remove("if");
-                    if (change["id"] != null) _world.Apply(Statement.Wrap(change).WithOp("modify"));
+                    if (change["id"] != null) _world.ApplyOwn(Statement.Wrap(change).WithOp("modify"));
                     break;
                 }
                 case "direct": play.Direct(Expr.Fill(a.Str("note", ""), play)); break;
@@ -633,7 +633,7 @@ namespace ImagineVR
                 {
                     var ride = new Dictionary<string, object>(a.Fields) { ["op"] = "ride" };
                     ride.Remove("act");
-                    _world.Apply(Statement.Wrap(ride).WithOp("ride"));
+                    _world.ApplyOwn(Statement.Wrap(ride).WithOp("ride"));
                     break;
                 }
             }
@@ -733,7 +733,7 @@ namespace ImagineVR
                 foreach (string key in new[] { "scale", "behavior", "tint", "health", "team", "speed", "damage", "sight", "finish", "pattern", "pattern_color", "pattern_scale" })
                     if (a.Fields.TryGetValue(key, out object v)) s.Fields[key] = v;
                 if (loose) s.Fields["physics"] = true;
-                _world.Apply(s);
+                _world.ApplyOwn(s);
             }
         }
     }

@@ -1,0 +1,1 @@
+{"turn":2,"played":[1,9],"of":[{"k":"modify:gulls","by":[1,9],"did":"skipped","why":"nothing by that name is here"},{"k":"thing:cursed","by":[1,7],"did":"failed","why":"InvalidOperationException: it 'cannot' be built"},{"k":"thing:odd","by":[1,5],"did":"instead","used":"cube"},{"k":"thing:keep","by":[1,6],"did":"placed","at":[0,0,6.2]}]}

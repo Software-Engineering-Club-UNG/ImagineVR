@@ -115,8 +115,18 @@ Routes: `POST /v1/turn` (audio or text in, streamed NDJSON out), `POST /v1/sessi
 `X-User-Pose` (`x,z,yaw` or `home`), `X-User-State` (what they hold and ride).
 
 There is no hosted server: run it on a machine the headset can reach and point the headset at it.
-Sessions live in memory, so a restart makes the server forget the world it was told about (the
-headset keeps it; the model just starts from "empty" for that session).
+Sessions live in memory: a restart, or half an hour without a turn, and the server has forgotten the
+world. The headset still has it, so a turn from a place with something in it carries
+`X-Session-Expected`. A server that does not know the session answers 409 before it runs anything; the
+headset then gives it the place (`POST /v1/session/restore`, from its ledger) and sends the same turn
+once more, never a third time. What was said before, to the builder and to the characters, is lost, and
+the terminal says so. An older headset or server goes on as before: the model starts from "empty".
+
+The server remembers what it wrote, which is not always what stands. With each turn the headset says, in
+`X-Outcomes`, what became of the lines before it: failed, skipped, shown as another asset, stood
+elsewhere than written, or never arrived (`Outcomes.cs`, `imagine/feedback.py`). The next prompt says so
+beside the thing it is about. It goes with the request, so nothing waits for it, and it is all that is so
+and not only what is new, so one that is late or comes twice changes nothing. Each side does without it.
 
 ## Client
 

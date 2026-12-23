@@ -200,7 +200,12 @@ namespace ImagineVR
         {
             string name = s.Str("asset", "none");
             AssetDef def = name == "none" ? null : Library.FindAsset(name);
-            if (def == null) { Dismount(true); return; }
+            if (def == null)
+            {
+                if (name != "none") _world.Outcomes.Skipped(s, "there is nothing like it to ride");
+                Dismount(true);
+                return;
+            }
             _world.Placed(s, name, def, false, _rig.transform.position, null);
             // a ride written just after a road starts on it, facing along it
             if (!s.Has("path") && _world.Roads != null && _world.Roads.TakeStart(out Vector3 roadStart, out float roadYaw)) PlaceAt(roadStart, roadYaw);

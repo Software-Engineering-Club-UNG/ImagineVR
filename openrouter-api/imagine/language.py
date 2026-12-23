@@ -13,7 +13,7 @@ import itertools
 import math
 from collections import deque
 
-from . import air, joints, targets, v3
+from . import air, feedback, joints, targets, v3
 from .catalog import Catalog
 from .fix import color, flag, name_of, num, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
 
@@ -241,6 +241,11 @@ class WorldState:
         # what the headset may have beyond the statements above, for whoever asks if a game can still be played (playable.py)
         self.brought: dict[str, dict] = {}      # id -> what a rule or a stage may have put there, even one replaced since
         self.went: set[str] = set()             # stages the game was sent to
+        # what the headset made of it (feedback.py), under the names `entries` has for things
+        self.source: dict[str, tuple | None] = {}   # -> the line of the turn that it stands by
+        self.came: dict[str, feedback.Came] = {}    # -> what became of that, if not simply what it says
+        self.undone: list[tuple] = []               # changes of the turn before this one that came to nothing
+        self.unsent: tuple | None = None            # what `source` says of a statement until it is sent, if that is known at all
         self._auto = 0
 
     @property
@@ -276,6 +281,10 @@ class WorldState:
         name = stmt.get("id") or stmt.get("name")
         if name and isinstance(name, str):
             self.edits[name] = next(_EDITS)
+        key = feedback.key_of(stmt)
+        if key:
+            self.source[key] = self.unsent
+            self.came.pop(key, None)        # that was of the statement before this one
 
     def _apply(self, stmt: dict) -> None:
         op = stmt["op"]
@@ -284,7 +293,9 @@ class WorldState:
         if op == "clear":
             keep = set(stmt.get("keep", []))
             if stmt.get("everything"):
+                unsent = self.unsent
                 self.__init__(self.catalog)
+                self.unsent = unsent
                 return
             self.globals = {k: v for k, v in self.globals.items() if k in keep or k == "player"}
             self.things = {k: v for k, v in self.things.items() if v["op"] == "give"}
@@ -386,25 +397,29 @@ class WorldState:
         """
         import json
 
-        def entry(key: str, stmt: dict) -> tuple[str, dict, str]:
-            seen = reframe(stmt, frame)
-            return key, seen, json.dumps(seen, separators=(",", ":"))
+        def marked(name: str) -> str:
+            return feedback.mark(name, self.came[name]) if name in self.came else ""
 
-        out = [entry("", s) for s in self.globals.values()]
+        def entry(key: str, stmt: dict, name: str = "") -> tuple[str, dict, str]:
+            name = name or key
+            seen = reframe(feedback.moved(stmt, self.came.get(name), _to_user), frame)
+            return key, seen, json.dumps(seen, separators=(",", ":")) + marked(name)
+
+        out = [entry("", s, name) for name, s in self.globals.items()]
         if self.story:
             out.append(("", self.story, "(the story: " + "; ".join(f"{k}: {v}" for k, v in self.story.items()) + ")"))
         if self.structure:
-            out.append(entry("", self.structure))
+            out.append(entry("", self.structure, "structure"))
         out += [entry(key, s) for key, s in self.extras.items() if key.startswith("road:")]
         for name, info in self.made.items():
             out.append((f"made:{name}", {"op": "make", **info},
-                        f'(you made "{name}": {info["kind"]}, {info["parts"]} parts{", fires" if info["fires"] else ""})'))
+                        f'(you made "{name}": {info["kind"]}, {info["parts"]} parts{", fires" if info["fires"] else ""})' + marked(f"made:{name}")))
         for name in self.sounds:
-            out.append((f"sound:{name}", {"op": "sfx"}, f'(you defined the sound "{name}")'))
+            out.append((f"sound:{name}", {"op": "sfx"}, f'(you defined the sound "{name}")' + marked(f"sound:{name}")))
         out += [entry(f"thing:{key}", s) for key, s in self.things.items()]
         out += [entry(key, s) for key, s in self.extras.items() if not key.startswith("road:")]
         out += [entry(f"when:{key}", s) for key, s in self.rules.items()]
-        return out
+        return out + [("", {"op": "note"}, line) for line in feedback.notes(self)]
 
     @staticmethod
     def page(lines: list[str], user_state: str = "", play_state: str = "") -> str:
@@ -463,7 +478,9 @@ class Checker(v3.V3):
     # ---- assets
 
     def knows(self, asset: str) -> bool:
-        return asset in self.world.made or asset in self.made_now or self.catalog.has("asset", asset)
+        # (one the headset failed to make is remembered and not had: named again, it is made again)
+        made = asset in self.world.made and not (f"made:{asset}" in self.world.came and self.world.came[f"made:{asset}"].missing)
+        return made or asset in self.made_now or self.catalog.has("asset", asset)
 
     def asset(self, value, strict: bool) -> str | None:
         """The asset a statement names. With `strict`, an unknown one returns None and is remembered as missing."""

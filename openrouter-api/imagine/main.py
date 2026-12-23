@@ -136,6 +136,8 @@ async def turn(
     x_client_capabilities: str | None = Header(default=None),
     x_play_state: str | None = Header(default=None),
     x_talk_to: str | None = Header(default=None),
+    x_session_expected: str | None = Header(default=None),
+    x_outcomes: str | None = Header(default=None),
 ):
     check_token(x_app_token)
     if not x_session_id:
@@ -174,7 +176,14 @@ async def turn(
     else:
         raise HTTPException(status_code=415, detail="expected audio/wav or application/json")
 
-    session = state.sessions.get(x_session_id)
+    session = state.sessions.find(x_session_id)
+    if session is None:
+        if x_session_expected:
+            # Something stands before the user that this server would answer about as if the world were empty. The headset
+            # (one new enough to say so) tells it what does, in /v1/session/restore, and sends the same turn once more.
+            log.info("turn for %.8s turned away: its place is not known here", x_session_id)
+            raise HTTPException(status_code=409, detail="this server does not know the place you are in: restore it, then ask again")
+        session = state.sessions.get(x_session_id)
     if event:
         if not session.allow_event():
             raise HTTPException(status_code=429, detail="the story is being told as fast as it can be")
@@ -189,7 +198,7 @@ async def turn(
             frame=to_frame(x_user_pose), user_state=" ".join((x_user_state or "").split())[:1800],
             capabilities=(x_client_capabilities or "")[:200],
             play_state=" ".join((x_play_state or "").split())[:900], talk_to=name_of(x_talk_to),
-            event=event, playbook=state.playbook,
+            event=event, playbook=state.playbook, outcomes=x_outcomes or "",
         )
         pending = None
         try:
@@ -281,8 +290,11 @@ async def speak(request: Request, x_app_token: str | None = Header(default=None)
         return {"audio": None}
     voice = pick(payload.get("voice"), v3.VOICES)
     # a line said before costs nothing, and does not use up what the user may ask
-    if not tts.made(line, voice) and not state.sessions.get(x_session_id or "speech").allow_turn():
-        raise HTTPException(status_code=429, detail="too many requests, slow down")
+    if not tts.made(line, voice):
+        # a session begun only for this has a name of its own, or a turn would find it and take it for one that knows the place
+        asking = x_session_id and state.sessions.find(x_session_id) or state.sessions.get(f"speech {x_session_id or ''}")
+        if not asking.allow_turn():
+            raise HTTPException(status_code=429, detail="too many requests, slow down")
     base_url = config.PUBLIC_URL or str(request.base_url).rstrip("/")
     return {"audio": f"{base_url}/v1/audio/{tts.start(line, voice)}"}
 

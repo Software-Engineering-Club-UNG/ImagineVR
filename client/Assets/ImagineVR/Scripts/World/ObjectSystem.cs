@@ -364,7 +364,7 @@ namespace ImagineVR
             if (CountKind("spawn") >= MaxSpawned && Matching(RootOf(s.Str("id"))).Count == 0)
             {
                 _world.Note("object limit reached, skipped one");
-                _world.Placed(s, name, null, false, Vector3.zero, "skipped: object limit");
+                _world.Placed(s, name, null, false, Vector3.zero, "there are as many things here as there can be");
                 return null;
             }
 
@@ -597,6 +597,7 @@ namespace ImagineVR
 
             if (s.Flag("physics") && _world.Props != null && (def.Prop || def.Primitive))
             {
+                _world.Placed(s, name, def, standIn, s.Frame().position, null, count);
                 _world.Props.ScatterPhysics(s, def, count);
                 return null;
             }
@@ -605,7 +606,12 @@ namespace ImagineVR
             int room = MaxScatterTotal - ScatterTotal() + (existing != null ? existing.Items.Count : 0);
             if (count > room)
             {
-                if (room <= 0) { _world.Note("the world is full, skipped a scatter"); return null; }
+                if (room <= 0)
+                {
+                    _world.Note("the world is full, skipped a scatter");
+                    if (!s.Str("id", "").StartsWith(World.Cover, System.StringComparison.Ordinal)) _world.Placed(s, name, null, false, Vector3.zero, "the world is full");
+                    return null;
+                }
                 count = room;
             }
 
@@ -622,7 +628,7 @@ namespace ImagineVR
                 Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
                 foreach (Placement p in g.Items) { float d = Flat(p.Position - user).sqrMagnitude; if (d < best) { best = d; nearest = p.Position; } }
                 foreach (GameObject extra in g.Extras) if (extra != null) { float d = Flat(extra.transform.position - user).sqrMagnitude; if (d < best) { best = d; nearest = extra.transform.position; } }
-                _world.Placed(s, name, def, standIn, nearest, g.Items.Count + g.Extras.Count == 0 ? "nothing was placed: no ground suited it" : null,
+                _world.Placed(s, name, def, standIn, nearest, g.Items.Count + g.Extras.Count == 0 ? "no ground suited it" : null,
                     g.Items.Count, g.Extras.Count);
             }
             return g;
