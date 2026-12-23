@@ -13,6 +13,10 @@ has a summary. The Unity-exported catalog is authoritative; do not edit it by ha
 `openrouter-api/imagine/` is the only backend code. Configure local settings in
 `openrouter-api/.env`.
 
+The catalog, the prompts and the worked examples are read again, together, at the first turn after any of their files
+changes. If the whole set cannot be read, the last one that could be stays in use and the log says which file is at
+fault; a server that has no good set does not start.
+
 Development and CI use Python 3.13.16 and local faster-whisper `base.en` on CPU with int8
 inference, four CPU threads and a beam of 5 (`IMAGINE_STT_BEAM`), primed with the names of what
 is in the speaker's world. No speech provider key or per-transcription charge is required. Audio
