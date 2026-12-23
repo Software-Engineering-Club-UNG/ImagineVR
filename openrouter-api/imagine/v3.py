@@ -285,7 +285,7 @@ class V3:
         out["behavior"] = pick(raw.get("behavior"), BEHAVIORS)
         # how fast goes by what is meant: the ride takes a factor, a thing on a path metres a second (as its spawn
         # did), anything else up to 6
-        name = name_of(raw.get("target") or raw.get("id"))
+        name = self.called(name_of(raw.get("target") or raw.get("id")))
         travels = any(t.get("path") and (i == name or i.startswith((name + "_", name + ".")) or t.get("asset") == name)
                       for i, t in self.world.things.items())
         slowest, fastest = (0.2, 4) if name == "ride" else (0.1, 40 if travels else 6)
@@ -712,7 +712,7 @@ class V3:
         zone = name_of(raw.get("zone") or raw.get("in"))
         if event in ("enter", "exit"):
             # written either way round: `target` the zone, or `zone` the zone and `target` who goes into it
-            if not zone and target in self.world.zones():
+            if not zone and self.called(target) in self.world.zones():
                 zone, target = target, ""
             if not zone:
                 return None
