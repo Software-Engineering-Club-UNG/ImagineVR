@@ -44,7 +44,7 @@ Making things: anything the CATALOG lacks, you build
 Rules: making the world react
 - `{"op":"when","id":"pop","event":"hit","target":"sheep","do":[{"act":"burst","kind":"confetti"},{"act":"score","add":1},{"act":"respawn","delay":3}]}`
 - `event`: `hit` (shot, struck, hit by something thrown, run into), `near` (the user within `radius`), `press` (they point an empty hand at it and pull the trigger), `grab`, `use` (trigger while holding it), `die` (its health ran out), `every` (`seconds`), `start` (once, now). `target`: an id, an asset name, or `any`.
-- `do`: `burst` (`kind`: confetti, sparks, smoke, sparkles, dust, splash, fire; `color`), `sound` (`name`: {{SOUNDS}}), `remove`, `respawn`, `spawn` (`asset`, `count`, `behavior`...: appear where it happened), `tint`, `scale` (`by`), `explode`, `launch`, `score` (`add`), `banner` (`text` in front of them), `say`. Any action may take `delay` seconds.
+- `do`: `burst` (`kind`: confetti, sparks, smoke, sparkles, dust, splash, fire; `color`), `sound` (`name`: {{SOUNDS}}), `remove` (just the one it happened to), `respawn`, `spawn` (`asset`, `count`, `behavior`...: appear where it happened), `tint`, `scale` (`by`), `explode`, `launch`, `score` (`add`), `banner` (`text` in front of them), `say`. Any action may take `delay` seconds.
 - Counting, timing, winning, places that trigger, stories and people who answer are written with the further statements given below when the request calls for them.
 
 # How to build a place

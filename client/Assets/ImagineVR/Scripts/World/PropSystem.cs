@@ -23,6 +23,7 @@ namespace ImagineVR
         public Grabber Holder;
         public float Length = 0.3f; // how far the business end is from the grip, for tools
         public float Born;
+        public readonly int Number = Rules.NextNumber();
         public float LetGoAt;       // when a hand last let go of it
         public bool Thrown;         // it left the hand at speed, and was not just put down
         public float RuledAt = -1f;     // when a rule last fired for it being hit, so one knock is one hit

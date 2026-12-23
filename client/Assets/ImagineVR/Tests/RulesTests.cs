@@ -188,5 +188,82 @@ namespace ImagineVR.Tests
             foreach (Prop p in _world.Props.All) if (p != null && p.GroupId.StartsWith("pins")) _world.Rules.Fire("hit", Rules.Of(p));
             Assert.AreEqual(2.0, Number("n"), "a rule about a group is about all of it");
         }
+
+        // ------------------------------------------------------------------ `near`, and what is come near
+
+        IEnumerator Ground()
+        {
+            Play("{\"op\":\"terrain\",\"type\":\"flat\",\"material\":\"grass\",\"t\":0.2}");
+            while (_world.Terrain.Generating) yield return null;
+            yield return Seconds(0.3f);
+        }
+
+        int Count(string name) => (int)_world.Play.World("count", new System.Collections.Generic.List<string> { name });
+
+        [UnityTest]
+        public IEnumerator EachOfARowInReachIsCollectedOnceAndTheRestStay([Values("", ",\"physics\":true")] string loose, [Values("", ",\"delay\":0.15")] string delay)
+        {
+            yield return Ground();
+            Play("{\"op\":\"var\",\"name\":\"n\",\"value\":0}");
+            Play("{\"op\":\"spawn\",\"id\":\"row\",\"asset\":\"cube\",\"scale\":0.3,\"at\":[0,0,1],\"repeat\":4,\"step\":[1,0,0]" + loose + "}");
+            yield return Seconds(0.2f);
+            Assert.AreEqual(4, Count("row"), "precondition");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"near\",\"target\":\"row\",\"radius\":2.6,\"do\":[{\"act\":\"add\",\"var\":\"n\"},{\"act\":\"remove\"" + delay + "}]}");
+            yield return Seconds(1.5f);
+            Assert.AreEqual(3.0, Number("n"), "the three in reach, one after the other");
+            Assert.AreEqual(1, Count("row"), "and not the one beyond");
+            _head.transform.position = new Vector3(3f, 1.6f, 0f);
+            yield return Seconds(1f);
+            Assert.AreEqual(4.0, Number("n"));
+            Assert.AreEqual(0, Count("row"));
+        }
+
+        [UnityTest]
+        public IEnumerator WhatStaysIsComeNearOnceAndANamedTargetGoesWhole()
+        {
+            yield return Ground();
+            Play("{\"op\":\"var\",\"name\":\"n\",\"value\":0}");
+            Play("{\"op\":\"spawn\",\"id\":\"row\",\"asset\":\"cube\",\"scale\":0.3,\"at\":[0,0,1],\"repeat\":4,\"step\":[1,0,0]}");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"near\",\"target\":\"row\",\"radius\":2.6,\"do\":[{\"act\":\"add\",\"var\":\"n\"}]}");
+            yield return Seconds(0.5f);
+            _head.transform.position = new Vector3(2f, 1.6f, 0f);
+            yield return Seconds(0.5f);
+            Assert.AreEqual(1.0, Number("n"), "from one to the next of a row that stays is not coming near it again");
+            _world.Objects.Take(_world.Objects.Get("row"), 1);
+            yield return Seconds(0.3f);
+            Assert.AreEqual(1.0, Number("n"), "nor is another of them being taken");
+            _world.Objects.Take(_world.Objects.Get("row"), 0);
+            yield return Seconds(0.3f);
+            Assert.AreEqual(2.0, Number("n"), "but with the one they came near gone, whatever took it, they are near the next");
+            Play("{\"op\":\"when\",\"id\":\"all\",\"event\":\"near\",\"target\":\"row\",\"radius\":2.6,\"do\":[{\"act\":\"remove\",\"target\":\"row\"}]}");
+            yield return Seconds(0.3f);
+            Assert.AreEqual(0, Count("row"), "asked for by name, all of it goes");
+        }
+
+        [UnityTest]
+        public IEnumerator WhicheverOfANameIsNearestIsComeNear()
+        {
+            yield return Ground();
+            Play("{\"op\":\"spawn\",\"id\":\"gem\",\"asset\":\"crystal\",\"at\":[0,0,30]}");
+            Play("{\"op\":\"spawn\",\"id\":\"gem_2\",\"asset\":\"crystal\",\"at\":[0,0,2]}");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"near\",\"target\":\"gem\",\"radius\":3,\"do\":[{\"act\":\"remove\"}]}");
+            yield return Seconds(0.5f);
+            Assert.AreEqual(0, _world.Objects.Get("gem_2")?.Items.Count ?? 0, "the one they stand by, though another has just that name");
+            Assert.AreEqual(1, _world.Objects.Get("gem").Items.Count);
+        }
+
+        // What is put in the place of what was come near was not there to be come near: or it would be swapped for ever.
+        [UnityTest]
+        public IEnumerator ARuleThatPutsAnotherInItsPlaceDoesSoOnce([Values("", ",\"physics\":true")] string loose, [Values("", ",\"delay\":0.2")] string delay)
+        {
+            yield return Ground();
+            Play("{\"op\":\"var\",\"name\":\"n\",\"value\":0}");
+            Play("{\"op\":\"spawn\",\"id\":\"box\",\"asset\":\"crate\",\"at\":[0,0,1.5]" + loose + "}");
+            yield return Seconds(0.2f);
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"near\",\"target\":\"box\",\"radius\":3,\"do\":[{\"act\":\"add\",\"var\":\"n\"},{\"act\":\"spawn\",\"asset\":\"crate\",\"id\":\"box_open\",\"tint\":\"#FF0000\"" + loose + "},{\"act\":\"remove\"" + delay + "}]}");
+            yield return Seconds(1f);
+            Assert.AreEqual(1.0, Number("n"));
+            Assert.AreEqual(1, Count("box"), "the new one, and only that");
+        }
     }
 }
