@@ -306,15 +306,11 @@ namespace ImagineVR
             _world.Vehicle.PlaceAt(feet, float.IsNaN(yaw) ? rig.eulerAngles.y : yaw);
         }
 
-        /// <summary>Takes back what was given: an asset, or `all` for everything in the hands and floating in reach.</summary>
+        /// <summary>Takes from the user what they were given or have in their hands (a key they found, used up in its lock): an asset, or `all`.</summary>
         public void Take(string asset)
         {
-            ImagineApp app = ImagineApp.Instance;
-            if (app != null && app.Rig != null)
-                foreach (Grabber g in new[] { app.Rig.LeftGrabber, app.Rig.RightGrabber })
-                    if (g != null && g.Held != null && (asset == "all" || Rules.Names(asset, Rules.Of(g.Held)))) g.ForceRelease();
             foreach (Prop p in new List<Prop>(_world.Props.All))
-                if (p != null && p.Given && (asset == "all" || Rules.Names(asset, Rules.Of(p)))) _world.Props.Destroy(p);
+                if (p != null && (p.Given || p.Held) && (asset == "all" || Rules.Names(asset, Rules.Of(p)))) _world.Props.Destroy(p);
         }
 
         // ------------------------------------------------------------------ moments

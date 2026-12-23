@@ -333,14 +333,18 @@ namespace ImagineVR
 
         public Subject Nearest(string target) => Nearest(target, out _);
 
-        /// <summary>The matching thing nearest the user, or zone; with none, a spot a few metres in front of them.</summary>
+        /// <summary>
+        /// The one thing a name means: what has it for its id, before anything else it could name, or
+        /// a `gate` would be the `gate_key` in their hand. Failing that the nearest it does name, or
+        /// the zone of that name; and with none, a spot a few metres in front of the user.
+        /// </summary>
         public Subject Nearest(string target, out bool found)
         {
             Transform head = _world.Head;
             Vector3 user = head != null ? head.position : Vector3.zero;
             Subject best = NearestThing(target, out found);
             if (target == "player") return best;
-            float bestD = found ? Across(best.Position, user) : float.MaxValue;
+            float bestD = !found ? float.MaxValue : best.Group == target ? -1f : Across(best.Position, user);
             if (target != "any" && !string.IsNullOrEmpty(target) && _world.Play.ZoneCentre(target, out Vector3 zoneAt) && Across(zoneAt, user) < bestD)
             {
                 found = true;
@@ -362,19 +366,22 @@ namespace ImagineVR
         static float Across(Vector3 a, Vector3 b) { a -= b; a.y = 0f; return a.sqrMagnitude; }
 
         /// <summary>
-        /// The matching thing nearest the user, or the user: never a zone. It is what a zone is fixed
-        /// to, and a zone's place must not be looked for in the places of zones: one fixed to itself,
-        /// or two to each other, would never stop looking.
+        /// The same of things only, or the user: never a zone. It is what a zone is fixed to, and a
+        /// zone's place must not be looked for in the places of zones: one fixed to itself, or two to
+        /// each other, would never stop looking.
         /// </summary>
         public Subject NearestThing(string target, out bool found)
         {
             Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
             Subject best = default;
             float bestD = float.MaxValue;
+            bool own = false;
             if (target == "player") { found = true; return OfPlayer(); }
             void Offer(in Subject s)
             {
-                if (!Names(target, s)) return;
+                bool its = s.Group == target;
+                if (!its && (own || !Names(target, s))) return;
+                if (its && !own) { own = true; bestD = float.MaxValue; }
                 float d = Across(s.Position, user);
                 if (d < bestD) { bestD = d; best = s; }
             }

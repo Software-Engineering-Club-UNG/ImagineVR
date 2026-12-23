@@ -155,5 +155,38 @@ namespace ImagineVR.Tests
                 Assert.AreEqual(2.0, Number("m"), "delay" + delay);
             }
         }
+
+        // ------------------------------------------------------------------ which thing is meant
+
+        // `gate` is the thing called gate, not the gate_key nearer by; `pins` is still every pins_1, pins_2.
+        [UnityTest]
+        public IEnumerator AnActionOnOneThingIsDoneToTheOneOfThatName()
+        {
+            Play("{\"op\":\"spawn\",\"id\":\"gate_key\",\"asset\":\"key\",\"at\":[0,1,1],\"physics\":true}");
+            Play("{\"op\":\"spawn\",\"id\":\"gate_post\",\"asset\":\"cube\",\"at\":[1,0,2]}");
+            Play("{\"op\":\"spawn\",\"id\":\"gate\",\"asset\":\"castle_gate\",\"at\":[0,0,20],\"solid\":true}");
+            Play("{\"op\":\"zone\",\"id\":\"mouth\",\"on\":\"gate\",\"radius\":2}");
+            Play("{\"op\":\"zone\",\"id\":\"gate\",\"at\":[0,0,3],\"radius\":1}");
+            yield return Seconds(0.1f);
+            Assert.AreEqual("gate", _world.Rules.Nearest("gate", out bool found).Group);
+            Assert.IsTrue(found);
+            Assert.AreEqual(20f, _world.Rules.Nearest("gate").Position.z, 0.1f, "the thing, before a zone that shares its name");
+            Assert.IsTrue(_world.Play.ZoneCentre("mouth", out Vector3 mouth));
+            Assert.AreEqual(20f, mouth.z, 0.1f, "and what is fixed to it is fixed to that one");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"start\",\"do\":[{\"act\":\"remove\",\"target\":\"gate\"}]}");
+            yield return Seconds(0.1f);
+            Group gate = _world.Objects.Get("gate");
+            Assert.IsTrue(gate == null || gate.Items.Count == 0, "the gate is gone");
+            Assert.IsNotNull(_world.Objects.Get("gate_post"));
+            Assert.AreEqual(1, _world.Play.World("count", new System.Collections.Generic.List<string> { "gate_key" }), "and the key is not");
+
+            Play("{\"op\":\"var\",\"name\":\"n\",\"value\":0}");
+            Play("{\"op\":\"spawn\",\"id\":\"pins_1\",\"asset\":\"cube\",\"at\":[0,0,6],\"physics\":true,\"scale\":0.3}");
+            Play("{\"op\":\"spawn\",\"id\":\"pins_2\",\"asset\":\"cube\",\"at\":[0,0,4],\"physics\":true,\"scale\":0.3}");
+            Play("{\"op\":\"when\",\"id\":\"h\",\"event\":\"hit\",\"target\":\"pins\",\"do\":[{\"act\":\"add\",\"var\":\"n\"}]}");
+            Assert.AreEqual("pins_2", _world.Rules.Nearest("pins").Group, "with none of just that name, the nearest it covers");
+            foreach (Prop p in _world.Props.All) if (p != null && p.GroupId.StartsWith("pins")) _world.Rules.Fire("hit", Rules.Of(p));
+            Assert.AreEqual(2.0, Number("n"), "a rule about a group is about all of it");
+        }
     }
 }
