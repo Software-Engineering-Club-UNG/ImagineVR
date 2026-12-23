@@ -24,7 +24,7 @@
 {"op":"when","id":"g3","event":"enter","zone":"gate_3","once":true,"do":[{"act":"add","var":"rings"},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_3"}]}
 {"op":"when","id":"g4","event":"enter","zone":"gate_4","once":true,"do":[{"act":"add","var":"rings"},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_4"}]}
 {"op":"when","id":"all_rings","event":"becomes","test":"rings >= 4","do":[{"act":"objective","text":"Now bring her home: land on the runway"},{"act":"banner","text":"All four! Now land."}]}
-{"op":"when","id":"landed","event":"becomes","test":"rings >= 4 and height() < 3 and speed() < 4 and time > 30","do":[{"act":"win","text":"A perfect landing."},{"act":"sound","name":"applause"}]}
+{"op":"when","id":"landed","event":"becomes","test":"rings >= 4 and height() < 3 and speed() < 4 and time > 30","once":true,"do":[{"act":"win","text":"A perfect landing."},{"act":"sound","name":"applause"}]}
 {"op":"scatter","id":"cloudbank","asset":"cloud","count":24,"area":"sky"}
 {"op":"ambience","loop":"wind"}
 {"op":"music","mood":"heroic"}

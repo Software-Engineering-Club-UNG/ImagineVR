@@ -194,7 +194,7 @@ class Run:
     def _go(self, client, model) -> None:
         text, lines = written(self.name)
         self.lines = lines = self.lines or lines
-        case = self.case or CASES.get(self.name)
+        case = self.case or CASES.get(self.title) or CASES.get(self.name)
         if case is None:
             raise Broken(AUTHORED, "nothing says what this example must come to: it needs a case in shared/playbook-cases.json, and to be played in PlaybookTests.Plays.cs")
         model.director, model.missing = lines, self.missing
@@ -322,7 +322,7 @@ def test_every_example_is_shown_to_the_model_and_none_is_forgotten():
             skipped.append(name)
     assert not skipped, f"never shown to the model: no header line, or over {MOST_CHARACTERS} characters"
     assert not set(NAMES) - set(CASES), "examples that nothing says the outcome of: add them to shared/playbook-cases.json"
-    assert not set(CASES) - set(NAMES), "cases of examples that are not there"
+    assert not set(CASES) - set(NAMES) - set(variants()), "cases of examples that are not there"
     assert len(NAMES) == len(loaded) >= 24
 
 

@@ -101,26 +101,32 @@ namespace ImagineVR
             Draw(road, s);
             Color tint = s.TryColor("tint", out Color t) ? t : Color.white;
 
-            // where a ride starts: the start of the first line, in its right-hand lane, facing along it
-            List<Vector3> first = road.Lines[0];
+            // where a ride starts: in the right-hand lane of the street nearest the user, facing along it. In a town of
+            // several the first one laid is at its far side, and all else that was written is about where they stand.
+            Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
+            int street = 0, nearest = 0;
+            float best = float.MaxValue;
+            for (int l = 0; l < road.Lines.Count; l++)
+                for (int i = 0; i < road.Lines[l].Count; i++)
+                {
+                    Vector3 off = road.Lines[l][i] - user;
+                    off.y = 0f;
+                    if (off.sqrMagnitude < best - 0.01f) { best = off.sqrMagnitude; street = l; nearest = i; }
+                }
+            if (kind == "track" || kind == "runway" || road.Loops[0]) street = nearest = 0;
+            List<Vector3> first = road.Lines[street];
             Vector3 along = (first[Mathf.Min(1, first.Count - 1)] - first[0]);
             along.y = 0f;
             if (along.sqrMagnitude > 0.001f)
             {
                 along.Normalize();
-                Vector3 rightSide = Vector3.Cross(Vector3.up, along);
-                int nearest = 0;
-                float best = float.MaxValue;
-                Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
-                for (int i = 0; i < first.Count; i++) { float d = (first[i] - user).sqrMagnitude; if (d < best) { best = d; nearest = i; } }
-                if (kind == "track" || kind == "runway" || road.Loops[0]) nearest = 0;
                 Vector3 a = first[nearest], b = first[Mathf.Min(nearest + 1, first.Count - 1)];
                 Vector3 dir = b - a;
                 dir.y = 0f;
                 if (dir.sqrMagnitude < 0.001f) dir = along;
                 dir.Normalize();
                 _start = a + Vector3.Cross(Vector3.up, dir) * (kind == "runway" || kind == "rail" ? 0f : road.Width * 0.25f);
-                _start.y = road.Ribbons[0].Raised ? road.Ribbons[0].Top(nearest) : _world.SurfaceHeight(_start.x, _start.z) + s.Num("height", 0f);
+                _start.y = road.Ribbons[street].Raised ? road.Ribbons[street].Top(nearest) : _world.SurfaceHeight(_start.x, _start.z) + s.Num("height", 0f);
                 _startYaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
                 _hasStart = true;
             }

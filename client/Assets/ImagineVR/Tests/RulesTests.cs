@@ -45,6 +45,41 @@ namespace ImagineVR.Tests
 
         double Number(string name) => _world.Play.Number(name);
 
+        // ------------------------------------------------------------------ whom a rule is about
+
+        /// <summary>Any target is called a bullseye, but "bullseye_far" is one of them, and what is hit is the other.</summary>
+        [Test]
+        public void ARuleAboutOneThingIsNotAboutAnotherThatItsNameSoundsLike()
+        {
+            Play("{\"op\":\"var\",\"name\":\"near\",\"value\":0}");
+            Play("{\"op\":\"var\",\"name\":\"far\",\"value\":0}");
+            Play("{\"op\":\"spawn\",\"id\":\"row_near\",\"asset\":\"target\",\"at\":[0,0,4]}");
+            Play("{\"op\":\"spawn\",\"id\":\"bullseye_far\",\"asset\":\"target\",\"at\":[3,0,9]}");
+            Play("{\"op\":\"when\",\"id\":\"a\",\"event\":\"hit\",\"target\":\"row_near\",\"do\":[{\"act\":\"add\",\"var\":\"near\"}]}");
+            Play("{\"op\":\"when\",\"id\":\"b\",\"event\":\"hit\",\"target\":\"bullseye_far\",\"do\":[{\"act\":\"add\",\"var\":\"far\"}]}");
+            _world.Rules.Fire("hit", new Rules.Subject { Asset = "target", Group = "row_near" });
+            Assert.AreEqual(1.0, Number("near"));
+            Assert.AreEqual(0.0, Number("far"), "the near one was hit");
+            _world.Rules.Fire("hit", new Rules.Subject { Asset = "target", Group = "bullseye_far" });
+            Assert.AreEqual(1.0, Number("near"));
+            Assert.AreEqual(1.0, Number("far"));
+        }
+
+        /// <summary>What a rule has made has no name of its own, and one of its kind is meant by the kind.</summary>
+        [Test]
+        public void ARuleAboutAKindIsAboutAllOfItAndAboutWhatRulesHaveMadeOfIt()
+        {
+            Play("{\"op\":\"var\",\"name\":\"n\",\"value\":0}");
+            Play("{\"op\":\"scatter\",\"id\":\"zombies\",\"asset\":\"zombie\",\"count\":2,\"behavior\":\"still\"}");
+            Play("{\"op\":\"spawn\",\"id\":\"boss\",\"asset\":\"zombie\",\"at\":[0,0,6]}");
+            Play("{\"op\":\"when\",\"id\":\"a\",\"event\":\"die\",\"target\":\"zombies\",\"do\":[{\"act\":\"add\",\"var\":\"n\"}]}");
+            _world.Rules.Fire("die", new Rules.Subject { Asset = "zombie", Group = "rule_spawn7" });
+            Assert.AreEqual(1.0, Number("n"), "one of a wave");
+            Play("{\"op\":\"when\",\"id\":\"a\",\"event\":\"die\",\"target\":\"zombie\",\"do\":[{\"act\":\"add\",\"var\":\"n\"}]}");
+            _world.Rules.Fire("die", new Rules.Subject { Asset = "zombie", Group = "boss" });
+            Assert.AreEqual(2.0, Number("n"), "a zombie, whatever it is called");
+        }
+
         // ------------------------------------------------------------------ `start` (once, now), if it may
 
         // As the model writes a rule, and as the server repairs it.

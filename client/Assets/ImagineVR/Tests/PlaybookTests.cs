@@ -146,7 +146,7 @@ namespace ImagineVR.Tests
         /// </summary>
         IEnumerator Through(string title, Sent.Answer sent)
         {
-            _failed = null;
+            _failed = _otherwise = null;
             _where = Authored;
             var steps = new Stack<IEnumerator>();
             steps.Push(Whole(title, sent));
@@ -171,7 +171,7 @@ namespace ImagineVR.Tests
         void Keep(string title, Sent.Answer sent)
         {
             if (sent != null) title = sent.Title;       // which is another when it was changed on purpose
-            Report[title] = _failed == null ? "ok" : "FAILED " + _failed;
+            Report[title] = _failed != null ? "FAILED " + _failed : string.IsNullOrEmpty(_otherwise) ? "ok" : "ok, with " + _otherwise;
             Directory.CreateDirectory(Left);
             var text = new System.Text.StringBuilder(Report[title]).Append('\n');
             foreach (FakeServer.Request turn in _server.To("/v1/turn"))
@@ -230,6 +230,8 @@ namespace ImagineVR.Tests
             Holds(it.Then, next.Header("X-Play-State"), "X-Play-State");
             Holds(it.User, next.Header("X-User-State"), "X-User-State");
             Assert.IsNull(next.Header("X-Talk-To"), "it was said to the builder");
+            _otherwise = Otherwise(next.Header("X-Outcomes"), out bool missing);
+            Assert.IsFalse(missing && !title.Contains(":"), "not all of it is there as it was written: " + _otherwise);
             var meant = new List<string>();
             foreach (string line in sent.Next)
             {
@@ -241,6 +243,23 @@ namespace ImagineVR.Tests
             foreach (KeyValuePair<string, Vector3> now in Sizes())
                 if (!meant.Contains(now.Key) && sizes.TryGetValue(now.Key, out Vector3 was))
                     Assert.Less((now.Value - was).magnitude, 0.01f * was.magnitude + 0.001f, "\"" + sent.Asks + "\" also changed " + now.Key);
+        }
+
+        string _otherwise;
+
+        /// <summary>What does not stand as it was written, by the headset's own account (Outcomes). `missing`: some of it not at all, or as something else.</summary>
+        static string Otherwise(string header, out bool missing)
+        {
+            var all = new List<string>();
+            missing = false;
+            if (!string.IsNullOrEmpty(header))
+                foreach (Dictionary<string, object> one in Statement.Wrap(MiniJson.ParseObject(header)).ObjList("of"))
+                {
+                    missing |= (string)one["did"] != "placed";
+                    one.Remove("by");
+                    all.Add(MiniJson.Serialize(one));
+                }
+            return string.Join(" ", all);
         }
 
         static void Holds(List<string> items, string header, string what)

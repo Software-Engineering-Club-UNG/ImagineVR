@@ -14,7 +14,7 @@
 {"op":"var","name":"coins","value":0,"label":"Coins","max":16}
 {"op":"hud","objective":"Follow the coins to the crystal beacon"}
 {"op":"when","id":"collect","event":"near","target":"coin","radius":4,"do":[{"act":"add","var":"coins"},{"act":"sound","name":"coin"},{"act":"burst","kind":"sparkles","color":"#FFD040"},{"act":"remove"}]}
-{"op":"when","id":"arrived","event":"enter","zone":"at_beacon","do":[{"act":"win","text":"The beacon! {coins} of 16 coins"},{"act":"fx","kind":"magic","seconds":20},{"act":"direct","note":"they reached the crystal beacon on the hover bike: reveal what it wakes"}]}
+{"op":"when","id":"arrived","event":"enter","zone":"at_beacon","once":true,"do":[{"act":"win","text":"The beacon! {coins} of 16 coins"},{"act":"fx","kind":"magic","seconds":20},{"act":"direct","note":"they reached the crystal beacon on the hover bike: reveal what it wakes"}]}
 {"op":"music","mood":"dreamy"}
 {"op":"ambience","loop":"wind"}
 {"op":"say","text":"You're on a hover bike above the clouds. Left stick flies it, right stick turns and climbs: follow the coins."}

@@ -1,6 +1,6 @@
 # Joints: things that swing, hang and move
 
-`{"op":"joint","id":"swing","kind":"rope","a":"seat","to":[0,4,5],"length":3}` joins thing `a` to `to`: another thing's id, or a fixed point [x,y,z]. `a` is made loose by it, so spawn it WITHOUT `physics`; `to` stays as it is. Write it after both things.
+`{"op":"joint","id":"swing","kind":"rope","a":"seat","to":[0,4,5],"length":3}` joins thing `a` to `to`: another thing's id, or a fixed point [x,y,z]. `a` is made loose by it, so spawn it WITHOUT `physics`; `to` stays as it is. Write it after both things. Lines land a moment apart: what holds a thing still until it is let go (a latch: a `weld` with no `to`) comes BEFORE the rope it will swing on.
 - `kind`: `rope`, `spring` (`stiffness`), `weld`, `hinge`, `slider`.
 - `at`: the pivot of a `hinge` or `slider`. `axis`: `x` (swings toward and away), `y` (a door), `z` (a windmill).
 - `limits`: hinge degrees, slider metres, e.g. [-45,45]. `motor`: degrees or m/s; `"loop":true` to and fro.

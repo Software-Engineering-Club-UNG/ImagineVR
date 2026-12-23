@@ -112,6 +112,7 @@
 {"op":"when","id":"hit_fx","event":"hit","target":"fighter_jet","do":[{"act":"burst","kind":"sparks"},{"act":"sound","name":"clang"}]}
 {"op":"when","id":"splash","event":"die","target":"fighter_jet","do":[{"act":"explode","force":0.0},{"act":"fx","kind":"smoke","seconds":6.0},{"act":"add","var":"kills","by":1.0},{"act":"banner","text":"Splash {kills}!"},{"act":"remove","delay":0.3}]}
 {"op":"when","id":"flak","event":"every","target":"any","if":"kills < 4","seconds":6.0,"do":[{"act":"damage","amount":6.0,"who":"player","if":"rand(0, 1) < 0.5"},{"act":"shake","amount":0.4},{"act":"sound","name":"boom"}]}
+{"op":"when","id":"shot_down","event":"die","target":"player","do":[{"act":"lose","text":"Shot down! Take another jet"},{"act":"ride","delay":3.0,"asset":"fighter_jet","drive":"plane","speed":1.4,"altitude":220.0}]}
 {"op":"when","id":"victory","event":"becomes","target":"any","test":"kills >= 4","do":[{"act":"win","text":"Sky's clear. Ace!"},{"act":"music","mood":"heroic"}]}
 {"op":"music","mood":"action"}
 {"op":"say","text":"Bandits ahead. Right stick flies her, left stick is the throttle, and the right trigger fires the cannons."}
@@ -229,7 +230,7 @@
 {"op":"when","id":"g3","event":"enter","target":"player","zone":"gate_3","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_3"}]}
 {"op":"when","id":"g4","event":"enter","target":"player","zone":"gate_4","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_4"}]}
 {"op":"when","id":"all_rings","event":"becomes","target":"any","test":"rings >= 4","do":[{"act":"objective","text":"Now bring her home: land on the runway"},{"act":"banner","text":"All four! Now land."}]}
-{"op":"when","id":"landed","event":"becomes","target":"any","test":"rings >= 4 and height() < 3 and speed() < 4 and time > 30","do":[{"act":"win","text":"A perfect landing."},{"act":"sound","name":"applause"}]}
+{"op":"when","id":"landed","event":"becomes","target":"any","test":"rings >= 4 and height() < 3 and speed() < 4 and time > 30","once":true,"do":[{"act":"win","text":"A perfect landing."},{"act":"sound","name":"applause"}]}
 {"op":"scatter","id":"cloudbank","asset":"cloud","count":24,"area":"sky"}
 {"op":"ambience","loop":"wind"}
 {"op":"music","mood":"heroic"}
@@ -247,6 +248,7 @@
 {"op":"when","id":"g2","event":"enter","target":"player","zone":"gate_2","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_2"}]}
 {"op":"when","id":"g3","event":"enter","target":"player","zone":"gate_3","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_3"}]}
 {"op":"when","id":"g4","event":"enter","target":"player","zone":"gate_4","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_4"}]}
+{"op":"when","id":"landed","event":"becomes","target":"any","test":"rings >= 4 and height() < 3 and speed() < 4 and time > 30","once":true,"do":[{"act":"win","text":"A perfect landing."},{"act":"sound","name":"applause"}]}
 {"op":"say","text":"There you go."}
 {"op":"done","outcome":"world_changed"}
 # gallery
@@ -299,7 +301,7 @@
 {"op":"scatter","id":"shells","asset":"seashell","count":12,"area":"front","radius":[2.0,14.0],"physics":true}
 {"op":"scatter","id":"pebbles","asset":"rock","count":10,"area":"front","radius":[1.5,5.0],"scale":[0.08,0.14],"physics":true}
 {"op":"spawn","id":"basket","asset":"crate","at":[1.4,0.0,2.8],"solid":true,"label":"Shell basket"}
-{"op":"zone","id":"in_basket","shape":"sphere","on":"basket","radius":0.7}
+{"op":"zone","id":"in_basket","shape":"sphere","on":"basket","offset":[0.0,0.8,0.0],"radius":0.6}
 {"op":"spawn","id":"dinghy","asset":"boat","at":[5.0,0.0,11.0],"rot_y":20.0}
 {"op":"scatter","id":"palms","asset":"palm_tree","count":18,"area":"behind","radius":[8.0,40.0],"clusters":4.0}
 {"op":"scatter","id":"gulls","asset":"bird","count":8,"area":"sky","motion":"orbit"}
@@ -495,8 +497,8 @@
 {"op":"spawn","id":"posts","asset":"cube","at":[-4.6,0.0,9.0],"scale":[0.3,5.2,0.3],"tint":"#C0392B","solid":true,"finish":"paint","repeat":2,"step":[9.2,0.0,0.0]}
 {"op":"spawn","id":"beam","asset":"cube","at":[0.0,5.0,9.0],"scale":[9.6,0.3,0.3],"tint":"#C0392B","solid":true,"finish":"paint"}
 {"op":"spawn","id":"ball","asset":"sphere","at":[-3.4,2.0,9.0],"scale":1.0,"tint":"#3A3A40","mass":60.0,"finish":"metal"}
-{"op":"joint","id":"cable","kind":"rope","a":"ball","to":[0.0,5.0,9.0],"length":3.8}
 {"op":"joint","id":"latch","kind":"weld","a":"ball"}
+{"op":"joint","id":"cable","kind":"rope","a":"ball","to":[0.0,5.0,9.0],"length":3.8}
 {"op":"spawn","id":"blocks","asset":"cube","at":[-1.4,0.0,9.0],"scale":[0.35,0.9,0.35],"tint":"#F4B400","physics":true,"mass":2.0,"repeat":4,"step":[1.25,0.0,0.0]}
 {"op":"spawn","id":"lever","asset":"lever","at":[1.6,0.0,2.4],"solid":true,"label":"Let go"}
 {"op":"spawn","id":"again","asset":"push_button","at":[-1.6,0.0,2.4],"solid":true,"label":"Again"}
@@ -711,7 +713,7 @@
 {"op":"var","name":"coins","value":0.0,"max":16.0,"label":"Coins"}
 {"op":"hud","objective":"Follow the coins to the crystal beacon"}
 {"op":"when","id":"collect","event":"near","target":"coin","radius":4.0,"do":[{"act":"add","var":"coins","by":1.0},{"act":"sound","name":"coin"},{"act":"burst","kind":"sparkles","color":"#FFD040"},{"act":"remove"}]}
-{"op":"when","id":"arrived","event":"enter","target":"player","zone":"at_beacon","do":[{"act":"win","text":"The beacon! {coins} of 16 coins"},{"act":"fx","kind":"magic","seconds":20.0},{"act":"direct","note":"they reached the crystal beacon on the hover bike: reveal what it wakes"}]}
+{"op":"when","id":"arrived","event":"enter","target":"player","zone":"at_beacon","once":true,"do":[{"act":"win","text":"The beacon! {coins} of 16 coins"},{"act":"fx","kind":"magic","seconds":20.0},{"act":"direct","note":"they reached the crystal beacon on the hover bike: reveal what it wakes"}]}
 {"op":"music","mood":"dreamy"}
 {"op":"ambience","loop":"wind"}
 {"op":"say","text":"You're on a hover bike above the clouds. Left stick flies it, right stick turns and climbs: follow the coins."}
@@ -742,7 +744,7 @@
 {"op":"when","id":"flattened","event":"die","target":"house","do":[{"act":"add","var":"wrecked","by":1.0},{"act":"burst","kind":"dust"},{"act":"sound","name":"crash"}]}
 {"op":"when","id":"tank_down","event":"die","target":"tank","do":[{"act":"explode","force":14.0},{"act":"fx","kind":"fire","seconds":30.0},{"act":"add","var":"wrecked","by":5.0},{"act":"banner","text":"Enemy armour destroyed"}]}
 {"op":"when","id":"won","event":"becomes","target":"any","test":"alive(foe_1) + alive(foe_2) == 0 and time > 5","do":[{"act":"win","text":"Field's yours. Wrecked: {wrecked}"}]}
-{"op":"when","id":"lost","event":"die","target":"player","do":[{"act":"lose","text":"Knocked out"},{"act":"heal","delay":4.0,"amount":200.0,"who":"player"},{"act":"teleport","delay":4.0,"who":"player","to":[0.0,0.0,0.0]}]}
+{"op":"when","id":"lost","event":"die","target":"player","do":[{"act":"lose","text":"Knocked out"},{"act":"heal","delay":4.0,"amount":200.0,"who":"player"},{"act":"teleport","delay":4.0,"who":"player","to":[0.0,0.0,0.0]},{"act":"ride","delay":4.0,"asset":"tank","drive":"tank"}]}
 {"op":"weather","type":"dust","intensity":0.3}
 {"op":"ambience","loop":"desert_wind"}
 {"op":"music","mood":"action"}

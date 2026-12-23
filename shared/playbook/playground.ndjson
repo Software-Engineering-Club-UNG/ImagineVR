@@ -5,8 +5,8 @@
 {"op":"spawn","id":"posts","asset":"cube","at":[-4.6,0,9],"scale":[0.3,5.2,0.3],"repeat":2,"step":[9.2,0,0],"tint":"#C0392B","finish":"paint","solid":true}
 {"op":"spawn","id":"beam","asset":"cube","at":[0,5,9],"scale":[9.6,0.3,0.3],"tint":"#C0392B","finish":"paint","solid":true}
 {"op":"spawn","id":"ball","asset":"sphere","at":[-3.4,2,9],"scale":1,"mass":60,"tint":"#3A3A40","finish":"metal"}
-{"op":"joint","id":"cable","kind":"rope","a":"ball","to":[0,5,9],"length":3.8}
 {"op":"joint","id":"latch","kind":"weld","a":"ball"}
+{"op":"joint","id":"cable","kind":"rope","a":"ball","to":[0,5,9],"length":3.8}
 {"op":"spawn","id":"blocks","asset":"cube","at":[-1.4,0,9],"scale":[0.35,0.9,0.35],"repeat":4,"step":[1.25,0,0],"physics":true,"mass":2,"tint":"#F4B400"}
 {"op":"spawn","id":"lever","asset":"lever","at":[1.6,0,2.4],"solid":true,"label":"Let go"}
 {"op":"spawn","id":"again","asset":"push_button","at":[-1.6,0,2.4],"solid":true,"label":"Again"}

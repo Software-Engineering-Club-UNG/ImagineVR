@@ -81,6 +81,10 @@ namespace ImagineVR.Tests
         {
             Vector3 hand = way / 1.2f;      // a throw goes a little faster than the hand that threw it
             Vector3 facing = new Vector3(way.x, 0f, way.z);
+            // drawn back first, and held there: a hand that has only just got there is still moving fast the other way
+            Vector3 back = from - hand * (14 * Frame);
+            Hand(back, back + facing);
+            yield return Seconds(0.3f);
             for (int i = 14; i >= 0; i--)
             {
                 Vector3 at = from - hand * (i * Frame);
@@ -120,14 +124,19 @@ namespace ImagineVR.Tests
         static Vector3 Lead(Vector3 from, Vector3 at, Vector3 moving, AssetDef gun)
         {
             if (gun.Hitscan) return at;
+            float drag = Library.Asset("energy_ball").Drag;     // what a shot is, unless the gun throws something else
             Vector3 aim = at;
             for (int i = 0; i < 5; i++)
             {
+                // the air slows it: it has gone (1 - e^-kt) v / k after t seconds
                 float t = Vector3.Distance(from, aim) / Mathf.Max(gun.ShotSpeed, 1f);
+                t = -Mathf.Log(Mathf.Max(1f - drag * t, 0.05f)) / drag;
                 aim = at + moving * t - 0.5f * Physics.gravity * t * t;
             }
             return aim;
         }
+
+        float _nearest;     // how close the last shots came to it
 
         /// <summary>The held gun fired at `target` (null: nothing to shoot at just now) until `done`.</summary>
         IEnumerator Shoot(Func<Vector3?> target, Func<bool> done, float within, float every = 0.3f)
@@ -136,9 +145,12 @@ namespace ImagineVR.Tests
             Vector3? last = null;
             Vector3 moving = Vector3.zero;
             float next = Time.time + 0.2f, until = Time.time + within;
+            _nearest = float.MaxValue;
             while (!done() && Time.time < until)
             {
                 Vector3? now = target();
+                if (now.HasValue)
+                    foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == "shot") _nearest = Mathf.Min(_nearest, Vector3.Distance(p.transform.position, now.Value));
                 if (now.HasValue && last.HasValue)
                 {
                     Vector3 step = (now.Value - last.Value) / Frame;
@@ -394,9 +406,10 @@ namespace ImagineVR.Tests
             // and shut behind them
             StructureDoor door = null;
             foreach (StructureDoor d in _world.Structures.Doors) if (d.Id == "manor_exit") door = d;
-            _vehicle.PlaceAt(new Vector3(0f, 0f, -10f), 0f);
-            Vector3 leaf = door.GetComponentInChildren<Collider>().bounds.center;
-            Hand(new Vector3(leaf.x, 1.3f, leaf.z) + (new Vector3(0f, 1.3f, -10f) - leaf).normalized * 0.6f, leaf);
+            _vehicle.PlaceAt(new Vector3(0f, 0f, door.transform.position.z - 2.1f), 0f);      // clear of it as it swings
+            yield return Seconds(0.3f);
+            Vector3 leaf = door.GetComponent<Collider>().bounds.center;
+            Hand(_rig.Head.position + (leaf - _rig.Head.position).normalized * 0.5f, leaf);
             yield return Click();
             yield return Seconds(1.5f);
             Assert.IsFalse(door.Open, "shut behind them");
@@ -445,8 +458,10 @@ namespace ImagineVR.Tests
             Assert.AreEqual(0, Tipped("blocks"), "the latch holds the ball until it is let go");
             Assert.AreEqual(0, Number("wins"));
             Assert.Greater(Only("seat").transform.position.y, 0.4f, "the swing hangs");
+            Vector3 hung = Only("ball").transform.position;
             yield return WalkUpAndPress("lever");
-            yield return Win(8f);
+            yield return Until(() => Number("wins") > 0, 8f);
+            Assert.AreEqual(1, Number("wins"), "let go from " + hung.ToString("F2") + " the ball knocked over " + Tipped("blocks") + " of the blocks");
             yield return Seconds(4f);
             Assert.AreEqual(1, Number("wins"));
         }
@@ -481,7 +496,7 @@ namespace ImagineVR.Tests
             Vector3 ladder = Middle("ladder_up");
             yield return WalkTo(new Vector3(ladder.x, 0f, ladder.z - 0.55f), 0.15f);
             Look(ladder + Vector3.up * (_rig.Head.position.y - ladder.y));
-            yield return ClimbUp(ladder.x, ladder.z);
+            yield return ClimbUp(ladder.x, 6.95f);      // the ladder first, and the cliff behind it above that
             Assert.AreEqual(4f, _rigObject.transform.position.y, 0.3f, "standing on the cliff");
             yield return WalkTo(new Vector3(0f, 0f, 9.2f), 0.8f);
             yield return Win(2f);
@@ -499,7 +514,7 @@ namespace ImagineVR.Tests
                 float began = Time.time;
                 yield return Shoot(() => Middle(target), () => Number("score") > score, 13f);
                 Debug.Log("gallery: " + target + ", " + (Number("score") - score) + " points after " + (Time.time - began).ToString("0.0") + " s");
-                Assert.Greater(Number("score"), score, target + " can be hit");
+                Assert.Greater(Number("score"), score, target + " can be hit; the nearest shot was " + _nearest.ToString("0.00") + " m off");
                 yield return Seconds(0.3f);
             }
             Assert.AreEqual(0, Number("wins"), "not until the time is up");
@@ -692,7 +707,7 @@ namespace ImagineVR.Tests
                     closest = Mathf.Min(closest, away);
                     Vector3 aim = away < 300f ? Lead(at, him, moving, Library.FindAsset("fighter_jet")) : him;
                     // up behind him, and no faster than it takes to stay there
-                    Pilot(aim, away > 300f ? 100f : Mathf.Clamp(moving.magnitude + (away - 60f) * 0.2f, 45f, 90f));
+                    Pilot(aim, away > 300f ? 62f : Mathf.Clamp(moving.magnitude + (away - 60f) * 0.2f, 44f, 62f));
                     Vector3 nose = Quaternion.AngleAxis(_vehicle.Model.VisualPitch, _rigObject.transform.right) * _rigObject.transform.forward;
                     Pull(away < 220f && Vector3.Angle(nose, aim - at) < 3f ? 1f : 0f);
                     yield return null;
@@ -737,7 +752,7 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>The gun of what they ride pointed with the right hand, and B.</summary>
-        IEnumerator Bombard(Func<Vector3?> target, Func<bool> done, float within, float every)
+        IEnumerator Bombard(Func<Vector3?> target, Func<bool> done, float within, float every, Action drive = null)
         {
             Vector3? last = null;
             Vector3 moving = Vector3.zero;
@@ -753,6 +768,7 @@ namespace ImagineVR.Tests
                     float flight = Vector3.Distance(hand, now.Value) / Mathf.Max(_vehicle.Def.ShotSpeed, 1f);
                     Hand(hand, now.Value + moving * flight);
                 }
+                drive?.Invoke();
                 if (now.HasValue && Time.time >= next) { next = Time.time + every; yield return PressB(); }
                 else yield return null;
             }
@@ -763,18 +779,14 @@ namespace ImagineVR.Tests
             foreach (string foe in new[] { "foe_1", "foe_2" })
             {
                 bool Down() => Ask("alive", foe) == 0f;
-                int shots = 0;
-                for (float t = 0f; t < 150f && !Down(); t += 4f)
+                // round and round it, near enough to hit something that moves: what stands still is hit itself
+                void Circle()
                 {
-                    // near enough to hit something that moves
-                    if (Away(Middle(foe)) > 45f) for (float d = 0f; d < 3f && Away(Middle(foe)) > 40f; d += Frame) { Steer(Middle(foe), 9f); yield return null; }
-                    Push(Vector2.zero, Vector2.zero);
-                    Pull(0f);
-                    if (Down()) break;
-                    yield return Bombard(() => Middle(foe), Down, 4f, 1.2f);
-                    shots++;
-                    Assert.AreEqual(0, Number("losses"), "knocked out by " + foe);
+                    Vector3 him = Middle(foe), out_ = Level(_rigObject.transform.position - him);
+                    Steer(him + Quaternion.Euler(0f, 35f, 0f) * out_.normalized * 48f, 9f);
                 }
+                yield return Bombard(() => Middle(foe), Down, 150f, 1.2f, Circle);
+                Assert.AreEqual(0, Number("losses"), "knocked out by " + foe);
                 Assert.IsTrue(Down(), foe + " still fights, " + Away(Middle(foe)).ToString("0") + " m off");
             }
             yield return Win(2f);

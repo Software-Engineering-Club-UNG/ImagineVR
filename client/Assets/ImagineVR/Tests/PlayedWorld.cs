@@ -308,6 +308,7 @@ namespace ImagineVR.Tests
         protected void Controllers()
         {
             _pad = InputSystem.AddDevice<Gamepad>();
+            _gripped = _grippedLeft = false;
             _rig.enabled = false;
             // it would put the hands back where no controller says they are
             Application.onBeforeRender -= (UnityEngine.Events.UnityAction)Delegate.CreateDelegate(typeof(UnityEngine.Events.UnityAction), _rig, "UpdateHandPoses");

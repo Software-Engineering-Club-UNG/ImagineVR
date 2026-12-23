@@ -16,7 +16,7 @@
 {"op":"when","id":"flattened","event":"die","target":"house","do":[{"act":"add","var":"wrecked"},{"act":"burst","kind":"dust"},{"act":"sound","name":"crash"}]}
 {"op":"when","id":"tank_down","event":"die","target":"tank","do":[{"act":"explode","force":14},{"act":"fx","kind":"fire","seconds":30},{"act":"add","var":"wrecked","by":5},{"act":"banner","text":"Enemy armour destroyed"}]}
 {"op":"when","id":"won","event":"becomes","test":"alive(foe_1) + alive(foe_2) == 0 and time > 5","do":[{"act":"win","text":"Field's yours. Wrecked: {wrecked}"}]}
-{"op":"when","id":"lost","event":"die","target":"player","do":[{"act":"lose","text":"Knocked out"},{"act":"heal","who":"player","amount":200,"delay":4},{"act":"teleport","who":"player","to":[0,0,0],"delay":4}]}
+{"op":"when","id":"lost","event":"die","target":"player","do":[{"act":"lose","text":"Knocked out"},{"act":"heal","who":"player","amount":200,"delay":4},{"act":"teleport","who":"player","to":[0,0,0],"delay":4},{"act":"ride","asset":"tank","drive":"tank","delay":4}]}
 {"op":"weather","type":"dust","intensity":0.3}
 {"op":"ambience","loop":"desert_wind"}
 {"op":"music","mood":"action"}
