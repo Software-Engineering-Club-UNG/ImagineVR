@@ -39,6 +39,7 @@ namespace ImagineVR
         readonly List<(float at, string target)> _resets = new List<(float, string)>();
         readonly HashSet<string> _hittable = new HashSet<string>();
         readonly Zones _zones;
+        bool _goal;         // what the line says to do is a stage's goal, and nothing else has been said since
         float _stageStarted, _deadUntil = -1f, _slowUntil = -1f, _baseFixed = 1f / 90f;
         int _frame;
 
@@ -209,6 +210,7 @@ namespace ImagineVR
         public void SetObjective(string text)
         {
             Objective = text ?? "";
+            _goal = false;
             if (Hud != null) Hud.Changed();
             if (Objective.Length > 0) SessionLog.Write("objective", "text", Objective);
         }
@@ -257,9 +259,23 @@ namespace ImagineVR
             Stage = stage.Id;
             _stageStarted = Time.time;
             SessionLog.Write("stage", "id", stage.Id);
-            if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal); if (!_world.Restoring) Banner(stage.Goal, 3f, null); }
+            if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal); _goal = true; if (!_world.Restoring) Banner(stage.Goal, 3f, null); }
             if (!_world.Restoring && stage.Enter != null && stage.Enter.Count > 0) _world.Rules.RunActions(stage.Enter, stage.Frame);
             _world.Rules.Fire("stage", new Rules.Subject { Asset = stage.Id, Group = stage.Id, Position = _world.Head != null ? _world.Head.position : Vector3.zero });
+            _world.Rules.Changed();
+            if (Hud != null) Hud.Changed();
+        }
+
+        /// <summary>
+        /// The stage they are in has been taken away, and its goal with it. They are in none until one is gone to
+        /// or the next is defined: none of those that are left begins by itself, and what was counted stays.
+        /// </summary>
+        void LeaveStage()
+        {
+            SessionLog.Write("stage_removed", "id", Stage);
+            Stage = null;
+            _stageStarted = Time.time;
+            if (_goal) SetObjective("");
             _world.Rules.Changed();
             if (Hud != null) Hud.Changed();
         }
@@ -432,7 +448,7 @@ namespace ImagineVR
         {
             if (string.IsNullOrEmpty(id)) return;
             _zones.Remove(id);
-            _stages.Remove(id);
+            if (_stages.Remove(id) && id == Stage) LeaveStage();
             _sources.Remove(id);
             if (_vars.Remove(id)) { _defs.Remove(id); _order.Remove(id); if (Hud != null) Hud.Changed(); }
         }
@@ -663,6 +679,7 @@ namespace ImagineVR
             _zones.Clear();
             Stage = null;
             Objective = "";
+            _goal = false;
             PlayerMax = PlayerHealth = 0f;
             Checkpoint = Vector3.zero;
             Team = "player";

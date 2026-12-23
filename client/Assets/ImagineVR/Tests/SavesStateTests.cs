@@ -246,6 +246,27 @@ namespace ImagineVR.Tests
             Assert.AreEqual(8.0, _world.Play.Number("n"), "the one that never ran still may");
         }
 
+        /// <summary>The stage they were in was taken away: a save of that begins none of those that are left.</summary>
+        [UnityTest]
+        public IEnumerator APlaceWhoseStageWasTakenAwayComesBackInNone([Values(false, true)] bool said)
+        {
+            yield return Ground();
+            Play("{\"op\":\"var\",\"name\":\"begun\",\"value\":0}");
+            foreach (string id in new[] { "one", "two" }) Play("{\"op\":\"stage\",\"id\":\"" + id + "\",\"goal\":\"Do " + id + "\",\"enter\":[{\"act\":\"add\",\"var\":\"begun\"}]}");
+            if (said) Play("{\"op\":\"hud\",\"objective\":\"Find the key\"}");
+            yield return SaveClearLoad();
+            Assert.AreEqual("one", _world.Play.Stage, "precondition");
+            Play("{\"op\":\"remove\",\"id\":\"one\"}");
+            Assert.AreEqual(said ? "Find the key" : "", _world.Play.Objective, "whose line it is, is known after a load too");
+            yield return SaveClearLoad();
+            Assert.IsNull(_world.Play.Stage);
+            Assert.AreEqual(said ? "Find the key" : "", _world.Play.Objective);
+            Assert.AreEqual(1.0, _world.Play.Number("begun"));
+            Play("{\"op\":\"stage\",\"id\":\"three\",\"goal\":\"Do three\",\"enter\":[{\"act\":\"add\",\"var\":\"begun\"}]}");
+            Assert.AreEqual("three", _world.Play.Stage);
+            Assert.AreEqual(2.0, _world.Play.Number("begun"));
+        }
+
         [UnityTest]
         public IEnumerator DugGroundCutJointsAndOpenDoorsStay()
         {

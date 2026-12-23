@@ -10,12 +10,14 @@ namespace ImagineVR.Tests
     /// <summary>The third version of the language in the headset: expressions, counters, rules, stages, zones, parts that move, drive models.</summary>
     public sealed class PlayTests
     {
+        const float Frame = 1f / 72f;
         GameObject _root, _head;
         World _world;
 
         [SetUp]
         public void SetUp()
         {
+            Time.captureDeltaTime = Frame;
             _head = new GameObject("TestHead");
             _head.transform.position = new Vector3(0f, 1.6f, 0f);
             _root = new GameObject("TestWorld");
@@ -26,6 +28,7 @@ namespace ImagineVR.Tests
         [TearDown]
         public void TearDown()
         {
+            Time.captureDeltaTime = 0f;
             Library.ForgetMade();
             Object.DestroyImmediate(_root);
             Object.DestroyImmediate(_head);
@@ -38,6 +41,7 @@ namespace ImagineVR.Tests
         }
 
         static IEnumerator Settle() { for (int i = 0; i < 12; i++) yield return null; }
+        static IEnumerator Seconds(float seconds) { for (float t = 0f; t < seconds; t += Frame) yield return null; }
 
         sealed class Table : IExprHost
         {
@@ -109,6 +113,53 @@ namespace ImagineVR.Tests
             _world.Play.GoStage("next");
             Assert.AreEqual("two", _world.Play.Stage);
             Assert.AreEqual(2.0, _world.Play.Number("x"));
+        }
+
+        /// <summary>The stage they are in is taken away: nothing of it goes on, nothing is begun in its place, and what was counted stays.</summary>
+        [UnityTest]
+        public IEnumerator AStageThatIsTakenAwayNoLongerRunsTheGame()
+        {
+            Play("{\"op\":\"var\",\"name\":\"begun\",\"value\":0}");
+            Play("{\"op\":\"var\",\"name\":\"points\",\"value\":0}");
+            Play("{\"op\":\"stage\",\"id\":\"hold\",\"goal\":\"Hold the gate\",\"first\":true,\"timeout\":1,\"fail\":\"lost\",\"enter\":[{\"act\":\"add\",\"var\":\"begun\"}]}");
+            Play("{\"op\":\"stage\",\"id\":\"lost\",\"goal\":\"Lost\",\"enter\":[{\"act\":\"add\",\"var\":\"begun\",\"by\":10}]}");
+            Play("{\"op\":\"when\",\"id\":\"point\",\"event\":\"lap\",\"stage\":\"hold\",\"do\":[{\"act\":\"add\",\"var\":\"points\"}]}");
+            void Lap() => _world.Rules.Fire("lap", _world.Rules.OfPlayer());
+            yield return Seconds(0.5f);
+            Lap();
+            Assert.AreEqual(1.0, _world.Play.Number("points"), "precondition");
+            Play("{\"op\":\"remove\",\"id\":\"hold\"}");
+            Assert.IsNull(_world.Play.Stage);
+            Assert.AreEqual("", _world.Play.Objective);
+            StringAssert.DoesNotContain("stage", _world.Play.Header());
+            Assert.Less(_world.Play.Number("time"), 0.1, "its clock is not the next one's");
+            Lap();
+            Assert.AreEqual(1.0, _world.Play.Number("points"), "a rule of that stage, and nothing lost of what it gave");
+            yield return Seconds(1.5f);
+            Assert.IsNull(_world.Play.Stage, "its time does not run out");
+            Assert.AreEqual(1.0, _world.Play.Number("begun"));
+
+            Play("{\"op\":\"stage\",\"id\":\"run\",\"goal\":\"Run\",\"enter\":[{\"act\":\"add\",\"var\":\"begun\",\"by\":100}]}");
+            Play("{\"op\":\"stage\",\"id\":\"rest\",\"goal\":\"Rest\",\"enter\":[{\"act\":\"add\",\"var\":\"begun\",\"by\":1000}]}");
+            Assert.AreEqual("run", _world.Play.Stage, "the next one that is made begins, and no other after it");
+            Assert.AreEqual("Run", _world.Play.Objective);
+            Assert.AreEqual(101.0, _world.Play.Number("begun"));
+        }
+
+        [UnityTest]
+        public IEnumerator WhatElseIsSaidToBeDoneAndTheStageTheyAreInAreNotTakenWithAnother()
+        {
+            Play("{\"op\":\"stage\",\"id\":\"one\",\"goal\":\"First\",\"first\":true}");
+            Play("{\"op\":\"stage\",\"id\":\"two\",\"goal\":\"Second\"}");
+            yield return Seconds(0.5f);
+            Play("{\"op\":\"remove\",\"id\":\"two\"}");
+            Assert.AreEqual("one", _world.Play.Stage, "another was taken away");
+            Assert.AreEqual("First", _world.Play.Objective);
+            Assert.Greater(_world.Play.Number("time"), 0.4);
+            Play("{\"op\":\"hud\",\"objective\":\"Find the key\"}");
+            Play("{\"op\":\"remove\",\"id\":\"one\"}");
+            Assert.IsNull(_world.Play.Stage);
+            Assert.AreEqual("Find the key", _world.Play.Objective, "said since, and not by the stage");
         }
 
         [UnityTest]
