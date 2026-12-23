@@ -102,10 +102,10 @@
 {"op":"terrain","type":"archipelago","material":"sand","patches":"grass","height":0.5,"size":"vast"}
 {"op":"player","health":100.0}
 {"op":"ride","asset":"fighter_jet","speed":1.4,"drive":"plane","altitude":220.0}
-{"op":"spawn","id":"bandit_1","asset":"fighter_jet","place":"front","tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-30.0,228.0,120.0],[200.0,260.0,700.0],[420.0,220.0,300.0],[100.0,200.0,60.0],[-300.0,250.0,200.0]],"speed":40}
-{"op":"spawn","id":"bandit_2","asset":"fighter_jet","place":"front","tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[38.0,236.0,170.0],[-100.0,280.0,650.0],[-400.0,240.0,300.0],[-100.0,260.0,-50.0],[320.0,280.0,80.0]],"speed":40}
-{"op":"spawn","id":"bandit_3","asset":"fighter_jet","place":"front","tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[4.0,218.0,240.0],[350.0,210.0,560.0],[150.0,190.0,200.0],[-250.0,220.0,420.0]],"speed":40}
-{"op":"spawn","id":"ace","asset":"fighter_jet","place":"front","tint":"#101010","solid":true,"health":14.0,"team":"red","label":"THE BARON","path":[[0.0,340.0,600.0],[400.0,320.0,400.0],[0.0,300.0,100.0],[-400.0,330.0,380.0]],"speed":40}
+{"op":"spawn","id":"bandit_1","asset":"fighter_jet","place":"front","tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-30.0,228.0,120.0],[200.0,260.0,700.0],[420.0,220.0,300.0],[100.0,200.0,60.0],[-300.0,250.0,200.0]],"speed":36.0}
+{"op":"spawn","id":"bandit_2","asset":"fighter_jet","place":"front","tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[38.0,236.0,170.0],[-100.0,280.0,650.0],[-400.0,240.0,300.0],[-100.0,260.0,-50.0],[320.0,280.0,80.0]],"speed":32.0}
+{"op":"spawn","id":"bandit_3","asset":"fighter_jet","place":"front","tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[4.0,218.0,240.0],[350.0,210.0,560.0],[150.0,190.0,200.0],[-250.0,220.0,420.0]],"speed":38.0}
+{"op":"spawn","id":"ace","asset":"fighter_jet","place":"front","tint":"#101010","solid":true,"health":14.0,"team":"red","label":"THE BARON","path":[[0.0,340.0,600.0],[400.0,320.0,400.0],[0.0,300.0,100.0],[-400.0,330.0,380.0]],"speed":40.0}
 {"op":"scatter","id":"flak_clouds","asset":"cloud","count":40,"area":"sky","radius":[80.0,900.0]}
 {"op":"var","name":"kills","value":0.0,"label":"Kills"}
 {"op":"hud","objective":"Splash the four bandits"}
@@ -120,9 +120,9 @@
 {"op":"status","state":"thinking"}
 {"op":"status","state":"building"}
 {"op":"var","name":"kills","value":0.0,"label":"Kills"}
-{"op":"spawn","id":"bandit_1","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-155.89,228.0,-2.23],[-656.6,260.0,370.05],[-213.29,220.0,479.03],[-64.29,200.0,107.81],[-303.04,250.0,-242.32]],"speed":40.0,"frame":[12.5,-30.0,75.0]}
-{"op":"spawn","id":"bandit_2","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-186.59,236.0,76.39],[-685.95,280.0,67.33],[-425.52,240.0,-313.03],[-9.8,260.0,-113.84],[-26.66,280.0,325.49]],"speed":40.0,"frame":[12.5,-30.0,75.0]}
-{"op":"spawn","id":"bandit_3","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-263.0,218.0,61.67],[-482.54,210.0,478.7],[-186.58,190.0,192.34],[-502.61,220.0,-137.09]],"speed":40.0,"frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"bandit_1","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-155.89,228.0,-2.23],[-656.6,260.0,370.05],[-213.29,220.0,479.03],[-64.29,200.0,107.81],[-303.04,250.0,-242.32]],"speed":36.0,"frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"bandit_2","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-186.59,236.0,76.39],[-685.95,280.0,67.33],[-425.52,240.0,-313.03],[-9.8,260.0,-113.84],[-26.66,280.0,325.49]],"speed":32.0,"frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"bandit_3","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-263.0,218.0,61.67],[-482.54,210.0,478.7],[-186.58,190.0,192.34],[-502.61,220.0,-137.09]],"speed":38.0,"frame":[12.5,-30.0,75.0]}
 {"op":"spawn","id":"ace","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#101010","solid":true,"health":14.0,"team":"red","label":"THE BARON","path":[[-611.77,340.0,150.98],[-315.06,320.0,485.59],[-128.81,300.0,21.57],[-502.79,330.0,-292.33]],"speed":40.0,"frame":[12.5,-30.0,75.0]}
 {"op":"say","text":"There you go."}
 {"op":"done","outcome":"world_changed"}

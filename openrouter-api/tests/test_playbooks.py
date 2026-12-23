@@ -31,6 +31,7 @@ from test_fanout import NEW, ROOT, who_is_asked
 
 FOLDER = ROOT / "shared" / "playbook"
 CASES = json.loads((ROOT / "shared" / "playbook-cases.json").read_text(encoding="utf-8"))["cases"]
+CATALOG = {asset["id"] for asset in json.loads((ROOT / "shared" / "catalog.json").read_text(encoding="utf-8"))["assets"]}
 KEPT = ROOT / "client" / "Assets" / "ImagineVR" / "Tests" / "PlaybooksSent.txt"
 LEFT = Path(os.environ.get("CHECK_OUT") or Path(tempfile.gettempdir()) / "imaginevr-check") / "playbooks" / "server"
 NAMES = sorted(path.stem for path in FOLDER.glob("*.ndjson"))
@@ -114,6 +115,21 @@ def written(name: str) -> tuple[str, list[str]]:
         raise Broken(AUTHORED, f"line 1 is not a header, so the server skips this example: {exc!r}") from exc
 
 
+def altered(raw, got, at: str = "") -> str | None:
+    """The first number or name that went out as another than was written: a limit, or a word the headset has not got. An example
+    that writes one teaches the model a thing that never happens. What has another form on the way out (a light, an expression,
+    a room) or is left out of it is not compared, nor where a thing stands: the server may move it out of a wall."""
+    if isinstance(raw, dict) and isinstance(got, dict):
+        return next((found for key in raw if key in got and key != "at" for found in [altered(raw[key], got[key], f"{at}.{key}" if at else key)] if found), None)
+    if isinstance(raw, list) and isinstance(got, list) and len(raw) == len(got):
+        return next((found for i, (a, b) in enumerate(zip(raw, got)) for found in [altered(a, b, f"{at}[{i}]")] if found), None)
+    number = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (raw, got))
+    word = all(isinstance(v, str) and v.isidentifier() for v in (raw, got))
+    if (number and abs(raw - got) > 0.001 + abs(raw) * 0.001) or (word and raw != got):
+        return f"{at} is written as {raw} and sent as {got}"
+    return None
+
+
 def follow_lines(lines: list[str], sent: list[dict]) -> None:
     """Each written line came out as the same statement about the same thing, in the order they were written, and nothing else did but a finer model."""
     left = [s for s in sent if s["op"] not in ("status", "done")]
@@ -130,6 +146,9 @@ def follow_lines(lines: list[str], sent: list[dict]) -> None:
         if before:
             raise Broken(STREAMED, f"before line {number} ({line}) the headset was sent {json.dumps(before[0])}")
         got = left.pop(at)
+        other = altered({k: v for k, v in raw.items() if k != "op"}, got)
+        if other:
+            raise Broken(AUTHORED, f"line {number}: {other}: {line}")
         if raw["op"] == "timer" and (got["op"], got.get("rate"), got.get("as"), got.get("value")) != ("var", -1, "time", raw["seconds"]):
             raise Broken(STREAMED, f"line {number} is a timer and was not made a clock that runs down: {json.dumps(got)}")
         if op == "structure":
@@ -320,11 +339,15 @@ def test_an_example_with_something_missing_or_wrong_is_still_a_whole_turn(title)
     done = run(title, lines, missing)
     assert done.broken is None, done.broken
     notes = [s["text"] for s in done.first if s["op"] == "note"]
-    golem = [i for i, s in enumerate(done.first) if s.get("asset") == "ice_golem"]
+    goalie = [(i, s) for i, s in enumerate(done.first) if s["op"] == "spawn" and s.get("id") == "goalie"]
     if "goalie" in title:
-        assert notes == ["no ice golem in the library, making it"] and len(golem) == 1
-        made = [i for i, s in enumerate(done.first) if s["op"] == "make"]
-        assert (made and made[0] < golem[0]) == bool(missing), "made before it is stood there, or something close stands in"
+        assert notes == ["no ice golem in the library, making it"] and len(goalie) == 1, "said once, and there is a goalie either way"
+        [(at, stmt)] = goalie
+        made = [i for i, s in enumerate(done.first) if s["op"] == "make" and s["name"] == "ice_golem"]
+        if missing:
+            assert made and made[0] < at and stmt["asset"] == "ice_golem", "made before it is stood there"
+        else:
+            assert not made and stmt["asset"] in CATALOG, f"the nearest thing in the library stands in for it: {stmt['asset']}"
     elif title.startswith("mini_golf"):
         assert {"op": "var", "name": "hole", "value": 1.0, "label": "Hole"} in done.first or \
             [s for s in done.first if s["op"] == "var" and s["name"] == "hole" and "max" not in s], "the counter is let past its own limit"

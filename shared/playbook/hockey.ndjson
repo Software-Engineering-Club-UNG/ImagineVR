@@ -5,7 +5,7 @@
 {"op":"spawn","id":"rink","asset":"cube","at":[0,0,9],"scale":[16,0.04,26],"tint":"#E8F4FF","solid":true,"surface":"ice","finish":"gloss"}
 {"op":"spawn","id":"boards","asset":"cube","at":[-8.1,0,9],"scale":[0.2,1.1,26],"tint":"#F2F2F2","repeat":2,"step":[16.2,0,0],"solid":true,"surface":"rubber"}
 {"op":"spawn","id":"end_board","asset":"cube","at":[0,0,22.1],"scale":[16.4,1.1,0.2],"tint":"#F2F2F2","solid":true,"surface":"rubber"}
-{"op":"spawn","id":"crease","asset":"cube","at":[0,0.045,12.5],"scale":[2.6,0.01,1.4],"tint":"#4080E0"}
+{"op":"spawn","id":"crease","asset":"cube","at":[0,0.045,12.5],"scale":[2.6,0.02,1.4],"tint":"#4080E0"}
 {"op":"spawn","id":"net","asset":"soccer_goal","at":[0,0,13.6],"scale":0.5,"solid":true}
 {"op":"zone","id":"goal","at":[0,0.6,13.5],"size":[1.8,1.2,0.9]}
 {"op":"spawn","id":"goalie","asset":"robot","scale":1.1,"path":[[-1.1,0,12.4],[1.1,0,12.4]],"speed":1.8,"solid":true,"label":"Ironside"}
