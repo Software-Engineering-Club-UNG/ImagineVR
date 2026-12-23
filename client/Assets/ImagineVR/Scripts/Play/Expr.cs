@@ -11,8 +11,8 @@ namespace ImagineVR
     {
         /// <summary>A counter's value: a number (double) or text (string). Unknown counters are 0.</summary>
         object Var(string name);
-        /// <summary>count, alive, standing, tipped, moving, dist, inside, holding, riding, speed, height, health. Arguments are names of things.</summary>
-        double World(string function, List<string> args);
+        /// <summary>count, alive, standing, tipped, moving, dist, inside, holding, riding, speed, height, health. Arguments are names of things, and the same list is given again the next time.</summary>
+        double World(string function, IReadOnlyList<string> args);
     }
 
     /// <summary>
@@ -33,26 +33,44 @@ namespace ImagineVR
             public Node A, B;
             public List<Node> Args;
 
-            public object Eval(IExprHost host)
+            /// <summary>Of a function of the world whose arguments are all written out: their names. They are the same each time, whoever asks.</summary>
+            public IReadOnlyList<string> Names;
+
+            public Val Eval(IExprHost host)
             {
                 switch (Kind)
                 {
-                    case Kind.Num: return Number;
-                    case Kind.Text: return Name;
-                    case Kind.Var:
-                        if (Name == "time" && host == null) return 0.0;
-                        object v = host != null ? host.Var(Name) : null;
-                        return v is string ? v : (object)ToNumber(v);
-                    case Kind.Call: return Call(this, host);
-                    case Kind.Neg: return -ToNumber(A.Eval(host));
-                    case Kind.Not: return Truthy(A.Eval(host)) ? 0.0 : 1.0;
+                    case Kind.Num: return new Val(Number);
+                    case Kind.Text: return new Val(Name);
+                    case Kind.Var: return host != null ? new Val(host.Var(Name)) : default;
+                    case Kind.Call: return new Val(Call(this, host));
+                    case Kind.Neg: return new Val(-A.Eval(host).Number);
+                    case Kind.Not: return new Val(!A.Eval(host).True);
                     case Kind.Bin:
-                        if (Name == "and") return Truthy(A.Eval(host)) && Truthy(B.Eval(host)) ? 1.0 : 0.0;
-                        if (Name == "or") return Truthy(A.Eval(host)) || Truthy(B.Eval(host)) ? 1.0 : 0.0;
-                        return Binary(Name, A.Eval(host), B.Eval(host));
+                        if (Name == "and") return new Val(A.Eval(host).True && B.Eval(host).True);
+                        if (Name == "or") return new Val(A.Eval(host).True || B.Eval(host).True);
+                        return new Val(Binary(Name, A.Eval(host), B.Eval(host)));
                 }
-                return 0.0;
+                return default;
             }
+        }
+
+        /// <summary>What part of an expression comes to: a number, or text. Rules ask all the time, so nothing is made to hold it.</summary>
+        readonly struct Val
+        {
+            public readonly string Text;        // null for a number
+            readonly double _number;
+
+            public Val(double number) { Text = null; _number = number; }
+            public Val(bool yes) { Text = null; _number = yes ? 1 : 0; }
+            public Val(string text) { Text = text; _number = 0; }
+            public Val(object v) { Text = v as string; _number = v is double d ? d : 0; }
+
+            public double Number => Text != null ? ToNumber(Text) : ToNumber(_number);
+            /// <summary>In a sum text is nothing, whatever it spells.</summary>
+            public double Sum => Text != null ? 0 : ToNumber(_number);
+            public bool True => Text != null ? Text.Length > 0 : Math.Abs(ToNumber(_number)) > 1e-9;
+            public string Spelling => Text ?? Spelt(ToNumber(_number));
         }
 
         static readonly Dictionary<string, int[]> Functions = new Dictionary<string, int[]>
@@ -95,12 +113,12 @@ namespace ImagineVR
         {
             if (written is double d) return d;
             if (written is bool b) return b ? 1 : 0;
-            if (written is string s) { Expr e = Of(s); return e.Valid ? ToNumber(e._root.Eval(host)) : fallback; }
+            if (written is string s) { Expr e = Of(s); return e.Valid ? e._root.Eval(host).Number : fallback; }
             return fallback;
         }
 
-        public double Number(IExprHost host) => Valid ? ToNumber(_root.Eval(host)) : 0;
-        public bool Truth(IExprHost host) => Valid && Truthy(_root.Eval(host));
+        public double Number(IExprHost host) => Valid ? _root.Eval(host).Number : 0;
+        public bool Truth(IExprHost host) => Valid && _root.Eval(host).True;
 
         // ------------------------------------------------------------------ reading
 
@@ -248,7 +266,7 @@ namespace ImagineVR
                     }
                     Take(")");
                     if (args.Count < arity[0] || args.Count > arity[1]) throw new FormatException("wrong arguments");
-                    return new Node { Kind = Kind.Call, Name = k.Text, Args = args };
+                    return new Node { Kind = Kind.Call, Name = k.Text, Args = args, Names = WorldFunctions.Contains(k.Text) && args.TrueForAll(Said) ? args.ConvertAll(a => NameOf(a, null)).AsReadOnly() : null };
                 }
                 if (IsOp("(")) { Take(); Node inner = Expression(); Take(")"); return inner; }
                 throw new FormatException("expected a value");
@@ -257,55 +275,56 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ working it out
 
-        static double ToNumber(object v)
-        {
-            if (v is double d) return double.IsNaN(d) || double.IsInfinity(d) ? 0 : d;
-            if (v is string s) return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : 0;
-            return 0;
-        }
-
-        static bool Truthy(object v) => v is string s ? s.Length > 0 : Math.Abs(ToNumber(v)) > 1e-9;
+        static double ToNumber(double d) => double.IsNaN(d) || double.IsInfinity(d) ? 0 : d;
+        static double ToNumber(string s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) ? parsed : 0;
 
         static string Spelt(double v) => v == Math.Floor(v) && Math.Abs(v) < 1e15 ? ((long)v).ToString(CultureInfo.InvariantCulture) : v.ToString("R", CultureInfo.InvariantCulture);
 
+        /// <summary>What an argument that names a thing says: a bare word is the name itself, not a counter's value.</summary>
+        static string NameOf(Node a, IExprHost host) => a.Kind == Kind.Var || a.Kind == Kind.Text ? a.Name : Spelt(a.Eval(host).Number);
+        static bool Said(Node a) => a.Kind == Kind.Var || a.Kind == Kind.Text || a.Kind == Kind.Num;
+
         static double Call(Node n, IExprHost host)
         {
+            if (n.Names != null) return host != null ? host.World(n.Name, n.Names) : 0;
             if (WorldFunctions.Contains(n.Name))
             {
-                // the arguments name things: a bare word is the name itself, not a counter's value
-                var names = new List<string>(n.Args.Count);
-                foreach (Node a in n.Args) names.Add(a.Kind == Kind.Var || a.Kind == Kind.Text ? a.Name : Spelt(ToNumber(a.Eval(host))));
+                // one that has to be worked out may be another the next time, or inside itself
+                var names = new string[n.Args.Count];
+                for (int i = 0; i < names.Length; i++) names[i] = NameOf(n.Args[i], host);
                 return host != null ? host.World(n.Name, names) : 0;
             }
-            var v = new List<double>(n.Args.Count);
-            foreach (Node a in n.Args) v.Add(ToNumber(a.Eval(host)));
+            // four at the most, and all of them are asked, in the order they are written
+            int given = n.Args.Count;
+            double a = given > 0 ? n.Args[0].Eval(host).Number : 0, b = given > 1 ? n.Args[1].Eval(host).Number : 0;
+            double c = given > 2 ? n.Args[2].Eval(host).Number : 0, d = given > 3 ? n.Args[3].Eval(host).Number : 0;
             switch (n.Name)
             {
-                case "min": { double m = v[0]; foreach (double x in v) m = Math.Min(m, x); return m; }
-                case "max": { double m = v[0]; foreach (double x in v) m = Math.Max(m, x); return m; }
-                case "abs": return Math.Abs(v[0]);
-                case "floor": return Math.Floor(v[0]);
-                case "ceil": return Math.Ceiling(v[0]);
-                case "round": return Math.Floor(v[0] + 0.5);
-                case "sqrt": return Math.Sqrt(Math.Max(v[0], 0));
-                case "clamp": return Math.Min(Math.Max(v[0], v[1]), v[2]);
+                case "min": { double m = Math.Min(a, b); if (given > 2) m = Math.Min(m, c); return given > 3 ? Math.Min(m, d) : m; }
+                case "max": { double m = Math.Max(a, b); if (given > 2) m = Math.Max(m, c); return given > 3 ? Math.Max(m, d) : m; }
+                case "abs": return Math.Abs(a);
+                case "floor": return Math.Floor(a);
+                case "ceil": return Math.Ceiling(a);
+                case "round": return Math.Floor(a + 0.5);
+                case "sqrt": return Math.Sqrt(Math.Max(a, 0));
+                case "clamp": return Math.Min(Math.Max(a, b), c);
                 case "rand":
-                    double lo = v.Count == 2 ? v[0] : 0, hi = v.Count == 0 ? 1 : v.Count == 1 ? v[0] : v[1];
+                    double lo = given == 2 ? a : 0, hi = given == 0 ? 1 : given == 1 ? a : b;
                     return lo + UnityEngine.Random.value * (hi - lo);
             }
             return 0;
         }
 
-        static object Binary(string op, object left, object right)
+        static double Binary(string op, in Val left, in Val right)
         {
             if (op == "==" || op == "!=")
             {
-                bool same = left is string || right is string
-                    ? string.Equals(left is string ls ? ls : Spelt(ToNumber(left)), right is string rs ? rs : Spelt(ToNumber(right)), StringComparison.Ordinal)
-                    : Math.Abs(ToNumber(left) - ToNumber(right)) < 1e-6;
+                bool same = left.Text != null || right.Text != null
+                    ? string.Equals(left.Spelling, right.Spelling, StringComparison.Ordinal)
+                    : Math.Abs(left.Number - right.Number) < 1e-6;
                 return same == (op == "==") ? 1.0 : 0.0;
             }
-            double a = left is string ? 0 : ToNumber(left), b = right is string ? 0 : ToNumber(right);
+            double a = left.Sum, b = right.Sum;
             switch (op)
             {
                 case "<": return a < b ? 1.0 : 0.0;
@@ -358,7 +377,7 @@ namespace ImagineVR
                 if (v is string s) sb.Append(s);
                 else
                 {
-                    double d = ToNumber(v);
+                    double d = v is double n ? ToNumber(n) : 0;
                     sb.Append(Math.Abs(d - Math.Round(d)) < 0.005 ? Spelt(Math.Round(d)) : d.ToString("0.0#", CultureInfo.InvariantCulture));
                 }
                 i = close + 1;

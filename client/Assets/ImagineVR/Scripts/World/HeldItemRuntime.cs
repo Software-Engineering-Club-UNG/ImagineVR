@@ -334,15 +334,25 @@ namespace ImagineVR
 
         void LateUpdate()
         {
-            if (prop != null && profile != null && profile.Action == "light")
-                HeldLights.Publish(this, lightOn ? prop.Visual.position + prop.Visual.up * prop.Length : Vector3.zero,
-                    prop.Visual.up, profile.Color, prop.Def.Id.Contains("lantern"), lightOn);
+            if (prop != null && profile != null && profile.Action == "light") HeldLights.Set(this, lightOn);
+        }
+
+        /// <summary>Where the light it gives is now, which way it points, and whether it shines all round.</summary>
+        internal bool Shines(out Vector3 at, out Vector3 along, out Color color, out bool round)
+        {
+            at = along = default; color = default; round = false;
+            if (!lightOn || prop == null || prop.Visual == null || profile == null) return false;
+            along = prop.Visual.up;
+            at = prop.Visual.position + along * prop.Length;
+            color = profile.Color;
+            round = prop.Def.Id.Contains("lantern");
+            return true;
         }
 
         void OnDestroy()
         {
             Retract(); if (lineMaterial != null) Destroy(lineMaterial);
-            HeldLights.Remove(this);
+            HeldLights.Set(this, false);
         }
     }
 
@@ -367,28 +377,30 @@ namespace ImagineVR
         }
     }
 
-    /// <summary>At most four portable lights, shared by the custom vertex-lighting shaders.</summary>
+    /// <summary>At most four portable lights, shared by the custom vertex-lighting shaders. Each keeps its place among them for as long as it is on.</summary>
     static class HeldLights
     {
         static readonly HeldItemRuntime[] Owners = new HeldItemRuntime[4];
-        static readonly Vector4[] Positions = new Vector4[4], Directions = new Vector4[4], Colors = new Vector4[4];
-        public static void Publish(HeldItemRuntime owner, Vector3 at, Vector3 direction, Color color, bool omni, bool on)
+
+        public static void Set(HeldItemRuntime owner, bool on)
         {
             int slot = Array.IndexOf(Owners, owner);
-            if (!on) { if (slot >= 0) Remove(owner); return; }
-            if (slot < 0) for (int i = 0; i < 4; i++) if (Owners[i] == null) { slot = i; Owners[i] = owner; break; }
-            if (slot < 0) return;
-            Positions[slot] = new Vector4(at.x, at.y, at.z, omni ? 5 : 10);
-            Directions[slot] = new Vector4(direction.x, direction.y, direction.z, omni ? -1 : 0.8f);
-            Color linear = QualitySettings.activeColorSpace == ColorSpace.Linear ? color.linear : color;
-            Colors[slot] = new Vector4(linear.r, linear.g, linear.b, 2);
-            Upload();
+            if (!on) { if (slot >= 0) Owners[slot] = null; return; }
+            for (int i = 0; slot < 0 && i < Owners.Length; i++) if (Owners[i] == null) { slot = i; Owners[i] = owner; }
         }
-        public static void Remove(HeldItemRuntime owner)
+
+        /// <summary>The first places are theirs; one that nobody has is dark.</summary>
+        public static void Gather(Vector4[] positions, Vector4[] directions, Vector4[] colors)
         {
-            int slot = Array.IndexOf(Owners, owner); if (slot < 0) return;
-            Owners[slot] = null; Positions[slot] = Colors[slot] = Vector4.zero; Upload();
+            bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+            for (int i = 0; i < Owners.Length; i++)
+            {
+                if (Owners[i] == null || !Owners[i].Shines(out Vector3 at, out Vector3 along, out Color color, out bool round)) continue;
+                if (linear) color = color.linear;
+                positions[i] = new Vector4(at.x, at.y, at.z, round ? 5 : 10);
+                directions[i] = new Vector4(along.x, along.y, along.z, round ? -1 : 0.8f);
+                colors[i] = new Vector4(color.r, color.g, color.b, 2);
+            }
         }
-        static void Upload() { Lights.Held(Positions, Directions, Colors); }
     }
 }

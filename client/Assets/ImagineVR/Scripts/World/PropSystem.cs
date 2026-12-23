@@ -940,6 +940,11 @@ namespace ImagineVR
             trail.emitting = false;
         }
 
+        /// <summary>What the gun being fired is made of, which its own shots do not strike. Used over and over.</summary>
+        static readonly List<Collider> Own = new List<Collider>();
+        /// <summary>How often a gun has been gone through for that, for the tests that keep it down.</summary>
+        public static int Looks;
+
         /// <summary>
         /// Glowing balls fired from a toy gun. They bounce and knock things over; each gun fires them its own way.
         /// A shot starts with its middle on the muzzle and passes through the gun it came from (`from`):
@@ -955,6 +960,8 @@ namespace ImagineVR
             int pellets = gun != null ? Mathf.Max(1, gun.Pellets) : 1;
             float speed = (gun != null ? gun.ShotSpeed : 20f) + carried, size = gun != null ? gun.ShotSize : 1f, life = gun != null ? gun.ShotLife : 6f;
             direction = direction.normalized;
+            Own.Clear();
+            bool looked = from == null;
             for (int i = 0; i < pellets; i++)
             {
                 Vector3 aim = direction;
@@ -969,11 +976,14 @@ namespace ImagineVR
                 Quaternion facing = thrown != null ? Quaternion.LookRotation(aim) : Quaternion.identity;
                 Color tint = thrown != null && (gun == null || !gun.ShotColored) ? Color.white : color;
                 Prop shot = Create(def, "shot", position + aim * (0.02f * i) - facing * def.Bounds.center * size, facing, Vector3.one * size, tint);
-                if (from != null)
+                if (!looked)
                 {
-                    Collider own = shot.GetComponent<Collider>();
-                    foreach (Collider c in from.GetComponentsInChildren<Collider>()) Physics.IgnoreCollision(own, c);
+                    // once to a volley, and again for the next: what is on a gun may change between them
+                    looked = true;
+                    Looks++;
+                    from.GetComponentsInChildren(Own);
                 }
+                foreach (Collider c in Own) Physics.IgnoreCollision(shot.Shape, c);
                 bool level = hostile || by != null;
                 if (by != null)
                 {
@@ -995,6 +1005,7 @@ namespace ImagineVR
                 }
                 Object.Destroy(shot.gameObject, life);
             }
+            Own.Clear();
             Sfx.Play(gun != null ? gun.ShotSound : "zap", position, 0.75f, 0.92f + Random.value * 0.2f);
             Color flash = color; flash.a = 1f;
             if (gun != null && gun.ShotBurst.Length > 0)

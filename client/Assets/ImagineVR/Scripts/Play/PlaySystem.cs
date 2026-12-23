@@ -500,7 +500,7 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ the world, as expressions ask it
 
-        public double World(string function, List<string> args)
+        public double World(string function, IReadOnlyList<string> args)
         {
             string a = args.Count > 0 ? args[0] : null;
             switch (function)

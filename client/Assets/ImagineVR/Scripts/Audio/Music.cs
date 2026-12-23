@@ -16,14 +16,31 @@ namespace ImagineVR
         readonly World _world;
         readonly AudioSource[] _sources = new AudioSource[2];
         int _active;
-        float _volume = 0.35f, _fadeT = 1f, _fadeSeconds = 2.5f;
-        Task<float[]> _job;
-        string _pending;
+        float _volume, _fadeT = 1f, _fadeSeconds = 2.5f;
+        float _fadeFrom;            // how loud the one that is going was when it began to go
+        Work _work;                 // the score being made, or null
+        Spec _next;                 // and the one wanted after it: only ever the last that was asked for
+
+        /// <summary>A score on its way, on a worker. Told to stop, it does so before its next note.</summary>
+        sealed class Work
+        {
+            public Spec Spec;
+            public Task<float[]> Task;
+            public volatile bool Stop;
+        }
+
+        /// <summary>Called on the worker as a score is begun, with its mood: for tests, which may hold it up there or make it fail.</summary>
+        public System.Action<string> Making;
+        /// <summary>How many are being made, and how many wait: never more than one of either.</summary>
+        public int Busy => _work != null ? 1 : 0;
+        public int Waiting => _next != null ? 1 : 0;
+        /// <summary>The mood of what is playing, or coming up; null when it is quiet or going quiet.</summary>
+        public string Playing => _sources[_active].clip != null ? _sources[_active].clip.name.Substring(6) : null;
 
         sealed class Spec
         {
             public string Mood = "calm";
-            public float Tempo = 90f, Energy = 0.5f;
+            public float Tempo = 90f, Energy = 0.5f, Volume;
             public int Key;            // semitones above A
             public bool Minor;
             public List<int[]> Chords = new List<int[]>();   // each chord: semitones above the key
@@ -53,49 +70,92 @@ namespace ImagineVR
             if (s.Flag("stop") || s.Str("mood") == "none") { Stop(2f); return; }
             if (ImagineApp.Quiet) return;
             Spec spec = Read(s);
-            _volume = Mathf.Clamp01(s.Num("volume", 0.35f));
-            _pending = spec.Mood;
-            Spec captured = spec;
-            _job = Task.Run(() => Render(captured));
+            spec.Volume = Mathf.Clamp01(s.Num("volume", 0.35f));     // its own: what is still playing keeps the one it has
+            _next = spec;
+            // one at a time: a score is seconds of work and megabytes, and in a burst of them only the last will be heard
+            if (_work != null) _work.Stop = true; else Begin();
             SessionLog.Write("music", "mood", spec.Mood, "tempo", spec.Tempo, "chords", spec.Chords.Count);
+        }
+
+        void Begin()
+        {
+            var work = new Work { Spec = _next };
+            System.Action<string> making = Making;
+            _next = null;
+            _work = work;
+            work.Task = Task.Run(() =>
+            {
+                making?.Invoke(work.Spec.Mood);
+                return Render(work);
+            });
         }
 
         public void Stop(float seconds)
         {
-            _job = null;
-            _fadeSeconds = Mathf.Max(0.2f, seconds);
+            _next = null;
+            if (_work != null) _work.Stop = true;
+            Change(null, Mathf.Max(0.2f, seconds));
+        }
+
+        /// <summary>The world is going: nothing more is made, and what was is given back.</summary>
+        public void Dispose()
+        {
+            _next = null;
+            if (_work != null)
+            {
+                _work.Stop = true;
+                _work.Task.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);     // nobody is left to hear of it
+                _work = null;
+            }
+            foreach (AudioSource s in _sources) Quiet(s);
+        }
+
+        static void Quiet(AudioSource s)
+        {
+            if (s == null) return;
+            s.Stop();
+            if (s.clip != null) Object.Destroy(s.clip);
+            s.clip = null;
+        }
+
+        /// <summary>What is playing fades from however loud it is, as this comes up; or, with none, as nothing does.</summary>
+        void Change(AudioClip clip, float seconds)
+        {
+            // (after a stop the source that is up next is already silent, and the other still on its way out)
+            if (_sources[_active].clip != null) _active = 1 - _active;
+            AudioSource now = _sources[_active], old = _sources[1 - _active];
+            Quiet(now);
+            now.volume = 0f;
+            if (clip != null) { now.clip = clip; now.Play(); }
+            _fadeFrom = old.clip != null ? old.volume : 0f;
             _fadeT = 0f;
-            _active = 1 - _active;     // fade the playing one out towards a silent one
-            _sources[_active].Stop();
-            _sources[_active].clip = null;
+            _fadeSeconds = seconds;
         }
 
         public void Tick(float dt)
         {
-            if (_job != null && _job.IsCompleted)
+            if (_work != null && _work.Task.IsCompleted)
             {
-                float[] data = _job.IsFaulted ? null : _job.Result;
-                _job = null;
-                if (data != null && data.Length > 0)
+                Work done = _work;
+                _work = null;
+                if (done.Task.IsFaulted) SessionLog.Write("fault", "op", "music", "error", done.Task.Exception.GetBaseException().GetType().Name, "message", done.Task.Exception.GetBaseException().Message);
+                else if (!done.Stop && done.Task.Result != null && done.Task.Result.Length > 0)
                 {
-                    AudioClip clip = AudioClip.Create("Music_" + _pending, data.Length, 1, Rate, false);
+                    float[] data = done.Task.Result;
+                    AudioClip clip = AudioClip.Create("Music_" + done.Spec.Mood, data.Length, 1, Rate, false);
                     clip.SetData(data, 0);
-                    _active = 1 - _active;
-                    AudioSource next = _sources[_active];
-                    next.clip = clip;
-                    next.volume = 0f;
-                    next.Play();
-                    _fadeT = 0f;
-                    _fadeSeconds = 2.5f;
+                    _volume = done.Spec.Volume;
+                    Change(clip, 2.5f);
                 }
+                if (_next != null) Begin();
             }
             if (_fadeT < 1f)
             {
                 _fadeT = Mathf.Min(1f, _fadeT + dt / _fadeSeconds);
                 AudioSource now = _sources[_active], old = _sources[1 - _active];
                 if (now.clip != null) now.volume = _volume * _fadeT;
-                old.volume = _volume * (1f - _fadeT) * (old.clip != null ? 1f : 0f);
-                if (_fadeT >= 1f && old.isPlaying) { old.Stop(); old.clip = null; }
+                old.volume = _fadeFrom * (1f - _fadeT);
+                if (_fadeT >= 1f) Quiet(old);
             }
         }
 
@@ -171,8 +231,11 @@ namespace ImagineVR
 
         static float Freq(int semitonesAboveA, int octave) => 440f * Mathf.Pow(2f, (semitonesAboveA + 12 * (octave - 4)) / 12f);
 
-        static float[] Render(Spec spec)
+        /// <summary>Null when it was told to stop: it looks before each note, which is a few milliseconds.</summary>
+        static float[] Render(Work work)
         {
+            Spec spec = work.Spec;
+            if (work.Stop) return null;
             int bars = 8, beats = bars * 4;
             float beat = 60f / spec.Tempo;
             int n = Mathf.CeilToInt(beats * beat * Rate);
@@ -182,24 +245,25 @@ namespace ImagineVR
             {
                 int[] chord = spec.Chords[bar % spec.Chords.Count];
                 float barStart = bar * 4 * beat;
-                if (spec.Pad) foreach (int note in chord) Tone(data, barStart, 4 * beat, Freq(spec.Key + note, 3), 0.07f, 0.5f, 0.8f, 0);
+                if (spec.Pad) foreach (int note in chord) if (!work.Stop) Tone(data, barStart, 4 * beat, Freq(spec.Key + note, 3), 0.07f, 0.5f, 0.8f, 0);
                 if (spec.Bass)
                     for (int b = 0; b < 4; b++)
-                        if (spec.Energy > 0.4f || b % 2 == 0) Tone(data, barStart + b * beat, beat * 0.9f, Freq(spec.Key + chord[0], 2), 0.16f, 0.01f, 0.15f, 2);
+                        if (!work.Stop && (spec.Energy > 0.4f || b % 2 == 0)) Tone(data, barStart + b * beat, beat * 0.9f, Freq(spec.Key + chord[0], 2), 0.16f, 0.01f, 0.15f, 2);
                 if (spec.Arp)
                 {
                     int steps = spec.Energy > 0.55f ? 8 : 4;
-                    for (int i = 0; i < steps; i++)
+                    for (int i = 0; i < steps && !work.Stop; i++)
                     {
                         int note = chord[i % chord.Length] + (i >= chord.Length ? 12 : 0);
                         Tone(data, barStart + i * 4 * beat / steps, beat * 0.45f, Freq(spec.Key + note, 4), 0.06f, 0.005f, 0.25f, 1);
                     }
                 }
+                if (work.Stop) return null;
                 if (spec.Bells && bar % 2 == 0) Tone(data, barStart + beat * (rng.Next(4)), beat * 3f, Freq(spec.Key + chord[rng.Next(chord.Length)], 5), 0.05f, 0.002f, 2f, 0);
                 if (spec.Lead && bar % 4 >= 2)
-                    for (int i = 0; i < 4; i++) Tone(data, barStart + i * beat, beat * 0.8f, Freq(spec.Key + chord[rng.Next(chord.Length)] + 12, 4), 0.05f, 0.02f, 0.3f, 2);
+                    for (int i = 0; i < 4 && !work.Stop; i++) Tone(data, barStart + i * beat, beat * 0.8f, Freq(spec.Key + chord[rng.Next(chord.Length)] + 12, 4), 0.05f, 0.02f, 0.3f, 2);
                 if (spec.Drums)
-                    for (int b = 0; b < 4; b++)
+                    for (int b = 0; b < 4 && !work.Stop; b++)
                     {
                         float t = barStart + b * beat;
                         if (b % 2 == 0) Kick(data, t);
@@ -207,6 +271,7 @@ namespace ImagineVR
                         if (spec.Energy > 0.5f) { Hat(data, t, rng); Hat(data, t + beat * 0.5f, rng); }
                     }
             }
+            if (work.Stop) return null;
             float peak = 0.0001f;
             for (int i = 0; i < n; i++) peak = Mathf.Max(peak, Mathf.Abs(data[i]));
             float gain = 0.8f / peak;

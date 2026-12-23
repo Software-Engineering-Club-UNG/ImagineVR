@@ -417,6 +417,8 @@ namespace ImagineVR
             Subject best = default;
             float bestD = float.MaxValue;
             bool own = false;
+            Group standing = null;      // the scenery it is, when it is that, and which of it
+            int which = -1;
             if (target == "player") { found = true; return OfPlayer(); }
             void Offer(in Subject s)
             {
@@ -426,17 +428,32 @@ namespace ImagineVR
                 float d = Across(s.Position, user);
                 if (d < bestD) { bestD = d; best = s; }
             }
+            // All of a group go by one name, and how far off each is does not depend on how high the ground is there: a
+            // forest that is not meant costs one look, and the ground is asked once, about the one that is it.
+            void OfferAll(Group g)
+            {
+                if (g.Items.Count == 0) return;
+                bool its = !any && g.Id == target;
+                if (!its && (own || !Names(target, new Subject { Asset = g.Asset, Group = g.Id }))) return;
+                if (its && !own) { own = true; bestD = float.MaxValue; }
+                for (int i = 0; i < g.Items.Count; i++)
+                {
+                    float d = Across(g.Items[i].Position, user);
+                    if (d < bestD) { bestD = d; standing = g; which = i; }
+                }
+            }
             if (target != "any" && !string.IsNullOrEmpty(target))
             {
                 foreach (Creature c in Creature.All) if (c != null && c.Up) Offer(Of(c));
                 foreach (Prop p in _world.Props.All) if (p != null && p.GroupId != "shot") Offer(Of(p));
                 foreach (Hittable h in Hittable.All) if (h != null) Offer(Of(h));
-                foreach (Group g in _world.Objects.Groups)
-                    foreach (Placement p in g.Items)
-                    {
-                        var at = new Vector3(p.Position.x, _world.Terrain.HeightAt(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
-                        Offer(new Subject { Asset = g.Asset, Group = g.Id, Position = at, Item = any ? p.Number : 0 });
-                    }
+                foreach (Group g in _world.Objects.Groups) OfferAll(g);
+            }
+            if (standing != null)
+            {
+                Placement p = standing.Items[which];
+                var at = new Vector3(p.Position.x, _world.Terrain.HeightAt(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
+                best = new Subject { Asset = standing.Asset, Group = standing.Id, Position = at, Item = any ? p.Number : 0 };
             }
             found = bestD < float.MaxValue;
             return best;
@@ -663,7 +680,7 @@ namespace ImagineVR
                     break;
                 }
                 case "direct": play.Direct(Expr.Fill(a.Str("note", ""), play)); break;
-                case "fx": Emitters.Timed(a.Str("kind", "sparks"), at, a.Num("seconds", 6f), a.Num("size", 1f), a.TryColor("color", out Color xc) ? xc : (Color?)null); break;
+                case "fx": Emitters.Timed(_world, a.Str("kind", "sparks"), at, a.Num("seconds", 6f), a.Num("size", 1f), a.TryColor("color", out Color xc) ? xc : (Color?)null); break;
                 case "ride":
                 {
                     var ride = new Dictionary<string, object>(a.Fields) { ["op"] = "ride" };

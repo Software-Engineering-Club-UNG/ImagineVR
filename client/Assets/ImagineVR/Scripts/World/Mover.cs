@@ -37,12 +37,27 @@ namespace ImagineVR
 
         static Vector3 Flat(Vector3 p) => new Vector3(p.x, 0f, p.z);
 
+        /// <summary>How many points have been looked at to find where things are, for the tests that keep that down.</summary>
+        public static int Looks;
+
+        /// <summary>The point it is on its way to after so far: the first that is no nearer than that, or the last.</summary>
+        int Leg(float distance)
+        {
+            int low = 1, high = _points.Count - 1;
+            while (low < high)
+            {
+                int middle = (low + high) >> 1;
+                Looks++;
+                if (_at[middle] < distance) low = middle + 1; else high = middle;
+            }
+            return low;
+        }
+
         /// <summary>Where the route is after `distance` metres, and which way it is heading there.</summary>
         public Vector3 At(float distance, out Vector3 heading)
         {
             distance = Loop ? Mathf.Repeat(distance, Length) : Mathf.Clamp(distance, 0f, Length);
-            int i = 1;
-            while (i < _points.Count - 1 && _at[i] < distance) i++;
+            int i = Leg(distance);
             Vector3 a = _points[i - 1], b = _points[i];
             if (_road != null) { a.y = _road.Top(_along[i - 1]); b.y = _road.Top(_along[i]); }
             heading = b - a;

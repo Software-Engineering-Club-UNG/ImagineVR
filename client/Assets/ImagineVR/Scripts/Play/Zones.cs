@@ -4,6 +4,60 @@ using UnityEngine;
 namespace ImagineVR
 {
     /// <summary>
+    /// The shape of a zone, about wherever its centre is: a ball, or a box turned some way round. Every loose and living
+    /// thing is held against every zone, many times a second, so what that takes is worked out when the zone is made.
+    /// </summary>
+    public readonly struct ZoneForm
+    {
+        readonly bool _sphere;
+        readonly float _round, _cos, _sin;      // its radius squared; and the turn that brings the world square with it
+        readonly Vector3 _half;
+
+        public ZoneForm(bool sphere, float radius, Vector3 size, float yaw)
+        {
+            _sphere = sphere;
+            _round = radius >= 0f ? radius * radius : -1f;
+            _half = size * 0.5f;
+            Quaternion back = Quaternion.Euler(0f, -yaw, 0f);
+            _cos = 1f - back.y * (back.y * 2f);
+            _sin = back.w * (back.y * 2f);
+        }
+
+        Vector3 Square(Vector3 v) => new Vector3(_cos * v.x + _sin * v.z, v.y, _cos * v.z - _sin * v.x);
+
+        public bool Contains(Vector3 centre, Vector3 p)
+        {
+            Vector3 d = p - centre;
+            if (_sphere) return d.sqrMagnitude <= _round;
+            if (Mathf.Abs(d.y) > _half.y) return false;
+            d = Square(d);
+            return Mathf.Abs(d.x) <= _half.x && Mathf.Abs(d.z) <= _half.z;
+        }
+
+        /// <summary>Is any of the way from here, so far and in that direction, inside it?</summary>
+        public bool Crossed(Vector3 centre, Vector3 start, Vector3 way)
+        {
+            Vector3 from = start - centre;
+            if (_sphere) return (from + way * Mathf.Clamp01(-Vector3.Dot(from, way) / Mathf.Max(way.sqrMagnitude, 1e-12f))).sqrMagnitude <= _round;
+            from = Square(from);
+            Vector3 along = Square(way);
+            float first = 0f, last = 1f;        // the part of the way that is between each pair of its sides
+            for (int k = 0; k < 3; k++)
+            {
+                if (Mathf.Abs(along[k]) < 1e-5f)
+                {
+                    if (Mathf.Abs(from[k]) > _half[k]) return false;
+                    continue;
+                }
+                float a = (-_half[k] - from[k]) / along[k], b = (_half[k] - from[k]) / along[k];
+                first = Mathf.Max(first, Mathf.Min(a, b));
+                last = Mathf.Min(last, Mathf.Max(a, b));
+            }
+            return first <= last;
+        }
+    }
+
+    /// <summary>
     /// `zone`: a place that notices what goes into it. A cup on a green, the pit behind the pins, a
     /// finish line, the mouth of a goal, a ring in the sky, lava. Unseen unless `show` marks it.
     /// What crosses its edge raises `enter` and `exit` for the rules; an `effect` works on what stays.
@@ -17,6 +71,7 @@ namespace ImagineVR
             public bool Sphere;
             public Vector3 At, Offset, Size;
             public float Radius, Yaw, Above;      // Above: how far its centre is over the ground
+            public ZoneForm Form;         // of its size and the way it is turned, worked out once
             public Color Color;
             public float Damage, Heal, Push, Kill;
             public Vector3 PushDir;
@@ -81,6 +136,7 @@ namespace ImagineVR
                 z.Water = e.Flag("water");
                 if (e.TryVec3("push", out Vector3 push)) { z.PushDir = frame.rotation * push; z.Push = 1f; }
             }
+            z.Form = new ZoneForm(z.Sphere, z.Radius, z.Size, z.Yaw);
             _zones[id] = z;
             z.Order = ++_defined;
             z.Centre = CentreOf(z);
@@ -146,22 +202,14 @@ namespace ImagineVR
             if (z.Marker.activeSelf != z.Placed) z.Marker.SetActive(z.Placed);
         }
 
-        bool Contains(Zone z, Vector3 centre, Vector3 p)
-        {
-            if (!z.Placed) return false;
-            Vector3 d = p - centre;
-            if (z.Sphere) return d.magnitude <= z.Radius;
-            d = Quaternion.Euler(0f, -z.Yaw, 0f) * d;
-            Vector3 h = z.Size * 0.5f;
-            return Mathf.Abs(d.x) <= h.x && Mathf.Abs(d.y) <= h.y && Mathf.Abs(d.z) <= h.z;
-        }
+        static bool Contains(Zone z, Vector3 centre, Vector3 p) => z.Placed && z.Form.Contains(centre, p);
 
         /// <summary>
         /// Has it gone through since the zones last looked? They look every third frame, and a ball that drops
         /// through a net is in it for less than that. What was put somewhere else did not go there: it is
         /// further off than its speed takes it.
         /// </summary>
-        bool Passed(Zone z, Vector3 centre, Prop p)
+        static bool Passed(Zone z, Vector3 centre, Prop p)
         {
             if (!z.Placed || p.Body == null || p.Body.isKinematic) return false;
             float since = Time.time - p.LookedTime;
@@ -169,22 +217,7 @@ namespace ImagineVR
             Vector3 now = p.transform.position, way = now - p.LookedAt;
             float gone = way.magnitude;
             if (gone < 0.02f || gone > Mathf.Max(p.LookedSpeed, p.Body.linearVelocity.magnitude) * since * 1.5f + 0.1f) return false;
-            if (z.Sphere) return (p.LookedAt + way * Mathf.Clamp01(Vector3.Dot(centre - p.LookedAt, way) / (gone * gone)) - centre).magnitude <= z.Radius;
-            Quaternion square = Quaternion.Euler(0f, -z.Yaw, 0f);
-            Vector3 from = square * (p.LookedAt - centre), along = square * way, half = z.Size * 0.5f;
-            float first = 0f, last = 1f;        // the part of the way that is between each pair of its sides
-            for (int k = 0; k < 3; k++)
-            {
-                if (Mathf.Abs(along[k]) < 1e-5f)
-                {
-                    if (Mathf.Abs(from[k]) > half[k]) return false;
-                    continue;
-                }
-                float a = (-half[k] - from[k]) / along[k], b = (half[k] - from[k]) / along[k];
-                first = Mathf.Max(first, Mathf.Min(a, b));
-                last = Mathf.Min(last, Mathf.Max(a, b));
-            }
-            return first <= last;
+            return z.Form.Crossed(centre, p.LookedAt, way);
         }
 
         /// <summary>For `inside(zone, thing)`.</summary>
