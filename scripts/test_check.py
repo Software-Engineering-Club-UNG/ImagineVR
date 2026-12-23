@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""check.sh against a stand-in for Unity that crashes, hangs or leaves things out. No Unity needed:
+
+    python3 scripts/test_check.py
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+
+# Plays both the editor and the player it "builds": what it does is chosen by $FAKE.
+FAKE = r'''#!/usr/bin/env python3
+import json, os, signal, subprocess, sys, time
+args = sys.argv[1:]
+def arg(name, fallback=""):
+    return args[args.index(name) + 1] if name in args else fallback
+mode = os.environ.get("FAKE", "ok")
+log = arg("-logFile")
+open(log, "w").write("fake\n")
+if "-runTests" in args:
+    open(arg("-testResults"), "w").write('<test-run total="1" passed="1" failed="0"/>')
+    sys.exit(3 if mode == "crash" else 0)
+if "ImagineVR.EditorTools.Builder.BuildMacCheck" in args:
+    if mode == "build-fails":
+        sys.exit(1)
+    if mode != "no-player":
+        folder = os.path.join(arg("-projectPath"), "Builds", "ImagineVRCheck.app", "Contents", "MacOS")
+        os.makedirs(folder, exist_ok=True)
+        import shutil
+        shutil.copy(__file__, os.path.join(folder, "ImagineVR"))
+    sys.exit(0)
+if mode == "silent":
+    sys.exit(0)
+out, run = arg("-snapOut"), arg("-snapRun")
+def note(**line):
+    with open(os.path.join(out, "manifest.ndjson"), "a") as manifest:
+        manifest.write(json.dumps(dict(run=run, **line)) + "\n")
+failed = 0
+for script in arg("-snapScripts").split(";"):
+    if not os.path.isfile(script):
+        failed = 1
+        continue
+    name = os.path.splitext(os.path.basename(script))[0]
+    moments = [float(t) for t in arg("-snapTimes").split(",")] + ["final"]
+    for t in moments:
+        for yaw in arg("-snapYaws").split(","):
+            file = "%s_%s_y%s.png" % (name, t, yaw)
+            open(os.path.join(out, file), "wb").write(b"\x89PNG\r\n\x1a\nfake")
+            note(script=script, time=t, yaw=float(yaw), file=file)
+            if mode == "hang":
+                # something of its own, holding the same output, as Unity's workers do
+                subprocess.run(["sleep", "60"])
+            if mode == "partial":
+                os.kill(os.getpid(), signal.SIGKILL)
+    note(script=script, census=True, settled=mode != "unsettled")
+    open(os.path.join(out, "census.ndjson"), "a").write('{"scene":"%s"}\n' % name)
+if arg("-snapProbe") == "1":
+    open(os.path.join(out, "probe.png"), "wb").write(b"\x89PNG\r\n\x1a\nfake")
+    note(probe=True, file="probe.png")
+note(done=True, code=failed)
+sys.exit(133 if mode == "crash" else failed)
+'''
+
+
+class CheckTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="check-test-")).resolve()
+        self.addCleanup(shutil.rmtree, self.root)
+        (self.root / "scripts").mkdir()
+        for name in ("check.sh", "snapshots.py"):
+            shutil.copy(SCRIPTS / name, self.root / "scripts" / name)
+        settings = self.root / "client" / "ProjectSettings"
+        settings.mkdir(parents=True)
+        (settings / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.0.0f0\n")
+        self.unity = self.root / "unity"
+        self.unity.write_text(FAKE)
+        self.unity.chmod(0o755)
+        self.a = self.script("a")
+        self.b = self.script("b")
+
+    def script(self, name):
+        path = self.root / (name + ".ndjson")
+        path.write_text('{"op":"sky","preset":"morning"}\n')
+        return str(path)
+
+    def check(self, *args, fake="ok", **env):
+        done = subprocess.run(
+            ["/bin/bash", str(self.root / "scripts" / "check.sh"), *args],
+            env={**os.environ, "UNITY": str(self.unity), "FAKE": fake, "CHECK_OUT": str(self.root / "out"), **env},
+            capture_output=True, text=True, timeout=50)
+        return done.returncode, done.stdout + done.stderr
+
+    def test_a_good_run_of_two_scripts_passes_and_names_what_it_made(self):
+        for kind in ("look", "build"):
+            code, said = self.check(kind, self.a, self.b, SNAP_YAWS="0,90", SNAP_TIMES="2,8")
+            self.assertEqual(0, code, said)
+            for name in ("a_2.0_y0.png", "a_final_y90.png", "b_8.0_y90.png", "census.ndjson"):
+                self.assertIn(str(self.root / "out" / kind / name), said)
+
+    def test_old_pictures_do_not_cover_for_a_run_that_made_none(self):
+        for kind in ("look", "build"):
+            self.assertEqual(0, self.check(kind, self.a)[0])
+            code, said = self.check(kind, self.a, fake="silent")
+            self.assertNotEqual(0, code, said)
+            self.assertIn("did not finish", said)
+            self.assertIn("no picture of " + self.a, said)
+            self.assertTrue((self.root / "out" / kind / "a_final_y0.png").is_file())
+
+    def test_a_crash_after_everything_was_written_still_fails(self):
+        for kind in ("look", "build"):
+            code, said = self.check(kind, self.a, fake="crash")
+            self.assertNotEqual(0, code, said)
+            self.assertIn("exited with code 133", said)
+
+    def test_a_crash_part_way_keeps_what_was_made(self):
+        code, said = self.check("look", self.a, fake="partial")
+        self.assertNotEqual(0, code, said)
+        self.assertIn(str(self.root / "out" / "look" / "a_8.0_y0.png"), said)
+        self.assertIn("at final", said)
+
+    def test_a_hang_is_stopped_with_all_it_started(self):
+        start = time.time()
+        code, said = self.check("look", self.a, fake="hang", CHECK_TIMEOUT="3")
+        self.assertNotEqual(0, code, said)
+        self.assertIn("TIMED OUT", said)
+        self.assertLess(time.time() - start, 30, "the child of the hung process was left holding the output")
+
+    def test_a_missing_script_fails_and_the_others_are_still_shot(self):
+        gone = str(self.root / "gone.ndjson")
+        code, said = self.check("look", gone, self.a)
+        self.assertNotEqual(0, code, said)
+        self.assertIn("missing script " + gone, said)
+        self.assertIn(str(self.root / "out" / "look" / "a_final_y0.png"), said)
+
+    def test_a_world_that_never_settled_fails(self):
+        code, said = self.check("look", self.a, fake="unsettled")
+        self.assertNotEqual(0, code, said)
+        self.assertIn("never settled", said)
+
+    def test_a_player_from_an_earlier_build_is_not_run(self):
+        self.assertEqual(0, self.check("build", self.a)[0])
+        for fake in ("no-player", "build-fails"):
+            code, said = self.check("build", self.a, fake=fake)
+            self.assertNotEqual(0, code, said)
+            self.assertNotIn("made by this run", said)
+
+    def test_passing_tests_do_not_excuse_a_crash(self):
+        self.assertEqual(0, self.check("play")[0])
+        code, said = self.check("play", fake="crash")
+        self.assertNotEqual(0, code, said)
+        self.assertIn("exited with code 3", said)
+
+    def test_a_unity_that_is_not_there_fails(self):
+        for kind in (["play"], ["look", self.a], ["build", self.a]):
+            code, said = self.check(*kind, UNITY=str(self.root / "nothing"))
+            self.assertNotEqual(0, code, said)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2 if "-v" in sys.argv else 1)

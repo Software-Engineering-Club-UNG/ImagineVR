@@ -143,6 +143,12 @@ scripts/check.sh build a.ndjson       # the same from a real Mac player: after c
 scripts/check.sh server               # server tests, a few seconds
 ```
 
+`look` and `build` pass only if Unity (and the player) exit well and that run made every picture:
+one at each of `SNAP_TIMES` (default 8 seconds) and a `_final_` one taken when the script has played
+and the world has stopped changing, which is what `census.ndjson` counts. `manifest.ndjson` names
+them. Each script starts in a fresh app, and saved worlds and session logs go to `profile/` under
+the output folder, never to your own. `python3 scripts/test_check.py` tests the wrapper without Unity.
+
 `scripts/check.sh apk` makes the headset build. It is slow and large: use it only to put the app
 on a headset. The commands underneath:
 

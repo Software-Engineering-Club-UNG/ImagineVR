@@ -426,6 +426,7 @@ namespace ImagineVR.EditorTools
             SessionState.SetString("ImagineSnap.Sheet", Arg("-snapSheet", ""));
             SessionState.SetBool("ImagineSnap.Bare", Arg("-snapBare", "0") == "1");
             SessionState.SetBool("ImagineSnap.Probe", Arg("-snapProbe", "0") == "1");
+            SessionState.SetString("ImagineSnap.Run", Arg("-snapRun", ""));
             Setup.OpenMainScene();
             EditorApplication.EnterPlaymode();
         }
