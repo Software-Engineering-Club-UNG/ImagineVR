@@ -158,7 +158,7 @@ class Ask(NamedTuple):
 
 
 async def _model_lines(ask: Ask, request: Request) -> AsyncIterator[dict]:
-    """Statements from the model. Asked once more if it fails before writing anything, and there is room for that."""
+    """Statements from the model. Asked once more if it fails before writing anything, and there is the time and the room for that."""
     while True:
         wrote = False
         try:
@@ -187,7 +187,6 @@ class _Lines:
     def __init__(self, deadline: Deadline, ledger: Ledger):
         self.deadline = deadline
         self.ledger = ledger
-        self.refused: dict[str, str] = {}                 # who was not set to work -> for want of what: "time" or "room"
         self.queue: asyncio.Queue = asyncio.Queue()
         self.tasks: list[asyncio.Task] = []
         self.writing: dict[tuple, asyncio.Task] = {}      # the calls whose end has not been read yet
@@ -196,13 +195,12 @@ class _Lines:
         """
         Sets a call to work. False when there is not the time or the room for it: every model call of a turn goes through
         here, and what it could take is set aside before it starts, so calls that run at once never count on the same allowance.
+        The ledger says who was refused, and for want of what.
         """
-        if self.deadline.passed or not ask.core and self.deadline.left < config.TURN_SECONDS * config.OPTIONAL_SHARE:
-            self.refused[source[0]] = "time"
+        if ask.core and self.deadline.passed:
             return False
         request = self.ledger.open(source[0], *ask.takes(), ask.core)
         if request is None:
-            self.refused[source[0]] = "room"
             return False
         task = asyncio.create_task(self._pump(source, write(ask, request), ask.options))
         task.add_done_callback(lambda _: request.over("cut off"))      # called off before it had begun
@@ -544,7 +542,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         also = "\n\n" + MAKE_MISSING.format(names="\n".join("- " + n for n in names))
         fits = not config.PROMPT_LETTERS or len(system) + len(content) + len(also) <= config.PROMPT_LETTERS
         started = lines.start(("missing", *names), Ask(system, content + also if fits else told("missing", system, also, examples)))
-        what = "making it" if started else "and no time left to make it, so something close stands in" if lines.refused["missing"] == "time" \
+        what = "making it" if started else "and no time left to make it, so something close stands in" if "missing" in ledger.late \
             else "and too much else to make at once, so something close stands in; ask again and I'll make it"
         return [{"op": "note", "text": "no " + ", ".join(n.replace("_", " ") for n in names) + " in the library, " + what}]
 
@@ -599,11 +597,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
 
         if lost is not None and not isinstance(lost, llm.LLMError):
             raise lost
-        short = {why for who, why in lines.refused.items() if who != "missing"}       # that has been said already
-        if finished and (lines.writing or "time" in short):
+        late, skipped = ([who for who in refused if who != "missing"] for refused in (ledger.late, ledger.skipped))      # that has been said already
+        if finished and (lines.writing or late):
             log.warning("turn %.8s ran out of time with %d calls still writing", session.id, len(lines.writing))
             yield {"op": "note", "text": "ran out of time, so some of the detail is left out"}
-        elif finished and short:
+        elif finished and skipped:
             yield {"op": "note", "text": "that is as much as I can do in one go, so some of the detail is left out; ask for more and I'll carry on"}
         for entry in waiting.rest():
             # what nobody made is played anyway: the headset stands the nearest thing, or a labelled block, in for it
@@ -672,10 +670,11 @@ def reset_stt_slots():
 
 async def run_turn(session: Session, catalog: Catalog, system_prompt, outcomes: str = "", **kwargs) -> AsyncIterator[dict]:
     """A turn from first to last, and then one line in the log with what it asked of models and how long it took over what."""
-    ledger = Ledger(asyncio.get_running_loop().time)
+    deadline = Deadline(config.TURN_SECONDS)
+    ledger = Ledger(asyncio.get_running_loop().time, closing=lambda: deadline.closing)
     report, line = feedback.read(outcomes), 0
     try:
-        async with aclosing(_ended_turn(session, catalog, system_prompt, ledger, report, **kwargs)) as statements:
+        async with aclosing(_ended_turn(session, catalog, system_prompt, deadline, ledger, report, **kwargs)) as statements:
             async for stmt in statements:
                 ledger.sent(stmt)
                 line += 1           # each statement is a line of the reply, and the headset counts them too
@@ -686,9 +685,9 @@ async def run_turn(session: Session, catalog: Catalog, system_prompt, outcomes: 
         log.info("turn of %.8s used %s", session.id, json.dumps(ledger.summary(), separators=(",", ":")))
 
 
-async def _ended_turn(session: Session, catalog: Catalog, system_prompt, ledger: Ledger, report: feedback.Report | None, **kwargs) -> AsyncIterator[dict]:
+async def _ended_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, ledger: Ledger,
+                      report: feedback.Report | None, **kwargs) -> AsyncIterator[dict]:
     """Whatever becomes of a turn, it is over in time and ends with one `done`, which says how it went."""
-    deadline = Deadline(config.TURN_SECONDS)
     end = {"op": "done", "outcome": "failed"}
     try:
         await deadline.wait(session.lock.acquire())
