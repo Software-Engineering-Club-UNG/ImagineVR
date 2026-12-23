@@ -67,11 +67,9 @@ namespace ImagineVR.Tests
         {
             yield return WalkTo(prop.transform.position, 0.8f);
             yield return Take(prop);
-            Hand(_rig.Head.position + _rig.Head.forward * 0.45f + Vector3.down * 0.35f, _rig.Head.position + _rig.Head.forward * 5f + Vector3.down * 0.35f);
-            yield return Seconds(0.3f);
+            yield return Bring(_rig.Head.position + _rig.Head.forward * 0.45f + Vector3.down * 0.35f, _rig.Head.position + _rig.Head.forward * 5f + Vector3.down * 0.35f);
             yield return WalkTo(to, near);
-            Hand(new Vector3(to.x, to.y + 0.5f, to.z), new Vector3(to.x, to.y + 0.5f, to.z + 1f));
-            yield return Seconds(0.4f);
+            yield return Bring(new Vector3(to.x, to.y + 0.5f, to.z), new Vector3(to.x, to.y + 0.5f, to.z + 1f));
             Grip(false);
             yield return Seconds(0.8f);
         }
@@ -80,15 +78,16 @@ namespace ImagineVR.Tests
         IEnumerator Throw(Vector3 from, Vector3 way)
         {
             Vector3 hand = way / 1.2f;      // a throw goes a little faster than the hand that threw it
-            Vector3 facing = new Vector3(way.x, 0f, way.z);
+            Quaternion facing = Quaternion.LookRotation(new Vector3(way.x, 0f, way.z));
             // drawn back first, and held there: a hand that has only just got there is still moving fast the other way
             Vector3 back = from - hand * (14 * Frame);
-            Hand(back, back + facing);
-            yield return Seconds(0.3f);
+            yield return Bring(back, facing);
+            // it is the thing that is to go from there, and it lies a little off the hand
+            Vector3 lies = _rig.RightGrabber.Held.transform.position - _rig.RightHand.position;
+            yield return Bring(back - lies, facing);
             for (int i = 14; i >= 0; i--)
             {
-                Vector3 at = from - hand * (i * Frame);
-                Hand(at, at + facing);
+                _right.Put(from - lies - hand * (i * Frame), facing);
                 if (i == 0) Grip(false);
                 yield return null;
             }
@@ -107,10 +106,14 @@ namespace ImagineVR.Tests
             way.Normalize();
             Vector3 over = ball.Shape.bounds.center + Vector3.up * (club.Length - 0.02f);
             float run = 0.35f;
+            // over it first and then down behind it, so as not to touch it on the way
+            Quaternion held = Quaternion.LookRotation(Vector3.down, way);
+            yield return Bring(over - way * run + Vector3.up * 0.4f, held);
+            yield return Bring(over - way * run, held);
             for (float d = -run; d < run; d += speed * Frame)
             {
                 Vector3 at = over + way * d;
-                _rig.RightHand.SetPositionAndRotation(at, Quaternion.LookRotation(Vector3.down, way));
+                _right.Put(at, held);
                 yield return null;
                 if (d < -run + speed * Frame * 1.5f) yield return Seconds(0.15f);     // drawn back, and held there a moment
             }
@@ -121,7 +124,7 @@ namespace ImagineVR.Tests
         // ------------------------------------------------------------------ guns
 
         /// <summary>Where to point for a shot to arrive as something moving does.</summary>
-        static Vector3 Lead(Vector3 from, Vector3 at, Vector3 moving, AssetDef gun)
+        static Vector3 Lead(Vector3 from, Vector3 at, Vector3 moving, AssetDef gun, float faster = 0f)
         {
             if (gun.Hitscan) return at;
             float drag = Library.Asset("energy_ball").Drag;     // what a shot is, unless the gun throws something else
@@ -129,7 +132,7 @@ namespace ImagineVR.Tests
             for (int i = 0; i < 5; i++)
             {
                 // the air slows it: it has gone (1 - e^-kt) v / k after t seconds
-                float t = Vector3.Distance(from, aim) / Mathf.Max(gun.ShotSpeed, 1f);
+                float t = Vector3.Distance(from, aim) / Mathf.Max(gun.ShotSpeed + faster, 1f);
                 t = -Mathf.Log(Mathf.Max(1f - drag * t, 0.05f)) / drag;
                 aim = at + moving * t - 0.5f * Physics.gravity * t * t;
             }
@@ -142,21 +145,15 @@ namespace ImagineVR.Tests
         IEnumerator Shoot(Func<Vector3?> target, Func<bool> done, float within, float every = 0.3f)
         {
             AssetDef gun = _rig.RightGrabber.Held.Def;
-            Vector3? last = null;
-            Vector3 moving = Vector3.zero;
-            float next = Time.time + 0.2f, until = Time.time + within;
+            var pace = new Pace();
+            float next = Time.time + 0.4f, until = Time.time + within;
             _nearest = float.MaxValue;
             while (!done() && Time.time < until)
             {
                 Vector3? now = target();
+                Vector3 moving = now.HasValue ? pace.Of(now.Value) : Vector3.zero;
                 if (now.HasValue)
                     foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == "shot") _nearest = Mathf.Min(_nearest, Vector3.Distance(p.transform.position, now.Value));
-                if (now.HasValue && last.HasValue)
-                {
-                    Vector3 step = (now.Value - last.Value) / Frame;
-                    if (step.magnitude < 40f) moving = Vector3.Lerp(moving, step, 0.25f); else moving = Vector3.zero;      // another one than before
-                }
-                last = now;
                 if (now.HasValue)
                 {
                     Look(now.Value);
@@ -365,9 +362,12 @@ namespace ImagineVR.Tests
                 Prop ball = Find(p => p.Def.Id == "basketball" && Away(p.transform.position) < 3f);
                 if (ball == null) { yield return Seconds(1f); continue; }
                 int baskets = Number("baskets");
+                yield return WalkTo(ball.transform.position, 1f);
                 yield return Take(ball);
-                var from = new Vector3(0f, 2f, 1.4f);
-                yield return Throw(from, Lob(from, ring, 1.05f));
+                // clear of the table and the other balls
+                yield return WalkTo(new Vector3(1f, 0f, 1.6f), 0.3f);
+                Vector3 from = new Vector3(_rig.Head.position.x, 2f, _rig.Head.position.z) + Level(ring - _rig.Head.position).normalized * 0.4f;
+                yield return Throw(from, Lob(from, ring, 1f));
                 float nearest = 99f;
                 for (float t = 0f; t < 1.6f && ball != null; t += Frame)
                 {
@@ -696,20 +696,21 @@ namespace ImagineVR.Tests
             {
                 int kills = Number("kills");
                 float t = 0f, closest = 9999f;
-                Vector3 last = Middle(bandit), moving = Vector3.zero;
+                var pace = new Pace();
+                AssetDef jet = Library.FindAsset("fighter_jet");
                 for (; t < 90f && Number("kills") == kills; t += Frame)
                 {
                     Assert.AreEqual("fighter_jet", _vehicle.Asset, "out of the jet, with health " + _world.Play.PlayerHealth);
-                    Vector3 him = Middle(bandit), at = _rigObject.transform.position;
-                    moving = Vector3.Lerp(moving, (him - last) / Frame, 0.1f);
-                    last = him;
-                    float away = Vector3.Distance(him, at);
+                    Vector3 him = Middle(bandit), at = _rigObject.transform.position, moving = pace.Of(him);
+                    float away = Vector3.Distance(him, at), speed = _vehicle.Model.Speed;
                     closest = Mathf.Min(closest, away);
-                    Vector3 aim = away < 300f ? Lead(at, him, moving, Library.FindAsset("fighter_jet")) : him;
-                    // up behind him, and no faster than it takes to stay there
-                    Pilot(aim, away > 300f ? 62f : Mathf.Clamp(moving.magnitude + (away - 60f) * 0.2f, 44f, 62f));
+                    if (Mathf.FloorToInt(t / 3f) != Mathf.FloorToInt((t - Frame) / 3f)) Debug.Log("PROBE dogfight " + bandit + " " + t.ToString("0") + " s: at " + at.ToString("F0") + " speed " + speed.ToString("0") + " roll " + _vehicle.Model.VisualRoll.ToString("0") + " pitch " + _vehicle.Model.VisualPitch.ToString("0") + "; him " + him.ToString("F0") + " moving " + moving.ToString("F0") + " away " + away.ToString("0") + " off " + Off(him).ToString("0") + " health " + _world.Play.PlayerHealth.ToString("0"));
+                    // far off, to where he will be; near, to where a shot meets him
+                    Vector3 aim = away < 260f ? Lead(at, him, moving, jet, speed) : him + moving * Mathf.Min(away / 70f, 5f);
+                    // slowly, for the tightest circle; and never faster than it takes to stay behind him
+                    Pilot(aim, away > 500f ? 70f : Mathf.Clamp(moving.magnitude + (away - 80f) * 0.1f, 45f, 55f));
                     Vector3 nose = Quaternion.AngleAxis(_vehicle.Model.VisualPitch, _rigObject.transform.right) * _rigObject.transform.forward;
-                    Pull(away < 220f && Vector3.Angle(nose, aim - at) < 3f ? 1f : 0f);
+                    Pull(away < 260f && Vector3.Angle(nose, aim - at) < 4f ? 1f : 0f);
                     yield return null;
                 }
                 Assert.AreEqual(kills + 1, Number("kills"), bandit + " was not shot down in " + t.ToString("0") + " s; as near as " + closest.ToString("0") + " m");
@@ -796,7 +797,7 @@ namespace ImagineVR.Tests
         {
             Assert.AreEqual(4, Living("foes"), "nobody fights through a shut gate");
             Assert.AreEqual("breach", _world.Play.Stage);
-            yield return Bombard(() => _world.Play.Stage == "breach" ? Middle("gate") : (Vector3?)null, () => _world.Play.Stage != "breach", 40f, 1.8f);
+            yield return Bombard(() => Count("gate") > 0 ? Middle("gate") : (Vector3?)null, () => _world.Play.Stage != "breach", 40f, 1.8f);
             Assert.AreEqual("charge", _world.Play.Stage, "the gate did not fall");
             yield return Win(40f);
         }

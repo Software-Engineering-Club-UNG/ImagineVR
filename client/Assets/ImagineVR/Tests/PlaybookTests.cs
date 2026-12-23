@@ -232,6 +232,7 @@ namespace ImagineVR.Tests
             Assert.IsNull(next.Header("X-Talk-To"), "it was said to the builder");
             _otherwise = Otherwise(next.Header("X-Outcomes"), out bool missing);
             Assert.IsFalse(missing && !title.Contains(":"), "not all of it is there as it was written: " + _otherwise);
+            yield return Seconds(1f);       // a door takes a moment to swing
             var meant = new List<string>();
             foreach (string line in sent.Next)
             {

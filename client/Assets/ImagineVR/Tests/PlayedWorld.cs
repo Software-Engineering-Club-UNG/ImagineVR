@@ -50,6 +50,47 @@ namespace ImagineVR.Tests
         }
     }
 
+    /// <summary>
+    /// Where a controller is, laid on its hand each frame before anything asks, as the Rig does with what a headset
+    /// tracks. A hand is also a body of its own: put somewhere only once, physics takes it back to where it last had it.
+    /// </summary>
+    [DefaultExecutionOrder(-50)]
+    sealed class Tracked : MonoBehaviour
+    {
+        /// <summary>Where it is, as the rig sees it: it goes where the rig goes.</summary>
+        public Vector3 At;
+        Quaternion _turned;
+
+        public void Put(Vector3 at, Quaternion facing)
+        {
+            transform.SetPositionAndRotation(at, facing);
+            At = transform.localPosition;
+            _turned = transform.localRotation;
+        }
+
+        void Update()
+        {
+            transform.localPosition = At;
+            transform.localRotation = _turned;
+        }
+    }
+
+    /// <summary>How fast something goes, from where it was a third of a second ago: it moves in steps of its own, and from one frame to the next it stands or leaps.</summary>
+    sealed class Pace
+    {
+        readonly Queue<Vector3> _was = new Queue<Vector3>();
+        Vector3 _last;
+
+        public Vector3 Of(Vector3 now)
+        {
+            if (_was.Count > 0 && (now - _last).magnitude > 1.5f) _was.Clear();      // another one than before
+            _last = now;
+            _was.Enqueue(now);
+            if (_was.Count > 25) _was.Dequeue();
+            return _was.Count < 8 ? Vector3.zero : (now - _was.Peek()) / ((_was.Count - 1) * Time.deltaTime);
+        }
+    }
+
     /// <summary>A world with someone in it who plays: on foot, with their hands, and with the sticks and triggers of a headset's controllers.</summary>
     public abstract class PlayedWorld
     {
@@ -61,6 +102,7 @@ namespace ImagineVR.Tests
         protected Vehicle _vehicle;
         GameObject _root, _head;
         Gamepad _pad;
+        private protected Tracked _right, _left;
         readonly List<InputAction> _controls = new List<InputAction>();
 
         /// <summary>The world, the user and what they ride, without the app around them.</summary>
@@ -327,6 +369,10 @@ namespace ImagineVR.Tests
             Is("_gripR", InputActionType.Value, "rightShoulder");
             Is("_alt", InputActionType.Button, "buttonEast");
             typeof(Rig).GetField("<XrActive>k__BackingField", Hidden).SetValue(_rig, true);
+            _right = _rig.RightHand.gameObject.AddComponent<Tracked>();
+            _left = _rig.LeftHand.gameObject.AddComponent<Tracked>();
+            _right.Put(_rig.RightHand.position, _rig.RightHand.rotation);
+            _left.Put(_rig.LeftHand.position, _rig.LeftHand.rotation);
         }
 
         /// <summary>Both sticks, from the next frame on.</summary>
@@ -371,7 +417,24 @@ namespace ImagineVR.Tests
 
         /// <summary>The right hand, and where it points.</summary>
         protected void Hand(Vector3 at, Vector3 towards) =>
-            _rig.RightHand.SetPositionAndRotation(at, (towards - at).sqrMagnitude > 0.0001f ? Quaternion.LookRotation(towards - at) : Quaternion.identity);
+            _right.Put(at, (towards - at).sqrMagnitude > 0.0001f ? Quaternion.LookRotation(towards - at) : Quaternion.identity);
+
+        /// <summary>The right hand, and what is in it, brought somewhere at the pace of a hand, and held there a moment.</summary>
+        protected IEnumerator Bring(Vector3 at, Quaternion facing)
+        {
+            Vector3 from = _rig.RightHand.position;
+            Quaternion was = _rig.RightHand.rotation;
+            float over = Mathf.Max(Vector3.Distance(from, at) / 3f, 0.1f);
+            for (float t = Frame; t < over; t += Frame)
+            {
+                _right.Put(Vector3.Lerp(from, at, t / over), Quaternion.Slerp(was, facing, t / over));
+                yield return null;
+            }
+            _right.Put(at, facing);
+            yield return Seconds(0.25f);
+        }
+
+        protected IEnumerator Bring(Vector3 at, Vector3 towards) => Bring(at, Quaternion.LookRotation(towards - at));
 
         protected void Look(Vector3 at)
         {
@@ -383,13 +446,20 @@ namespace ImagineVR.Tests
         protected IEnumerator Take(Prop prop)
         {
             Assert.IsNotNull(prop, "nothing to take");
-            Grip(false);
             Pull(0f);
-            yield return null;
-            Hand(prop.Shape.bounds.center + Vector3.up * (prop.Shape.bounds.extents.y + 0.09f), prop.Shape.bounds.center);
-            Grip(true);
-            yield return Until(() => _rig.RightGrabber.Held != null, 0.3f);
-            Assert.AreSame(prop, _rig.RightGrabber.Held, "a hand at " + prop.GroupId + " did not take it");
+            for (int go = 0; ; go++)
+            {
+                Grip(false);
+                yield return null;
+                Hand(prop.Shape.bounds.center + Vector3.up * (prop.Shape.bounds.extents.y + 0.09f), prop.Shape.bounds.center);
+                Grip(true);
+                yield return Until(() => _rig.RightGrabber.Held != null, 0.3f);
+                Prop got = _rig.RightGrabber.Held;
+                if (got == prop) break;
+                Assert.IsTrue(got != null && go < 3, "a hand at " + prop.GroupId + " took " + (got != null ? got.GroupId : "nothing"));
+                // what lay against it: put down out of the way
+                yield return Bring(got.transform.position + _rig.Head.right * 0.6f + Vector3.up * 0.2f, _rig.RightHand.rotation);
+            }
             yield return Seconds(0.3f);
         }
 
@@ -429,21 +499,21 @@ namespace ImagineVR.Tests
             bool right = true;
             for (int pull = 0; pull < 20; pull++)
             {
-                Transform hand = right ? _rig.RightHand : _rig.LeftHand;
+                Tracked hand = right ? _right : _left;
                 var at = new Vector3(x + (right ? 0.1f : -0.1f), _rig.Head.position.y + 0.25f, z);
                 while (!Holdable(at) && at.y > _rig.Head.position.y - 0.35f) at.y -= 0.05f;
                 bool last = !Holdable(at + Vector3.up * 0.5f);
-                hand.SetPositionAndRotation(at, Quaternion.identity);
+                hand.Put(at, Quaternion.identity);
                 Grip(true, right);
                 yield return null;
                 yield return null;
                 Assert.IsTrue(_vehicle.Climber.Holds(right), "no hold on it at " + at.ToString("F2"));
                 Grip(false, !right);
                 yield return null;
-                Vector3 from = hand.localPosition;
+                Vector3 from = hand.At;
                 float down = last ? 0.9f : 0.55f;
-                for (float d = 0f; d < down; d += 1.5f * Frame) { hand.localPosition = from + Vector3.down * d; yield return null; }
-                if (last) { Grip(false, right); hand.localPosition += Vector3.down * (1.5f * Frame); break; }
+                for (float d = 0f; d < down; d += 1.5f * Frame) { hand.At = from + Vector3.down * d; yield return null; }
+                if (last) { Grip(false, right); hand.At += Vector3.down * (1.5f * Frame); break; }
                 right = !right;
             }
             yield return Seconds(2f);

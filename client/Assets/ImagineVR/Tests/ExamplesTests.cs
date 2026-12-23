@@ -63,6 +63,8 @@ namespace ImagineVR.Tests
             Press("lever");
             for (float s = 0f; s < 8f && Tipped("blocks") < 3; s += Frame) yield return null;
             Assert.GreaterOrEqual(Tipped("blocks"), 3, "a second go works as the first did");
+            yield return Seconds(3f);
+            Assert.AreEqual(2, Number("wins"), "won once each time");
         }
 
         /// <summary>Whoever is killed at the wheel wakes on foot, and so without what the game is played in, unless the example gives it back.</summary>
@@ -79,6 +81,22 @@ namespace ImagineVR.Tests
             Assert.AreEqual(asset, _vehicle.Asset);
             Assert.AreEqual(_world.Play.PlayerMax, _world.Play.PlayerHealth, 7f);
             Assert.AreEqual(flying, _vehicle.Model.Altitude > 50f, "up where the others are");
+        }
+
+        /// <summary>The jet flies at up to 120 metres a second, and what its guns throw at 80: left at that, it overtakes its own shots.</summary>
+        [UnityTest]
+        public IEnumerator AJetDoesNotOvertakeItsOwnShots()
+        {
+            yield return Build(Sent.Lines("dogfight"));
+            Controllers();
+            Assert.Greater(_vehicle.Model.Speed, 80f, "precondition");
+            Pull(1f);
+            yield return Until(() => _world.Props.All.Exists(p => p != null && p.GroupId == "shot" && !p.Hostile), 1f);
+            Pull(0f);
+            Prop shot = _world.Props.All.Find(p => p != null && p.GroupId == "shot" && !p.Hostile);
+            Assert.IsNotNull(shot, "precondition: it fires");
+            yield return Seconds(1f);
+            Assert.Greater(Vector3.Dot(shot.transform.position - _rigObject.transform.position, _rigObject.transform.forward), 60f, "well ahead of the jet a second later");
         }
 
         [UnityTest]
