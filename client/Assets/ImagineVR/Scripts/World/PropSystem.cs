@@ -429,7 +429,7 @@ namespace ImagineVR
             if (room != null)
             {
                 _world.Structures.TrackFurnishing(id);
-                foreach (Pose spot in ObjectSystem.InRoom(room, roomPose, s, def, count, s.Str("arrange", "loose"), s.Has("gap") ? s.Num("gap") : -1f, (sMin + sMax) * 0.5f, rng))
+                foreach (Pose spot in _world.Objects.InRoom(room, roomPose, s, def, count, sMin, sMax, rng))
                 {
                     float scale = Mathf.Lerp(sMin, sMax, (float)rng.NextDouble());
                     float floor = _world.SurfaceHeight(spot.position.x, spot.position.z);

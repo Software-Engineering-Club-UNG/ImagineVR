@@ -216,5 +216,97 @@ namespace ImagineVR.Tests
             world.Structures.Clear(); yield return null;
             Assert.IsNull(world.Objects.Get("desks"), "what furnished the interior goes with it");
         }
+
+        /// <summary>One room of this size with doorways on these sides, and what stands in it afterwards of so many against the walls.</summary>
+        System.Collections.Generic.List<Pose> Lined(float width, float depth, string[] doors, string asset, int count, bool loose, string more = "")
+        {
+            string openings = string.Join(",", doors.Select(d => "{\"side\":\"" + d + "\",\"door\":\"way_" + d + "\"}")), list = string.Join(",", doors.Select(d => "{\"id\":\"way_" + d + "\"}"));
+            string size = width.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",3," + depth.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.IsTrue(Build("{\"op\":\"structure\",\"id\":\"test\",\"theme\":\"house\",\"entry\":\"entry\",\"rooms\":[{\"id\":\"entry\"}],\"zones\":[{\"id\":\"entry\",\"center\":[0,0,0],\"size\":[" + size + "],\"openings\":[" + openings + "]}],\"doors\":[" + list + "]}"));
+            Play("{\"op\":\"scatter\",\"id\":\"lined\",\"asset\":\"" + asset + "\",\"count\":" + count + ",\"room\":\"entry\",\"arrange\":\"walls\",\"seed\":3" + more + (loose ? ",\"physics\":true" : "") + "}");
+            if (loose) return world.Props.All.Where(p => p != null && p.GroupId == "lined").Select(p => new Pose(p.transform.position, p.transform.rotation)).ToList();
+            return world.Objects.Get("lined").Items.Select(p => new Pose(p.Position, p.Rotation)).ToList();
+        }
+
+        /// <summary>Every one is inside the room, against a wall with its back to it, clear of the others and of the ways in.</summary>
+        static void StandsWell(System.Collections.Generic.List<Pose> spots, float width, float depth, string[] doors, string asset, string what)
+        {
+            Bounds b = Library.Asset(asset).Bounds;
+            var taken = spots.Select(p =>
+            {
+                bool turned = Mathf.Abs(Vector3.Dot(p.rotation * Vector3.right, Vector3.right)) < 0.5f;
+                return new Rect(p.position.x - (turned ? b.extents.z : b.extents.x), p.position.z - (turned ? b.extents.x : b.extents.z), turned ? b.size.z : b.size.x, turned ? b.size.x : b.size.z);
+            }).ToList();
+            var ways = doors.Select(d => d == "north" ? new Rect(-0.6f, depth / 2f - 0.8f, 1.2f, 0.8f) : d == "south" ? new Rect(-0.6f, -depth / 2f, 1.2f, 0.8f)
+                : d == "east" ? new Rect(width / 2f - 0.8f, -0.6f, 0.8f, 1.2f) : new Rect(-width / 2f, -0.6f, 0.8f, 1.2f)).ToList();
+            for (int i = 0; i < taken.Count; i++)
+            {
+                Rect r = taken[i];
+                string which = what + ", number " + i + " at " + spots[i].position;
+                Assert.IsTrue(r.xMin >= -width / 2f && r.xMax <= width / 2f && r.yMin >= -depth / 2f && r.yMax <= depth / 2f, which + " is through a wall");
+                float back = Vector3.Dot(spots[i].position - spots[i].rotation * Vector3.forward * b.extents.z, -(spots[i].rotation * Vector3.forward));
+                Assert.Less(Mathf.Min(Mathf.Abs(width / 2f - back), Mathf.Abs(depth / 2f - back)), 0.3f, which + " has its back to no wall");
+                foreach (Rect way in ways) Assert.IsFalse(r.Overlaps(way), which + " stands in a doorway");
+                for (int j = i + 1; j < taken.Count; j++) Assert.IsFalse(r.Overlaps(taken[j]), which + " is inside number " + j);
+            }
+        }
+
+        /// <summary>One painting asked for on the walls of an empty room was none: each wall was given its share, and a quarter of one is nothing.</summary>
+        [Test] public void AFewAgainstTheWallsAreAllThere()
+        {
+            var notes = new System.Collections.Generic.List<string>();
+            world.Noted += notes.Add;
+            var rooms = new (float, float, string[])[]
+            {
+                (8f, 8f, new string[0]), (8f, 8f, new[] { "south" }), (8f, 8f, new[] { "north", "east", "south", "west" }),
+                (12f, 5f, new[] { "south" }), (5f, 12f, new[] { "east", "north" }), (4f, 9f, new[] { "west" }),
+            };
+            foreach (var (width, depth, doors) in rooms)
+                foreach (int count in new[] { 1, 2, 3, 5, 7 })
+                {
+                    string what = count + " in " + width + " by " + depth + " with doors " + string.Join(" ", doors);
+                    var still = Lined(width, depth, doors, "crate", count, false);
+                    Assert.AreEqual(count, still.Count, what);
+                    StandsWell(still, width, depth, doors, "crate", what);
+                    var loose = Lined(width, depth, doors, "crate", count, true);
+                    Assert.AreEqual(count, loose.Count, what + ", loose");
+                    for (int i = 0; i < count; i++) Assert.Less(new Vector2(still[i].position.x - loose[i].position.x, still[i].position.z - loose[i].position.z).magnitude, 0.001f, what + ": loose or not, the places are the same");
+                    var shelves = Lined(width, depth, doors, "bookshelf", count, false);
+                    Assert.AreEqual(count, shelves.Count, what + ", shelves");
+                    StandsWell(shelves, width, depth, doors, "bookshelf", what + ", shelves");
+                }
+            // no wall is bare while another has two to spare
+            var four = Lined(8f, 8f, new string[0], "crate", 6, false);
+            foreach (Vector3 way in new[] { Vector3.forward, Vector3.back, Vector3.left, Vector3.right }) Assert.That(four.Count(p => Vector3.Dot(p.position, way) > 3f), Is.InRange(1, 2), way.ToString());
+            // room for one between its neighbours' gaps is room for one
+            Assert.AreEqual(1, Lined(8f, 8f, new string[0], "crate", 1, false, ",\"gap\":10").Count);
+            CollectionAssert.IsEmpty(notes);
+        }
+
+        [Test] public void WallsThatCannotHoldThemAllHoldWhatFitsAndSaySo()
+        {
+            var notes = new System.Collections.Generic.List<string>();
+            world.Noted += notes.Add;
+            foreach (bool loose in new[] { false, true })
+            {
+                notes.Clear();
+                var spots = Lined(4f, 4f, new[] { "south" }, "crate", 30, loose);
+                Assert.That(spots.Count, Is.InRange(6, 12));
+                StandsWell(spots, 4f, 4f, new[] { "south" }, "crate", "full, loose " + loose);
+                Assert.AreEqual(1, notes.Count(n => n.Contains(spots.Count + " of the 30")), string.Join("; ", notes));
+                // of different sizes, the biggest still have room
+                spots = Lined(4f, 4f, new[] { "south" }, "crate", 30, loose, ",\"scale\":[0.5,1.2]");
+                for (int i = 0; i < spots.Count; i++)
+                    for (int j = i + 1; j < spots.Count; j++)
+                    {
+                        Vector3 d = spots[i].position - spots[j].position;
+                        Assert.IsTrue(Mathf.Max(Mathf.Abs(d.x), Mathf.Abs(d.z)) >= Library.Asset("crate").Bounds.size.x * 1.2f, "two of the biggest would be inside each other");
+                    }
+            }
+            // too narrow for two rows of beds: one wall of them, not one row through the other
+            var beds = Lined(3f, 12f, new string[0], "bed", 4, false);
+            Assert.Greater(beds.Count, 1);
+            StandsWell(beds, 3f, 12f, new string[0], "bed", "beds");
+        }
     }
 }

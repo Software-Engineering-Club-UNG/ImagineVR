@@ -629,8 +629,12 @@ namespace ImagineVR
         /// count pair up: chairs shifted a little by `at` sit behind their desks.
         /// Positions come back in the world, with y as height above the room's floor.
         /// </summary>
-        public static List<Pose> InRoom(StructureSystem.Room room, Pose pose, Statement s, AssetDef def, int count, string arrange, float gap, float scale, System.Random rng)
+        public List<Pose> InRoom(StructureSystem.Room room, Pose pose, Statement s, AssetDef def, int count, float sMin, float sMax, System.Random rng)
         {
+            string arrange = s.Str("arrange", "loose");
+            float gap = s.Has("gap") ? Mathf.Clamp(s.Num("gap"), 0f, 40f) : -1f;
+            // side by side along a wall there is no slack for the bigger ones
+            float scale = arrange == "walls" ? Mathf.Max(sMin, sMax) : (sMin + sMax) * 0.5f;
             var spots = new List<Pose>();
             Bounds b = def.Bounds;
             float half = Mathf.Max(b.extents.x, b.extents.z) * scale, wide = b.size.x * scale, deep = b.size.z * scale;
@@ -670,33 +674,56 @@ namespace ImagineVR
             if (arrange == "walls")
             {
                 // every stretch of wall something can stand against: not the corners, not a doorway
-                var runs = new List<(string side, float lo, float hi)>();
-                float total = 0f;
-                foreach (string side in new[] { "west", "north", "east", "south" })
+                var runs = new List<(string side, float lo, float hi, int holds)>();
+                float total = 0f, apiece = Mathf.Max(wide + (gap >= 0f ? gap : 0.06f), 0.01f), reach = deep + 0.14f;
+                void Run(string side, float lo, float hi)
                 {
-                    float width = (side == "north" || side == "south" ? room.Size.x : room.Size.z) - 0.6f - deep * 2f;
-                    if (width < wide) continue;
-                    if (room.OpenSides.Contains(side))
-                    {
-                        float part = width / 2f - 1f;
-                        if (part >= wide) { runs.Add((side, -width / 2f, -1f)); runs.Add((side, 1f, width / 2f)); total += part * 2f; }
-                    }
-                    else { runs.Add((side, -width / 2f, width / 2f)); total += width; }
+                    if (hi - lo < wide) return;
+                    // the gap is only between them: one needs no more wall than its own width
+                    runs.Add((side, lo, hi, 1 + Mathf.FloorToInt((hi - lo - wide + 0.001f) / apiece)));
+                    total += hi - lo;
                 }
-                if (runs.Count == 0) return spots;
-                float pitch = Mathf.Max(total / count, wide + (gap >= 0f ? gap : 0.06f));
-                foreach (var run in runs)
+                // the wall ahead as they come in is filled first
+                foreach (string side in new[] { "north", "west", "east", "south" })
                 {
-                    int fit = Mathf.FloorToInt((run.hi - run.lo + 0.001f) / pitch);
-                    float spare = (run.hi - run.lo) - fit * pitch;
-                    for (int k = 0; k < fit && spots.Count < count; k++)
+                    bool ends = side == "north" || side == "south";
+                    float width = (ends ? room.Size.x : room.Size.z) - 0.6f - deep * 2f, across = ends ? room.Size.z : room.Size.x;
+                    string opposite = side == "north" ? "south" : side == "south" ? "north" : side == "west" ? "east" : "west";
+                    // too deep for the room, or for what already lines the wall across from this one
+                    if (reach > across - 0.14f || (reach * 2f > across && runs.Exists(o => o.side == opposite))) continue;
+                    // a doorway in this wall, or one across the room that they would reach
+                    if (room.OpenSides.Contains(side) || (room.OpenSides.Contains(opposite) && reach > across - 1f)) { Run(side, -width / 2f, -1f); Run(side, 1f, width / 2f); }
+                    else Run(side, -width / 2f, width / 2f);
+                }
+                // The count is shared out before anything is spaced: each goes where there is most wall
+                // for one more. (Spaced first, one or two were less than one to every wall: an empty room.)
+                var share = new int[runs.Count];
+                int stood = 0;
+                for (; stood < count; stood++)
+                {
+                    int most = -1;
+                    float roomiest = 0f;
+                    for (int k = 0; k < share.Length; k++)
                     {
-                        float along = run.lo + spare / 2f + (k + 0.5f) * pitch;
-                        float off = (run.side == "north" || run.side == "south" ? room.Size.z : room.Size.x) / 2f - deep / 2f - 0.14f;
-                        Vector3 at = Quaternion.Euler(0f, Yaw(run.side), 0f) * new Vector3(along, 0f, off);
+                        float each = (runs[k].hi - runs[k].lo) / (share[k] + 1);
+                        if (share[k] < runs[k].holds && each > roomiest + 0.001f) { most = k; roomiest = each; }
+                    }
+                    if (most < 0) break;
+                    share[most]++;
+                }
+                for (int k = 0; k < share.Length; k++)
+                {
+                    var run = runs[k];
+                    // the same distance apart on every wall, closer only where a wall has more than its even share
+                    float pitch = Mathf.Max(Mathf.Min((run.hi - run.lo) / Mathf.Max(share[k], 1), total / count), apiece);
+                    float off = (run.side == "north" || run.side == "south" ? room.Size.z : room.Size.x) / 2f - reach + deep / 2f;
+                    for (int i = 0; i < share[k]; i++)
+                    {
+                        Vector3 at = Quaternion.Euler(0f, Yaw(run.side), 0f) * new Vector3((run.lo + run.hi) / 2f + (i - (share[k] - 1) / 2f) * pitch, 0f, off);
                         Put(at.x, at.z, Yaw(run.side) + 180f);   // its back to the wall
                     }
                 }
+                if (stood < count) _world.Note("the walls have room for " + stood + " of the " + count + " (" + s.Str("asset", def.Id) + ")");
                 return spots;
             }
 
@@ -905,7 +932,7 @@ namespace ImagineVR
 
             // Arranged: every place is worked out first, in a room or in rows over open ground.
             List<Pose> spots = null;
-            if (room != null) spots = InRoom(room, roomPose, s, def, count, arrange, gap, (sMin + sMax) * 0.5f, rng);
+            if (room != null) spots = InRoom(room, roomPose, s, def, count, sMin, sMax, rng);
             else if (rows) spots = InRows(frame, def, count, gap, (sMin + sMax) * 0.5f, area, s.TryRange("radius", out _, out _) ? rMin : 0f, s.TryRange("radius", out _, out _) ? rMax : 108f, rng);
             int wanted = count;
             if (spots != null) count = spots.Count;
