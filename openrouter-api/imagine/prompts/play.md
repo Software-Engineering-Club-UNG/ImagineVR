@@ -5,7 +5,7 @@ Counters
 - `{"op":"hud","objective":"Knock down all ten"}` says what to do. `"board":{"at":[0,3,19],"title":"LANE 7","show":["frame","score"]}` stands a scoreboard in the world.
 
 Places that trigger
-- `{"op":"zone","id":"cup","at":[0,0.1,60],"radius":0.3}` an unseen volume (`radius`, or `size` [w,h,d]; `at` is its centre). `"show":"ring"`, `"beam"`, `"flag"` or `"glow"` marks it. `"on":"<id>"` fixes it to a thing: to its foot, or `offset` [x,y,z] from it. `"effect":{"damage":10}` works on what is inside: `damage`, `heal` (a second), `kill`, and on loose things, the user and their ride: `push` [x,y,z] (current, wind), `slow` 0.05..1 (mud), `boost` 1..5, `gravity` (0 floats, -0.3 lifts; a ride only below 0), `"water":true` (swim; light things float, heavy sink; unseen: lay a thin blue `glass` top on it).
+- `{"op":"zone","id":"cup","at":[0,0.1,60],"radius":0.3}` an unseen volume (`radius`, or `size` [w,h,d]; `at` is its centre). `"show":"ring"`, `"beam"`, `"flag"` or `"glow"` marks it. `"on":"<id>"` fixes it to a thing's foot, or `offset` [x,y,z] from it. `"effect":{"damage":10}` works on what is inside: `damage`, `heal` (a second), `kill`, and on loose things, the user and their ride: `push` [x,y,z] (current, wind), `slow` 0.05..1 (mud), `boost` 1..5, `gravity` (0 floats, -0.3 lifts; a ride only below 0), `"water":true` (swim; light things float, heavy sink; unseen: lay a thin blue `glass` top on it).
 
 Stages: rounds, waves, chapters
 - `{"op":"stage","id":"wave1","goal":"Hold the gate","first":true,"enter":[...actions...],"next":"wave2","timeout":90,"fail":"lost"}` Entering a stage shows its `goal` and runs `enter`. A rule with `"stage":"wave1"` only works during it.
@@ -24,7 +24,7 @@ The method, for any game
 1. Lay out the surface and give it its `surface` (a lane is `wood` with `"finish":"gloss"`, a rink `ice`, a putting green a `regions` patch of `green`).
 2. Loose pieces get honest `mass` and `bounce`; a formation is rows of `repeat` sharing an id root.
 3. One counter for each thing worth knowing, with a `label`; an `objective`.
-4. A `zone` wherever arriving matters: a cup, a goal mouth, a finish line, the pit behind the pins.
+4. A `zone` wherever arriving matters: a cup, a goal mouth, a finish line, the pit behind pins.
 5. Rules that count, then ONE `becomes` rule that ends the turn or round: it scores, `reset`s the pieces and moves the counter on, or is the `win` (`"once":true`) after the last.
 
 {"op":"when","id":"roll","event":"enter","zone":"pit","target":"bowling_ball","do":[{"act":"remove"},{"act":"add","var":"throws","delay":2.5},{"act":"give","asset":"bowling_ball","delay":3}]}

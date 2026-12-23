@@ -49,7 +49,7 @@ namespace ImagineVR
             return grey;
         }
 
-        static bool IsBody(string id) => BodyRecipe(id, false) != null;
+        internal static bool IsBody(string id) => BodyRecipe(id, false) != null;
 
         /// <summary>Is this asset one a rule about `named` means? Every body answers to "planet", and to its own name.</summary>
         public static bool Answers(AssetDef named, string asset)
