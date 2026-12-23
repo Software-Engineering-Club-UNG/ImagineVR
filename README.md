@@ -147,7 +147,7 @@ must stay squeezed to hold any item; release drops or throws it. Trigger uses he
 Stopping and undoing are done by the headset itself, with or without a server. What was built
 before a stop stays, and what comes later is ignored. Undo takes back the last turn that changed
 the place, all of it, whether the user or the story started it, and puts back what had happened there
-(score, doors, damage, what was held). It goes back one turn, once, and leaves saved places alone.
+(score, doors, damage, what was held) and what a rule had still to do after a `delay`. It goes back one turn, once, and leaves saved places alone.
 
 The [held-item expansion](HELD_ITEMS.md) adds 100 built-in item recipes with native trigger/throw behaviors, plus upgrades to existing fishing rods, boomerangs, discs and portable lights.
 

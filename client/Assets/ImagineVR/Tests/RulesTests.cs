@@ -106,6 +106,71 @@ namespace ImagineVR.Tests
             Assert.AreEqual(0.0, Number("n"), "nor does it run for being put back");
         }
 
+        // ------------------------------------------------------------------ `once`
+
+        const string Extra = "{\"act\":\"damage\",\"who\":\"player\",\"amount\":5}";
+
+        /// <summary>A rule that runs once is used up as it starts: what it does may be the very thing it waited for.</summary>
+        [UnityTest]
+        public IEnumerator ARuleThatRunsOnceDoesNotSetItselfOffAgain()
+        {
+            foreach (string name in new[] { "n", "every", "few" }) Play("{\"op\":\"var\",\"name\":\"" + name + "\",\"value\":0}");
+            Play("{\"op\":\"player\",\"health\":100}");
+            Play("{\"op\":\"when\",\"id\":\"thorns\",\"event\":\"hurt\",\"target\":\"player\",\"once\":true,\"do\":[{\"act\":\"add\",\"var\":\"n\"}," + Extra + "]}");
+            Play("{\"op\":\"when\",\"id\":\"all\",\"event\":\"hurt\",\"target\":\"player\",\"do\":[{\"act\":\"add\",\"var\":\"every\"}]}");
+            Play("{\"op\":\"when\",\"id\":\"two\",\"event\":\"hurt\",\"target\":\"player\",\"times\":2,\"do\":[{\"act\":\"add\",\"var\":\"few\"}]}");
+            _world.Play.HurtPlayer(10f, Vector3.zero);
+            for (int look = 0; look < 2; look++)
+            {
+                Assert.AreEqual(1.0, Number("n"));
+                Assert.AreEqual(85f, _world.Play.PlayerHealth, 0.01f, "ten, and five more once");
+                Assert.AreEqual(2.0, Number("every"), "the blow it dealt is seen by the others");
+                yield return Seconds(0.3f);     // and nothing was put off to later
+            }
+            _world.Play.HurtPlayer(10f, Vector3.zero);
+            Assert.AreEqual(1.0, Number("n"));
+            Assert.AreEqual(75f, _world.Play.PlayerHealth, 0.01f);
+            Assert.AreEqual(3.0, Number("every"));
+            Assert.AreEqual(2.0, Number("few"), "twice, as it says");
+        }
+
+        [UnityTest]
+        public IEnumerator TwoRulesThatSetEachOtherOffRunOnceEach()
+        {
+            Play("{\"op\":\"var\",\"name\":\"log\",\"text\":\"-\"}");
+            Play("{\"op\":\"player\",\"health\":100}");
+            Play("{\"op\":\"when\",\"id\":\"a\",\"event\":\"hurt\",\"target\":\"player\",\"once\":true,\"do\":[" + Note("a", null) + "," + Extra + "]}");
+            Play("{\"op\":\"when\",\"id\":\"b\",\"event\":\"hurt\",\"target\":\"player\",\"once\":true,\"do\":[" + Note("b", null) + "," + Extra + "]}");
+            _world.Play.HurtPlayer(10f, Vector3.zero);
+            for (int look = 0; look < 2; look++)
+            {
+                Assert.AreEqual("-ab", _world.Play.Var("log"));
+                Assert.AreEqual(80f, _world.Play.PlayerHealth, 0.01f);
+                yield return Seconds(0.3f);
+            }
+        }
+
+        [Test]
+        public void ARuleThatRunsOnceIsNotUsedUpByWhatItMayNotAnswerYet()
+        {
+            foreach (string name in new[] { "n", "m", "open" }) Play("{\"op\":\"var\",\"name\":\"" + name + "\",\"value\":0}");
+            Play("{\"op\":\"stage\",\"id\":\"one\",\"first\":true}");
+            Play("{\"op\":\"stage\",\"id\":\"two\"}");
+            Play("{\"op\":\"when\",\"id\":\"a\",\"event\":\"lap\",\"once\":true,\"if\":\"open == 1\",\"do\":[{\"act\":\"add\",\"var\":\"n\"}]}");
+            Play("{\"op\":\"when\",\"id\":\"b\",\"event\":\"lap\",\"once\":true,\"stage\":\"two\",\"do\":[{\"act\":\"add\",\"var\":\"m\"}]}");
+            void Lap() => _world.Rules.Fire("lap", _world.Rules.OfPlayer());
+            Lap();
+            Assert.AreEqual(0.0, Number("n") + Number("m"), "its condition is false, and the other's stage has not come");
+            _world.Play.Set("open", 1.0);
+            _world.Play.GoStage("two");
+            for (int lap = 0; lap < 2; lap++)
+            {
+                Lap();
+                Assert.AreEqual(1.0, Number("n"));
+                Assert.AreEqual(1.0, Number("m"));
+            }
+        }
+
         // ------------------------------------------------------------------ `delay`
 
         [UnityTest]

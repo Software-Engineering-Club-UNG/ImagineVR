@@ -37,7 +37,11 @@ namespace ImagineVR
                 foreach (var pair in _world.Rules.History()) game[pair.Key] = pair.Value;
                 Line(lines, "game", game);
                 if (_world.Vehicle != null) Line(lines, "user", _world.Vehicle.Whereabouts());
-                Things(lines);
+                var things = new List<Dictionary<string, object>>();
+                Dictionary<Component, int> rows = Things(things);
+                List<object> later = _world.Rules.Waiting(about => Whose(about, rows));
+                if (later.Count > 0) Line(lines, "later", new Dictionary<string, object> { ["list"] = later });
+                lines.AddRange(things);
                 Line(lines, "joints", new Dictionary<string, object> { ["holds"] = _world.Joints.Holds() });
                 var open = new List<object>();
                 var locked = new List<object>();
@@ -69,9 +73,13 @@ namespace ImagineVR
             return list;
         }
 
-        /// <summary>One line a thing, by its id: every loose piece and creature of it there is, and what is left of its scenery.</summary>
-        void Things(List<Dictionary<string, object>> lines)
+        /// <summary>
+        /// One line a thing, by its id: every loose piece and creature of it there is, and what is left of its scenery.
+        /// Returns which row of its thing's line each piece and creature is.
+        /// </summary>
+        Dictionary<Component, int> Things(List<Dictionary<string, object>> lines)
         {
+            var rows = new Dictionary<Component, int>();
             var ids = new List<string>();
             var built = new HashSet<string>(Ledger.Things());
             Dictionary<string, int> index = Ledger.Index();
@@ -95,6 +103,7 @@ namespace ImagineVR
                 one.Add(h != null ? (object)(double)h.Max : null);
                 one.Add(p.Tint == Color.white ? null : "#" + ColorUtility.ToHtmlStringRGBA(p.Tint));
                 one.Add(p.Def.Id);
+                rows[p] = list.Count;
                 list.Add(one);
             }
 
@@ -104,7 +113,7 @@ namespace ImagineVR
                 if (c == null || string.IsNullOrEmpty(c.GroupId) || !c.transform.IsChildOf(_world.transform)) continue;
                 Add(c.GroupId);
                 if (!living.TryGetValue(c.GroupId, out List<object> list)) living[c.GroupId] = list = new List<object>();
-                if (c.Finished) continue;
+                if (c.Finished && !c.Awaited) continue;
                 Vector3 at = c.Home;
                 List<object> one = Numbers(at.x, at.y, at.z, c.transform.eulerAngles.y, c.Size);
                 Health h = c.GetComponent<Health>();
@@ -112,6 +121,8 @@ namespace ImagineVR
                 one.Add(h != null ? (object)(double)h.Max : null);
                 one.Add(c.Role);
                 one.Add(c.Def.Id);
+                if (c.Finished) one.Add(true);      // dead, and a `respawn` is on its way
+                rows[c] = list.Count;
                 list.Add(one);
             }
             foreach (Group g in _world.Objects.Groups) Add(g.Id);
@@ -153,6 +164,27 @@ namespace ImagineVR
                 }
                 Line(lines, "thing", fields);
             }
+            return rows;
+        }
+
+        /// <summary>
+        /// Whom something put off is about, in words that mean the same one when everything has been made anew: what is
+        /// loose or alive by its row in its thing's line, scenery by where it stands. One that is no longer there, or that no
+        /// save keeps, is `gone`.
+        /// </summary>
+        Dictionary<string, object> Whose(Rules.Subject s, Dictionary<Component, int> rows)
+        {
+            var who = new Dictionary<string, object> { ["group"] = s.Group, ["asset"] = s.Asset, ["at"] = Numbers(s.Position.x, s.Position.y, s.Position.z) };
+            if (s.Routine) who["routine"] = true;
+            Group g = s.Item > 0 ? _world.Objects.Get(s.Group) : null;
+            int item = g != null ? g.IndexOf(s.Item) : -1;
+            if (s.Player) who["player"] = true;
+            else if (s.Prop != null && rows.TryGetValue(s.Prop, out int p)) who["p"] = (double)p;
+            else if (s.Creature != null && rows.TryGetValue(s.Creature, out int c)) who["c"] = (double)c;
+            else if (s.Hit != null) who["h"] = Spot(s.Hit, 0f);
+            else if (item >= 0) who["i"] = Numbers(g.Items[item].Position.x, g.Items[item].Position.y, g.Items[item].Position.z);
+            else if (s.Object != null || _world.Rules.Gone(s)) who["gone"] = true;
+            return who;
         }
 
         /// <summary>
@@ -165,18 +197,26 @@ namespace ImagineVR
             foreach (Hittable h in Hittable.All)
             {
                 if (h == null || !h.transform.IsChildOf(_world.transform) || !h.TryGetComponent(out Health life) || life.Hp >= life.Max) continue;
-                Vector3 at = h.transform.position;
                 // (what has the least left is not written down as having none)
-                List<object> one = Numbers(at.x, at.z, life.Hp > 0f ? Mathf.Max(life.Hp, 0.001f) : 0f);
-                one.Add(h.Group);
-                one.AddRange(Numbers(at.y - _world.SurfaceHeight(at.x, at.z)));
-                if (h.TryGetComponent(out Mover m)) one.Add((double)m.Member);
-                hurt.Add(one);
+                hurt.Add(Spot(h, life.Hp > 0f ? Mathf.Max(life.Hp, 0.001f) : 0f));
             }
             if (hurt.Count > 0) Line(lines, "hurt", new Dictionary<string, object> { ["list"] = hurt });
         }
 
+        List<object> Spot(Hittable h, float hp)
+        {
+            Vector3 at = h.transform.position;
+            List<object> one = Numbers(at.x, at.z, hp);
+            one.Add(h.Group);
+            one.AddRange(Numbers(at.y - _world.SurfaceHeight(at.x, at.z)));
+            if (h.TryGetComponent(out Mover m)) one.Add((double)m.Member);
+            return one;
+        }
+
         // ------------------------------------------------------------------ putting back
+
+        /// <summary>What each row of a thing's line has become, of the loose (`p`) and the living (`c`).</summary>
+        readonly Dictionary<(string kind, string id, int row), Component> _put = new Dictionary<(string, string, int), Component>();
 
         /// <summary>
         /// After the statements: the ground first, then everything where it was, all in one frame and
@@ -192,6 +232,7 @@ namespace ImagineVR
             for (float wait = 0f; wait < 3f && (wait < 0.2f || _world.Terrain.Settling); wait += Time.deltaTime) yield return null;
 
             // the user first: moving them brings along what waits in the air, and that is then put where it was
+            _put.Clear();
             Guard("user", () => { Statement user = Of("user"); if (user != null && _world.Vehicle != null) _world.Vehicle.Resume(user); });
             foreach (Statement s in state)
                 if (s.Str("k") == "thing") Guard("thing", () => Thing(s, renamed));
@@ -207,11 +248,36 @@ namespace ImagineVR
                 _world.Rules.Resume(game);
                 _world.Play.Resume(game);
             });
+            Guard("later", () => _world.Rules.Await(Of("later"), who => Whom(who, renamed)));
+            _put.Clear();
             Physics.SyncTransforms();
             for (float wait = Settle; wait > 0f; wait -= Time.deltaTime) yield return null;
             HandBack();
             _world.Play.Forget();
             _world.Restoring = false;
+        }
+
+        /// <summary>The one that `Whose` put into words. If it has not come back it is lost, and nothing else is taken for it.</summary>
+        Rules.Subject Whom(Dictionary<string, object> said, Dictionary<string, string> renamed)
+        {
+            Statement s = Statement.Wrap(said);
+            string id = s.Str("group");
+            if (id != null && renamed.TryGetValue(id, out string now)) id = now;
+            var who = new Rules.Subject { Group = id, Asset = s.Str("asset"), Position = s.Vec("at", Vector3.zero), Player = s.Flag("player"), Routine = s.Flag("routine") };
+            Component Row(string kind) => _put.TryGetValue((kind, id, s.Int(kind, -1)), out Component there) ? there : null;
+            if (s.Has("p")) who.Prop = Row("p") as Prop;
+            else if (s.Has("c")) who.Creature = Row("c") as Creature;
+            else if (s.Has("h")) who.Hit = s.Fields["h"] is List<object> spot ? Nearest(spot, renamed) : null;
+            else if (s.TryVec3("i", out Vector3 at))
+            {
+                float bestD = 0.01f;
+                Group g = _world.Objects.Get(id);
+                if (g != null)
+                    foreach (Placement p in g.Items)
+                        if ((p.Position - at).sqrMagnitude < bestD) { bestD = (p.Position - at).sqrMagnitude; who.Item = p.Number; }
+            }
+            who.Lost = who.Object == null && who.Item == 0 && (s.Has("p") || s.Has("c") || s.Has("h") || s.Has("i") || s.Flag("gone"));
+            return who;
         }
 
         void Dig(Statement ground)
@@ -329,6 +395,7 @@ namespace ImagineVR
                     p = _world.Props.SpawnLoose(id, def, at, turn, size, Color.white);
                     p.Given = (flags & Given) != 0;
                 }
+                _put[("p", id, i)] = p;
                 if (ColorUtility.TryParseHtmlString(T(r, 13) ?? "#FFFFFF", out Color tint) && tint != p.Tint) p.SetTint(tint);
                 if (N(r, 12) > 0f)
                 {
@@ -380,51 +447,61 @@ namespace ImagineVR
                     g.Extras.Add(made);
                     c = made.GetComponent<Creature>();
                 }
+                _put[("c", id, i)] = c;
                 c.Stand(at, N(r, 3));
+                if (r.Count > 9 && r[9] is bool away && away) c.StayAway();
                 if (N(r, 6) <= 0f) continue;
                 Health h = c.GetComponent<Health>();
                 if (h == null) h = Health.Give(c.gameObject, N(r, 6));
                 h.Max = N(r, 6);
                 h.Hp = N(r, 5, h.Max);
+                h.Dead = h.Hp <= 0f;
             }
         }
 
-        /// <summary>
-        /// One record is one thing: the nearest that no other record has claimed. A save from before
-        /// the height was written cannot say which of a stack it was, and then it is the lowest left.
-        /// </summary>
+        /// <summary>One record is one thing: the nearest that no other record has claimed.</summary>
         void Damage(Statement hurt, Dictionary<string, string> renamed)
         {
             if (hurt == null) return;
             var claimed = new HashSet<Hittable>();
             foreach (List<object> r in Rows(hurt, "list"))
             {
-                string id = T(r, 3);
-                if (id == null) continue;
-                if (renamed.TryGetValue(id, out string now)) id = now;
-                Hittable best = null;
-                float bestD = float.MaxValue;
-                foreach (Hittable h in Hittable.All)
-                {
-                    if (h == null || h.Group != id || claimed.Contains(h) || !h.TryGetComponent(out Health _)) continue;
-                    Vector3 at = h.transform.position;
-                    float d = new Vector2(at.x - N(r, 0), at.z - N(r, 1)).sqrMagnitude;
-                    // a traveller has gone on since: which of the row it is, is what counts
-                    if (h.TryGetComponent(out Mover m)) { if (r.Count > 5 && m.Member != (int)N(r, 5)) continue; }
-                    else if (d >= 0.05f) continue;
-                    else
-                    {
-                        float up = at.y - _world.SurfaceHeight(at.x, at.z);
-                        d += r.Count > 4 ? (up - N(r, 4)) * (up - N(r, 4)) : up * 0.0001f;
-                    }
-                    if (d < bestD) { bestD = d; best = h; }
-                }
+                Hittable best = Nearest(r, renamed, h => !claimed.Contains(h) && h.TryGetComponent(out Health _));
                 if (best == null) continue;
                 claimed.Add(best);
                 Health life = best.GetComponent<Health>();
                 life.Hp = Mathf.Clamp(N(r, 2, life.Max), 0f, life.Max);
                 life.Dead = life.Hp <= 0f;      // beaten once is enough
             }
+        }
+
+        /// <summary>
+        /// The piece of scenery, or the traveller, that a record of `Spot` is about, of those that it `may` be. A save from
+        /// before the height was written cannot say which of a stack it was, and then it is the lowest.
+        /// </summary>
+        Hittable Nearest(List<object> r, Dictionary<string, string> renamed, Predicate<Hittable> may = null)
+        {
+            string id = T(r, 3);
+            if (id == null) return null;
+            if (renamed.TryGetValue(id, out string now)) id = now;
+            Hittable best = null;
+            float bestD = float.MaxValue;
+            foreach (Hittable h in Hittable.All)
+            {
+                if (h == null || h.Group != id || may != null && !may(h)) continue;
+                Vector3 at = h.transform.position;
+                float d = new Vector2(at.x - N(r, 0), at.z - N(r, 1)).sqrMagnitude;
+                // a traveller has gone on since: which of the row it is, is what counts
+                if (h.TryGetComponent(out Mover m)) { if (r.Count > 5 && m.Member != (int)N(r, 5)) continue; }
+                else if (d >= 0.05f) continue;
+                else
+                {
+                    float up = at.y - _world.SurfaceHeight(at.x, at.z);
+                    d += r.Count > 4 ? (up - N(r, 4)) * (up - N(r, 4)) : up * 0.0001f;
+                }
+                if (d < bestD) { bestD = d; best = h; }
+            }
+            return best;
         }
     }
 }

@@ -222,6 +222,51 @@ namespace ImagineVR.Tests
             Assert.Less(_world.Play.Number("time"), elapsed + 2.0);
         }
 
+        /// <summary>What ran once has run, whatever is loaded; and it has as soon as it begins, should anything ask while it does.</summary>
+        [UnityTest]
+        public IEnumerator ARuleThatHasRunOnceIsStillUsedUpAfterLoading()
+        {
+            yield return Ground();
+            Play("{\"op\":\"player\",\"health\":100}");
+            Play("{\"op\":\"var\",\"name\":\"n\",\"value\":0}");
+            Play("{\"op\":\"when\",\"id\":\"thorns\",\"event\":\"hurt\",\"target\":\"player\",\"once\":true,\"do\":[{\"act\":\"say\",\"text\":\"ow\"},{\"act\":\"add\",\"var\":\"n\"},{\"act\":\"damage\",\"who\":\"player\",\"amount\":5}]}");
+            Play("{\"op\":\"when\",\"id\":\"later\",\"event\":\"hurt\",\"target\":\"player\",\"once\":true,\"if\":\"n == 7\",\"do\":[{\"act\":\"add\",\"var\":\"n\"}]}");
+            List<object> spent = null;
+            void Ask(string text) => spent = (List<object>)_world.Rules.History()["spent"];
+            _world.Happened += Ask;
+            _world.Play.HurtPlayer(10f, Vector3.zero);
+            _world.Happened -= Ask;
+            CollectionAssert.AreEqual(new object[] { "thorns" }, spent);
+            yield return SaveClearLoad();
+            _world.Play.HurtPlayer(10f, Vector3.zero);
+            Assert.AreEqual(1.0, _world.Play.Number("n"), "not again");
+            Assert.AreEqual(75f, _world.Play.PlayerHealth, 0.01f);
+            _world.Play.Set("n", 7.0);
+            _world.Play.HurtPlayer(10f, Vector3.zero);
+            Assert.AreEqual(8.0, _world.Play.Number("n"), "the one that never ran still may");
+        }
+
+        /// <summary>The stage they were in was taken away: a save of that begins none of those that are left.</summary>
+        [UnityTest]
+        public IEnumerator APlaceWhoseStageWasTakenAwayComesBackInNone([Values(false, true)] bool said)
+        {
+            yield return Ground();
+            Play("{\"op\":\"var\",\"name\":\"begun\",\"value\":0}");
+            foreach (string id in new[] { "one", "two" }) Play("{\"op\":\"stage\",\"id\":\"" + id + "\",\"goal\":\"Do " + id + "\",\"enter\":[{\"act\":\"add\",\"var\":\"begun\"}]}");
+            if (said) Play("{\"op\":\"hud\",\"objective\":\"Find the key\"}");
+            yield return SaveClearLoad();
+            Assert.AreEqual("one", _world.Play.Stage, "precondition");
+            Play("{\"op\":\"remove\",\"id\":\"one\"}");
+            Assert.AreEqual(said ? "Find the key" : "", _world.Play.Objective, "whose line it is, is known after a load too");
+            yield return SaveClearLoad();
+            Assert.IsNull(_world.Play.Stage);
+            Assert.AreEqual(said ? "Find the key" : "", _world.Play.Objective);
+            Assert.AreEqual(1.0, _world.Play.Number("begun"));
+            Play("{\"op\":\"stage\",\"id\":\"three\",\"goal\":\"Do three\",\"enter\":[{\"act\":\"add\",\"var\":\"begun\"}]}");
+            Assert.AreEqual("three", _world.Play.Stage);
+            Assert.AreEqual(2.0, _world.Play.Number("begun"));
+        }
+
         [UnityTest]
         public IEnumerator DugGroundCutJointsAndOpenDoorsStay()
         {

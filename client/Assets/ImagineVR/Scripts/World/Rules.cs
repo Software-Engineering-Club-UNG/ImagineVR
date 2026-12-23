@@ -47,6 +47,10 @@ namespace ImagineVR
             public bool Player;
             /// <summary>What the user did it on: the road lapped. A rule may be about that instead of about them.</summary>
             public string On;
+            /// <summary>Nothing happened to it: it was time (`every`).</summary>
+            public bool Routine;
+            /// <summary>It was one thing, and that did not come back with the place it was in: it is gone, whatever else goes by its name.</summary>
+            public bool Lost;
             public GameObject Object => Creature != null ? Creature.gameObject : Prop != null ? Prop.gameObject : Hit != null ? Hit.gameObject : null;
         }
 
@@ -91,7 +95,7 @@ namespace ImagineVR
             SessionLog.Write("rule", "id", id, "event", rule.Event, "target", rule.Target, "zone", rule.Zone, "actions", rule.Do.Count,
                 "test", rule.Test != null ? rule.Test.Source : null, "valid", rule.Test == null || rule.Test.Valid);
             // once, now, if its condition and stage allow; not when a save puts it back
-            if (rule.Event == "start") { if (Ready(rule)) Run(rule, Nearest(rule.Target)); rule.Spent = true; }
+            if (rule.Event == "start") { rule.Spent = true; if (Ready(rule)) Run(rule, Nearest(rule.Target)); }
             // something a rule is about can be struck, pressed and counted even when it is plain scenery
             if (rule.Event == "hit" || rule.Event == "press" || rule.Event == "die" || rule.Event == "hurt") _world.Play.MakeHittable(rule.Target);
         }
@@ -188,7 +192,6 @@ namespace ImagineVR
                 if (!Names(rule.Target, subject)) continue;
                 if (!Ready(rule)) continue;
                 took |= Run(rule, subject);
-                if (rule.Once) rule.Spent = true;
             }
             return took;
         }
@@ -217,6 +220,7 @@ namespace ImagineVR
         bool Run(Rule rule, in Subject subject)
         {
             bool took = false;
+            if (rule.Once) rule.Spent = true;       // used up before it does anything: what it does may be the very thing it waited for
             rule.LastFired = Time.time;
             rule.Fired++;
             SessionLog.Write("rule_fired", "id", rule.Id, "event", rule.Event, "asset", subject.Asset, "group", subject.Group, "at", subject.Position);
@@ -260,7 +264,6 @@ namespace ImagineVR
             if (delay > 0.01f || _depth >= MaxDepth || !Room())
             {
                 PutOff(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
-                if (act == "respawn" && !a.Has("target") && subject.Creature != null) subject.Creature.Awaited = true;
             }
             else Do(a, subject, frame);
             return took && !a.Has("target");
@@ -288,7 +291,13 @@ namespace ImagineVR
             int i = _pending.Count;
             while (i > 0 && _pending[i - 1].At > p.At) i--;
             _pending.Insert(i, p);
+            Statement a = Statement.Wrap(p.Action);
+            if (p.Subject.Creature != null && a.Str("act") == "respawn" && !a.Has("target")) p.Subject.Creature.Awaited = true;
         }
+
+        /// <summary>What is loose, or scenery, is stood up again as it was in a moment. That waits with the rest, and so is not lost if the place is left before.</summary>
+        void StandAgain(in Subject subject, float delay) =>
+            PutOff(new Pending { At = Time.time + delay, Action = new Dictionary<string, object> { ["act"] = "reset", ["delay"] = (double)delay }, Subject = subject, Frame = Pose.identity });
 
         public void Tick(float dt)
         {
@@ -296,7 +305,8 @@ namespace ImagineVR
             // from here on waits for the next frame, even if it is due at once, or a stage that goes to
             // itself would use up every frame.
             int from = _putOff;
-            while (_pending.Count > 0 && _pending[0].At <= Time.time && _pending[0].Order < from && Room())
+            if (_world.Restoring) Hold(dt);
+            else while (_pending.Count > 0 && _pending[0].At <= Time.time && _pending[0].Order < from && Room())
             {
                 Pending p = _pending[0];
                 _pending.RemoveAt(0);
@@ -314,8 +324,9 @@ namespace ImagineVR
                 {
                     rule.Next = Time.time + rule.Seconds;
                     if (!Ready(rule)) continue;
-                    Run(rule, Nearest(rule.Target));
-                    if (rule.Once) rule.Spent = true;
+                    Subject due = Nearest(rule.Target);
+                    due.Routine = true;
+                    Run(rule, due);
                 }
                 else if (rule.Event == "near" && Time.frameCount % 6 == i % 6)
                 {
@@ -330,11 +341,7 @@ namespace ImagineVR
                     {
                         rule.Reached = nearest;
                         rule.Since = _made;
-                        if (Ready(rule))
-                        {
-                            Run(rule, nearest);
-                            if (rule.Once) rule.Spent = true;
-                        }
+                        if (Ready(rule)) Run(rule, nearest);
                     }
                     rule.Inside = inside;
                 }
@@ -346,7 +353,6 @@ namespace ImagineVR
                     {
                         rule.WasTrue = true;
                         Run(rule, OfPlayer());
-                        if (rule.Once) rule.Spent = true;
                     }
                     else rule.WasTrue = now;
                 }
@@ -356,8 +362,9 @@ namespace ImagineVR
         static int NumberOf(in Subject s) => s.Item > 0 ? s.Item : s.Creature != null ? s.Creature.Number : s.Prop != null ? s.Prop.Number : s.Hit != null ? s.Hit.Number : 0;
 
         /// <summary>Was it a thing, and is it no longer there? (A zone and the user are not things.)</summary>
-        bool Gone(in Subject s)
+        public bool Gone(in Subject s)
         {
+            if (s.Lost) return true;
             if (s.Item > 0) { Group g = _world.Objects.Get(s.Group); return g == null || g.IndexOf(s.Item) < 0; }
             return s.Object == null && (!(s.Creature is null) || !(s.Prop is null) || !(s.Hit is null));
         }
@@ -462,6 +469,7 @@ namespace ImagineVR
         {
             // a joint is not a thing that is anywhere: `remove` of one cuts it
             if (a.Str("act") == "remove" && a.Has("target") && _world.Joints.LetGo(a.Str("target"))) return;
+            bool routine = subject.Routine;
             // `target`: done to that thing in place of the one the event happened to
             if (a.Has("target") && a.Str("act") != "reset" && a.Str("act") != "modify" && a.Str("act") != "teleport")
             {
@@ -487,12 +495,12 @@ namespace ImagineVR
                         int index = row != null ? row.IndexOf(subject.Item) : -1;
                         if (index >= 0) _world.Objects.Take(row, index);
                     }
-                    else if (subject.Group != null && !subject.Player) _world.Objects.Remove(subject.Group, 0.4f);
+                    else if (subject.Group != null && !subject.Player && !Gone(subject)) _world.Objects.Remove(subject.Group, 0.4f);
                     break;
                 case "respawn":
                     if (subject.Creature != null) subject.Creature.Respawn();
-                    else if (subject.Prop != null) { string id = subject.Prop.GroupId; _world.Props.Destroy(subject.Prop); play.Reset(id, 1.5f); }
-                    else if (subject.Group != null && !subject.Player) play.Reset(subject.Group, 0.1f);     // scenery: stood up again as it was
+                    else if (subject.Prop != null) { _world.Props.Destroy(subject.Prop); StandAgain(subject, 1.5f); }
+                    else if (subject.Group != null && !subject.Player) StandAgain(subject, 0.1f);
                     break;
                 case "spawn": Spawn(a, at, frame); break;
                 case "tint":
@@ -500,14 +508,14 @@ namespace ImagineVR
                     {
                         if (subject.Creature != null) subject.Creature.SetTint(tint);
                         else if (subject.Prop != null) subject.Prop.SetTint(tint);
-                        else if (subject.Group != null) { Group g = _world.Objects.Get(subject.Group); if (g != null) g.Tint = tint; }
+                        else if (subject.Group != null && !Gone(subject)) { Group g = _world.Objects.Get(subject.Group); if (g != null) g.Tint = tint; }
                     }
                     break;
                 case "scale":
                     if (subject.Object == null || subject.Hit != null && subject.Hit.GetComponent<Mover>() == null)
                     {
                         // still scenery: the one that was hit, or the whole group named
-                        Group still = subject.Group != null && !subject.Player ? _world.Objects.Get(subject.Group) : null;
+                        Group still = subject.Group != null && !subject.Player && !Gone(subject) ? _world.Objects.Get(subject.Group) : null;
                         if (still != null) _world.Objects.Scale(still, Mathf.Clamp(a.Num("by", 1.5f), 0.1f, 10f), subject.Hit != null ? subject.Hit.transform.position : (Vector3?)null);
                     }
                     else
@@ -558,7 +566,7 @@ namespace ImagineVR
                 case "objective": play.SetObjective(Expr.Fill(a.Str("text", ""), play)); break;
                 case "win": play.Finish(true, Expr.Fill(a.Str("text", "You win!"), play), a.Has("sound") ? a.Str("sound") : "fanfare"); break;
                 case "lose": play.Finish(false, Expr.Fill(a.Str("text", "Game over"), play), a.Has("sound") ? a.Str("sound") : "lose"); break;
-                case "reset": play.Reset(a.Str("target") ?? subject.Group, 0f); break;
+                case "reset": play.Reset(a.Str("target") ?? subject.Group); break;
                 case "stage": play.GoStage(a.Str("go", "next")); break;
                 case "checkpoint":
                     play.Checkpoint = a.TryVec3("at", out Vector3 cp) ? Statement.InWorld(frame, cp) : _world.Head != null ? _world.Head.position : at;
@@ -592,8 +600,8 @@ namespace ImagineVR
                     float amount = a.Num("amount", a.Str("act") == "damage" ? 1f : 25f) * (a.Str("act") == "heal" ? -1f : 1f);
                     float radius = a.Num("radius", 0f);
                     string who = a.Str("who");
-                    if (radius > 0f) Health.Area(_world, at, radius, amount);
-                    else if (who == "player" || (who == null && subject.Player)) play.HurtPlayer(amount, at);
+                    if (radius > 0f) Health.Area(_world, at, radius, amount, null, routine);
+                    else if (who == "player" || (who == null && subject.Player)) play.HurtPlayer(amount, at, routine);
                     else
                     {
                         bool found = true;

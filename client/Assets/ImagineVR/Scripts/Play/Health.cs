@@ -77,7 +77,7 @@ namespace ImagineVR
         static void Blow(World world, Rules.Subject s) { if (s.Amount < 0f) Heal(s, -s.Amount); else Strike(world, s); }
 
         /// <summary>Everything with health within a radius takes the blow, falling off towards the edge, or is healed by a negative one. The user too, if they can be hurt.</summary>
-        public static void Area(World world, Vector3 at, float radius, float amount, GameObject except = null)
+        public static void Area(World world, Vector3 at, float radius, float amount, GameObject except = null, bool routine = false)
         {
             foreach (Creature c in new List<Creature>(Creature.All))
             {
@@ -109,7 +109,7 @@ namespace ImagineVR
             if (world.Head != null)
             {
                 float d = Vector3.Distance(world.Head.position, at);
-                if (d < radius) world.Play.HurtPlayer(amount * (1f - 0.6f * d / radius), at);
+                if (d < radius) world.Play.HurtPlayer(amount * (1f - 0.6f * d / radius), at, routine);
             }
         }
 

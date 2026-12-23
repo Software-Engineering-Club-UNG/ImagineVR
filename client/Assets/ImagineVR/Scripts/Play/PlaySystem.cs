@@ -36,11 +36,13 @@ namespace ImagineVR
         readonly Dictionary<string, StageDef> _stages = new Dictionary<string, StageDef>();
         readonly Dictionary<string, Statement> _sources = new Dictionary<string, Statement>();
         readonly Dictionary<Prop, Track> _tracks = new Dictionary<Prop, Track>();
-        readonly List<(float at, string target)> _resets = new List<(float, string)>();
         readonly HashSet<string> _hittable = new HashSet<string>();
         readonly Zones _zones;
+        bool _goal;         // what the line says to do is a stage's goal, and nothing else has been said since
+        /// <summary>How long whoever has fallen lies there, if no rule brings them back.</summary>
+        const float Fallen = 2.5f;
         float _stageStarted, _deadUntil = -1f, _slowUntil = -1f, _baseFixed = 1f / 90f;
-        int _frame;
+        int _frame, _deaths;
 
         /// <summary>The headset's own view of the game, drawn in front of the user. Null in tests and without a rig.</summary>
         public Hud Hud;
@@ -209,6 +211,7 @@ namespace ImagineVR
         public void SetObjective(string text)
         {
             Objective = text ?? "";
+            _goal = false;
             if (Hud != null) Hud.Changed();
             if (Objective.Length > 0) SessionLog.Write("objective", "text", Objective);
         }
@@ -257,9 +260,23 @@ namespace ImagineVR
             Stage = stage.Id;
             _stageStarted = Time.time;
             SessionLog.Write("stage", "id", stage.Id);
-            if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal); if (!_world.Restoring) Banner(stage.Goal, 3f, null); }
+            if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal); _goal = true; if (!_world.Restoring) Banner(stage.Goal, 3f, null); }
             if (!_world.Restoring && stage.Enter != null && stage.Enter.Count > 0) _world.Rules.RunActions(stage.Enter, stage.Frame);
             _world.Rules.Fire("stage", new Rules.Subject { Asset = stage.Id, Group = stage.Id, Position = _world.Head != null ? _world.Head.position : Vector3.zero });
+            _world.Rules.Changed();
+            if (Hud != null) Hud.Changed();
+        }
+
+        /// <summary>
+        /// The stage they are in has been taken away, and its goal with it. They are in none until one is gone to
+        /// or the next is defined: none of those that are left begins by itself, and what was counted stays.
+        /// </summary>
+        void LeaveStage()
+        {
+            SessionLog.Write("stage_removed", "id", Stage);
+            Stage = null;
+            _stageStarted = Time.time;
+            if (_goal) SetObjective("");
             _world.Rules.Changed();
             if (Hud != null) Hud.Changed();
         }
@@ -273,6 +290,7 @@ namespace ImagineVR
             {
                 PlayerMax = Mathf.Max(0f, s.Num("health"));
                 PlayerHealth = PlayerMax;
+                _deadUntil = -1f;
                 if (Hud != null) Hud.Changed();
             }
             if (s.TryVec3("at", out Vector3 local))
@@ -283,18 +301,27 @@ namespace ImagineVR
             }
         }
 
-        public void HurtPlayer(float amount, Vector3 from)
+        /// <summary>
+        /// Takes so much of the user's health, or gives it back when the amount is negative. The fallen feel no
+        /// more, but may be brought back, and are then not fetched to the checkpoint. That is for what something
+        /// has set off: the healing that comes round by itself (`routine`), a zone's or an `every` rule's, is for
+        /// the living, or a place that slowly mends them would have them up at once with next to nothing.
+        /// </summary>
+        public void HurtPlayer(float amount, Vector3 from, bool routine = false)
         {
-            if (PlayerMax <= 0f || amount == 0f || _deadUntil > 0f || _world.Restoring) return;
+            if (PlayerMax <= 0f || amount == 0f || _world.Restoring || _deadUntil > 0f && (amount > 0f || routine)) return;
+            _deadUntil = -1f;
             PlayerHealth = Mathf.Clamp(PlayerHealth - amount, 0f, PlayerMax);
             if (Hud != null) { Hud.Changed(); if (amount > 0f) Hud.Hurt(from); }
             ImagineApp app = ImagineApp.Instance;
             if (amount > 0f && app != null && app.Rig != null) { app.Rig.Haptic(true, 0.8f, 0.12f); app.Rig.Haptic(false, 0.8f, 0.12f); }
             if (amount > 0f) { Sfx.Play("hurt", _world.Head != null ? _world.Head.position : from, 0.7f); _world.Rules.Fire("hurt", _world.Rules.OfPlayer()); }
             _world.Rules.Changed();
-            if (PlayerHealth > 0f) return;
+            // (what a `hurt` rule did may have healed them, killed them already, or cleared the place)
+            if (PlayerHealth > 0f || _deadUntil > 0f || PlayerMax <= 0f) return;
             // down: a rule may say what happens; if none brings them back, they wake at the last checkpoint
-            _deadUntil = Time.time + 2.5f;
+            _deaths++;
+            _deadUntil = Time.time + Fallen;
             Fade(2.4f, new Color(0.35f, 0f, 0f));
             _world.Rules.Fire("die", _world.Rules.OfPlayer());
         }
@@ -404,10 +431,9 @@ namespace ImagineVR
         }
 
         /// <summary>Stands a group (or every group an id is the root of) back where it began, remaking whatever was lost.</summary>
-        public void Reset(string target, float delay)
+        public void Reset(string target)
         {
             if (string.IsNullOrEmpty(target)) return;
-            if (delay > 0.01f) { _resets.Add((Time.time + delay, target)); return; }
             var ids = new List<string>();
             var probe = new Rules.Subject();
             foreach (string id in _sources.Keys) { probe.Group = id; probe.Asset = _sources[id].Str("asset"); if (id == target || Rules.Names(target, probe) && id.StartsWith(target, StringComparison.Ordinal)) ids.Add(id); }
@@ -432,7 +458,7 @@ namespace ImagineVR
         {
             if (string.IsNullOrEmpty(id)) return;
             _zones.Remove(id);
-            _stages.Remove(id);
+            if (_stages.Remove(id) && id == Stage) LeaveStage();
             _sources.Remove(id);
             if (_vars.Remove(id)) { _defs.Remove(id); _order.Remove(id); if (Hud != null) Hud.Changed(); }
         }
@@ -556,7 +582,19 @@ namespace ImagineVR
         {
             _frame++;
             if (_slowUntil > 0f && Time.unscaledTime >= _slowUntil) { Time.timeScale = 1f; Time.fixedDeltaTime = _baseFixed; _slowUntil = -1f; }
+            // while a saved place is put back no time goes by in it: nothing runs out before it can be played
+            if (!_world.Restoring) Clocks(dt);
+            else { _stageStarted += dt; if (_deadUntil > 0f) _deadUntil += dt; }
 
+            _zones.Tick(dt, _frame);
+            Watch(dt);
+            Surfaces.Tick(_world, _frame);
+            DesktopPress();
+        }
+
+        /// <summary>What goes by the clock: counters that run, a stage's time, and how long the fallen lie there.</summary>
+        void Clocks(float dt)
+        {
             foreach (string name in _order)
                 if (_defs.TryGetValue(name, out VarDef def) && def.Rate != 0 && _vars[name] is double v)
                 {
@@ -570,9 +608,6 @@ namespace ImagineVR
             if (Stage != null && _stages.TryGetValue(Stage, out StageDef stage) && stage.Timeout > 0f && Time.time - _stageStarted > stage.Timeout)
                 GoStage(!string.IsNullOrEmpty(stage.Fail) ? stage.Fail : stage.Next ?? Stage);
 
-            for (int i = _resets.Count - 1; i >= 0; i--)
-                if (Time.time >= _resets[i].at) { string target = _resets[i].target; _resets.RemoveAt(i); Reset(target, 0f); }
-
             if (_deadUntil > 0f && Time.time >= _deadUntil)
             {
                 _deadUntil = -1f;
@@ -583,14 +618,9 @@ namespace ImagineVR
                     if (Hud != null) Hud.Changed();
                 }
             }
-
-            _zones.Tick(dt, _frame);
-            Watch(dt);
-            Surfaces.Tick(_world, _frame);
-            DesktopPress();
         }
 
-        readonly List<Prop> _watched = new List<Prop>();
+        readonly List<Prop> _watched = new List<Prop>(), _struck = new List<Prop>();
 
         /// <summary>How fast a thing turns, as far as that can still take it anywhere: a ball spinning like a top stays where it is, and next to nothing slows it.</summary>
         static float Turning(Prop p)
@@ -604,13 +634,13 @@ namespace ImagineVR
         void Watch(float dt)
         {
             Vector3 head = _world.Head != null ? _world.Head.position : Vector3.zero;
-            Prop struck = null;
+            _struck.Clear();
             _watched.Clear();
             _watched.AddRange(_world.Props.All);      // a copy: a rule may add to or take from the world
             foreach (Prop p in _watched)
             {
                 // a shot fired at the user reaches them: they are hurt (only when they can be)
-                if (p != null && p.Hostile && (p.transform.position - head).sqrMagnitude < 0.22f) { struck = p; continue; }
+                if (p != null && p.Hostile && (p.transform.position - head).sqrMagnitude < 0.22f) { _struck.Add(p); continue; }
                 if (p == null || p.Body == null || p.GroupId == "shot" || p.Held || p.Floating) continue;
                 if (!_tracks.TryGetValue(p, out Track t)) { _tracks[p] = new Track { Tipped = IsTipped(p), Up = p.transform.up }; continue; }
                 if (t.Propped && !Leans(p, t)) t.Propped = false;      // stood up again
@@ -626,18 +656,40 @@ namespace ImagineVR
                     if (t.Still > 0.5f) { t.Moved = false; t.Still = 0f; t.Propped = Leans(p, t); _world.Rules.Fire("rest", Rules.Of(p)); _world.Rules.Changed(); }
                 }
             }
-            if (struck != null)
-            {
-                HurtPlayer(struck.Damage, struck.transform.position);
-                Fx.Burst(struck.transform.position, new Color(1f, 0.3f, 0.2f), Color.white, 10, 2f, 0.04f, 0.3f, 0f, true);
-                _world.Props.Destroy(struck);
-            }
+            if (_struck.Count > 0) Strike(head);
             if (_frame % 120 == 0)
             {
                 var gone = new List<Prop>();
                 foreach (Prop p in _tracks.Keys) if (p == null) gone.Add(p);
                 foreach (Prop p in gone) _tracks.Remove(p);
             }
+        }
+
+        /// <summary>
+        /// The shots that have reached the user, the nearest first and of two as near the harder, so that it is the
+        /// same whichever was fired first. Each is spent before it hurts: a rule about that may take the others
+        /// away, or the whole place. Those that come with the one that kills them are spent on that, even if a
+        /// rule has them up again at once.
+        /// </summary>
+        void Strike(Vector3 head)
+        {
+            float Far(Prop p) => (p.transform.position - head).sqrMagnitude;
+            _struck.Sort((a, b) =>
+            {
+                int order = Far(a).CompareTo(Far(b));
+                if (order == 0) order = b.Damage.CompareTo(a.Damage);
+                return order != 0 ? order : a.Number.CompareTo(b.Number);
+            });
+            int deaths = _deaths;
+            foreach (Prop shot in _struck)
+            {
+                if (shot == null || !_world.Props.All.Contains(shot)) continue;
+                Vector3 at = shot.transform.position;
+                _world.Props.Destroy(shot);
+                Fx.Burst(at, new Color(1f, 0.3f, 0.2f), Color.white, 10, 2f, 0.04f, 0.3f, 0f, true);
+                if (deaths == _deaths) HurtPlayer(shot.Damage, at);
+            }
+            _struck.Clear();
         }
 
         void DesktopPress()
@@ -658,11 +710,11 @@ namespace ImagineVR
             _stages.Clear();
             _sources.Clear();
             _tracks.Clear();
-            _resets.Clear();
             _hittable.Clear();
             _zones.Clear();
             Stage = null;
             Objective = "";
+            _goal = false;
             PlayerMax = PlayerHealth = 0f;
             Checkpoint = Vector3.zero;
             Team = "player";

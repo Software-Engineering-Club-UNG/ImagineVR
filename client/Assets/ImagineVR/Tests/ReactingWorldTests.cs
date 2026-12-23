@@ -152,7 +152,7 @@ namespace ImagineVR.Tests
             Assert.IsNull(Only("vase"));
             Assert.AreEqual(1.0, _world.Play.Number("broken"));
             Assert.Greater(_world.Props.Debris.Count, 0);
-            _world.Play.Reset("vase", 0f);
+            _world.Play.Reset("vase");
             yield return null;
             yield return null;
             Assert.IsNotNull(Only("vase"), "whole again");
