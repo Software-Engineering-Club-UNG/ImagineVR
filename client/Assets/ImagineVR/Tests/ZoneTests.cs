@@ -55,6 +55,34 @@ namespace ImagineVR.Tests
             return null;
         }
 
+        // ------------------------------------------------------------------ what a zone stands on
+
+        [UnityTest]
+        public IEnumerator AZoneStandsOnTheGroundHoweverLateItIsMade()
+        {
+            Play("{\"op\":\"terrain\",\"type\":\"hills\",\"height\":0.5,\"size\":\"wide\",\"seed\":1}");
+            Play("{\"op\":\"zone\",\"id\":\"z\",\"at\":[4,1.5,28],\"radius\":2,\"show\":\"ring\"}");
+            Assert.IsTrue(_world.Terrain.Generating, "precondition: the ground is not there yet");
+            foreach (string next in new[] { null, "\"hills\",\"height\":1,\"seed\":2", "\"flat\"" })
+            {
+                if (next != null) Play("{\"op\":\"terrain\",\"type\":" + next + "}");
+                while (_world.Terrain.Generating) yield return null;
+                yield return Seconds(0.1f);
+                float ground = _world.Terrain.HeightAt(4f, 28f);
+                if (next != "\"flat\"") Assert.Greater(Mathf.Abs(ground), 0.5f, "precondition: not where nothing would be noticed");
+                Assert.IsTrue(_world.Play.ZoneCentre("z", out Vector3 at));
+                Assert.AreEqual(ground + 1.5f, at.y, 0.01f, next ?? "the first ground");
+                _head.transform.position = new Vector3(4f, ground + 1.6f, 28f);
+                yield return Seconds(0.1f);
+                Assert.AreEqual(1.0, Ask("inside", "z"));
+            }
+            _world.Terrain.Sculpt(GroundEdit.Dig, 4f, 28f, 3f, 1.5f);
+            yield return Seconds(0.5f);
+            Assert.Less(_world.Terrain.HeightAt(4f, 28f), -0.4f, "precondition: dug");
+            Assert.IsTrue(_world.Play.ZoneCentre("z", out Vector3 still));
+            Assert.AreEqual(1.5f, still.y, 0.01f, "a hole dug in it does not take it down");
+        }
+
         // ------------------------------------------------------------------ what a zone hangs on
 
         /// <summary>

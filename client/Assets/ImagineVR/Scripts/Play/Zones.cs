@@ -16,7 +16,7 @@ namespace ImagineVR
             public string Id, On, Show;
             public bool Sphere;
             public Vector3 At, Offset, Size;
-            public float Radius, Yaw;
+            public float Radius, Yaw, Above;      // Above: how far its centre is over the ground
             public Color Color;
             public float Damage, Heal, Push, Kill;
             public Vector3 PushDir;
@@ -65,6 +65,7 @@ namespace ImagineVR
             if (z.On == null)
             {
                 z.At = Statement.InWorld(frame, s.Vec("at", new Vector3(0f, 0f, 4f)));
+                z.Above = z.At.y;
                 z.At.y += _world.SurfaceHeight(z.At.x, z.At.z);
             }
             Dictionary<string, object> effect = s.Obj("effect");
@@ -102,6 +103,15 @@ namespace ImagineVR
             _zones.Clear();
             if (_acting > 0) WakeLoose();
             _acting = 0;
+        }
+
+        /// <summary>
+        /// There is new ground: a zone written while it was still being made (as all of a loaded place is) was
+        /// put at the height of the old, and a gate on a hill had its zone under the hill. Digging moves none.
+        /// </summary>
+        public void Resettle()
+        {
+            foreach (Zone z in _zones.Values) if (z.On == null) z.At.y = z.Above + _world.SurfaceHeight(z.At.x, z.At.z);
         }
 
         /// <summary>Where a zone is while what it is fixed to is not to be found: nowhere, and nothing is inside it.</summary>

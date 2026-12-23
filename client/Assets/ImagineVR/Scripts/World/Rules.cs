@@ -39,12 +39,12 @@ namespace ImagineVR
             public Prop Prop;
             public Hittable Hit;
             public string Asset, Group;
+            /// <summary>Which of its group it is (Placement.Number), for scenery the user came near. 0: the group as a whole.</summary>
+            public int Item;
             public Vector3 Position;
             /// <summary>How hard it was hit: damage for `health`. 0 means one hit.</summary>
             public float Amount;
             public bool Player;
-            /// <summary>Which of its group it is (Placement.Number), for scenery the user came near. 0: the group as a whole.</summary>
-            public int Item;
             public GameObject Object => Creature != null ? Creature.gameObject : Prop != null ? Prop.gameObject : Hit != null ? Hit.gameObject : null;
         }
 

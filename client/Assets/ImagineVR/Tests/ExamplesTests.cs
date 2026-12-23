@@ -84,23 +84,28 @@ namespace ImagineVR.Tests
 
         static IEnumerator Seconds(float seconds) { for (float t = 0f; t < seconds; t += Frame) yield return null; }
 
-        IEnumerator Build(string example)
+        IEnumerator Build(string example, int seed = 0)
         {
             string path = Path.Combine(Application.dataPath, "..", "..", "shared", "playbook", example + ".ndjson");
             var lines = new List<string>(File.ReadAllLines(path));
             lines.RemoveAt(0);      // the header
-            yield return Build(lines);
+            yield return Build(lines, seed);
         }
 
-        IEnumerator Build(List<string> lines)
+        IEnumerator Build(List<string> lines, int seed)
         {
             foreach (string line in lines)
             {
                 if (line.Trim().Length == 0) continue;
                 Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
+                if (seed > 0 && s.Op == "terrain") s.Fields["seed"] = (double)seed;
                 _world.Apply(s);
             }
+            // The ground is made on another thread, in real time. By the tests' own clock that is seconds, and what is
+            // loose (the quest's key) has fallen out of the world before there is ground to stand it back on.
+            Time.captureDeltaTime = 0f;
             for (int i = 0; i < 900 && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f)); i++) yield return null;
+            Time.captureDeltaTime = Frame;
             yield return Seconds(3f);
         }
 
@@ -250,12 +255,13 @@ namespace ImagineVR.Tests
 
         // The gate is what goes, not the key held nearer; the wall stands clear of it; and they walk through on their own feet.
         [UnityTest]
-        public IEnumerator TheQuestsGateOpensToItsKeyAndCanBeWalkedThrough([Values(false, true)] bool repaired)
+        public IEnumerator TheQuestsGateOpensToItsKeyAndCanBeWalkedThrough([Values(false, true)] bool repaired, [Values(2, 4)] int seed)
         {
             HandsAreTheRigs();
             int opened = 0;
             _world.Play.Spoke += (id, text, voice) => { if (text.StartsWith("The gate")) opened++; };
-            if (repaired) yield return Build(Repaired.Lines("quest")); else yield return Build("quest");
+            // the hills are different every time: here the gate stands in a dip, or 4 m up
+            if (repaired) yield return Build(Repaired.Lines("quest"), seed); else yield return Build("quest", seed);
             Prop key = Only("gate_key");
 
             IEnumerator Walk(float from, float seconds)
