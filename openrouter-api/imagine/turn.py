@@ -245,7 +245,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         if caps.play and config.DEPTH == 0:
             modules = modules + ["make"]     # nobody else will model what it names, so it is told how
         system = prompts.director(modules, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
-        examples = playbook.render(text, config.EXAMPLES) if caps.play and playbook is not None else ""
+        examples = playbook.render(text, config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
         content = build_user_content(session, text, frame, user_state, play_state if caps.play else "", examples)
         director_model = None
 

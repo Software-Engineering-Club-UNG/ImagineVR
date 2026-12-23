@@ -135,6 +135,7 @@ def test_an_example_is_shown_only_for_a_request_like_it():
     "let me out of the car", "let me out", "a bit faster", "stop the car",
     "help", "what can you do", "how do I drive this",
     "the sky is too dark", "put me in a room",
+    "make the dragon bigger", "make the car faster", "remove the pins", "load my game", "what can i do here", "faster",
 ])
 def test_a_save_a_question_or_a_small_change_is_shown_no_example(asked):
     assert PLAYBOOK.nearest(asked) == [], [e.title for e in PLAYBOOK.nearest(asked)]
@@ -147,9 +148,41 @@ def test_a_save_a_question_or_a_small_change_is_shown_no_example(asked):
     ("make the beach into a bowling alley and let me play", "ten-pin bowling"),
     ("save my village from the dragon", "a story with stages"),
     ("take me bowling", "ten-pin bowling"),
+    ("make the ultimate race track", "a race round a circuit"),
+    ("make the solar system", "a place that teaches"),
+    ("make the best bowling alley ever", "ten-pin bowling"),
+    ("change this into a mini golf course", "mini golf"),
+    ("make this place an escape room", "an escape room"),
+    ("make the haunted mansion with puzzles", "an escape room"),
+    ("save the princess from the dragon", "a story with stages"),
+    ("save the stranded climbers with a helicopter", "a helicopter rescue"),
+    ("load up a bowling alley", "ten-pin bowling"),
+    ("race me round the park", "a race round a circuit"),
+    ("make me a race track", "a race round a circuit"),
 ])
 def test_a_new_thing_to_do_still_gets_its_example(asked, title):
     assert PLAYBOOK.nearest(asked, 1)[0].title == title, [e.title for e in PLAYBOOK.nearest(asked)]
+
+
+def world_with(*assets):
+    c = checker()
+    for number, asset in enumerate(assets):
+        c.check({"op": "spawn", "id": f"thing_{number}", "asset": asset})
+    return c.world
+
+
+@pytest.mark.parametrize("asked", ["make the dragon bigger", "make the dragon friendly", "change the dragon"])
+def test_the_thing_named_is_changed_when_it_is_already_there(asked):
+    assert PLAYBOOK.nearest(asked, world=world_with("dragon")) == []
+
+
+def test_a_thing_not_there_yet_is_asked_for_unless_the_words_change_it():
+    empty = world_with()
+    assert PLAYBOOK.nearest("make the dragon bigger", world=empty) == []
+    assert PLAYBOOK.nearest("change the dragon", world=empty)[0].title == "a story with stages"
+    assert PLAYBOOK.nearest("make the solar system", world=world_with("dragon"))[0].title == "a place that teaches"
+    for fixture in ("make the sky pink", "change the music", "turn off the lights", "make the ground snowy"):
+        assert PLAYBOOK.nearest(fixture, world=empty) == [], fixture
 
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=[p.stem for p in EXAMPLES])
