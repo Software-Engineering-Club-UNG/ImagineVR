@@ -118,7 +118,7 @@ def test_a_voice_asked_for_after_a_restart_does_not_make_the_place_known(server,
 def test_a_recording_is_not_listened_to_for_nothing(server, monkeypatch):
     heard = []
 
-    async def listen(audio, _hint=""):
+    async def listen(audio, _hint="", _replying=False):
         heard.append(audio)
         return "paint the tower green"
 

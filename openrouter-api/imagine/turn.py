@@ -306,14 +306,14 @@ async def _craft_lines(brief: str, ask: Ask, request: Request) -> AsyncIterator[
             yield raw
 
 
-async def _transcribe(audio: bytes, hint: str, deadline: Deadline) -> str:
+async def _transcribe(audio: bytes, hint: str, deadline: Deadline, replying: bool = False) -> str:
     """
     What was said. The recogniser runs in a thread, which cannot be stopped: it keeps its slot until it
     has really ended, whoever has given up waiting for it, or the next turn's would run beside it.
     """
     slots = _stt_slots
     await deadline.wait(slots.acquire())
-    job = asyncio.create_task(stt.transcribe(audio, hint))
+    job = asyncio.create_task(stt.transcribe(audio, hint, replying))
     _stt_jobs.add(job)      # the loop alone does not keep a task alive
 
     def over(done: asyncio.Task) -> None:
@@ -343,10 +343,12 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     event: str = "", playbook: Playbook | None = None) -> AsyncIterator[dict]:
     """Everything a turn sends but its `done`: `end` is that, and says it failed until it is known not to have."""
     started = time.perf_counter()
+    caps = Caps(capabilities)
+    talking = not event and caps.play and bool(talk_to) and talk_to in session.world.things
 
     if audio is not None:
         try:
-            text = await _transcribe(audio, heard_here(session), deadline)
+            text = await _transcribe(audio, heard_here(session), deadline, talking)
         except Exception as exc:  # noqa: BLE001
             late = isinstance(exc, asyncio.TimeoutError)
             log.warning("turn %.8s ran out of time before it was known what was said", session.id) if late else log.exception("transcription failed")
@@ -368,14 +370,13 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         yield {"op": "say", "text": NO_MODEL}
         return
 
-    caps = Caps(capabilities)
     if not caps.play:
         catalog = catalog.before(3)     # what an older headset has recipes for, and nothing it has not
     prompts = system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)
     kind = "user"
     if event:
         kind = "event"
-    elif caps.play and talk_to and talk_to in session.world.things:
+    elif talking:
         kind = "talk"
     lead = ("director" if kind == "user" else kind,)      # the call the turn stands or falls by
     interiors = caps.interiors()

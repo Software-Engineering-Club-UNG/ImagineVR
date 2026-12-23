@@ -64,7 +64,7 @@ def test_a_headset_that_hangs_up_ends_the_turn(monkeypatch, server, stage):
             if begun.is_set():
                 ended.set()
 
-    async def hear(audio, hint):
+    async def hear(audio, hint, replying):
         begun.set()
         await asyncio.sleep(0.5)      # a thread cannot be stopped: what it heard comes to nobody
         return "a town"

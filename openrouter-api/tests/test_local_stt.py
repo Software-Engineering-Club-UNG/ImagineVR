@@ -13,7 +13,7 @@ def test_transcription_is_local_and_does_not_require_provider_keys(monkeypatch):
     monkeypatch.setattr(config, 'STT', 'local')
     monkeypatch.setattr(config, 'OPENROUTER_API_KEY', '')
     monkeypatch.setattr(config, 'ELEVENLABS_API_KEY', '')
-    monkeypatch.setattr(stt, '_transcribe_local', lambda _, hint: 'Build a forest')
+    monkeypatch.setattr(stt, '_transcribe_local', lambda _, hint, replying: 'Build a forest')
     assert asyncio.run(stt.transcribe(b'audio')) == 'Build a forest'
 
 
