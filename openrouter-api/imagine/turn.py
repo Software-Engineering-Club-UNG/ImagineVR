@@ -21,9 +21,9 @@ import logging
 import time
 from typing import AsyncIterator
 
-from . import config, gen, llm, stt, tts, v3
+from . import config, gen, llm, policy, stt, tts, v3
 from .catalog import Catalog
-from .language import Checker, parse_line
+from .language import Checker, canonical, parse_line
 from .playbook import Playbook
 from .prompts import Prompts
 from .router import modules_for
@@ -51,8 +51,6 @@ PASS = {
     "detail": "The place above has just been laid out for this request. Dress it: follow THE DETAIL PASS. Write only your additions.",
     "play": "The place above has just been laid out for this request. Give them something to do in it: follow THE PLAY PASS. Write only your additions, and end with the `say`.",
 }
-# what a second call may not do to a place the director has just built
-_NOT_IN_A_PASS = frozenset(("clear", "sky", "terrain", "structure", "remove", "think", "weather", "ambience", "physics", "door"))
 # what a character may do when spoken to
 TALK_OPS = ("speak", "say", "give", "door", "modify", "hud", "stage", "var", "spawn", "remove", "narrate", "music", "when")
 # statements that lay out a new place: seeing one of these is what makes a turn worth the extra calls
@@ -147,11 +145,12 @@ class _Lines:
     def __init__(self):
         self.queue: asyncio.Queue = asyncio.Queue()
         self.tasks: list[asyncio.Task] = []
-        self.open = 0
+        self.writing: dict[tuple, asyncio.Task] = {}      # the calls whose end has not been read yet
 
     def start(self, source: tuple, lines: AsyncIterator[dict], options: dict | None = None) -> None:
-        self.open += 1
-        self.tasks.append(asyncio.create_task(self._pump(source, lines, options)))
+        task = asyncio.create_task(self._pump(source, lines, options))
+        self.tasks.append(task)
+        self.writing[source] = task
 
     async def _pump(self, source: tuple, lines: AsyncIterator[dict], options: dict | None) -> None:
         if options:
@@ -165,6 +164,11 @@ class _Lines:
         except Exception as exc:  # noqa: BLE001 - handed to whoever is reading, who knows which calls matter
             failure = exc
         await self.queue.put((source, None, failure))
+
+    def drop(self, kind: str) -> None:
+        """What the calls of this kind have still to write is not wanted any more."""
+        for source in [s for s in self.writing if s[0] == kind]:
+            self.writing.pop(source).cancel()
 
     async def stop(self) -> None:
         for task in self.tasks:
@@ -221,10 +225,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         catalog = catalog.before(3)     # what an older headset has recipes for, and nothing it has not
     prompts = system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)
     kind = "user"
-    if caps.play and event:
+    if event:
         kind = "event"
     elif caps.play and talk_to and talk_to in session.world.things:
         kind = "talk"
+    lead = ("director" if kind == "user" else kind,)      # the call the turn stands or falls by
     interiors = caps.interiors()
     checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen,
                       only=TALK_OPS if kind == "talk" else None)
@@ -236,7 +241,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         system = prompts.npc()
         content = build_talk_content(session, talk_to, text, frame, user_state, play_state)
         director_model, director_options = config.NPC_MODEL, {"max_tokens": 700, "temperature": 0.9}
-    elif kind == "event":
+    elif kind == "event" and caps.play:
         system = prompts.event(interiors)
         content = build_user_content(session, text, frame, user_state, play_state, heading="THIS JUST HAPPENED")
         director_model = None
@@ -264,7 +269,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
     lines = _Lines()
 
     def enriching() -> bool:
-        return caps.play and kind == "user" and config.DEPTH >= 2 and laid_out and prompts.modular
+        return caps.play and kind == "user" and config.DEPTH >= 2 and laid_out and prompts.modular and not loading
 
     def speak(stmt: dict) -> dict:
         """A statement someone hears: given the address its voice will be at."""
@@ -273,18 +278,23 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             stmt["audio"] = f"{base_url}/v1/audio/{tts.start(stmt['text'], voice or ('narrator' if stmt['op'] != 'speak' else None))}"
         return stmt
 
-    def play(raw: dict, strict: bool, source: tuple = ("director",)) -> list[dict]:
+    def play(raw: dict, strict: bool, source: tuple = lead) -> list[dict]:
+        """
+        What the headset is sent for one line. A line passes, in this order: what it means, whether the turn still has
+        a use for it, whether whoever wrote it may, its repair, whether that may be played; only then does the world change.
+        """
         nonlocal changed, building, laid_out, placed, last_say, fallback_say, loading
-        op = str(raw.get("op", "")).strip().lower()
+        op = canonical(raw.get("op"), caps.play)
         who = source[0]
+        if op is None or loading and op not in policy.AFTER_A_LOAD:
+            return []
+        if not policy.may_write(who, op, session.world):
+            log.info("not the %s call's to write: %.200s", who, raw)
+            return []
         if who == "craft":
-            if op not in ("make", "blueprint"):
-                return []
             # it is this asset and no other, whatever the modeller called it
             raw = {**raw, "name": source[1], "kind": crafts[source[1]]["kind"], "refine": None}
         elif who in PASS:
-            if op in _NOT_IN_A_PASS or (who == "detail" and op in ("say", "hud", "stage", "var", "zone", "when")):
-                return []
             # two calls writing at once may pick the same id: the later one is a second thing, not a replacement
             identity = str(raw.get("id") or "")
             if op in ("spawn", "scatter", "road", "zone", "fx", "when", "joint") and identity and owned.get(identity, source) != source:
@@ -295,7 +305,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             raw = {**raw, "id": talk_to}
 
         before = len(checker.missing)
-        stmt = checker.check(raw, strict)
+        stmt = checker.repair(raw, strict)
         if stmt is None:
             if checker.problem:
                 problem, checker.problem = checker.problem, None
@@ -305,15 +315,19 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             else:
                 log.info("statement dropped: %.200s", raw)
             return []
-        op = stmt["op"]
+        if not policy.may_play(who, stmt, session.world):
+            log.info("not the %s call's to do: %.200s", who, stmt)
+            return []
+        checker.commit(stmt)
         if op == "saves":
-            if who != "director" or kind != "user":
-                return []      # only the user's own words keep, bring back or delete a place
-            loading = loading or stmt["act"] == "load"
+            if stmt["act"] == "load" and not loading:
+                # the place as it was is what stands if the load fails, so nothing written for it may still turn up
+                loading = True
+                held[:] = [(source, raw) for source, raw in held if raw.get("op") == "say"]
+                checker.missing.clear()
+                lines.drop("craft")
             said.append("(%s %s)" % (stmt["act"], stmt.get("name") or "the world"))
             return [stmt]
-        if loading and op not in ("say", "think", "speak", "narrate"):
-            return []
         if op in ("spawn", "scatter", "road", "zone", "fx", "when", "joint") and stmt.get("id"):
             owned.setdefault(stmt["id"], source)
 
@@ -334,7 +348,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         if op in ("speak", "narrate"):
             said.append(stmt["text"])     # something said is not something built: no "building", and the turn may still be only an answer
             return [speak(stmt)]
-        if op in _LAYS_OUT and who == "director":
+        if op in _LAYS_OUT and source == lead:
             laid_out = True
         if op == "make" and "refine" in stmt:
             brief = stmt.pop("refine")
@@ -356,18 +370,18 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         return out + [stmt]
 
     try:
-        lines.start(("director",), _model_lines(system, content, director_model), director_options)
+        lines.start(lead, _model_lines(system, content, director_model), director_options)
         timed_out = False
-        while lines.open:
+        while lines.writing:
             try:
                 source, raw, failure = await asyncio.wait_for(lines.queue.get(), max(deadline - time.monotonic(), 0.01))
             except asyncio.TimeoutError:
                 timed_out = True
-                log.warning("turn %.8s ran out of time with %d calls still writing", session.id, lines.open)
+                log.warning("turn %.8s ran out of time with %d calls still writing", session.id, len(lines.writing))
                 break
             if raw is None:
-                lines.open -= 1
-                if source[0] == "director":
+                lines.writing.pop(source, None)
+                if source == lead:
                     if failure is not None:
                         raise failure
                     if enriching() and placed >= 3:
@@ -379,11 +393,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                 elif failure is not None:
                     log.warning("the %s call failed and its part is left out: %s", "/".join(source), failure)
                 continue
-            if source[0] == "director" and str(raw.get("op", "")).lower() == "ignore":
+            if source == lead and str(raw.get("op", "")).strip().lower() == "ignore":
                 ignored = True     # not addressed to us: silence is the right answer
                 continue
             # a character handing over "a key" means the nearest key there is: nothing waits to be made in a conversation
-            for stmt in play(raw, strict=kind != "talk", source=("talk",) if kind == "talk" else source):
+            for stmt in play(raw, strict=kind != "talk", source=source):
                 yield stmt
 
         if checker.missing and not timed_out and kind != "talk":
