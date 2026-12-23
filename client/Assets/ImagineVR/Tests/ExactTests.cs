@@ -345,5 +345,210 @@ namespace ImagineVR.Tests
             StringAssert.Contains("edge", string.Join("|", _notes));
             CollectionAssert.AreEqual(before, All());
         }
+
+        // ------------------------------------------------------------------ #193: put on something
+
+        Prop Loose(string id) => _world.Props.All.FirstOrDefault(p => p != null && p.GroupId == id);
+
+        /// <summary>What is drawn of a thing: its corners in the world.</summary>
+        List<Vector3> Drawn(string id)
+        {
+            Prop loose = Loose(id);
+            if (loose != null) return loose.Def.Mesh.vertices.Select(v => loose.transform.TransformPoint(v)).ToList();
+            Placement p = The(id);
+            Matrix4x4 at = Matrix4x4.TRS(_world.Objects.Foot(p.Position, p.OnWater), p.Rotation, p.Scale * _world.Objects.Get(id).Scale);
+            return p.Mesh.vertices.Select(v => at.MultiplyPoint3x4(v)).ToList();
+        }
+
+        /// <summary>How high something is drawn under a point, by a ray and a collider made for that; NaN where there is nothing of it.</summary>
+        float Top(string id, Vector3 at)
+        {
+            Placement p = The(id);
+            var shape = new GameObject("Drawn");
+            shape.transform.SetPositionAndRotation(_world.Objects.Foot(p.Position, p.OnWater), p.Rotation);
+            shape.transform.localScale = p.Scale * _world.Objects.Get(id).Scale;
+            var body = shape.AddComponent<MeshCollider>();
+            body.sharedMesh = p.Mesh;
+            Physics.SyncTransforms();
+            float top = body.Raycast(new Ray(new Vector3(at.x, shape.transform.position.y + 50f, at.z), Vector3.down), out RaycastHit hit, 100f) ? hit.point.y : float.NaN;
+            Object.DestroyImmediate(shape);
+            return top;
+        }
+
+        /// <summary>One stands on the other: it neither floats nor sinks, and is over it with all its corners.</summary>
+        void Touches(string id, string under, string when)
+        {
+            List<Vector3> drawn = Drawn(id);
+            float low = drawn.Min(v => v.y);
+            var middle = new Vector3((drawn.Min(v => v.x) + drawn.Max(v => v.x)) * 0.5f, 0f, (drawn.Min(v => v.z) + drawn.Max(v => v.z)) * 0.5f);
+            Assert.AreEqual(Top(under, middle), low, 0.01f, when + ": " + id + " on " + under);
+            foreach (Vector3 v in drawn.Where(v => v.y < low + 0.02f)) Assert.AreEqual(low, Top(under, Vector3.Lerp(middle, v, 0.9f)), 0.02f, when + ": a corner of " + id + " is over the edge of " + under);
+        }
+
+        Vector3 At(string id) => Loose(id) != null ? Loose(id).transform.position : _world.Objects.Foot(The(id).Position, The(id).OnWater);
+
+        /// <summary>Where one stands from the middle of the other, along that one's own sides.</summary>
+        Vector2 Off(string id, string under)
+        {
+            Vector3 off = Quaternion.Inverse(The(under).Rotation) * (At(id) - At(under));
+            return new Vector2(off.x, off.z);
+        }
+
+        const string Hall = "{'op':'structure','id':'home','theme':'house','entry':'hall','frame':[0,12,0],'rot_y':30,'zones':[{'id':'hall','center':[0,0,0],'size':[8,3,8],'openings':[{'side':'south','door':'way'}]}],'doors':[{'id':'way'}]}";
+
+        [UnityTest]
+        public IEnumerator WhatIsPutOnATableTouchesItAndStaysWithIt([Values(false, true)] bool indoors)
+        {
+            yield return Ground(indoors ? "flat" : "hills");
+            string room = indoors ? ",'room':'hall'" : "";
+            if (indoors) { Play(Hall); yield return Seconds(0.5f); }
+            Play("{'op':'spawn','id':'table','asset':'table','at':[" + (indoors ? "1,0,1" : "3,0,6") + "],'rot_y':35,'scale':1.6,'solid':true" + room + "}");
+            Play("{'op':'spawn','id':'mug','asset':'mug','on':'table','offset':[0.3,0,0.2],'frame':[3,-2,120]" + room + "}");
+            Play("{'op':'spawn','id':'cup','asset':'mug','on':'table','offset':[-0.3,0,0.2],'physics':true,'frame':[-1,4,250]" + room + "}");
+            Touches("mug", "table", "at once");
+            Touches("cup", "table", "at once");
+            yield return Seconds(2f);
+            void There(string when)
+            {
+                Touches("mug", "table", when);
+                Touches("cup", "table", when);
+                Assert.Less(Vector2.Distance(new Vector2(0.3f, 0.2f), Off("mug", "table")), 0.03f, when + ": the mug is at " + Off("mug", "table"));
+                Assert.Less(Vector2.Distance(new Vector2(-0.3f, 0.2f), Off("cup", "table")), 0.03f, when + ": the cup is at " + Off("cup", "table"));
+            }
+            There("after a while");
+            StringAssert.Contains("\"k\":\"thing:mug\",\"by\":[0,0],\"did\":\"placed\",\"at\":[", _world.Outcomes.Header(1, "a"));
+            Turn();
+            Play("{'op':'modify','id':'table','move':[-1,0,0.5],'turn':50,'frame':[0,0,20]}");
+            There("moved with it");
+            yield return Seconds(1f);
+            There("moved with it, a while later");
+            yield return Restart();
+            yield return Seconds(1f);
+            There("saved and loaded");
+            Play("{'op':'modify','id':'table','scale':2.2}");
+            There("on a bigger one");
+            yield return Seconds(1f);
+            There("on a bigger one, a while later");
+            yield return Restart();
+            yield return Seconds(1f);
+            There("on a bigger one, saved and loaded");
+        }
+
+        [UnityTest]
+        public IEnumerator ItStandsOnWhatIsDrawnAndGoesOnTouchingWhenThatIsMadeAnew()
+        {
+            yield return Ground();
+            Play("{'op':'make','name':'stand','parts':[{'shape':'cube','size':[2,0.7,1.2],'at':[0,0.35,0]}]}");
+            Play("{'op':'spawn','id':'stand','asset':'stand','at':[5,0,5]}");
+            Play("{'op':'spawn','id':'shelf','asset':'bookshelf','at':[-4,0,5],'scale':[1.2,1,1.5]}");
+            Play("{'op':'spawn','id':'picnic','asset':'picnic_table','at':[0,0,9]}");
+            Play("{'op':'spawn','id':'block','asset':'cylinder','at':[8,0.5,9],'scale':[1,0.6,2]}");
+            foreach (string under in new[] { "stand", "shelf", "picnic", "block" })
+            {
+                Play("{'op':'spawn','id':'on_" + under + "','asset':'mug','on':'" + under + "'}");
+                Touches("on_" + under, under, "put there");
+            }
+            Assert.Greater(At("on_picnic").y, At("picnic").y + 0.6f, "on the table, and not on its bench");
+            Play("{'op':'spawn','id':'plate','asset':'cube','scale':[0.2,0.02,0.2],'rot_y':30,'on':'on_stand'}");
+            Assert.IsNull(_world.Objects.Get("plate"), "a mug is no table");
+            Play("{'op':'spawn','id':'tray','asset':'cube','scale':[0.6,0.05,0.4],'rot_y':30,'on':'stand','offset':[0.5,0,0]}");
+            Play("{'op':'spawn','id':'top','asset':'mug','on':'tray'}");
+            Touches("top", "tray", "a stack");
+            // on the seat of what has a back to it, and on one of two posts and not between them
+            Play("{'op':'make','name':'settle','parts':[{'shape':'cube','size':[1,0.4,0.6],'at':[0,0.2,0]},{'shape':'cube','size':[1,1,0.04],'at':[0,0.5,-0.3]}]}");
+            Play("{'op':'make','name':'posts','parts':[{'shape':'cube','size':[0.4,0.8,0.6],'at':[-0.5,0.4,0]},{'shape':'cube','size':[0.4,0.8,0.6],'at':[0.5,0.4,0]}]}");
+            Play("{'op':'spawn','id':'settle','asset':'settle','at':[-8,0,8]}");
+            Play("{'op':'spawn','id':'posts','asset':'posts','at':[-8,0,12]}");
+            Play("{'op':'spawn','id':'on_settle','asset':'mug','on':'settle'}");
+            Touches("on_settle", "settle", "on its seat");
+            Play("{'op':'spawn','id':'lid','asset':'cube','scale':0.3,'on':'posts'}");
+            Assert.AreEqual(Top("posts", At("lid")), At("lid").y, 0.01f, "nothing is under it");
+            // the detailed one comes, and is higher
+            Play("{'op':'make','name':'stand','parts':[{'shape':'cube','size':[0.2,0.9,0.2],'at':[0,0.45,0]},{'shape':'cube','size':[2.2,0.1,1.4],'at':[0,0.95,0]}]}");
+            foreach (string id in new[] { "on_stand", "tray" }) Touches(id, "stand", "made anew");
+            Touches("top", "tray", "made anew");
+            yield return Restart();
+            foreach (string id in new[] { "on_stand", "tray" }) Touches(id, "stand", "loaded");
+            Touches("top", "tray", "loaded");
+            Touches("on_shelf", "shelf", "loaded");
+            // what it stood on is gone, and a save has it where it was
+            Vector3 there = At("on_shelf");
+            Play("{'op':'remove','id':'shelf'}");
+            yield return Seconds(1.5f);
+            yield return Restart();
+            Assert.Less(Vector3.Distance(there, At("on_shelf")), 0.01f, "loaded, with nothing under it");
+            yield return Ground("hills");
+            foreach (string id in new[] { "on_stand", "tray" }) Touches(id, "stand", "on other ground");
+            Touches("top", "tray", "on other ground");
+        }
+
+        [UnityTest]
+        public IEnumerator WhatHasNowhereToStandIsNotPutAnywhereAndTheUserIsToldWhy()
+        {
+            yield return Ground();
+            Play("{'op':'spawn','id':'table','asset':'table','at':[0,0,5]}");
+            Play("{'op':'spawn','id':'ramp','asset':'cube','at':[4,0,5],'rot':[20,0,0]}");
+            Play("{'op':'spawn','id':'cart','asset':'cube','at':[6,0,5],'physics':true}");
+            Play("{'op':'spawn','id':'row','asset':'table','at':[-6,0,5],'repeat':3,'step':[-3,0,0]}");
+            Play("{'op':'spawn','id':'peak','asset':'cone','at':[0,0,12],'scale':2}");
+            yield return Seconds(0.3f);
+            void Nowhere(string item, string on, string why)
+            {
+                _notes.Clear();
+                Play("{'op':'spawn','id':'new'," + item + ",'on':'" + on + "'}");
+                Assert.IsNull(_world.Objects.Get("new"), on);
+                Assert.IsNull(Loose("new"), on);
+                Assert.AreEqual(1, _notes.Count(n => n.Contains(why)), on + ": " + string.Join("|", _notes));
+                StringAssert.Contains("{\"k\":\"thing:new\",\"by\":[0,0],\"did\":\"skipped\",\"why\":\"it was not put on the " + on, _world.Outcomes.Header(1, "a"));
+            }
+            Nowhere("'asset':'mug'", "desk", "nothing of that name");
+            Nowhere("'asset':'mug'", "ramp", "tilted");
+            Nowhere("'asset':'mug'", "cart", "loose");
+            Nowhere("'asset':'mug'", "row", "several");
+            Nowhere("'asset':'crate'", "peak", "no flat top");
+            Play("{'op':'spawn','id':'post','asset':'cube','at':[-2,0,12],'scale':[0.3,1,0.2]}");
+            Play("{'op':'make','name':'posts','parts':[{'shape':'cube','size':[0.45,0.8,0.6],'at':[-0.475,0.4,0]},{'shape':'cube','size':[0.45,0.8,0.6],'at':[0.475,0.4,0]}]}");
+            Play("{'op':'spawn','id':'posts','asset':'posts','at':[-8,0,12]}");
+            Nowhere("'asset':'cube','scale':[0.8,0.5,0.5]", "posts", "nowhere on top of it is flat enough, for something of 0.8 by 0.5 m");
+            Nowhere("'asset':'cube','scale':0.8", "post", "too small: 0.3 by 0.2 m, for something of 0.8 by 0.8 m");
+            Nowhere("'asset':'cube','scale':[9,0.1,9]", "table", "too small");
+            Nowhere("'asset':'cube','scale':[9,0.1,9],'physics':true", "table", "too small");
+            Nowhere("'asset':'person','persona':'A baker.'", "table", "walks about");
+            Play("{'op':'make','name':'settle','parts':[{'shape':'cube','size':[1,0.4,0.6],'at':[0,0.2,0]},{'shape':'cube','size':[1,1,0.04],'at':[0,0.5,-0.3]}]}");
+            Play("{'op':'spawn','id':'settle','asset':'settle','at':[-3,0,12]}");
+            Nowhere("'asset':'mug','physics':true", "settle", "would not lie on it");
+            // what names nothing at all is as if it had not been said
+            Play("{'op':'spawn','id':'odd','asset':'crate','at':[0,0,20],'on':[['x'],1]}");
+            Assert.Less(Vector3.Distance(new Vector3(0f, 0f, 20f), The("odd").Position), 0.01f);
+            // one after another, each beside the others, until there is no more room
+            int put = 0;
+            for (; put < 60; put++)
+            {
+                _notes.Clear();
+                Play("{'op':'spawn','id':'box_" + put + "','asset':'cube','scale':0.3,'on':'table'}");
+                if (_world.Objects.Get("box_" + put) == null) break;
+                Touches("box_" + put, "table", "box " + put);
+                for (int i = 0; i < put; i++)
+                {
+                    Vector2 off = Off("box_" + i, "table") - Off("box_" + put, "table");
+                    Assert.Greater(Mathf.Max(Mathf.Abs(off.x), Mathf.Abs(off.y)), 0.29f, i + " and " + put + " stand in one another");
+                }
+            }
+            Assert.That(put, Is.InRange(3, 40));
+            StringAssert.Contains("no room left", string.Join("|", _notes));
+            Nowhere("'asset':'cube','scale':0.3,'physics':true", "table", "no room left");
+        }
+
+        [UnityTest]
+        public IEnumerator WhatIsPutOnAFloorTheUserStandsOnGoesBesideThem()
+        {
+            yield return Ground();
+            Play("{'op':'spawn','id':'floor','asset':'cube','at':[0,0,0],'scale':[5,0.2,5],'solid':true}");
+            yield return Seconds(0.3f);
+            Play("{'op':'spawn','id':'post','asset':'cube','scale':[0.4,1.5,0.4],'solid':true,'on':'floor'}");
+            Touches("post", "floor", "beside them");
+            Vector3 off = At("post") - _rig.Head.position;
+            Assert.Greater(new Vector2(off.x, off.z).magnitude, 0.45f);
+        }
     }
 }

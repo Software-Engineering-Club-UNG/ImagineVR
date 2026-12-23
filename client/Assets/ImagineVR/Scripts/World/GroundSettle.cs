@@ -57,6 +57,7 @@ namespace ImagineVR
             foreach (Group g in world.Objects.Groups)
                 foreach (Placement p in g.Items)
                     if (p.Grounded && area.Contains(new Vector2(p.Position.x, p.Position.z))) { g.Dirty = true; break; }
+            world.Objects.Reseat();
         }
     }
 }

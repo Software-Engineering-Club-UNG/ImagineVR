@@ -82,6 +82,7 @@ namespace ImagineVR
                 if (source.TryVec3("scale", out Vector3 left)) s.Changed[id] = List(left);
                 resized = (by - Vector3.one).sqrMagnitude > 0.0000001f;
                 if (resized) Grow(g, props, creatures, by);
+                if (resized) Reseat(g, s);
             }
             foreach (string key in Settings) if (s.Has(key)) source.Fields[key] = s.Fields[key];
             foreach (string key in ThingSettings.Decorations) if (s.Clears(key)) source.Fields.Remove(key);

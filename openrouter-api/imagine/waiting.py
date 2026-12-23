@@ -83,9 +83,10 @@ class Waiting:
     def _behind(self, entry: Entry, others: list[Entry]) -> bool:
         if entry.op == "say":
             return bool(others)      # it talks about things that are not there yet
-        return entry.op in _ABOUT and any(
-            other.source in (entry.source, self.lead) and _related(name, had)
-            for other in others for had in (other.id, other.asset) if had for name in entry.speaks)
+        # (of a spawn only what it is to stand on: its own name is nobody else's)
+        names = {name_of(entry.raw.get("on"))} - {""} if entry.op == "spawn" else entry.speaks if entry.op in _ABOUT else ()
+        return any(other.source in (entry.source, self.lead) and _related(name, had)
+                   for other in others for had in (other.id, other.asset) if had for name in names)
 
     def ready(self, knows: Callable[[str], bool]) -> list[Entry]:
         """Takes out what no longer has anything to wait for."""

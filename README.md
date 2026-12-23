@@ -71,7 +71,10 @@ and `openrouter-api/imagine/prompts/`. Older headsets get the language above, un
 and `turn` one still thing by so much, counted from how it stands and as the user faces. What a save
 keeps and the next prompt says is where it came to, never that it was moved. What cannot be done
 exactly is not done at all, and the user is told why: several things of one name, one that moves or is
-loose, a wall in the way, or the user standing where something solid is to go.
+loose, a wall in the way, or the user standing where something solid is to go. A `spawn` can stand
+`on` one still thing, with an `offset` along that one's own sides (`ObjectSystem.Onto.cs`): the headset
+finds the flat top in what is drawn of it, puts the thing there touching and clear of what else is on
+it, and says where that is. It goes along when that is moved, and is put nowhere when there is no room.
 
 Every worked example is played by the tests, from its lines to the turn after it. A new one needs a
 row in `shared/playbook-cases.json` (what it comes to, and what is said next) and somebody to play

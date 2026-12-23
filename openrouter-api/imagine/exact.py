@@ -7,6 +7,9 @@ never sent one, and would read past it.
 One still thing can be moved and turned by so much (`move`, `turn`). That goes to the headset as it was said, with the way the
 user faced, and is worked out there and here alike: what is remembered on both sides is where the thing came to, in the
 statement that put it there, and never that it was moved. Said twice it moves twice, and played again it is where it was.
+
+A new thing can be put `on` another that stands still. Only the headset knows what that looks like from above, so it finds the
+place and says where that is (feedback.py); what is remembered here is what it stands on and how far from the middle of it.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ from __future__ import annotations
 import math
 
 from . import feedback, joints
-from .fix import ground, num, pick
+from .fix import ground, name_of, num, pick
 
 CAPABILITY = "edits-v1"
 
@@ -61,14 +64,16 @@ def steady(checker, name: str) -> tuple[str | None, str]:
     many = thing.get("count", 1) if thing["op"] == "scatter" else thing.get("repeat", 1)
     if thing["op"] == "scatter" or many > 1:
         return None, f"it is {many} things put there together, and that is done with a single one"
-    if thing.get("path") or thing.get("motion") in ("orbit", "drift") or thing.get("behavior", "still") != "still" or any(thing.get(k) for k in ("persona", "name", "says")):
+    if thing.get("path") or thing.get("motion") in ("orbit", "drift") or _alive(thing):
         return None, "it moves by itself"
     entry = checker.catalog.get("asset", thing["asset"]) or {}
     if thing.get("physics") and (entry.get("prop") or entry.get("primitive")):
         return None, "it is loose, and lies wherever it was last pushed"
-    if any(ids[0] in joints.ends(s) for key, s in world.extras.items() if key.startswith("joint:")):
-        return None, "something is joined to it"
     return ids[0], ""
+
+
+def _alive(thing: dict) -> bool:
+    return (thing.get("behavior") or "still") != "still" or any(thing.get(k) for k in ("persona", "name", "says"))
 
 
 def move(checker, raw: dict, out: dict) -> None:
@@ -78,7 +83,9 @@ def move(checker, raw: dict, out: dict) -> None:
     if not by and not turn:
         return
     name, why = steady(checker, out["id"])
-    if name in checker.world.things:
+    if name and any(name in joints.ends(s) for key, s in checker.world.extras.items() if key.startswith("joint:")):
+        why = "something is joined to it"
+    elif name in checker.world.things:
         was, now = (at(checker.world, thing) for thing in (standing(checker.world, name), shifted(checker.world, name, by, turn, checker.frame)))
         if math.hypot(now[0], now[2]) > max(checker.reach + 5, math.hypot(was[0], was[2])):
             why = "that is past the edge of this place"
@@ -86,6 +93,45 @@ def move(checker, raw: dict, out: dict) -> None:
         checker.remark = f"{plain(out['id']).capitalize()} was not moved: {why}."
         return
     out["move"], out["turn"] = by, turn or None
+
+
+def onto(checker, raw: dict, out: dict) -> bool:
+    """
+    A spawn that is to stand `on` something: that one thing, and the `offset` from the middle of its top along its own sides.
+    False when there is no such thing or it is none to stand anything on, and the user is told: nothing is put anywhere else.
+    """
+    name = name_of(raw.get("on"))
+    if not name:
+        return True
+    under, why = steady(checker, name)
+    if under and out["id"] in _below(checker.world, under):
+        why = "that is standing on it already"
+    elif under and _alive(out):
+        why = "whoever walks about stands on the ground"
+    if why:
+        checker.problem = f"{plain(out['id']).capitalize()} was not put on {plain(name)}: {why}."
+        return False
+    by = ground(raw.get("offset"), -checker.limit, checker.limit)
+    out["on"], out["offset"] = under, [by[0], 0.0, by[2]] if by and (by[0] or by[2]) else None
+    out["room"] = checker.world.things.get(under, {}).get("room")
+    for key in ("at", "place", "distance", "height", "repeat", "step", "ring", "path", "loop"):
+        out[key] = None
+    return True
+
+
+def _below(world, name: str) -> list[str]:
+    """A thing, what it stands on, what that stands on, and so on."""
+    found: list[str] = []
+    while name and name not in found:
+        found.append(name)
+        name = world.things.get(name, {}).get("on")
+    return found
+
+
+def unsettled(world, name: str) -> None:
+    """A thing was moved or is of another size, and what stands on it with it: only the headset can say where they are now."""
+    for key in [name, *(k for k in world.things if name in _below(world, k))]:
+        feedback.placed(world, key)
 
 
 def _room(world) -> float:
@@ -103,8 +149,29 @@ def standing(world, name: str) -> dict:
 def at(world, thing: dict) -> list[float]:
     """Where a spawn stands: in the world's own metres, but in a room in the room's."""
     from .language import _is_point, _stands, _to_world
+    under = _under(world, thing)
+    if under and not _is_point(thing.get("at")):        # the headset has not said yet: it is somewhere on top of that
+        here, by = at(world, under), _to_world([0.0, 0.0, heading(world, under) - (_room(world) if under.get("room") else 0.0)], thing.get("offset") or [0.0, 0.0, 0.0])
+        return [a + b for a, b in zip(here, by)]
     here = thing["at"] if _is_point(thing.get("at")) else _stands(thing)
     return here if thing.get("room") else _to_world(thing.get("frame"), here)
+
+
+def _under(world, thing: dict) -> dict | None:
+    """What it stands on, as that stands now, if that is here."""
+    name = thing.get("on")
+    return standing(world, name) if name in world.things and thing["id"] not in _below(world, name) else None
+
+
+def heading(world, thing: dict) -> float:
+    """Which way a spawn is turned, in the world."""
+    from .language import _faces, _to_user
+    under, own = _under(world, thing), thing.get("frame")
+    if under:
+        return heading(world, under) + thing.get("rot_y", 0.0)
+    if thing.get("room"):
+        return _room(world) + thing.get("rot_y", 0.0)
+    return (own[2] if own else 0.0) + _faces(thing, _to_user(own, at(world, thing))) + thing.get("rot_y", 0.0)
 
 
 def shifted(world, name: str, by: list[float] | None, turn: float | None, frame: list[float] | None) -> dict:
@@ -116,10 +183,10 @@ def shifted(world, name: str, by: list[float] | None, turn: float | None, frame:
     x, y, z = _to_world([0.0, 0.0, (frame[2] if frame else 0.0) - (_room(world) if room else 0.0)], by or [0.0, 0.0, 0.0])
     now = [was[0] + x, was[1] + y, was[2] + z]
     if not room:
-        was, now = _to_user(own, was), _to_user(own, now)
-    out = {k: v for k, v in thing.items() if k not in ("place", "distance", "height")}
+        now = _to_user(own, now)
+    out = {k: v for k, v in thing.items() if k not in ("place", "distance", "height", "on", "offset")}
     out["at"] = [round(v, 4) + 0.0 for v in now]
     # what is not a plain shape was turned to face the user from where it stood: it goes on facing the way it did
-    faces = 0.0 if room else _faces(thing, was) - _faces(thing, now)
-    out["rot_y"] = round((thing.get("rot_y", 0.0) + (turn or 0.0) + faces + 180) % 360 - 180, 4)
+    square = _room(world) if room else (own[2] if own else 0.0) + _faces(thing, now)
+    out["rot_y"] = round((heading(world, thing) + (turn or 0.0) - square + 180) % 360 - 180, 4)
     return out

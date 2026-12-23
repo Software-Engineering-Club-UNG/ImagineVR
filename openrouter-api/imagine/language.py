@@ -143,7 +143,10 @@ def reframe(stmt: dict, frame: list[float] | None) -> dict:
         done = [{**a, **{k: move(a[k]) for k in ("to", "at") if _is_point(a.get(k))}} for a in listed]
         return [head(a, key="face") if "face" in a else a for a in done]
 
-    if op == "spawn":
+    if op == "spawn" and "on" in out:       # where it is on that, and how it is turned there, is nothing to the user's place
+        if _is_point(out.get("at")):
+            out["at"] = move(out["at"])
+    elif op == "spawn":
         was = out["at"] if _is_point(out.get("at")) else _stands(out)
         out = {k: v for k, v in out.items() if k not in ("place", "distance", "height")}
         out["at"] = move(was)
@@ -395,13 +398,17 @@ class WorldState:
                         door["state"] = ("closed" if door["state"] == "open" else "open") if stmt["state"] == "toggle" else ("closed" if stmt["state"] == "close" else "open")
         elif op in ("spawn", "scatter", "give"):
             self.things[stmt["id"]] = stmt
+            under = self.things.get(stmt.get("on"))
+            if under and stmt.get("physics"):       # what is loose lies on a body: the headset gives it one if it had none
+                self.things[stmt["on"]] = {**under, "solid": True}
         elif op == "modify":
             if stmt["id"] == "ride" and "ride" in self.globals:
                 self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t") and v is not None}}
             for key in changed:
                 if "move" in stmt or "turn" in stmt:
                     self.things[key] = exact.shifted(self, key, stmt.get("move"), stmt.get("turn"), stmt.get("frame"))
-                    feedback.placed(self, key)
+                if "move" in stmt or "turn" in stmt or "scale" in stmt:
+                    exact.unsettled(self, key)
                 thing = self.things[key]
                 new = {k: v for k, v in stmt.items() if k not in _NOT_OF_A_THING}
                 if "count" in stmt and thing["op"] == "scatter":
@@ -844,7 +851,7 @@ class Checker(v3.V3):
         if out["path"]:
             out["speed"] = num(raw.get("speed"), 0.1, 40)
             out["loop"] = False if raw.get("loop") is False else None
-        return out
+        return out if not self.exactly or exact.onto(self, raw, out) else None
 
     def _scatter(self, raw, strict):
         asset = self.asset(raw.get("asset") or "cube", strict)

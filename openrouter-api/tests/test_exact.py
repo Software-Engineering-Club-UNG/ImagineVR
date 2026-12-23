@@ -1,4 +1,4 @@
-"""Exact changes to what already stands (exact.py): what is taken off a thing, and what is moved by so much."""
+"""Exact changes to what already stands (exact.py): what is taken off a thing, what is moved by so much, and what is put on something."""
 
 import json
 
@@ -9,6 +9,7 @@ from imagine.language import Checker, WorldState
 from imagine.router import modules_for
 from imagine.saves import restore
 from imagine.session import Session
+from imagine.waiting import Waiting
 
 from test_fanout import CATALOG, run
 
@@ -198,3 +199,99 @@ def test_the_builder_is_told_how_when_something_is_to_be_moved(monkeypatch):
 def test_an_older_headset_is_asked_to_move_nothing():
     old = checker(SIGN, exactly=False)
     assert old.check({"op": "modify", "id": "sign", "move": [1, 0, 0], "turn": 9}) is None and where(old)[0] == [2, 0, 6]
+
+
+# ---------------------------------------------------------------------------- #193: put on something
+
+TABLE = {"op": "spawn", "id": "table", "asset": "table", "at": [-3, 0, 4], "scale": 2, "rot_y": 30, "solid": True}
+MUG = {"op": "spawn", "id": "mug", "asset": "mug", "on": "table"}
+
+
+def test_a_thing_is_put_on_the_one_that_is_named_and_nowhere_else_is_said():
+    c = checker(TABLE)
+    out = c.check({**MUG, "offset": [0.3, 5, -0.1], "at": [0, 0, 0], "place": "front", "repeat": 3, "step": [1, 0, 0], "rot_y": 15})
+    assert out == {"op": "spawn", "id": "mug", "asset": "mug", "on": "table", "offset": [0.3, 0, -0.1], "rot_y": 15}
+    assert checker(TABLE).check({**MUG, "offset": [0.3, -0.1]})["offset"] == [0.3, 0, -0.1]
+    assert "offset" not in checker(TABLE).check({**MUG, "offset": "left"})
+    # by the name of what it is, too; and in the room that is in
+    c = checker({"op": "structure", "id": "place", "rooms": [{"id": "hall", "size": [10, 10]}]}, {**TABLE, "id": "dining", "room": "hall", "at": [1, 0, 1]})
+    assert c.check(MUG)["on"] == "dining" and c.world.things["mug"]["room"] == "hall"
+
+
+def test_it_is_told_as_standing_on_that_wherever_the_user_goes():
+    c = checker(TABLE, {**MUG, "offset": [0.3, 0, 0], "rot_y": 15})
+    for frame in (None, [4, 4, 90]):
+        assert '"on":"table","offset":[0.3,0.0,0.0]}' in c.world.render(frame).replace('"rot_y":15.0,', "") and '"rot_y":15.0' in c.world.render(frame)
+    c.world.came["thing:mug"] = feedback.Came("placed", at=(-2.7, 1.5, 4.0))       # the headset has found the top
+    line = next(line for line in c.world.render([-3, 4, 90]).splitlines() if '"id":"mug"' in line)
+    assert '"at":[0.0,1.5,0.3]' in line and '"on":"table"' in line and '"rot_y":15.0' in line
+    # that is moved, and what was heard of the mug is no longer so
+    c.check({"op": "modify", "id": "table", "move": [1, 0, 0]})
+    assert "thing:mug" not in c.world.came and c.world.things["mug"]["on"] == "table"
+
+
+def test_what_is_taken_off_the_table_by_a_move_stands_by_itself():
+    c = checker(TABLE, {**MUG, "rot_y": 15})
+    was = exact.heading(c.world, c.world.things["mug"])
+    c.world.came["thing:mug"] = feedback.Came("placed", at=(-3.0, 1.5, 4.0))
+    c.check({"op": "modify", "id": "mug", "move": [0.5, 0, 0]})
+    thing = c.world.things["mug"]
+    assert thing["at"] == pytest.approx([-2.5, 1.5, 4]) and not {"on", "offset"} & thing.keys()
+    assert exact.heading(c.world, thing) % 360 == pytest.approx(was % 360, abs=0.01)
+
+
+@pytest.mark.parametrize("there, why", [
+    ([], "nothing called table"),
+    ([{**TABLE, "id": "table_1"}, {**TABLE, "id": "table_2"}], "2 things go by that name"),
+    ([{**TABLE, "repeat": 3, "step": [3, 0, 0]}], "3 things put there together"),
+    ([{**TABLE, "path": [[0, 0, 5], [9, 0, 5]]}], "moves by itself"),
+    ([{**TABLE, "asset": "cube", "physics": True}], "it is loose"),
+])
+def test_what_cannot_be_stood_on_is_explained_and_nothing_is_put_anywhere(there, why):
+    c = checker(*there)
+    assert c.check(MUG) is None and why in c.problem and "mug" not in c.world.things
+
+
+def test_whoever_walks_about_is_put_on_nothing():
+    for alive in ({"persona": "A baker."}, {"behavior": "wander"}):
+        c = checker(TABLE)
+        assert c.check({**MUG, "asset": "person", **alive}) is None and "stands on the ground" in c.problem
+    assert checker(TABLE).check({**MUG, "behavior": "still"})["on"] == "table"
+
+
+def test_nothing_stands_on_itself():
+    c = checker(TABLE, MUG)
+    assert c.check({**TABLE, "on": "mug"}) is None and "standing on it already" in c.problem
+    assert c.check({**MUG, "on": "mug"}) is None
+
+
+def test_what_is_loose_has_a_body_to_lie_on():
+    c = checker({**TABLE, "solid": False}, {**MUG, "physics": True})
+    assert c.world.things["table"]["solid"] is True
+    assert "solid" not in checker({**TABLE, "solid": False}, MUG).world.things["table"]
+
+
+def test_what_goes_on_something_that_is_still_being_made_waits_for_it():
+    waiting, who = Waiting(("director", "")), ("director", "")
+    waiting.add(who, "spawn", {"op": "spawn", "id": "workbench", "asset": "workbench"}, "workbench")
+    assert waiting.holds(who, "spawn", {**MUG, "on": "Workbench"})
+    assert not waiting.holds(who, "spawn", {**MUG, "id": "workbench_lamp", "on": "table"}) and not waiting.holds(who, "spawn", {"op": "spawn", "id": "tree", "asset": "tree"})
+
+
+def test_what_stands_on_something_is_kept_through_a_save_and_a_damaged_one_is_read_too():
+    session = Session("s")
+    lines = [TABLE, {**MUG, "offset": [0.3, 0, 0]}, {**MUG, "id": "a", "on": "b"}, {**MUG, "id": "b", "on": "a"}, {**MUG, "id": "c", "on": "gone"}]
+    assert restore(session, "\n".join(map(json.dumps, lines)).encode(), CATALOG) == 5
+    assert '"on":"table","offset":[0.3,0,0]' in session.world.render([1, 2, 30])
+    session.world.apply({"op": "modify", "id": "a", "move": [1, 0, 0]})
+    assert "at" in session.world.things["a"]
+
+
+def test_the_builder_is_told_how_to_put_things_on_things_and_an_older_headset_is_sent_a_place(monkeypatch):
+    asked = "a table with a mug on it"
+    _, calls, _ = run(monkeypatch, {"director": [SAY]}, text=asked, capabilities=NEW)
+    assert '"on":"table"' in calls[0]["system"]
+    _, calls, _ = run(monkeypatch, {"director": [SAY]}, text=asked, capabilities=NEW.replace("edits-v1,", ""))
+    assert '"on":"table"' not in calls[0]["system"]
+    old = checker(TABLE, exactly=False).check({**MUG, "at": [0, 0.8, 2]})
+    assert old == {"op": "spawn", "id": "mug", "asset": "mug", "at": [0, 0.8, 2]}

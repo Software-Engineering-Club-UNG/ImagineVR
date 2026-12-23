@@ -49,6 +49,8 @@ _RETURN = ("bring back", "go back to", "back to my", "take me back")
 # exact changes to what stands (prompts/exact.md), for a headset that can make them
 _EXACT = frozenset(_stem(w) for w in "label sign light lamp glow unlit bare plain off without "
                    "move shift slide nudge turn rotate swivel left right closer nearer further farther".split())
+# ...and what things are put on, there already or asked for with them
+_TOPS = frozenset(_stem(w) for w in "table desk shelf bookshelf counter countertop bench worktop workbench plinth pedestal dresser".split())
 _INDEX = {name: frozenset(_stem(w) for w in text.split()) for name, text in _WORDS.items()}
 # said alone, these ask for somewhere to be and something to do there, whatever it turns out to be
 _LINKED = frozenset(_stem(w) for w in _JOINTS.split())
@@ -90,7 +92,7 @@ def modules_for(text: str, world: WorldState | None = None, most: int = 3) -> li
         names.append("joints")
     if said & _AIR:
         names.append("weather")
-    if said & _EXACT and world is not None and world.things:
+    if said & _TOPS or said & _EXACT and world is not None and world.things:
         names.append("exact")
     if keeping:
         names.append("saves")
