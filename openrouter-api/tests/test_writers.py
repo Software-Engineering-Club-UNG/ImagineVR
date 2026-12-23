@@ -10,6 +10,7 @@ import json
 import pytest
 
 from imagine import config, llm, saves, turn
+from imagine.language import WorldState
 from imagine.session import Session
 from test_fanout import CATALOG, NEW, PLAYBOOK, PROMPTS, asked, ops, who_is_asked
 
@@ -297,3 +298,100 @@ def test_names_are_new_even_where_an_earlier_turn_used_the_same_ones(monkeypatch
     old, new = ["d_lamp", "d_lamp_2"], [s["id"] for s in only(out, "spawn")[2:]]
     assert set(session.world.things) == {"car", "tower", *old, *new} and len(new) == 2 and not set(old) & set(new)
     assert not any(means(o, {"id": n}) or means(n, {"id": o}) for o in old for n in new)
+
+
+# ---------------------------------------------------------------------------- waiting for something to be made
+
+def matches_what_was_sent(out, session):
+    """The world the next turn is told of is the one the headset was sent."""
+    sent = WorldState()
+    for stmt in out:
+        sent.apply({k: v for k, v in stmt.items() if k not in ("audio", "image_url")})
+    return sent.render() == session.world.render()
+
+
+BOB = {"op": "spawn", "id": "bob", "asset": "zzzqqq", "at": [0, 0, 5]}
+RED = {"op": "change", "id": "bob", "tint": "#FF0000"}
+MAKE = {"op": "make", "name": "zzzqqq", "kind": "animal", "parts": [{"shape": "sphere"}]}
+LAMP = {"op": "spawn", "id": "lamp", "asset": "barrel"}
+SAY = {"op": "say", "text": "Meet Bob."}
+
+
+def test_what_changes_a_thing_that_waits_waits_behind_it(monkeypatch):
+    about = [RED, {"op": "when", "id": "r", "event": "becomes", "test": "tipped(bob) > 0", "do": ["cheer"]}, {"op": "when", "id": "r", "event": "hit", "target": "bob", "do": ["tint"]},
+             {"op": "zone", "id": "halo", "attach": "bob"}, {"op": "when", "id": "s", "event": "enter", "target": "halo", "do": ["score"]}, {"op": "speak", "npc": "bob", "text": "Hi."}]
+    out, _, session = run(monkeypatch, {"director": [BOB, *about, LAMP, 5, MAKE, SAY]})
+    assert [s.get("id") or s.get("name") or s["op"] for s in out] == ["status", "status", "lamp", "zzzqqq", "bob", "bob", "r", "halo", "s", "bob", "say", "done"]
+    assert ops(out)[4:6] == ["spawn", "modify"] and session.world.things["bob"]["tint"] == "#FF0000", "it stands there red"
+    assert matches_what_was_sent(out, session)
+
+
+@pytest.mark.parametrize("made", [True, False])
+def test_what_the_model_is_asked_to_make_is_waited_for_and_what_it_will_not_make_is_stood_in_for(monkeypatch, made):
+    out, calls, session = run(monkeypatch, {"director": [BOB, LAMP, RED, SAY], "missing": [2, MAKE] if made else [2, {"op": "say", "text": "No."}, LAMP]})
+    assert asked(calls) == ["director", "missing"]
+    assert ops(out) == ["status", "status", "spawn", "note"] + ["make"] * made + ["spawn", "modify", "say", "done"]
+    assert session.world.things["bob"]["tint"] == "#FF0000" and matches_what_was_sent(out, session)
+
+
+def test_what_they_asked_for_is_made_before_the_place_is_dressed(monkeypatch):
+    out, _, session = run(monkeypatch, {"director": PLACE[:-1] + [LAMP, BOB, SAY], "missing": [1, MAKE], "detail": [20, {**LAMP, "id": "d_lamp"}, {**BOB, "id": "d_bob", "asset": "qqqzzz"}],
+                                        "play": [2, {"op": "modify", "id": "bob", "name": "Bob"}]})
+    assert [s["id"] for s in only(out, "spawn")] == ["car", "tower", "lamp", "bob", "d_lamp", "d_bob"]
+    assert session.world.things["bob"]["name"] == "Bob" and len(only(out, "note")) == 2 and matches_what_was_sent(out, session)
+
+
+ENDS = {      # what overtakes it, and what they are left with besides what was written after
+    "removed": ({"op": "delete", "id": "Bob"}, {"key": "key"}),
+    "cleared": ({"op": "clear"}, {"key": "key"}),
+    "wiped": ({"op": "clear", "everything": True}, {}),
+    "replaced": ({**BOB, "asset": "cone"}, {"key": "key", "bob": "cone"}),
+}
+
+
+@pytest.mark.parametrize("end", ENDS)
+@pytest.mark.parametrize("made", [True, False])
+def test_what_was_overtaken_while_it_waited_never_turns_up(monkeypatch, end, made):
+    monkeypatch.setattr(config, "DEPTH", 0)
+    session = Session("t")
+    run(monkeypatch, {"director": [{"op": "give", "asset": "key"}]}, session=session)
+    last, left = ENDS[end]
+    tied = [] if end == "replaced" else [{"op": "zone", "id": "halo", "on": "bob"}, {"op": "joint", "id": "rope", "a": "bob", "to": "key"}]
+    out, calls, _ = run(monkeypatch, {"director": [BOB, RED, *tied, last, *([MAKE] if made else []), LAMP, SAY], "missing": [MAKE]}, session=session)
+    assert asked(calls) == ["director"], "nothing is made for what will never be there"
+    assert not [s for s in out if s["op"] in ("modify", "zone", "joint") or s.get("asset") == "zzzqqq"]
+    assert {k: v["asset"] for k, v in session.world.things.items()} == {**left, "lamp": "barrel"} and out[-2] == SAY
+    world = told_next(monkeypatch, session)
+    assert '"asset":"zzzqqq"' not in world and "halo" not in world and "rope" not in world and "#FF0000" not in world
+
+
+def test_what_is_put_in_their_hands_outlasts_a_clear_whether_or_not_it_was_made_yet(monkeypatch):
+    gift = {"op": "give", "asset": "zzzqqq"}
+    out, _, session = run(monkeypatch, {"director": [gift, {"op": "modify", "id": "zzzqqq", "tint": "#00FF00"}, BOB, {"op": "clear"}, MAKE]})
+    assert ops(out) == ["status", "status", "clear", "make", "give", "modify", "done"]
+    assert list(session.world.things) == ["zzzqqq"] and session.world.things["zzzqqq"]["tint"] == "#00FF00"
+    gone, _, session = run(monkeypatch, {"director": [gift, {"op": "clear", "everything": True}, MAKE]})
+    assert not only(gone, "give") and not session.world.things
+
+
+def test_the_last_ride_written_is_the_one_they_are_in(monkeypatch):
+    out, _, session = run(monkeypatch, {"director": [{"op": "ride", "asset": "zzzqqq"}, {"op": "modify", "id": "ride", "speed": 2}, {"op": "ride", "asset": "horse"}, MAKE]})
+    assert [s["asset"] for s in only(out, "ride")] == ["horse"] and not only(out, "modify") and session.world.globals["ride"]["asset"] == "horse"
+
+
+def test_an_edit_of_one_thing_does_not_overtake_an_edit_of_all_of_them(monkeypatch):
+    pins = [{"op": "spawn", "id": "pins_1", "asset": "cube"}, {"op": "spawn", "id": "pins_2", "asset": "zzzqqq"}, {"op": "modify", "id": "pins", "tint": "#FF0000"},
+            {"op": "modify", "id": "pins_1", "tint": "#0000FF"}, {"op": "spawn", "id": "pins_1_flag", "asset": "qqqzzz"}]
+    out, _, _ = run(monkeypatch, {"director": [*pins, MAKE, 9], "missing": [{**MAKE, "name": "qqqzzz"}]})
+    assert [(s["id"], s.get("tint")) for s in out if s["op"] in ("spawn", "modify")] == [
+        ("pins_1", None), ("pins_2", None), ("pins", "#FF0000"), ("pins_1", "#0000FF"), ("pins_1_flag", None)]
+
+
+def test_a_thing_with_no_name_at_all_costs_only_itself(monkeypatch):
+    out, _, _ = run(monkeypatch, {"director": [{"op": "spawn", "asset": "!!!"}, {"op": "give", "asset": "???"}, LAMP]})
+    assert ops(out) == ["status", "status", "spawn", "done"]
+
+
+def test_furniture_for_rooms_that_have_been_replaced_is_not_moved_into_the_new_ones(monkeypatch):
+    out, _, session = run(monkeypatch, {"director": [{"op": "structure", "id": "keep"}, {**BOB, "room": "entry"}, {"op": "structure", "id": "ship"}, MAKE, LAMP]})
+    assert [s["id"] for s in only(out, "spawn")] == ["lamp"] and "bob" not in session.world.things

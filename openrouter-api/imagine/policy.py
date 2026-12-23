@@ -22,8 +22,8 @@ FORBIDDEN = {
     "event": frozenset(("clear", "saves")),
     "talk": frozenset(("saves",)),
 }
-# a modeller models, whatever else it has to say
-ONLY = {"craft": frozenset(("make",))}
+# a modeller models, whatever else it has to say, and so does the director when asked for what it forgot to make
+ONLY = {"craft": frozenset(("make",)), "missing": frozenset(("make",))}
 # once a saved place has been asked for, what is said is still said; anything built would be built on what is about to go
 AFTER_A_LOAD = frozenset(("say", "think", "speak", "narrate", "saves"))
 

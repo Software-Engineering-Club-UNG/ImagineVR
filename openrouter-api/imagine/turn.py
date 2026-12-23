@@ -30,6 +30,7 @@ from .playbook import Playbook
 from .prompts import Prompts
 from .router import modules_for
 from .session import Session
+from .waiting import PLACES, Waiting
 
 log = logging.getLogger("imagine.turn")
 
@@ -256,7 +257,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         content = build_user_content(session, text, frame, user_state, play_state if caps.play else "", examples)
         director_model = None
 
-    held: list[tuple[tuple, dict]] = []     # statements waiting on an asset that has to be made first
+    waiting = Waiting(lead)                 # statements that need an asset made first, and what was written about them
+    sought: set[str] = set()                # the missing assets the model has been asked to make
     said: list[str] = []
     changed = False
     building = False
@@ -280,7 +282,15 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             stmt["audio"] = f"{base_url}/v1/audio/{tts.start(stmt['text'], voice or ('narrator' if stmt['op'] != 'speak' else None))}"
         return stmt
 
-    def play(raw: dict, strict: bool, source: tuple = lead) -> list[dict]:
+    def play(raw: dict, strict: bool, source: tuple) -> list[dict]:
+        """What the headset is sent for one line, and then for whatever was waiting for just that."""
+        out = play_one(raw, strict, source)
+        while ready := waiting.ready(checker.knows):
+            for entry in ready:
+                out += play_one(entry.raw, strict, entry.source, waited=True)
+        return out
+
+    def play_one(raw: dict, strict: bool, source: tuple, waited: bool = False) -> list[dict]:
         """
         What the headset is sent for one line. A line passes, in this order: what it means, whether the turn still has
         a use for it, whether whoever wrote it may, its repair, whether that may be played; only then does the world change.
@@ -301,16 +311,20 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         if who == "talk" and op in ("speak", "say") and not raw.get("id"):
             raw = {**raw, "id": talk_to}
 
+        if strict and not waited and waiting.holds(source, op, raw):
+            waiting.add(source, op, raw)
+            return []
         writer = writers.get(who)
         checker.called = writer.called if writer else str
-        before = len(checker.missing)
         stmt = checker.repair(raw, strict)
         if stmt is None:
             if checker.problem:
                 problem, checker.problem = checker.problem, None
                 return [{"op": "note", "text": problem}]
-            if len(checker.missing) > before or (strict and str(raw.get("asset", "")) and not checker.knows(str(raw.get("asset")))):
-                held.append((source, raw))
+            asset = name_of(raw.get("asset")) if strict and op in PLACES else ""
+            if asset and not checker.knows(asset):
+                waiting.overtaken(source, op, raw, None)
+                waiting.add(source, op, raw, asset)
             else:
                 log.info("statement dropped: %.200s", raw)
             return []
@@ -319,21 +333,21 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         if not policy.may_play(who, stmt, session.world):
             log.info("not the %s call's to do: %.200s", who, stmt)
             return []
+        if not waited:      # what waited is older than all that is waiting behind it
+            waiting.overtaken(source, op, raw, session.world.structure)
+        if op == "clear":
+            waiting.cleared(bool(stmt.get("everything")))
         checker.commit(stmt)
         if op == "saves":
             if stmt["act"] == "load" and not loading:
                 # the place as it was is what stands if the load fails, so nothing written for it may still turn up
                 loading = True
-                held[:] = [(source, raw) for source, raw in held if raw.get("op") == "say"]
-                checker.missing.clear()
+                waiting.cleared(everything=True)
                 lines.drop("craft")
             said.append("(%s %s)" % (stmt["act"], stmt.get("name") or "the world"))
             return [stmt]
 
         if op == "say":
-            if held and strict:
-                held.append((source, raw))     # it talks about things that are not there yet
-                return []
             if who == "director" and enriching():
                 fallback_say = stmt            # the play pass will know better what there is to do
                 return []
@@ -351,7 +365,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             laid_out = True
         if op == "make" and "refine" in stmt:
             brief = stmt.pop("refine")
-            if caps.play and config.DEPTH >= 1 and kind == "user" and who != "craft" and prompts.modular \
+            if caps.play and config.DEPTH >= 1 and kind == "user" and who not in policy.ONLY and prompts.modular \
                     and stmt["name"] not in crafts and len(crafts) < config.CRAFTS:
                 crafts[stmt["name"]] = stmt
                 lines.start(("craft", stmt["name"]), _craft_lines(prompts, stmt["name"], stmt["kind"], brief, stmt["parts"]),
@@ -368,6 +382,16 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         placed += 1
         return out + [stmt]
 
+    def make_missing() -> list[dict]:
+        """Asks, once, for whatever has been named that nobody has."""
+        names = [name for name in waiting.needs() if name not in sought]
+        if not names:
+            return []
+        sought.update(names)
+        log.info("turn %.8s not in the library: %s", session.id, ", ".join(names))
+        lines.start(("missing", *names), _model_lines(system, content + "\n\n" + MAKE_MISSING.format(names="\n".join("- " + n for n in names))))
+        return [{"op": "note", "text": "no " + ", ".join(n.replace("_", " ") for n in names) + " in the library, making it"}]
+
     try:
         lines.start(lead, _model_lines(system, content, director_model), director_options)
         timed_out = False
@@ -383,9 +407,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                 if source == lead:
                     if failure is not None:
                         raise failure
+                    for stmt in make_missing():       # before the extras: it is what they asked for
+                        yield stmt
                     if enriching() and placed >= 3:
                         given, spoken = in_world(session.world)
-                        given.update(name_of(waits.get("id") or waits.get("asset")) for _, waits in held)
+                        given |= waiting.ids()
                         names = Names(given, spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
                         writers.update({name: Writer(names, name[0]) for name in PASS})
                         for name in PASS:
@@ -395,6 +421,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                                                                config.PASS_MODEL, attempts=1), {"max_tokens": 4500})
                 elif failure is not None:
                     log.warning("the %s call failed and its part is left out: %s", "/".join(source), failure)
+                if not lines.writing:
+                    for stmt in make_missing():       # and what the extras named themselves
+                        yield stmt
                 continue
             if source == lead and str(raw.get("op", "")).strip().lower() == "ignore":
                 ignored = True     # not addressed to us: silence is the right answer
@@ -403,22 +432,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             for stmt in play(raw, strict=kind != "talk", source=source):
                 yield stmt
 
-        if checker.missing and not timed_out and kind != "talk":
-            # The model named things nobody has. It is asked to make them; whatever it still does
-            # not make is played anyway, and the headset stands a labelled block in for it.
-            names = list(checker.missing)
-            log.info("turn %.8s not in the library: %s", session.id, ", ".join(names))
-            yield {"op": "note", "text": "no " + ", ".join(n.replace("_", " ") for n in names) + " in the library, making it"}
-            try:
-                async for raw in _model_lines(system, content + "\n\n" + MAKE_MISSING.format(names="\n".join("- " + n for n in names))):
-                    if str(raw.get("op", "")).lower() in ("make", "blueprint"):
-                        for stmt in play({**raw, "refine": None}, strict=False):
-                            yield stmt
-            except llm.LLMError as exc:
-                log.warning("making the missing assets failed: %s", exc)
-        waiting, held = held, []
-        for source, raw in waiting:
-            for stmt in play(raw, strict=False, source=source):
+        for entry in waiting.rest():
+            # what nobody made is played anyway: the headset stands the nearest thing, or a labelled block, in for it
+            for stmt in play(entry.raw, strict=False, source=entry.source):
                 yield stmt
         closing = last_say or fallback_say
         if closing is not None:
