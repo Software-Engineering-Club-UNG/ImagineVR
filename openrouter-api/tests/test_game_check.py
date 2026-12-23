@@ -425,10 +425,15 @@ def test_the_voice_says_what_is_shown(monkeypatch):
 
 def test_the_log_names_the_rule(monkeypatch, caplog):
     caplog.set_level("INFO", "imagine.playable")
+    monkeypatch.setattr(config, "LOG_CONTENT", True)
     turned(monkeypatch, {"director": example(FAULTY / "mini_golf.ndjson")})
-    assert any('put right: rule "done": `hole > 3` can never be true' in r.getMessage() for r in caplog.records)
+    assert any('put right: rule (counter): rule "done": `hole > 3` can never be true' in r.getMessage() for r in caplog.records)
     turned(monkeypatch, {"director": [*PLACE, CROWN, READY]})
-    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"][-1].startswith('left as it is: rule "end"')
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"][-1].startswith('left as it is: rule (target): rule "end"')
+    caplog.clear()
+    monkeypatch.setattr(config, "LOG_CONTENT", False)
+    turned(monkeypatch, {"director": [*PLACE, CROWN, READY]})
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"][-1].startswith("left as it is: rule (target): (")
 
 
 def for_unity(monkeypatch) -> str:

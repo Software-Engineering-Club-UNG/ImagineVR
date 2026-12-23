@@ -28,7 +28,7 @@ from typing import Callable
 
 import httpx
 
-from . import config, llm
+from . import config, llm, private
 
 log = logging.getLogger("imagine.tts")
 
@@ -225,7 +225,7 @@ def _came_to_nothing(task: asyncio.Task) -> bool:
 def _over(task: asyncio.Task) -> None:
     """Says once why a line could not be spoken, whether or not anyone ever asks to hear it."""
     if not task.cancelled() and task.exception() is not None and not isinstance(task.exception(), _NoLocalSpeech):
-        log.error("speech synthesis failed", exc_info=task.exception())
+        log.error("speech synthesis failed: %s", private.failure(task.exception()))
 
 
 def media_type(clip_id: str) -> str:

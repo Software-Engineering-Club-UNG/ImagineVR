@@ -20,7 +20,7 @@ import logging
 import re
 from typing import Iterable, NamedTuple
 
-from . import expr, names, policy, targets, v3
+from . import expr, names, policy, private, targets, v3
 from .possible import ANY, INF, YES_OR_NO, Span, only, possible, value
 
 log = logging.getLogger("imagine.playable")
@@ -66,6 +66,10 @@ class Fault(NamedTuple):
 
     def __str__(self) -> str:
         return '{} "{}": {}'.format(*self.owner.split(":", 1), self.why)
+
+    def logged(self) -> str:
+        """What sort of fault, in what sort of statement; and which, for whoever may see that."""
+        return f"{self.owner.split(':', 1)[0]} ({self.kind}): {private.content(self)}"
 
 
 class Now:
@@ -662,8 +666,8 @@ class Playable:
         try:
             game = self._game()
             return [fault for fault in game.faults() if any(map(game.fresh, (fault.owner, *fault.uses)))]
-        except Exception:  # noqa: BLE001 - a saved place may hold statements no checker would have let through: what cannot be read is not called broken
-            log.exception("could not tell whether this game can be played")
+        except Exception as exc:  # noqa: BLE001 - a saved place may hold statements no checker would have let through: what cannot be read is not called broken
+            log.error("could not tell whether this game can be played: %s", private.failure(exc))
             return []
 
     def mend(self, written: list[dict] | None = None) -> list[dict]:
@@ -678,7 +682,7 @@ class Playable:
             for fault in self.faults()[:MOST]:
                 fixed = next(filter(None, map(self._tried, self._fixes(fault))), None)
                 if fixed:
-                    log.info("put right: %s", fault)
+                    log.info("put right: %s", fault.logged())
                     out += fixed
                     break
             else:
@@ -689,7 +693,7 @@ class Playable:
         """What the model is asked, once, of what is left. Nothing when there is nothing to ask."""
         faults = self.faults()
         for fault in faults:
-            log.warning("this game cannot be played as written: %s", fault)
+            log.warning("this game cannot be played as written: %s", fault.logged())
         return ASK.format(faults="\n".join(f"- {fault}" for fault in faults[:MOST]), most=MOST) if faults else ""
 
     def held(self, before: dict | None, stmt: dict) -> dict | None:
@@ -707,7 +711,7 @@ class Playable:
         if not faults:
             return closing
         for fault in faults:
-            log.warning("left as it is: %s", fault)
+            log.warning("left as it is: %s", fault.logged())
         plain = "; and ".join(dict.fromkeys(fault.plain for fault in faults[:2])) + ("; and there is more like it" if len(faults) > 2 else "")
         if self._game().lost():
             warning = f"The place is built, but the game in it can't be won yet: {plain}."
@@ -742,7 +746,7 @@ class Playable:
             stmt = self.checker.repair(raw, strict=False)
             self.checker.problem = None
             if stmt is None or len(out) >= MOST or not policy.may_write("repair", stmt["op"], self.world) or not policy.may_play("repair", stmt, self.world):
-                log.info("not a repair's to do: %.200s", raw)
+                log.info("not a repair's to do: %s", private.content(raw))
                 continue
             stmt.pop("image", None)
             out.append(self._again(stmt))

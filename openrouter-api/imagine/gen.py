@@ -22,7 +22,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, llm
+from . import config, llm, private
 from .catalog import Catalog
 
 log = logging.getLogger("imagine.gen")
@@ -82,7 +82,7 @@ def _over(key: str, task: asyncio.Task) -> None:
     if not _came_to_nothing(task):      # looking is also what keeps asyncio from complaining that nobody did
         return
     if not task.cancelled():
-        log.error("making a picture failed", exc_info=task.exception())
+        log.error("making a picture failed: %s", private.failure(task.exception()))
     if key in _jobs and _jobs[key][1] is task:      # and not another that has taken its place since
         del _jobs[key]
 

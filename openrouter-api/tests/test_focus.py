@@ -266,9 +266,9 @@ def test_a_prompt_that_cannot_be_made_to_fit_says_so_and_goes(monkeypatch, caplo
     out, calls, _ = run(monkeypatch, {"director": [{"op": "modify", "id": "brass_key", "tint": "#FFD700"}, SAY]}, text="change the brass key", session=session)
     assert len(calls) == 1 and out[-1]["outcome"] == "world_changed"
     spent = record(caplog)
-    assert spent["over"]["director"] > 20_000 and spent["world"]["director"] == {"shown": 0, "of": 485, "missed": ["brass_key"]}
+    assert spent["over"]["director"] > 20_000 and spent["world"]["director"] == {"shown": 0, "of": 485, "missed": 1}
     said = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert any("letters more than the 1000 it may be" in line for line in said) and any("what it was asked about: brass_key" in line for line in said)
+    assert any("letters more than the 1000 it may be" in line for line in said) and any("what it was asked about: (9 letters)" in line for line in said)
 
 
 def test_every_call_of_a_turn_keeps_to_the_limit(monkeypatch, caplog):
