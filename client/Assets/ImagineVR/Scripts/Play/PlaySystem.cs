@@ -62,7 +62,22 @@ namespace ImagineVR
         public string Objective { get; private set; } = "";
         public float PlayerHealth { get; private set; }
         public float PlayerMax { get; private set; }
-        public Vector3 Checkpoint = Vector3.zero;
+        /// <summary>Where the fallen wake: where their feet go.</summary>
+        public Vector3 Checkpoint
+        {
+            get => _checkpoint;
+            set { _checkpoint = value; _asEyes = false; }
+        }
+        Vector3 _checkpoint;
+        bool _asEyes;       // it is from a save made before a checkpoint said where the feet are: its height may be their eyes', or heed no ground
+
+        /// <summary>The checkpoint as a place to stand. One from an old save is what is under it there, looked for only now that the place is all back.</summary>
+        Vector3 WakingPlace()
+        {
+            Vector3 at = Checkpoint;
+            if (_asEyes && _world.Vehicle != null) at.y = _world.Vehicle.Landing(at);
+            return at;
+        }
         /// <summary>Whose side the user is on: `player`, unless a `player` statement gives them a `team`.</summary>
         public string Team { get; private set; } = "player";
         public bool Active => _order.Count > 0 || Stage != null || PlayerMax > 0f || Objective.Length > 0 || _zones.Count > 0;
@@ -634,7 +649,7 @@ namespace ImagineVR
                 if (PlayerHealth <= 0f)
                 {
                     PlayerHealth = PlayerMax;
-                    MovePlayer(Checkpoint, float.NaN);
+                    MovePlayer(WakingPlace(), float.NaN);
                     if (Hud != null) Hud.Changed();
                 }
             }

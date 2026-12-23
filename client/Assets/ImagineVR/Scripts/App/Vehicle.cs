@@ -131,6 +131,21 @@ namespace ImagineVR
         /// <summary>The user got in or on something. True when it flies.</summary>
         public event System.Action<bool> Mounted;
 
+        /// <summary>
+        /// Where their feet are: under their head, on what holds them up. In a ride, or in the air, it is what
+        /// they would stand on if they were let down from there.
+        /// </summary>
+        public Vector3 Foothold
+        {
+            get
+            {
+                Vector3 head = _rig.Head.position;
+                float at = _rig.transform.position.y;
+                float y = Riding ? Landing(new Vector3(head.x, _footing, head.z)) : _footed || at <= Underfoot() + 0.08f ? at : Landing(new Vector3(head.x, at, head.z));
+                return new Vector3(head.x, y, head.z);
+            }
+        }
+
         /// <summary>For a save: where the user stands (their head over the rig's floor), which way the rig faces, and what they are in.</summary>
         public Dictionary<string, object> Whereabouts()
         {

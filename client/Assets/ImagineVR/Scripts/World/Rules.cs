@@ -463,6 +463,15 @@ namespace ImagineVR
             return false;
         }
 
+        /// <summary>Where the user's feet are; `else` is where it is asked from when there is no user at all.</summary>
+        Vector3 Feet(Vector3 otherwise)
+        {
+            if (_world.Vehicle != null) return _world.Vehicle.Foothold;
+            Vector3 feet = _world.Head != null ? _world.Head.position : otherwise;
+            feet.y = _world.SurfaceHeight(feet.x, feet.z);
+            return feet;
+        }
+
         // ------------------------------------------------------------------ actions
 
         void Act(Statement a, Subject subject, Pose frame)
@@ -569,7 +578,8 @@ namespace ImagineVR
                 case "reset": play.Reset(a.Str("target") ?? subject.Group); break;
                 case "stage": play.GoStage(a.Str("go", "next")); break;
                 case "checkpoint":
-                    play.Checkpoint = a.TryVec3("at", out Vector3 cp) ? Statement.InWorld(frame, cp) : _world.Head != null ? _world.Head.position : at;
+                    // a place written is over the ground there, as `teleport` takes it; with none, it is where they stand
+                    play.Checkpoint = Where(a, "at", frame, out Vector3 cp) ? cp : Feet(at);
                     break;
                 case "teleport":
                 {
