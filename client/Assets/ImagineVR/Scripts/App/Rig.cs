@@ -22,6 +22,8 @@ namespace ImagineVR
     ///   reset everything   hold X for two seconds      hold R (or F12 at once)
     ///   stop building      menu (left)                 Esc
     ///   undo last change   hold menu                   hold Esc (or U at once)
+    ///   take back what     point an empty hand at it   its number, 1 to 9
+    ///     still waits      in the terminal + trigger
     ///   tuck terminal away Y (left)                    C
     ///   walk / strafe      left thumbstick             W A S D
     ///   turn 45 degrees    right thumbstick
@@ -47,6 +49,9 @@ namespace ImagineVR
         /// hint that points at it. An estimate from the shape of a Touch controller: nudge it on the headset.
         /// </summary>
         public static readonly Vector3 AButton = new Vector3(0.012f, 0.022f, 0.03f);
+
+        /// <summary>Whatever hangs in front of the world, which an empty hand points at first: given the hand and whether its trigger was just pulled, true when it took that for itself.</summary>
+        public System.Func<Grabber, bool, bool> Pointing;
 
         /// <summary>Something was taken into a hand (true for the right one), or let go of.</summary>
         public event System.Action<Prop, bool> Grabbed, Released;
@@ -432,6 +437,7 @@ namespace ImagineVR
 
             if (_held == null)
             {
+                if (_rig.XrActive && _rig.Pointing != null && _rig.Pointing(this, trig && !_triggerDown)) { _triggerDown = trig; return; }
                 if (_rig.XrActive && World.Instance != null && World.Instance.Structures.TryInteract(transform, trig && !_triggerDown))
                 { _triggerDown = trig; return; }
                 // pointing an empty hand at a lever, a button, a chest a rule is about, and pulling the trigger, presses it

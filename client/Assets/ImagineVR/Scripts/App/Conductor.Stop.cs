@@ -47,6 +47,42 @@ namespace ImagineVR
             return true;
         }
 
+        int _lastNumber;
+
+        /// <summary>A number for a request that has to wait: one digit, and as long as can be not one that was in use, so that who presses an old one takes nothing else back.</summary>
+        int NextNumber()
+        {
+            for (int i = 0; i < 9; i++)
+            {
+                _lastNumber = _lastNumber % 9 + 1;
+                if (!_turns.Exists(t => t.Number == _lastNumber) && !HasStarted(_lastNumber)) return _lastNumber;
+            }
+            return 0;       // more wait than there are digits: this one can only be stopped with the rest
+        }
+
+        /// <summary>Is this number the request being answered or built now, which is stopped and not taken back?</summary>
+        public bool HasStarted(int number) => number > 0 && _current != null && _current.Number == number;
+
+        /// <summary>
+        /// Takes back the one request of the user's that waits under this number, before the server has heard of it.
+        /// What is in hand, a story's own turn and whatever else waits are left as they are. False when none of them
+        /// waits under it, or no longer.
+        /// </summary>
+        public bool Withdraw(int number)
+        {
+            Turn turn = number > 0 ? _turns.Find(t => t.Number == number) : null;
+            if (turn == null) return false;
+            turn.Closed = true;     // which is how its request finds that it is not to be sent
+            _turns.Remove(turn);
+            SessionLog.Write("withdraw", "number", number, "text", turn.Said, "left", _turns.Count);
+            if (turn.IsAudio) Terminal.FillPrompt(turn.PromptHandle, "(taken back)");
+            Terminal.FillNote(turn.NoteHandle, "#" + number + " taken back: it was never sent");
+            ShowWaiting();
+            // (it waited for a saved place, and not for a turn)
+            if (!Busy && Terminal.State == TerminalState.Thinking) Terminal.SetState(TerminalState.Ready);
+            return true;
+        }
+
         /// <summary>Has the server written, or is it still to write, something of this turn that is not in the world?</summary>
         static bool Unplayed(Turn turn)
         {

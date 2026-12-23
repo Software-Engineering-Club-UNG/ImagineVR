@@ -33,6 +33,7 @@ namespace ImagineVR
             public float Shown;        // characters revealed so far
             public float Speed;        // characters per second
             public bool Tick;          // make typing sounds
+            public Line Of;            // the line this one goes on from, where a text took more than one
         }
 
         readonly List<Line> _lines = new List<Line>();
@@ -271,6 +272,7 @@ namespace ImagineVR
                 string lead = i == 0 ? prefixRich : new string(' ', prefixLength);
                 Line line = Add(lead + Tag(color, parts[i]), prefixLength + parts[i].Length, speed, tick);
                 if (i == 0) first = line;
+                else line.Of = first;
             }
             return first;
         }
@@ -291,20 +293,35 @@ namespace ImagineVR
         /// <summary>Replaces the text of a prompt line created earlier (used once speech is transcribed).</summary>
         public void FillPrompt(object handle, string text)
         {
-            int index = _lines.IndexOf(handle as Line);
-            if (index < 0) { Prompt(text); return; }
-            List<string> parts = Wrap(Plain(text), _cols - 2);
-            Line line = _lines[index];
-            line.Rich = Tag(Accent, ">") + " " + Tag(Bright, parts[0]);
-            line.Visible = 2 + parts[0].Length;
-            line.Shown = Mathf.Min(line.Shown, 2f);
-            line.Speed = 120f;
-            for (int i = 1; i < parts.Count; i++)
+            if (!Fill(handle as Line, Tag(Accent, ">") + " ", 2, Bright, text, 120f)) Prompt(text);
+        }
+
+        /// <summary>Replaces what a note says, or notes it anew when it is too old to be there still.</summary>
+        public void FillNote(object handle, string text)
+        {
+            if (!Fill(handle as Line, "  " + Tag(Faint, Elbow) + " ", 4, Dim, text, 300f)) Note(text);
+        }
+
+        /// <summary>Puts another text where one was printed, over as many lines as it needs. False when that is no longer kept.</summary>
+        bool Fill(Line line, string prefixRich, int prefixLength, string color, string text, float speed)
+        {
+            int index = line != null ? _lines.IndexOf(line) : -1;
+            if (index < 0) return false;
+            while (index + 1 < _lines.Count && _lines[index + 1].Of == line)
             {
-                _lines.Insert(index + i, new Line { Rich = "  " + Tag(Bright, parts[i]), Visible = 2 + parts[i].Length, Speed = 120f });
+                _lines.RemoveAt(index + 1);
+                if (_revealing > index + 1) _revealing--;
             }
+            List<string> parts = Wrap(Plain(text), _cols - prefixLength);
+            line.Rich = prefixRich + Tag(color, parts[0]);
+            line.Visible = prefixLength + parts[0].Length;
+            line.Shown = Mathf.Min(line.Shown, prefixLength);
+            line.Speed = speed;
+            for (int i = 1; i < parts.Count; i++)
+                _lines.Insert(index + i, new Line { Rich = new string(' ', prefixLength) + Tag(color, parts[i]), Visible = prefixLength + parts[i].Length, Speed = speed, Of = line });
             _revealing = Mathf.Min(_revealing, index);
             _dirty = true;
+            return true;
         }
 
         public static string ColorFor(string op)
@@ -348,10 +365,10 @@ namespace ImagineVR
                 Add((i == 0 ? Tag(Dim, Spark) + " " : "  ") + Tag(Dim, "<i>" + parts[i] + "</i>"), 2 + parts[i].Length, 70f, true);
         }
 
-        public void Note(string text)
-        {
-            AddWrapped("  " + Tag(Faint, Elbow) + " ", 4, Dim, text, 300f);
-        }
+        public void Note(string text) { OpenNote(text); }
+
+        /// <summary>A note that may have to say something else later. Returns a handle for that.</summary>
+        public object OpenNote(string text) => AddWrapped("  " + Tag(Faint, Elbow) + " ", 4, Dim, text, 300f);
 
         public void Error(string text)
         {
@@ -367,6 +384,72 @@ namespace ImagineVR
         {
             if (world != null) _title.text = Tag(Accent, Spark) + " " + Tag(Bright, "imagine") + Tag(Dim, "  ~/worlds/" + Plain(world));
             if (right != null) _titleRight.text = right;
+        }
+
+        // ------------------------------------------------------------------ what waits its turn
+        //
+        // The user's requests that have not been sent yet stand below everything that is printed, each under the
+        // number it is taken back by, and do not scroll away with it: what is pointed at there stays where it is
+        // for as long as nothing in the list changes.
+
+        /// <summary>Something the user asked for that waits. `Text` is null while only the sound of it is there, `To` for the builder.</summary>
+        public struct Request { public int Number; public string Text, To; }
+
+        readonly List<string> _foot = new List<string>();        // the rows that do not scroll, from the lowest up
+        readonly List<Request> _requests = new List<Request>();
+        int _picked;
+        string _requestHint = "";
+
+        public void SetRequests(List<Request> waiting)
+        {
+            if (waiting.Count == 0 && _requests.Count == 0) return;
+            _requests.Clear();
+            _requests.AddRange(waiting);
+            Footer();
+        }
+
+        /// <summary>How one of the requests that wait is taken back, as the user knows it.</summary>
+        public void SetRequestHint(string hint)
+        {
+            if (hint == _requestHint) return;
+            _requestHint = hint;
+            Footer();
+        }
+
+        /// <summary>The number of the request that is pointed at, which is lit up; 0 for none.</summary>
+        public void Pick(int number)
+        {
+            if (number == _picked) return;
+            _picked = number;
+            Footer();
+        }
+
+        void Footer()
+        {
+            _dirty = true;
+            _foot.Clear();
+            if (_requests.Count == 0) return;
+            for (int i = _requests.Count - 1; i >= 0; i--)
+            {
+                Request r = _requests[i];
+                string number = r.Number > 0 ? "#" + r.Number + " " : "   ", to = r.To != null ? "  to " + Plain(r.To) : "", text = r.Text != null ? Plain(r.Text) : "(spoken)";
+                int room = _cols - 2 - number.Length - to.Length;
+                if (text.Length > room) text = text.Substring(0, Mathf.Max(0, room - Ellipsis.Length)) + Ellipsis;
+                bool picked = r.Number > 0 && r.Number == _picked;
+                _foot.Add("  " + Tag(Accent, number) + Tag(picked ? Accent : Text, text) + Tag(Dim, to));
+            }
+            _foot.Add(Tag(Dim, "waiting") + Tag(Faint, _requestHint.Length > 0 ? "  ·  " + _requestHint : ""));
+        }
+
+        /// <summary>The number of the waiting request that is pointed at from there, or 0.</summary>
+        public int RequestAt(Vector3 from, Vector3 along)
+        {
+            if (_requests.Count == 0 || _fold > 0f) return 0;
+            Vector3 at = transform.InverseTransformPoint(from), way = transform.InverseTransformDirection(along);
+            if (at.z >= 0f || way.z < 0.01f) return 0;      // it is read from the front
+            at += way * (-at.z / way.z);
+            int row = Mathf.FloorToInt((at.y - RowY(0)) / _rowHeight + 0.5f);
+            return Mathf.Abs(at.x) < Width * 0.5f && row >= 0 && row < _requests.Count ? _requests[_requests.Count - 1 - row].Number : 0;
         }
 
         // ------------------------------------------------------------------ state
@@ -573,7 +656,16 @@ namespace ImagineVR
             for (int i = 0; i < _rows.Count; i++)
             {
                 TextMeshPro row = _rows[i];
-                int index = last - i;
+                Vector3 p = row.transform.localPosition;
+                if (i < _foot.Count)
+                {
+                    if (row.text != _foot[i]) row.text = _foot[i];
+                    row.maxVisibleCharacters = int.MaxValue;
+                    row.alpha = 1f;
+                    row.transform.localPosition = new Vector3(p.x, RowY(i), p.z);
+                    continue;
+                }
+                int index = last - (i - _foot.Count);
                 if (index < 0 || index >= _lines.Count)
                 {
                     if (row.text.Length > 0) row.text = "";
@@ -584,7 +676,6 @@ namespace ImagineVR
                 row.maxVisibleCharacters = Mathf.FloorToInt(line.Shown);
                 float fade = i >= _rows.Count - 2 ? 0.45f : 1f;   // oldest visible lines dim before they leave
                 row.alpha = fade;
-                Vector3 p = row.transform.localPosition;
                 float baseY = RowY(i);
                 row.transform.localPosition = new Vector3(p.x, baseY + _scroll, p.z);
             }

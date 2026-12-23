@@ -19,7 +19,7 @@ namespace ImagineVR
         /// <summary>Seconds between world statements, so each one can be seen landing.</summary>
         public float Pace = 0.34f;
 
-        readonly Queue<Turn> _turns = new Queue<Turn>();
+        readonly List<Turn> _turns = new List<Turn>();      // those that wait, the next one first
         Turn _current;
         float _nextAt;
         bool _problem;
@@ -85,21 +85,27 @@ namespace ImagineVR
         {
             bool waits = Busy;
             if (turn.Recipient == null && !waits) return;
-            Terminal.Note((waits ? "waiting its turn, " : "") + "to " + (turn.Recipient == null ? "the builder" : TurnClient.NameOf(turn.Recipient)));
+            if (waits) turn.Number = NextNumber();
+            turn.NoteHandle = Terminal.OpenNote((turn.Number > 0 ? "#" + turn.Number + " " : "") + (waits ? "waiting its turn, " : "") + "to " + Whom(turn));
         }
 
-        /// <summary>The status line says who the next thing waiting is for, however far the prompt has scrolled.</summary>
+        static string Whom(Turn turn) => turn.Recipient == null ? "the builder" : TurnClient.NameOf(turn.Recipient);
+
+        /// <summary>What of the user's waits stands at the foot of the terminal, and the status line says who the next of it is for, however far the prompt has scrolled.</summary>
         void ShowWaiting()
         {
             string next = null;
+            _asked.Clear();
             foreach (Turn turn in _turns)
             {
                 if (!turn.FromUser) continue;
-                next = turn.Recipient == null ? "builder" : TurnClient.NameOf(turn.Recipient);
-                break;
+                if (next == null) next = turn.Recipient == null ? "builder" : TurnClient.NameOf(turn.Recipient);
+                _asked.Add(new Terminal.Request { Number = turn.Number, Text = turn.Said, To = turn.Recipient == null ? null : Whom(turn) });
             }
             Terminal.Waiting = next;
+            Terminal.SetRequests(_asked);
         }
+        readonly List<Terminal.Request> _asked = new List<Terminal.Request>();
 
         /// <summary>
         /// A story calling the director back. Not shown as something the user said; and never two at
@@ -131,7 +137,7 @@ namespace ImagineVR
 
         void Enqueue(Turn turn)
         {
-            _turns.Enqueue(turn);
+            _turns.Add(turn);
             if (_current != null || _turns.Count > 1) ShowWaiting();
             if (_current == null && Terminal.State != TerminalState.Listening) Terminal.SetState(TerminalState.Thinking);
         }
@@ -145,7 +151,8 @@ namespace ImagineVR
             if (_current == null)
             {
                 if (_turns.Count == 0) return;
-                _current = _turns.Dequeue();
+                _current = _turns[0];
+                _turns.RemoveAt(0);
                 ShowWaiting();
                 _problem = false;
                 _worldStatements = 0;

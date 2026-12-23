@@ -1,14 +1,17 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace ImagineVR
 {
     /// <summary>
-    /// The two things the user can do about a turn without asking anyone: stop it, and take it back. Both
-    /// are the headset's own doing and work with no server there.
+    /// What the user can do about a turn without asking anyone: stop it, undo what it did, and take back one
+    /// that still waits. All of it is the headset's own doing and works with no server there.
     ///
-    ///            headset (left controller)      desktop
-    ///   stop     press menu                     Esc
-    ///   undo     hold menu                      hold Esc, or U at once
+    ///              headset                                  desktop
+    ///   stop       press menu (left controller)             Esc
+    ///   undo       hold menu                                hold Esc, or U at once
+    ///   take back  point an empty hand at the request in    its number, 1 to 9
+    ///              the terminal, and pull the trigger
     ///
     /// Stopping is done as the button goes down. Held on to, it counts down and then undoes, so what was
     /// just stopped can be taken back in one go, and nobody undoes anything by leaning on a button.
@@ -18,13 +21,19 @@ namespace ImagineVR
         /// <summary>How long the button is held before the last change is undone, and how long before the countdown shows.</summary>
         public const float UndoHold = 1.5f, UndoGrace = 0.45f;
         const float ShowSeconds = 2.5f;
+        /// <summary>How long a request must have been pointed at to be taken back: the list moves up as one is sent, and what has only just come under the hand was not meant.</summary>
+        public const float Steady = 0.25f;
 
         Rig _rig;
         Terminal _terminal;
         Conductor _conductor;
         Saves _saves;
         float _heldSince = -1f, _shownUntil = -1f;
-        bool _stopped, _undoing, _typing;
+        bool _stopped, _undoing, _typing, _whileBusy;
+
+        /// <summary>What a hand points at in the list of what waits.</summary>
+        struct Aim { public int Number, Before, Frame; public float Since; }
+        Aim _left, _right;
 
         public void Init(Rig rig, Terminal terminal, Conductor conductor, Saves saves)
         {
@@ -34,16 +43,27 @@ namespace ImagineVR
             _saves = saves;
             saves.Rig = rig;
             saves.Undone += () => Show("Undone");
+            rig.Pointing = Point;
         }
 
         void OnDisable() { _heldSince = -1f; }
 
         // the Esc that leaves the text box has done so before this frame's Update: it is not to stop anything as well
-        void LateUpdate() { _typing = ImagineApp.Typing; }
+        void LateUpdate()
+        {
+            _typing = ImagineApp.Typing;
+            // a hand that has taken something, or is busy otherwise, points at nothing here
+            if (_left.Number != 0 && _left.Frame != Time.frameCount) _left = default;
+            if (_right.Number != 0 && _right.Frame != Time.frameCount) _right = default;
+            _terminal.Pick(_right.Number != 0 ? _right.Number : _left.Number);
+        }
 
         void Update()
         {
             _terminal.StopKey = _conductor.Busy ? _rig.XrActive ? "menu" : "Esc" : null;
+            _terminal.SetRequestHint(_rig.XrActive ? "point at one and pull the trigger to take it back" : "press its number to take it back");
+            if (_conductor.Busy && !_rig.XrActive && !ImagineApp.Typing && !_typing && Keyboard.current != null)
+                for (int n = 1; n <= 9; n++) if (Keyboard.current[Key.Digit1 + (n - 1)].wasPressedThisFrame) Withdraw(n);
             Tidy();
             if (_rig.UndoPressed) { Undo(); return; }
             if (_rig.HaltPressed && !_typing)
@@ -87,6 +107,49 @@ namespace ImagineVR
             return true;
         }
 
+        /// <summary>Takes back the request that waits under this number, and no other. False when there is none, which is said if it is the one that has just started.</summary>
+        public bool Withdraw(int number)
+        {
+            if (_conductor.Withdraw(number))
+            {
+                Show("Took back #" + number, true);
+                Sfx.Play("release", _terminal.transform.position, 0.6f);
+                return true;
+            }
+            if (_conductor.HasStarted(number))
+            {
+                SessionLog.Write("withdraw", "number", number, "result", "started");
+                _terminal.Note("#" + number + " has already started, so it is not taken back: " + (_rig.XrActive ? "menu" : "Esc") + " stops it");
+                Show("#" + number + " has already started", true);
+            }
+            return false;
+        }
+
+        /// <summary>An empty hand points somewhere, and has perhaps just pulled its trigger: true when that was for something that waits.</summary>
+        bool Point(Grabber hand, bool pulled)
+        {
+            ref Aim aim = ref (hand.Right ? ref _right : ref _left);
+            int number = _terminal.RequestAt(hand.transform.position, hand.transform.forward);
+            aim.Frame = Time.frameCount;
+            if (number != aim.Number)
+            {
+                aim.Before = aim.Number;
+                aim.Number = number;
+                aim.Since = Time.unscaledTime;
+                if (number != 0) _rig.Haptic(hand.Right, 0.18f, 0.02f);
+            }
+            if (!pulled) return false;
+            if (Time.unscaledTime - aim.Since >= Steady)
+            {
+                if (number == 0) return false;
+                if (Withdraw(number)) _rig.Haptic(hand.Right, 0.6f, 0.08f);
+                return true;
+            }
+            // it was pointed at and went, as it was sent: that is what the user is told, and nothing else is taken for it
+            if (_conductor.HasStarted(aim.Before)) Withdraw(aim.Before);
+            return number != 0 || aim.Before != 0;
+        }
+
         /// <summary>Takes back the last turn that changed the place, after ending the one in hand. False when there is none, which is said.</summary>
         public bool Undo()
         {
@@ -113,10 +176,12 @@ namespace ImagineVR
             return true;
         }
 
-        /// <summary>In the status line, which is there however the terminal is folded.</summary>
-        void Show(string text)
+        /// <summary>In the status line, which is there however the terminal is folded. `whileBusy`: over what is going on, too.</summary>
+        void Show(string text, bool whileBusy = false)
         {
+            if (whileBusy && _undoing) return;
             _undoing = false;
+            _whileBusy = whileBusy;
             _shownUntil = Time.unscaledTime + ShowSeconds;
             _terminal.SetOverride(Terminal.Tag(Terminal.Green, _terminal.Dot) + " " + Terminal.Tag(Terminal.Text, text));
         }
@@ -125,7 +190,7 @@ namespace ImagineVR
         void Tidy()
         {
             if (_undoing && !_saves.Loading) { _undoing = false; _shownUntil = 0f; }       // it came to nothing: started over, say
-            if (_shownUntil < 0f || Time.unscaledTime < _shownUntil && _terminal.State != TerminalState.Listening && (_undoing || !_conductor.Busy)) return;
+            if (_shownUntil < 0f || Time.unscaledTime < _shownUntil && _terminal.State != TerminalState.Listening && (_undoing || _whileBusy || !_conductor.Busy)) return;
             _shownUntil = -1f;
             _terminal.SetOverride(null);
         }

@@ -14,6 +14,8 @@ namespace ImagineVR
         public bool Closed;             // nothing more will arrive
         public bool SawDone;
         public object PromptHandle;     // terminal line to fill in when the transcript arrives
+        public object NoteHandle;       // terminal line that says it waits
+        public int Number;              // what the user knows it by if it had to wait: 1 to 9, or 0
         public bool IsAudio;
         public bool IsEvent;        // asked by the world (a story's `direct`), not said by the user
         public bool FromUser;       // said or typed by the user, and so addressed to someone

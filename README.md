@@ -150,6 +150,10 @@ before a stop stays, and what comes later is ignored. Undo takes back the last t
 the place, all of it, whether the user or the story started it, and puts back what had happened there
 (score, doors, damage, what was held) and what a rule had still to do after a `delay`. It goes back one turn, once, and leaves saved places alone.
 
+What is asked for while something is being built waits its turn at the foot of the terminal, under a number. One of
+those can be taken back before it is sent, and nothing else changes: press its number (**1** to **9**), or in a headset point
+an empty hand at it and pull the trigger. One that has started is stopped like any other.
+
 A place is saved, loaded, renamed and deleted by saying so ("save this as my castle", "call it ice castle instead",
 "delete my castle", "bring back the deleted castle"); the last 10 deleted are kept. Where you were is kept by itself while
 you play, and offered after a restart: "bring back my last world".
