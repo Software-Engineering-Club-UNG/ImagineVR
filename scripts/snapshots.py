@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """What check.sh cannot do in bash 3.2 on a Mac: a time limit, and reading back what a snapshot run made.
 
+    snapshots.py lock DESCRIPTOR              lock the open file; non-zero if somebody else has it
     snapshots.py limit SECONDS command...     run it; stop it and all it started after SECONDS (exit 124)
     snapshots.py verify DIR RUN EXIT TIMES YAWS PROBE script...
                                               zero only if run RUN exited well and made every picture
@@ -8,6 +9,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import signal
@@ -54,6 +56,15 @@ def limit(seconds: float, command: list[str]) -> int:
         print(f"TIMED OUT after {seconds:g} s: {Path(command[0]).name} was stopped")
         return 124
     return code if code >= 0 else 128 - code
+
+
+def lock(descriptor: int) -> int:
+    """The lock belongs to the open file, so the shell that handed it over keeps it after this has ended."""
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 1
+    return 0
 
 
 def _manifest(folder: Path, run: str) -> list[dict]:
@@ -142,6 +153,8 @@ def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) == 2 and argv[0] == "lock":
+        return lock(int(argv[1]))
     if len(argv) >= 3 and argv[0] == "limit":
         return limit(float(argv[1]), argv[2:])
     if len(argv) >= 7 and argv[0] == "verify":

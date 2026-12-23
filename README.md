@@ -172,6 +172,10 @@ and the world has stopped changing, which is what `census.ndjson` counts. `manif
 them. Each script starts in a fresh app, and saved worlds and session logs go to `profile/` under
 the output folder, never to your own. `python3 scripts/test_check.py` tests the wrapper without Unity.
 
+The output folder is `$CHECK_OUT`. With none given, every run makes a new one under `$TMPDIR` and
+prints its path, so runs at once do not touch each other's results. A folder you name yourself is one
+run's at a time: a second is refused while the first is going.
+
 `scripts/check.sh apk` makes the headset build. It is slow and large: use it only to put the app
 on a headset. The commands underneath:
 

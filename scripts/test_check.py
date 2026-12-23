@@ -25,7 +25,14 @@ def arg(name, fallback=""):
     return args[args.index(name) + 1] if name in args else fallback
 mode = os.environ.get("FAKE", "ok")
 log = arg("-logFile")
-open(log, "w").write("fake\n")
+open(log, "w").write("fake %s\n" % mode)
+def wait_to_be_released():
+    """Holds the run open, its results written and not yet read, so that another can be run across it."""
+    if "READY" in os.environ:
+        open(os.environ["READY"], "w").close()
+        until = time.time() + 30
+        while not os.path.exists(os.environ["RELEASE"]) and time.time() < until:
+            time.sleep(0.02)
 if "ImagineVR.EditorTools.Catalog.Export" in args:
     if mode != "silent":
         open(log, "a").write("ImagineVR: exported catalog 1.0.fake\n")
@@ -34,6 +41,10 @@ if "ImagineVR.EditorTools.Catalog.Export" in args:
     sys.exit(0)
 if "-runTests" in args:
     open(arg("-testResults"), "w").write('<test-run total="1" passed="1" failed="0"/>')
+    left = os.path.join(os.environ["CHECK_OUT"], "playbooks")
+    os.makedirs(left, exist_ok=True)
+    open(os.path.join(left, "report.txt"), "w").write(mode)
+    wait_to_be_released()
     sys.exit(3 if mode == "crash" else 0)
 if "ImagineVR.EditorTools.Builder.BuildMacCheck" in args:
     if mode == "build-fails":
@@ -73,6 +84,7 @@ if arg("-snapProbe") == "1":
     open(os.path.join(out, "probe.png"), "wb").write(b"\x89PNG\r\n\x1a\nfake")
     note(probe=True, file="probe.png")
 note(done=True, code=failed)
+wait_to_be_released()
 sys.exit(133 if mode == "crash" else failed)
 '''
 
@@ -98,12 +110,83 @@ class CheckTest(unittest.TestCase):
         path.write_text('{"op":"sky","preset":"morning"}\n')
         return str(path)
 
+    def command(self, args, fake, env):
+        return dict(args=["/bin/bash", str(self.root / "scripts" / "check.sh"), *args],
+                    env={**os.environ, "UNITY": str(self.unity), "FAKE": fake, "CHECK_OUT": str(self.root / "out"), **env})
+
     def check(self, *args, fake="ok", **env):
-        done = subprocess.run(
-            ["/bin/bash", str(self.root / "scripts" / "check.sh"), *args],
-            env={**os.environ, "UNITY": str(self.unity), "FAKE": fake, "CHECK_OUT": str(self.root / "out"), **env},
-            capture_output=True, text=True, timeout=50)
+        done = subprocess.run(**self.command(args, fake, env), capture_output=True, text=True, timeout=50)
         return done.returncode, done.stdout + done.stderr
+
+    def start(self, *args, fake="ok", **env):
+        """A check held open after its stand-in has written everything, until `finish`."""
+        ready, release = self.root / ("ready%d" % len(list(self.root.glob("ready*")))), self.root / "release"
+        run = subprocess.Popen(**self.command(args, fake, {"READY": str(ready), "RELEASE": str(release), **env}),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(run.kill)
+        until = time.time() + 30
+        while not ready.exists() and run.poll() is None and time.time() < until:
+            time.sleep(0.02)
+        self.assertTrue(ready.exists(), "the run never got as far as Unity")
+        return run
+
+    def finish(self, run):
+        (self.root / "release").touch()
+        said = run.communicate(timeout=50)[0]
+        return run.returncode, said
+
+    def test_runs_at_once_with_no_folder_given_each_get_their_own(self):
+        tmp = self.root / "tmp"
+        tmp.mkdir()
+        own = dict(CHECK_OUT="", TMPDIR=str(tmp) + "/")
+        for kind, scripts, made in (("play", ([], []), ("play.xml", "play.log", "playbooks/report.txt")),
+                                    ("look", ([self.a], [self.b]), ("look.log", "look/manifest.ndjson", "look/census.ndjson", "look/profile"))):
+            first = self.start(kind, *scripts[0], **own)
+            code, said = self.check(kind, *scripts[1], fake="crash", **own)
+            self.assertNotEqual(0, code, said)
+            other = Path(said.split("results: ", 1)[1].splitlines()[0])
+            code, said = self.finish(first)
+            self.assertEqual(0, code, said)
+            mine = Path(said.split("results: ", 1)[1].splitlines()[0])
+            self.assertNotEqual(mine, other)
+            for folder in (mine, other):
+                self.assertEqual(tmp, folder.parent)
+                for name in made:
+                    if name != "look/profile":      # the stand-in makes no profile
+                        self.assertTrue((folder / name).exists(), folder / name)
+            self.assertIn("fake ok", (mine / (kind + ".log")).read_text())
+            self.assertIn("fake crash", (other / (kind + ".log")).read_text())
+            (self.root / "release").unlink()
+
+    def test_a_folder_that_is_in_use_is_refused_and_left_alone(self):
+        for kind, scripts, made in (("play", [], "play.xml"), ("look", [self.a], "look/manifest.ndjson")):
+            first = self.start(kind, *scripts)
+            before = (self.root / "out" / made).read_bytes()
+            code, said = self.check(kind, *scripts, fake="crash")
+            self.assertNotEqual(0, code, said)
+            self.assertIn("another check is using " + str(self.root / "out"), said)
+            self.assertEqual(before, (self.root / "out" / made).read_bytes())
+            code, said = self.finish(first)
+            self.assertEqual(0, code, said)
+            (self.root / "release").unlink()
+            code, said = self.check(kind, *scripts)
+            self.assertEqual(0, code, said)
+
+    def test_one_player_is_not_built_over_while_another_run_has_it(self):
+        first = self.start("build", self.a)
+        code, said = self.check("build", self.b, CHECK_OUT=str(self.root / "other"))
+        self.assertNotEqual(0, code, said)
+        self.assertIn("another check is using", said)
+        code, said = self.finish(first)
+        self.assertEqual(0, code, said)
+
+    def test_a_run_that_was_killed_does_not_keep_the_folder(self):
+        run = self.start("play")
+        run.kill()
+        (self.root / "release").touch()
+        run.communicate(timeout=50)
+        code, said = self.check("play")
+        self.assertEqual(0, code, said)
 
     def test_a_good_run_of_two_scripts_passes_and_names_what_it_made(self):
         for kind in ("look", "build"):
