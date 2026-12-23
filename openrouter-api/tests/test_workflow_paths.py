@@ -9,10 +9,10 @@ from workflow_paths import ROOT, filters, watched
 CLIENT = "client/Assets/ImagineVR/"
 # every file outside openrouter-api and shared that the tests, or a script they run, read
 READ = [CLIENT + name for name in (
-    "Tests/GameChecked.txt", "Tests/OutcomesSent.txt", "Tests/PlaybooksSent.txt", "Tests/Refined.txt",
+    "Tests/GameChecked.txt", "Tests/OutcomesSent.txt", "Tests/PlaybooksSent.txt", "Tests/Refined.txt", "Tests/RoomsSent.txt",
     "Resources/CatalogVersion.txt", "Resources/ImagineSettings.asset", "Resources/LibraryV3.json",
     "Scripts/Core/Statement.cs", "Scripts/Library/Assets.HeldExpansion.cs", "Scripts/Net/ImagineSettings.cs",
-    "Scripts/Net/TurnClient.cs", "Scripts/World/TerrainSystem.cs",
+    "Scripts/Net/TurnClient.cs", "Scripts/World/StructureSystem.cs", "Scripts/World/TerrainSystem.cs",
 )] + ["scripts/catalog.py", "scripts/catalog_additions.json", "scripts/library_v3.py"]
 UNREAD = ["README.md", "AGENTS.md", "HELD_ITEMS.md", "docs/index.md", CLIENT + "Scripts/World/Maker.cs",
           "client/ProjectSettings/ProjectVersion.txt", "scripts/check.sh", ".github/workflows/test-unity-client.yml"]

@@ -403,24 +403,24 @@ namespace ImagineVR
             if (s.TryVec3("rot", out Vector3 euler)) rot = Quaternion.Euler(euler.x, yaw + euler.y, euler.z);
 
             // all of that was worked out around the user; now put it where they actually are
-            Pose frame = s.Frame();
+            Pose frame = s.Frame(), room = frame;
             // a room that is not there is no reason to place nothing: the thing goes in front of the user as any other would
-            if (s.Has("room") && _world.Structures.TryRoomPose(s.Str("room"), out Pose room))
+            bool indoors = s.Has("room") && _world.Structures.TryRoomPose(s.Str("room"), out room);
+            if (indoors)
             {
+                // measured from the middle of its floor and along its walls, and square to them: in a room nothing turns to the user
                 frame = room;
-                Vector3 roomPosition = Statement.InWorld(frame, pos);
-                roomPosition.y -= _world.SurfaceHeight(roomPosition.x, roomPosition.z);
-                pos = roomPosition;
-                rot = frame.rotation * Quaternion.Euler(0, s.Num("rot_y"), 0);
-                frame = Pose.identity;
+                rot = Quaternion.Euler(euler.x, s.Num("rot_y") + euler.y, euler.z);
             }
             pos = Statement.InWorld(frame, pos);
+            if (indoors) pos.y -= _world.SurfaceHeight(pos.x, pos.z);
             rot = frame.rotation * rot;
+            List<Pose> copies = Copies(s, frame.rotation, pos, rot, RowClear(def, scale));
             _world.Placed(s, name, def, standIn, pos, null);
 
             if ((s.Flag("physics") || def.Held != null) && _world.Props != null && (def.Prop || def.Primitive))
             {
-                _world.Props.SpawnPhysics(s, def, Copies(s, pos, rot, RowClear(def, scale)), scale);
+                _world.Props.SpawnPhysics(s, def, copies, scale);
                 return null;
             }
 
@@ -432,12 +432,11 @@ namespace ImagineVR
             {
                 // it travels: a car in traffic, a rival on a track, a ship crossing the bay. A row of them
                 // travels the same route, each as far to the side of it as it stands in the row.
-                List<Pose> row = Copies(s, pos, rot, RowClear(def, scale));
                 var shifted = new List<Vector3>(points.Count);
-                for (int i = 0; i < row.Count && i < Creature.MaxLive; i++)
+                for (int i = 0; i < copies.Count && i < Creature.MaxLive; i++)
                 {
                     shifted.Clear();
-                    foreach (Vector3 point in points) shifted.Add(point + (row[i].position - pos));
+                    foreach (Vector3 point in points) shifted.Add(point + (copies[i].position - pos));
                     Route route = _world.RouteThrough(shifted, s.Flag("loop", true));
                     GameObject mover = Mover.Create(_world, def, route, Mathf.Clamp(s.Num("speed", 4f), 0.1f, 40f), s.Num("start", 0f), scale, g.Tint, g.Id);
                     mover.GetComponent<Mover>().Member = i;
@@ -448,7 +447,7 @@ namespace ImagineVR
             {
                 // someone with a persona or a name is alive even standing still: they turn to face the user and can be spoken to
                 string behavior = (s.Has("persona") || s.Has("name") || s.Has("says")) && (!s.Has("behavior") || s.Str("behavior") == "still") ? "guard" : s.Str("behavior");
-                foreach (Pose copy in Copies(s, pos, rot, RowClear(def, scale)))
+                foreach (Pose copy in copies)
                 {
                     if (Enliven(g, def, copy.position, scale.y, behavior)) continue;     // as many creatures as copies
                     // a piece that turns on its own (sails, a fan) is drawn apart, turning; the rest goes in with the scenery
@@ -466,7 +465,8 @@ namespace ImagineVR
         /// Where one `spawn` stands. Usually a single place, but `repeat` makes a run of copies,
         /// each a `step` on from the last, measured as the user sees it: right, up, away (a flight of
         /// stairs, a colonnade, a row of houses, a stack), and `ring` stands them in a circle of that
-        /// radius, facing its middle (a stone circle, an arena of seats, a ring of torches).
+        /// radius, facing its middle (a stone circle, an arena of seats, a ring of torches). `facing`
+        /// is which way that is: the user's, or for what is put in a room the room's.
         /// One statement, one object to the limits, however many copies.
         /// </summary>
         /// <summary>
@@ -481,13 +481,12 @@ namespace ImagineVR
             return Mathf.Min(b.size.x * scale.x, b.size.z * scale.z) * 0.95f;
         }
 
-        static List<Pose> Copies(Statement s, Vector3 pos, Quaternion rot, float clear = 0f)
+        static List<Pose> Copies(Statement s, Quaternion facing, Vector3 pos, Quaternion rot, float clear)
         {
             var copies = new List<Pose>();
             int n = Mathf.Clamp(s.Int("repeat", 1), 1, MaxRepeat);
             float ring = s.Num("ring", 0f);
             if (n < 2 || (ring <= 0f && !s.Has("step"))) { copies.Add(new Pose(pos, rot)); return copies; }
-            Quaternion facing = s.Frame().rotation;
             s.TryVec3("step", out Vector3 step);
             // a row along the ground written tighter than the things are wide is opened out to fit them
             float run = new Vector2(step.x, step.z).magnitude;
