@@ -13,7 +13,7 @@
 {"op":"spawn","id":"snag","asset":"dead_tree","at":[-9,0,13],"scale":1.5}
 {"op":"scatter","id":"crates","asset":"crate","count":5,"area":"front","radius":[2,6],"physics":true,"mass":2}
 {"op":"spawn","id":"tent","asset":"tent","at":[5,0,5],"rot_y":-30}
-{"op":"scatter","id":"peaks","asset":"mountain","count":6,"area":"edges","radius":[90,115]}
+{"op":"scatter","id":"peaks","asset":"mountain","count":4,"area":"edges","radius":[90,115]}
 {"op":"scatter","id":"pines","asset":"pine_tree","count":30,"area":"edges","radius":[20,45],"clusters":6}
 {"op":"player","health":100}
 {"op":"hud","objective":"Climb to the refuge before the storm takes you"}

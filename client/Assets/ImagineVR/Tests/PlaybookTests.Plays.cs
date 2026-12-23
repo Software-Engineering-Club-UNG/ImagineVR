@@ -340,11 +340,14 @@ namespace ImagineVR.Tests
             for (int shot = 0; shot < 14 && Number("goals") < 3; shot++)
             {
                 Prop puck = null;
+                // the last one has come to rest: one that rolls in while the next is on its way is a goal as well
+                yield return Until(() => Find(p => p.Def.Id == "hockey_puck" && p.Body.linearVelocity.magnitude > 0.3f) == null, 6f);
                 yield return Until(() => (puck = Find(p => p.Def.Id == "hockey_puck" && p.transform.position.z < 3f)) != null, 12f);
                 Assert.IsNotNull(puck, "no puck to shoot, with " + Number("goals") + " in");
                 int goals = Number("goals");
                 _vehicle.PlaceAt(new Vector3(puck.transform.position.x - 0.7f, 0f, puck.transform.position.z - 0.5f), 0f);
                 yield return Seconds(0.3f);
+                if (puck == null) continue;     // they had all come to rest, and were set out again
                 // the corner that he is not in
                 Creature goalie = Who("goalie");
                 float him = goalie != null ? goalie.transform.position.x : Middle("goalie").x;
@@ -372,13 +375,13 @@ namespace ImagineVR.Tests
                 int baskets = Number("baskets");
                 yield return WalkTo(ball.transform.position, 1.2f, 3f);
                 yield return Take(ball);
-                // clear of the table and the other balls
-                yield return WalkTo(new Vector3(1f, 0f, 1.6f), 0.3f);
+                // clear of the table and the other balls, and near enough for a high one: it comes down through the ring, not at it
+                yield return WalkTo(new Vector3(0.6f, 0f, 2.8f), 0.3f);
                 Vector3 from = new Vector3(_rig.Head.position.x, 2f, _rig.Head.position.z) + Level(ring - _rig.Head.position).normalized * 0.4f;
-                yield return Throw(from, Lob(from, ring - off, 1.2f));
+                yield return Throw(from, Lob(from, ring - off, 1.4f));
                 float nearest = 99f;
                 bool seen = false;
-                for (float t = 0f; t < 1.6f && ball != null; t += Frame)
+                for (float t = 0f; t < 1.8f && ball != null; t += Frame)
                 {
                     Vector3 at = ball.Shape.bounds.center - ring, v = ball.Body.linearVelocity;
                     nearest = Mathf.Min(nearest, at.magnitude);
@@ -573,7 +576,7 @@ namespace ImagineVR.Tests
             yield return DriveTo(pickup, 3f, 10f);
             Assert.Greater(Number("meter"), 0, "the meter runs");
             yield return Brake();
-            yield return Seconds(2f);
+            yield return Until(() => Living("fare") == 0, 4f);
             Assert.AreEqual(0, Living("fare"), "she got in");
             // up this street, and along the one the beam is on
             yield return DriveTo(new Vector3(_rigObject.transform.position.x, 0f, dropoff.z - 6f), 8f, 14f);
