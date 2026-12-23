@@ -12,8 +12,9 @@ written:
 
 A follow-up ("make it night") is still one call. So is every turn of an older headset.
 
-All of it, from waiting for the turn before to the last retry, is done by one deadline (deadline.py). What the
-director did not finish is a turn that failed; what the others did not finish is left out. Either way what was built stays.
+All of it, from waiting for the turn before to the last retry, is done by one deadline (deadline.py) and out of one
+allowance (budget.py), which is also the record of what the turn cost. What the director did not finish is a turn that
+failed; what the others did not finish, or were not begun for, is left out. Either way what was built stays.
 """
 
 from __future__ import annotations
@@ -23,9 +24,11 @@ import json
 import logging
 import time
 from contextlib import aclosing
-from typing import AsyncIterator
+from functools import partial
+from typing import AsyncIterator, Callable, NamedTuple
 
 from . import config, gen, llm, policy, refine, stt, tts, v3
+from .budget import Ledger, Request
 from .catalog import Catalog
 from .deadline import Deadline
 from .fix import name_of
@@ -62,6 +65,7 @@ PASS = {
 }
 # what a character may do when spoken to
 TALK_OPS = ("speak", "say", "give", "door", "modify", "hud", "stage", "var", "spawn", "remove", "narrate", "music", "when")
+PASS_TOKENS = 4500      # the most a pass may write
 STOP_SECONDS = 1.0      # how long calls that are no longer wanted are given to hang up
 # statements that lay out a new place: seeing one of these is what makes a turn worth the extra calls
 _LAYS_OUT = frozenset(("terrain", "structure", "road", "clear"))
@@ -130,39 +134,69 @@ def build_talk_content(session: Session, who: str, text: str, frame: list | None
     return "\n".join(parts)
 
 
-async def _model_lines(system_prompt: str, content: str, model: str | None = None, attempts: int = 2) -> AsyncIterator[dict]:
-    """Statements from the model. Asked once more if it fails before writing anything."""
-    for attempt in range(1, attempts + 1):
+class Ask(NamedTuple):
+    """One call to a model: what it is sent, and all that decides what it may cost."""
+    system: str
+    content: str
+    model: str | None = None        # None: the one everything is asked of
+    options: dict | None = None     # how it differs from the ordinary call: see llm.options
+    attempts: int = 2
+    core: bool = False              # the turn stands or falls by it, so it is made whatever else there is no room for
+
+    def takes(self) -> tuple[str, int, int]:
+        """The model, the letters it reads and the most tokens it writes: what budget.py sets aside for it."""
+        return self.model or config.MODEL, len(self.system) + len(self.content), (self.options or {}).get("max_tokens", llm.MAX_TOKENS)
+
+
+async def _model_lines(ask: Ask, request: Request) -> AsyncIterator[dict]:
+    """Statements from the model. Asked once more if it fails before writing anything, and there is room for that."""
+    while True:
         wrote = False
         try:
-            async for line in llm.stream_lines(system_prompt, content) if model is None else llm.stream_lines(system_prompt, content, model):
-                stmt = parse_line(line)
-                if stmt is None:
-                    log.info("model line dropped (not a statement): %.200s", line.strip())
-                    continue
-                wrote = True
-                yield stmt
+            with request:
+                llm.on_usage.set(request.told)
+                async for line in llm.stream_lines(ask.system, ask.content) if ask.model is None else llm.stream_lines(ask.system, ask.content, ask.model):
+                    request.heard(line)
+                    stmt = parse_line(line)
+                    if stmt is None:
+                        log.info("model line dropped (not a statement): %.200s", line.strip())
+                        continue
+                    wrote = True
+                    yield stmt
             return
         except llm.LLMError as exc:
-            log.warning("model failed (attempt %d, %s): %s", attempt, "partway" if wrote else "before writing", exc)
-            if wrote or attempt == attempts:
+            log.warning("model failed (attempt %d, %s): %s", request.attempt, "partway" if wrote else "before writing", exc)
+            again = None if wrote or request.attempt >= ask.attempts else request.again()
+            if again is None:
                 raise
+            request = again
 
 
 class _Lines:
     """Lines from several model calls, handed over in the order they arrive, until time is up."""
 
-    def __init__(self, deadline: Deadline):
+    def __init__(self, deadline: Deadline, ledger: Ledger):
         self.deadline = deadline
+        self.ledger = ledger
+        self.refused: dict[str, str] = {}                 # who was not set to work -> for want of what: "time" or "room"
         self.queue: asyncio.Queue = asyncio.Queue()
         self.tasks: list[asyncio.Task] = []
         self.writing: dict[tuple, asyncio.Task] = {}      # the calls whose end has not been read yet
 
-    def start(self, source: tuple, lines: AsyncIterator[dict], options: dict | None = None) -> bool:
-        """Sets a call to work. False when it is not worth starting: every model call of a turn goes through here."""
-        if self.deadline.passed:
+    def start(self, source: tuple, ask: Ask, write: Callable[[Ask, Request], AsyncIterator[dict]] = _model_lines) -> bool:
+        """
+        Sets a call to work. False when there is not the time or the room for it: every model call of a turn goes through
+        here, and what it could take is set aside before it starts, so calls that run at once never count on the same allowance.
+        """
+        if self.deadline.passed or not ask.core and self.deadline.left < config.TURN_SECONDS * config.OPTIONAL_SHARE:
+            self.refused[source[0]] = "time"
             return False
-        task = asyncio.create_task(self._pump(source, lines, options))
+        request = self.ledger.open(source[0], *ask.takes(), ask.core)
+        if request is None:
+            self.refused[source[0]] = "room"
+            return False
+        task = asyncio.create_task(self._pump(source, write(ask, request), ask.options))
+        task.add_done_callback(lambda _: request.over("cut off"))      # called off before it had begun
         self.tasks.append(task)
         self.writing[source] = task
         return True
@@ -217,16 +251,22 @@ class _Lines:
             await asyncio.wait(self.tasks, timeout=STOP_SECONDS)      # one that will not hang up is left to it: nobody reads what it writes
 
 
-async def _craft_lines(prompts: Prompts, rough: dict, brief: str) -> AsyncIterator[dict]:
-    """One asset modelled in detail. With pictures on and depth 3, it is drawn first and modelled from the drawing."""
-    if config.DEPTH >= 3 and gen.enabled():
-        sketch = await gen.concept(brief)
-        if sketch:
-            llm.options.set({**(llm.options.get() or {}), "images": [sketch]})
+def _craft(prompts: Prompts, rough: dict, brief: str) -> Ask:
+    """One asset to be modelled in detail."""
     does = refine.does(rough)
     content = CRAFT.format(name=rough["name"], kind=rough["kind"], brief=brief, does=DOES.format(does=does) if does else "",
                            blockout=json.dumps(rough["parts"], separators=(",", ":")))
-    async for raw in _model_lines(prompts.craft(), content, config.CRAFT_MODEL, attempts=1):
+    return Ask(prompts.craft(), content, config.CRAFT_MODEL, {"max_tokens": 9000, "temperature": 0.6}, attempts=1)
+
+
+async def _craft_lines(brief: str, ask: Ask, request: Request) -> AsyncIterator[dict]:
+    """With pictures on and depth 3, it is drawn first and modelled from the drawing."""
+    if config.DEPTH >= 3 and gen.enabled():
+        request.ledger.asked["pictures"] += 1
+        sketch = await gen.concept(brief)
+        if sketch:
+            llm.options.set({**(llm.options.get() or {}), "images": [sketch]})
+    async for raw in _model_lines(ask, request):
         yield raw
 
 
@@ -261,7 +301,7 @@ def _why(failure: Exception | None, begun: bool) -> str:
     return "I lost my connection to the AI partway through. What's built so far stays; try again." if begun else "I couldn't get an answer from the AI. Try again."
 
 
-async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, end: dict, *, text: str | None = None,
+async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, ledger: Ledger, end: dict, *, text: str | None = None,
                     audio: bytes | None = None, base_url: str = "", frame: list | None = None,
                     user_state: str = "", capabilities: str = "", play_state: str = "", talk_to: str = "",
                     event: str = "", playbook: Playbook | None = None) -> AsyncIterator[dict]:
@@ -282,6 +322,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             yield {"op": "say", "text": "I didn't catch that. Hold the button and say it again."}
             end["outcome"] = "not_understood"
             return
+        ledger.mark("transcribed")
 
     text = (event or text or "").strip()[:600]
     log.info("turn %.8s heard %r, user at %s", session.id, text, frame or "the middle")
@@ -339,7 +380,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     writers: dict[str, Writer] = {}         # the calls that write at once, and what each has called its things
     last_say: dict | None = None            # what is said when everything is built
     fallback_say: dict | None = None
-    lines = _Lines(deadline)
+    lines = _Lines(deadline, ledger)
 
     def enriching() -> bool:
         return caps.play and kind == "user" and config.DEPTH >= 2 and laid_out and prompts.modular and not loading
@@ -347,6 +388,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     def speak(stmt: dict) -> dict:
         """A statement someone hears: given the address its voice will be at."""
         if tts.enabled() and (stmt["op"] == "say" or caps.play):
+            ledger.asked["voices"] += 1
             voice = stmt.get("voice") or (session.world.things.get(stmt.get("id") or "", {}).get("voice") if stmt["op"] == "speak" else None)
             stmt["audio"] = f"{base_url}/v1/audio/{tts.start(stmt['text'], voice or ('narrator' if stmt['op'] != 'speak' else None))}"
         return stmt
@@ -441,8 +483,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             if caps.play and config.DEPTH >= 1 and kind == "user" and who not in policy.ONLY and prompts.modular \
                     and modelled < config.CRAFTS:
                 rough = {**stmt, "fires": False} if raw.get("fires") is False else stmt      # refused, not forgotten
-                if lines.start(("craft", stmt["name"], placed), _craft_lines(prompts, rough, brief),
-                               {"max_tokens": 9000, "temperature": 0.6}):
+                if lines.start(("craft", stmt["name"], placed), _craft(prompts, rough, brief), partial(_craft_lines, brief)):
                     crafts[stmt["name"]] = rough
                     modelled += 1
         if caps.gen and gen.enabled():
@@ -450,6 +491,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             shows = wanted == "sky" or (wanted and gen.takes_a_picture(
                 catalog, stmt["asset"], stmt["asset"] in checker.made_now or stmt["asset"] in session.world.made))
             if shows and stmt.get("image"):
+                ledger.asked["pictures"] += 1
                 stmt["image_url"] = f"{base_url}/v1/gen/{gen.start(wanted, stmt['image'])}"
         out = []
         if not building:
@@ -466,12 +508,19 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             return []
         sought.update(names)
         log.info("turn %.8s not in the library: %s", session.id, ", ".join(names))
-        if not lines.start(("missing", *names), _model_lines(system, content + "\n\n" + MAKE_MISSING.format(names="\n".join("- " + n for n in names)))):
-            return []
-        return [{"op": "note", "text": "no " + ", ".join(n.replace("_", " ") for n in names) + " in the library, making it"}]
+        started = lines.start(("missing", *names), Ask(system, content + "\n\n" + MAKE_MISSING.format(names="\n".join("- " + n for n in names))))
+        what = "making it" if started else "and no time left to make it, so something close stands in" if lines.refused["missing"] == "time" \
+            else "and too much else to make at once, so something close stands in; ask again and I'll make it"
+        return [{"op": "note", "text": "no " + ", ".join(n.replace("_", " ") for n in names) + " in the library, " + what}]
 
     try:
-        lines.start(lead, _model_lines(system, content, director_model), director_options)
+        if kind == "user":
+            # what may yet be needed, and more than a finer model of something is: the modellers leave room for it
+            letters = len(system) + len(content)
+            ledger.kept["missing"] = (config.MODEL, letters, llm.MAX_TOKENS)
+            if caps.play and config.DEPTH >= 2 and prompts.modular:
+                ledger.kept.update({name: (config.PASS_MODEL, letters, PASS_TOKENS) for name in PASS})
+        lines.start(lead, Ask(system, content, director_model, director_options, core=True))
         finished = False                    # the lead has written all it had to
         lost: Exception | None = None       # or what stopped it
         while (item := await lines.next()) is not None:
@@ -484,16 +533,22 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     finished = True
                     for stmt in make_missing():       # before the extras: it is what they asked for
                         yield stmt
+                    ledger.kept.pop("missing", None)
                     if enriching() and placed >= 3:
                         given, spoken = in_world(session.world)
                         given |= waiting.ids()
                         names = Names(given, spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
                         writers.update({name: Writer(names, name[0]) for name in PASS})
+                        passes = {}
                         for name in PASS:
                             # whoever writes the game is shown the same worked examples the director was
                             world_now = build_user_content(session, text, frame, user_state, play_state, examples if name == "play" else "")
-                            lines.start((name,), _model_lines(prompts.for_pass(name, modules, interiors), world_now + "\n\n" + PASS[name],
-                                                               config.PASS_MODEL, attempts=1), {"max_tokens": 4500})
+                            passes[name] = Ask(prompts.for_pass(name, modules, interiors), world_now + "\n\n" + PASS[name],
+                                               config.PASS_MODEL, {"max_tokens": PASS_TOKENS}, attempts=1)
+                            ledger.kept[name] = passes[name].takes()
+                        for name, ask in passes.items():
+                            lines.start((name,), ask)
+                    ledger.kept.clear()
                 elif failure is not None:
                     log.warning("the %s call failed and its part is left out: %s", "/".join(map(str, source)), failure)
                 if not lines.writing:
@@ -509,9 +564,12 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
 
         if lost is not None and not isinstance(lost, llm.LLMError):
             raise lost
-        if finished and lines.writing:
+        short = {why for who, why in lines.refused.items() if who != "missing"}       # that has been said already
+        if finished and (lines.writing or "time" in short):
             log.warning("turn %.8s ran out of time with %d calls still writing", session.id, len(lines.writing))
             yield {"op": "note", "text": "ran out of time, so some of the detail is left out"}
+        elif finished and short:
+            yield {"op": "note", "text": "that is as much as I can do in one go, so some of the detail is left out; ask for more and I'll carry on"}
         for entry in waiting.rest():
             # what nobody made is played anyway: the headset stands the nearest thing, or a labelled block, in for it
             for stmt in play(entry.raw, strict=False, source=entry.source):
@@ -561,7 +619,19 @@ def reset_stt_slots():
 
 
 async def run_turn(session: Session, catalog: Catalog, system_prompt, **kwargs) -> AsyncIterator[dict]:
-    """A turn from first to last: whatever becomes of it, it is over in time and ends with one `done`, which says how it went."""
+    """A turn from first to last, and then one line in the log with what it asked of models and how long it took over what."""
+    ledger = Ledger(asyncio.get_running_loop().time)
+    try:
+        async with aclosing(_ended_turn(session, catalog, system_prompt, ledger, **kwargs)) as statements:
+            async for stmt in statements:
+                ledger.sent(stmt)
+                yield stmt
+    finally:
+        log.info("turn of %.8s used %s", session.id, json.dumps(ledger.summary(), separators=(",", ":")))
+
+
+async def _ended_turn(session: Session, catalog: Catalog, system_prompt, ledger: Ledger, **kwargs) -> AsyncIterator[dict]:
+    """Whatever becomes of a turn, it is over in time and ends with one `done`, which says how it went."""
     deadline = Deadline(config.TURN_SECONDS)
     end = {"op": "done", "outcome": "failed"}
     try:
@@ -571,8 +641,9 @@ async def run_turn(session: Session, catalog: Catalog, system_prompt, **kwargs) 
         yield end
         return
     try:
+        ledger.mark("waited")
         session.touch()
-        async with aclosing(_run_turn(session, catalog, system_prompt, deadline, end, **kwargs)) as statements:
+        async with aclosing(_run_turn(session, catalog, system_prompt, deadline, ledger, end, **kwargs)) as statements:
             async for stmt in statements:
                 yield stmt
     except Exception:  # noqa: BLE001 - never leave the stream without `done`

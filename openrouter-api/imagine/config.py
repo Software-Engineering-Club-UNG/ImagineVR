@@ -86,6 +86,20 @@ CRAFT_MODEL = _env("IMAGINE_CRAFT_MODEL") or MODEL       # who models assets
 PASS_MODEL = _env("IMAGINE_PASS_MODEL") or MODEL         # who dresses places and writes their games
 NPC_MODEL = _env("IMAGINE_NPC_MODEL") or MODEL           # who speaks for characters
 TURN_SECONDS = float(_env("IMAGINE_TURN_SECONDS", "70")) # all of that must be done by then; what is not is left out
+OPTIONAL_SHARE = 0.07       # with less of it left than this (5 seconds of 70) only the answer itself is begun: the rest would be paid for and cut off
+
+# What one turn may ask of models (budget.py). First, how many tokens all its calls together may write, 0 for no limit:
+# writing is what costs the most and takes the time, and each call says beforehand how much it will do at most. The default
+# is the most that everything a turn does can write when no call has to be made again: the director (7,000), a call for what
+# the library lacks and another for what the others name (7,000 each), the two passes (4,500 each), and a modeller (9,000)
+# for each of CRAFTS. So it changes nothing until calls have failed after writing, and then stops them adding up.
+TURN_TOKENS = _int("IMAGINE_TURN_TOKENS", 30_000 + 9_000 * CRAFTS, 0, 10_000_000)
+# And US dollars, 0 (the default) for no limit. It needs IMAGINE_PRICES: a call whose price is not known cannot be shown to
+# fit, so with a limit set only the answer itself is asked for.
+TURN_COST = max(0.0, float(_env("IMAGINE_TURN_COST", "0") or 0))
+# {"model": [in, out]} or [in, out, in from the provider's cache], in US dollars for a million tokens. Used where the
+# provider does not say what a call cost, and to know beforehand what one could. No price is assumed for a model not in it.
+PRICES = _env("IMAGINE_PRICES")
 
 # Pictures made on the spot (a panorama for the sky, a painting, a poster), through OpenRouter's image API.
 IMAGES = _env("IMAGINE_IMAGES", "off").lower() == "on"
