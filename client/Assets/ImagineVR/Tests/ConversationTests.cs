@@ -119,5 +119,87 @@ namespace ImagineVR.Tests
             yield return Until(() => Turns.Count == 3, "an event after a finished one");
             StringAssert.Contains("the next one", Turns[2].Body);
         }
+
+        // ------------------------------------------------------------------ who was spoken to (#56)
+
+        string _gaze;
+        int _score;
+
+        /// <summary>
+        /// Says something to whoever is looked at (null: the builder) while a long turn is ahead of it,
+        /// looks elsewhere, lets the long turn finish, and hands back what was then sent, or null.
+        /// </summary>
+        IEnumerator SaidWhileBusy(string at, string then, bool aloud, Action meanwhile, Action<FakeServer.Request> sent)
+        {
+            int before = Turns.Count;
+            _gaze = null;
+            _conductor.SubmitText("a long build");
+            yield return Until(() => Turns.Count == before + 1, "the long turn");
+            _gaze = at;
+            if (aloud) _conductor.SubmitAudio(new byte[64]);
+            else _conductor.SubmitText("hello there");
+            _gaze = then;
+            _score++;
+            yield return Frames(3);
+            Assert.AreEqual(before + 1, Turns.Count, "it waits its turn");
+            Assert.AreEqual((at ?? "builder").Replace('_', ' '), _terminal.Waiting, "and says who it waits for");
+            meanwhile?.Invoke();
+            Turns[before].Answer(200, Done);
+            yield return Until(() => Turns.Count == before + 2 || !_conductor.Busy, "the waiting turn");
+            Assert.IsNull(_terminal.Waiting);
+            FakeServer.Request request = Turns.Count == before + 2 ? Turns[before + 1] : null;
+            sent(request);
+            request?.Answer(200, Done);
+            yield return Until(() => !_conductor.Busy, "everything to finish");
+        }
+
+        void Someone(string id, float x) =>
+            Apply("{\"op\":\"spawn\",\"id\":\"" + id + "\",\"asset\":\"knight\",\"name\":\"" + id + "\",\"at\":[" + x + ",0,4]}");
+
+        void Apply(string line)
+        {
+            Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
+            _world.Apply(s);
+        }
+
+        bool Printed(string text)
+        {
+            var all = new System.Text.StringBuilder();
+            foreach (var row in _terminal.GetComponentsInChildren<TMPro.TextMeshPro>(true)) if (row.name.StartsWith("Row")) all.Insert(0, row.text + " ");
+            return System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(all.ToString(), "<[^>]*>", ""), "\\s+", " ").Contains(text);
+        }
+
+        [UnityTest]
+        public IEnumerator WordsGoToWhoeverWasSpokenToWhenTheyWereSaid()
+        {
+            _client.TalkTo = () => _gaze;
+            _client.PlayState = () => "score " + _score;
+            Someone("ann", -1f);
+            Someone("bo", 1f);
+            yield return Frames(5);
+
+            foreach (bool aloud in new[] { false, true })
+            {
+                // one character, then another
+                yield return SaidWhileBusy("ann", "bo", aloud, null, r => Assert.AreEqual("ann", r.Header("X-Talk-To")));
+                Assert.AreEqual("score " + _score, Turns[Turns.Count - 1].Header("X-Play-State"), "the game is read as it goes out");
+                // a character, then nobody
+                yield return SaidWhileBusy("ann", null, aloud, null, r => Assert.AreEqual("ann", r.Header("X-Talk-To")));
+                // the builder, then a character
+                yield return SaidWhileBusy(null, "bo", aloud, null, r => Assert.IsNull(r.Header("X-Talk-To")));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator WordsForSomeoneWhoHasGoneAreNotToldToAnyoneElse()
+        {
+            _client.TalkTo = () => _gaze;
+            Someone("old_ann", -1f);
+            Someone("bo", 1f);
+            yield return Frames(5);
+
+            yield return SaidWhileBusy("old_ann", "bo", false, () => Apply("{\"op\":\"remove\",\"id\":\"old_ann\"}"), Assert.IsNull);
+            yield return Until(() => Printed("old ann is no longer here, so that was not sent to anyone"), "the player to be told");
+        }
     }
 }

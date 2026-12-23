@@ -16,6 +16,8 @@ namespace ImagineVR
         public object PromptHandle;     // terminal line to fill in when the transcript arrives
         public bool IsAudio;
         public bool IsEvent;        // asked by the world (a story's `direct`), not said by the user
+        public bool FromUser;       // said or typed by the user, and so addressed to someone
+        public string Recipient;    // who it was said to, fixed when it was said: a character's id, or null for the builder
         public float StartedAt;
 
         public void Push(Statement s)
@@ -92,7 +94,7 @@ namespace ImagineVR
 
         public Turn SendText(string text)
         {
-            var turn = new Turn { StartedAt = Time.time };
+            var turn = new Turn { StartedAt = Time.time, FromUser = true, Recipient = TalkTo?.Invoke() };
             byte[] body = Encoding.UTF8.GetBytes(MiniJson.Serialize(new Dictionary<string, object> { ["text"] = text }));
             StartCoroutine(Run(turn, body, "application/json"));
             return turn;
@@ -100,7 +102,7 @@ namespace ImagineVR
 
         public Turn SendAudio(byte[] wav)
         {
-            var turn = new Turn { StartedAt = Time.time, IsAudio = true };
+            var turn = new Turn { StartedAt = Time.time, IsAudio = true, FromUser = true, Recipient = TalkTo?.Invoke() };
             StartCoroutine(Run(turn, wav, "audio/wav"));
             return turn;
         }
@@ -192,6 +194,13 @@ namespace ImagineVR
             Conductor conductor = GetComponent<Conductor>();
             while (_resettingSession == session || conductor != null && !conductor.IsCurrent(turn)) { if (turn.Closed) yield break; yield return null; }
             if (turn.Closed) yield break;
+            // they were speaking to someone who has gone since: it is not quietly told to anyone else
+            if (!string.IsNullOrEmpty(turn.Recipient) && !StillThere(turn.Recipient))
+            {
+                SessionLog.Write("send", "result", "recipient gone", "to", turn.Recipient);
+                turn.Fail(NameOf(turn.Recipient) + " is no longer here, so that was not sent to anyone. Say it again.");
+                yield break;
+            }
             using (var request = new UnityWebRequest(Url("/v1/turn"), UnityWebRequest.kHttpVerbPOST))
             {
                 var handler = new LineHandler(turn) { Number = ++_count };
@@ -207,8 +216,7 @@ namespace ImagineVR
                 if (!string.IsNullOrEmpty(state)) request.SetRequestHeader("X-User-State", state);
                 string play = PlayState != null ? PlayState() : null;
                 if (!string.IsNullOrEmpty(play)) request.SetRequestHeader("X-Play-State", Ascii(play));
-                string talk = !turn.IsEvent && TalkTo != null ? TalkTo() : null;
-                if (!string.IsNullOrEmpty(talk)) request.SetRequestHeader("X-Talk-To", talk);
+                if (!string.IsNullOrEmpty(turn.Recipient)) request.SetRequestHeader("X-Talk-To", turn.Recipient);
                 SessionLog.Write("send", "turn", handler.Number, "type", contentType, "bytes", body.Length, "pose", pose,
                     "text", contentType == "application/json" ? Encoding.UTF8.GetString(body) : null, "session", SessionId);
                 float started = Time.realtimeSinceStartup;
@@ -253,6 +261,16 @@ namespace ImagineVR
                     turn.Fail("The reply was cut off. What's built so far stays; try again.");
                 }
             }
+        }
+
+        /// <summary>A character's id as something to call them by.</summary>
+        public static string NameOf(string id) => id.Replace('_', ' ');
+
+        /// <summary>Is there still someone by this id to speak to: one knocked over who will get up again counts.</summary>
+        static bool StillThere(string id)
+        {
+            foreach (Creature c in Creature.All) if (c != null && c.GroupId == id && c.Talks && !c.Finished) return true;
+            return false;
         }
 
         /// <summary>HTTP headers carry plain ASCII: anything else in a counter's text is left out rather than refused.</summary>
