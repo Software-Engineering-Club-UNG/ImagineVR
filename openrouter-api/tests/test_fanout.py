@@ -109,10 +109,10 @@ def test_a_new_place_is_built_by_several_calls_at_once(monkeypatch):
     says = [s for s in out if s["op"] == "say"]
     assert [s["text"] for s in says] == ["Shoot the cacti."] and out[-2] == says[0], "one closing line, from whoever wrote the game, last"
     assert ops(out).count("think") == 1 and ops(out).count("sky") == 1 and "clear" not in ops(out), "a pass does not rebuild the place"
-    assert [s["id"] for s in out if s["op"] == "spawn"] == ["car", "diner", "car_d"], "two calls choosing one id made two things"
+    assert [s["id"] for s in out if s["op"] == "spawn"] == ["car", "diner", "d_car"], "two calls choosing one id made two things, and a rule about `car` is about one of them"
     assert [s["id"] for s in out if s["op"] == "when"] == ["p_hit"], "rules are the play pass's"
     assert session.history[-1] == ("a desert highway with a muscle car", "Shoot the cacti.")
-    assert set(session.world.things) == {"car", "diner", "car_d", "d_cacti"} and "var:score" in session.world.extras
+    assert set(session.world.things) == {"car", "diner", "d_car", "d_cacti"} and "var:score" in session.world.extras
 
 
 def test_each_call_is_told_what_it_needs(monkeypatch):

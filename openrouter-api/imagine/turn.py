@@ -23,7 +23,9 @@ from typing import AsyncIterator
 
 from . import config, gen, llm, policy, stt, tts, v3
 from .catalog import Catalog
+from .fix import name_of
 from .language import Checker, canonical, parse_line
+from .names import Names, Writer, in_world
 from .playbook import Playbook
 from .prompts import Prompts
 from .router import modules_for
@@ -263,7 +265,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
     laid_out = False                        # the director is building a new place: worth the extra calls
     placed = 0
     crafts: dict[str, dict] = {}            # name -> the rough version, for each asset being modelled in detail
-    owned: dict[str, tuple] = {}            # id -> the call that put it there, this turn
+    writers: dict[str, Writer] = {}         # the calls that write at once, and what each has called its things
     last_say: dict | None = None            # what is said when everything is built
     fallback_say: dict | None = None
     lines = _Lines()
@@ -294,16 +296,13 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         if who == "craft":
             # it is this asset and no other, whatever the modeller called it
             raw = {**raw, "name": source[1], "kind": crafts[source[1]]["kind"], "refine": None}
-        elif who in PASS:
-            # two calls writing at once may pick the same id: the later one is a second thing, not a replacement
-            identity = str(raw.get("id") or "")
-            if op in ("spawn", "scatter", "road", "zone", "fx", "when", "joint") and identity and owned.get(identity, source) != source:
-                raw = {**raw, "id": identity + "_" + who[0]}
         elif who == "talk" and op == "say":
             raw = {**raw, "op": "speak"}     # a character does not talk through the terminal
         if who == "talk" and op in ("speak", "say") and not raw.get("id"):
             raw = {**raw, "id": talk_to}
 
+        writer = writers.get(who)
+        checker.called = writer.called if writer else str
         before = len(checker.missing)
         stmt = checker.repair(raw, strict)
         if stmt is None:
@@ -315,6 +314,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             else:
                 log.info("statement dropped: %.200s", raw)
             return []
+        if writer:
+            stmt = writer.resolve(stmt, named=op == "give" or bool(name_of(raw.get("id"))))
         if not policy.may_play(who, stmt, session.world):
             log.info("not the %s call's to do: %.200s", who, stmt)
             return []
@@ -328,8 +329,6 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                 lines.drop("craft")
             said.append("(%s %s)" % (stmt["act"], stmt.get("name") or "the world"))
             return [stmt]
-        if op in ("spawn", "scatter", "road", "zone", "fx", "when", "joint") and stmt.get("id"):
-            owned.setdefault(stmt["id"], source)
 
         if op == "say":
             if held and strict:
@@ -385,6 +384,10 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                     if failure is not None:
                         raise failure
                     if enriching() and placed >= 3:
+                        given, spoken = in_world(session.world)
+                        given.update(name_of(waits.get("id") or waits.get("asset")) for _, waits in held)
+                        names = Names(given, spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
+                        writers.update({name: Writer(names, name[0]) for name in PASS})
                         for name in PASS:
                             # whoever writes the game is shown the same worked examples the director was
                             world_now = build_user_content(session, text, frame, user_state, play_state, examples if name == "play" else "")

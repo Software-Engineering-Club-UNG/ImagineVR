@@ -319,6 +319,7 @@ class Checker(v3.V3):
         self.problem: str | None = None
         self.missing: list[str] = []      # asset names used that neither the catalog nor a `make` provides
         self.made_now: set[str] = set()
+        self.called = lambda name: name   # what the world calls a thing that whoever is writing calls this (names.py)
 
     @property
     def limit(self) -> float:
