@@ -75,6 +75,8 @@ def _int(name: str, default: int, lo: int, hi: int) -> int:
         return default
 
 
+TTS_LOCAL_WORKERS = _int("IMAGINE_TTS_LOCAL_WORKERS", 1, 1, 4)     # lines the local model makes at once; the rest wait their turn
+
 # How much one request to build a place is worth. 0: one model call, as before the third version.
 # 1: custom assets are modelled in detail by calls of their own while the place is built.
 # 2 (default): and two more calls run beside them, one dressing the place and one making it something to play.

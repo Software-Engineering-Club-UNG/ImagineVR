@@ -2,9 +2,12 @@
 
 import asyncio
 import gc
+import sys
+import threading
 from types import SimpleNamespace
 
 import httpx
+import numpy as np
 import pytest
 
 from imagine import config, main, tts
@@ -14,7 +17,7 @@ from imagine import session as sessions
 def test_a_line_said_again_is_not_made_again(monkeypatch):
     made = []
 
-    async def synthesise(text, voice):
+    async def synthesise(text, voice, how):
         made.append((text, voice))
         if text == "broken":
             raise RuntimeError("no")
@@ -45,7 +48,7 @@ def test_one_listener_giving_up_does_not_silence_the_others(monkeypatch):
     async def run():
         go = asyncio.Event()
 
-        async def synthesise(text, voice):
+        async def synthesise(text, voice, how):
             made.append(text)
             await go.wait()
             if text == "broken":
@@ -86,7 +89,7 @@ def speech(monkeypatch):
     """A clock moved by hand, a synthesiser that waits to be let go, and a server that speaks."""
     s = SimpleNamespace(now=1000.0, made=[], gate=None)
 
-    async def synthesise(text, voice):
+    async def synthesise(text, voice, how):
         s.made.append(text)
         if s.gate is not None:
             await s.gate.wait()
@@ -221,3 +224,151 @@ def test_a_line_that_came_to_nothing_is_a_miss_and_is_complained_of_by_nobody(sp
 
     speaking(go)
     assert complaints == []
+
+
+class Gathering:
+    """A lock that says when so many threads have come to it."""
+
+    def __init__(self, expected):
+        self.lock, self.arrived, self.expected = threading.Lock(), 0, expected
+        self.counting, self.all_here = threading.Lock(), threading.Event()
+
+    def __enter__(self):
+        with self.counting:
+            self.arrived += 1
+            if self.arrived >= self.expected:
+                self.all_here.set()
+        self.lock.acquire()
+
+    def __exit__(self, *args):
+        self.lock.release()
+
+
+@pytest.fixture
+def local(monkeypatch):
+    """Local speech with a pretend model in place of Kokoro: nothing is downloaded and nothing is computed."""
+    model = SimpleNamespace(built=0, running=0, most=0, said=[], constructing=lambda: None, speaking=lambda text: None)
+    counting = threading.Lock()
+
+    class Kokoro:
+        def __init__(self, path, voices):
+            model.built += 1
+            model.constructing()
+
+        def create(self, text, voice, speed, lang):
+            with counting:
+                model.running += 1
+                model.most = max(model.most, model.running)
+            try:
+                model.speaking(text)
+                model.said.append(text)
+                return np.zeros(4), 24000
+            finally:
+                with counting:
+                    model.running -= 1
+
+    async def elsewhere(text, voice):
+        raise AssertionError(f"{text!r} was to be spoken on this machine and was sent away")
+
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", SimpleNamespace(Kokoro=Kokoro))
+    monkeypatch.setattr(tts, "_openrouter", elsewhere)
+    monkeypatch.setattr(tts, "_elevenlabs", elsewhere)
+    for name, value in (("TTS_MODE", "local"), ("TTS_LOCAL_MODEL", "model.onnx"), ("TTS_LOCAL_VOICES", "voices.bin"), ("TTS_LOCAL_WORKERS", 1)):
+        monkeypatch.setattr(config, name, value)
+    for name, value in (("_kokoro", None), ("_kokoro_failed", False), ("_lane", None), ("_clips", {}), ("_said", {})):
+        monkeypatch.setattr(tts, name, value)
+    yield model
+    if tts._lane is not None:
+        tts._lane.shutdown(wait=True)
+
+
+def waiting_in_line():
+    return tts._lane._work_queue.qsize()
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_ten_lines_at_once_load_the_model_once_and_are_made_no_more_at_a_time_than_set(local, monkeypatch, workers):
+    monkeypatch.setattr(config, "TTS_LOCAL_WORKERS", workers)
+    door = Gathering(workers)
+    monkeypatch.setattr(tts, "_kokoro_lock", door)
+    together = threading.Barrier(workers, timeout=5)
+
+    def constructing():
+        assert door.all_here.wait(5), "every thread there is has come for the model while it is still being loaded"
+
+    local.constructing = constructing
+    local.speaking = lambda text: together.wait()
+
+    async def go():
+        clips = [tts.start(f"line {n}") for n in range(10)]
+        assert [tts.start(f"line {n}") for n in range(10)] == clips, "a line said twice is one clip"
+        for sound in await asyncio.gather(*(tts.fetch(clip) for clip in clips)):
+            assert sound.startswith(b"RIFF")
+
+    asyncio.run(go())
+    assert local.built == 1 and local.most == workers
+    assert sorted(local.said) == sorted(f"line {n}" for n in range(10))
+
+
+def test_a_line_being_made_keeps_its_place_whoever_stops_waiting_for_it(local):
+    entered, release = threading.Event(), threading.Event()
+
+    def speaking(text):
+        if text == "first":
+            entered.set()
+            assert release.wait(5)
+
+    local.speaking = speaking
+
+    async def go():
+        first = tts.start("first")
+        listener = asyncio.create_task(tts.fetch(first))
+        assert await asyncio.to_thread(entered.wait, 5)
+        listener.cancel()
+        await asyncio.gather(listener, return_exceptions=True)
+        second = tts.start("second")
+        await asyncio.sleep(0)
+        assert waiting_in_line() == 1
+        # not even calling off the job itself frees the place: the thread cannot be stopped
+        tts._clips[first][1].cancel()
+        await asyncio.wait({tts._clips[first][1]})
+        third = tts.start("third")
+        await asyncio.sleep(0)
+        assert waiting_in_line() == 2 and local.running == 1
+        release.set()
+        assert await tts.fetch(second) and await tts.fetch(third)
+
+    asyncio.run(go())
+    assert local.said == ["first", "second", "third"] and local.most == 1
+
+
+def test_a_model_that_will_not_load_is_tried_once_said_once_and_leaves_nothing_waiting(local, caplog):
+    def constructing():
+        raise OSError("model.onnx is not a model")
+
+    local.constructing = constructing
+
+    async def go():
+        clips = [tts.start(f"line {n}") for n in range(10)]
+        assert await asyncio.wait_for(asyncio.gather(*(tts.fetch(clip) for clip in clips)), 5) == [None] * 10
+        assert all(tts._clips[clip][1].done() for clip in clips)
+
+    asyncio.run(go())
+    assert local.built == 1 and waiting_in_line() == 0 and not tts.enabled()
+    complaints = [r for r in caplog.records if r.name == "imagine.tts"]
+    assert len(complaints) == 1 and "model.onnx" in str(complaints[0].exc_info[1])
+
+
+def test_one_line_that_cannot_be_spoken_does_not_silence_the_rest(local):
+    def speaking(text):
+        if text == "odd":
+            raise ValueError("no sounds for that")
+
+    local.speaking = speaking
+
+    async def go():
+        assert await tts.fetch(tts.start("odd")) is None
+        assert tts.enabled() and await tts.fetch(tts.start("even"))
+
+    asyncio.run(go())
+    assert local.built == 1
