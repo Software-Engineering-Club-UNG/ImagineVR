@@ -122,6 +122,12 @@ headset then gives it the place (`POST /v1/session/restore`, from its ledger) an
 once more, never a third time. What was said before, to the builder and to the characters, is lost, and
 the terminal says so. An older headset or server goes on as before: the model starts from "empty".
 
+The server remembers what it wrote, which is not always what stands. With each turn the headset says, in
+`X-Outcomes`, what became of the lines before it: failed, skipped, shown as another asset, stood
+elsewhere than written, or never arrived (`Outcomes.cs`, `imagine/feedback.py`). The next prompt says so
+beside the thing it is about. It goes with the request, so nothing waits for it, and it is all that is so
+and not only what is new, so one that is late or comes twice changes nothing. Each side does without it.
+
 ## Client
 
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
