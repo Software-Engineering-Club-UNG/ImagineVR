@@ -154,6 +154,7 @@ FINE = {
     "cars on a road": [{"op": "road", "id": "street", "traffic": {"count": 4}}, when("end", "hit", target="car")],
     "somebody to ask": [{"op": "spawn", "id": "smith", "asset": "person", "at": [0, 0, 4], "name": "Bron", "persona": "A smith"}, when("end", "grab", target="sword")],
     "a director who is called back": [GATE, when("go", "near", {"act": "direct", "text": "they are at the gate: bring the dragon"}, target="gate"), when("end", "die", target="dragon")],
+    "a door the director may yet build": [*SWORDS, when("go", "grab", {"act": "direct", "text": "raise the keep"}, {"act": "door", "id": "keep_door"}, target="sword")],
     "stages one after another": [{**STAGES[0], "next": "two"}, STAGES[1], *SWORDS, when("on", "grab", {"act": "stage", "go": "next"}, target="sword", stage="one"),
                                  when("end", "becomes", test="time > 60", stage="two")],
     "a user who can be hurt": [{"op": "player", "health": 50}, when("end", "die", {"act": "lose"}, target="player")],
@@ -202,7 +203,7 @@ def test_how_far_the_game_had_got_counts():
 
 RIGHT = {
     "a counter from nothing ends at its end": ([var("n", max=5), when("tick", "every", add("n"), seconds=1), when("end", "becomes", test="n > 5")], [("when", "end")], ("test", "n >= 5")),
-    "a clock ends at nothing": ([{"op": "timer", "name": "left", "seconds": 9}, when("end", "becomes", {"act": "lose"}, test="left < 0")], [("when", "end")], ("test", "left <= 0")),
+    "a clock ends at nothing": ([{"op": "timer", "name": "left", "seconds": 9}, when("end", "becomes", {"act": "lose"}, test="left < 0")], [("var", "left"), ("when", "end")], ("test", "left <= 0")),
     "a bar is made longer": ([var("n", 1, max=5, **{"as": "bar"}), when("tick", "every", add("n"), seconds=1), when("end", "becomes", test="n == 6")], [("var", "n")], ("max", 6)),
     "a name that is nearly right": ([{"op": "zone", "id": "goal_zone", "at": [0, 0, 9], "radius": 1}, when("end", "enter", zone="goal")], [("when", "end")], ("zone", "goal_zone")),
     "a thing that is nearly right": ([*SWORDS, {"op": "spawn", "id": "treasure_chest", "asset": "crate", "at": [0, 0, 5]}, when("end", "grab", target="tresure_chest")],
@@ -222,9 +223,10 @@ def test_what_has_one_right_answer_is_put_right(lines, sent, change):
     before = {**watch.world.rules, **watch.world.extras}
     assert watch.faults()
     out = watch.mend()
-    assert [(s["op"], s.get("id") or s.get("name")) for s in out] == sent and out[0][change[0]] == change[1]
-    was = before.get(sent[0][1]) or before.get(f"{sent[0][0]}:{sent[0][1]}")
-    assert was is None or {k: v for k, v in was.items() if k != change[0]} == {k: v for k, v in out[0].items() if k != change[0]}, "and nothing else is changed"
+    assert [(s["op"], s.get("id") or s.get("name")) for s in out] == sent and out[-1][change[0]] == change[1]
+    for stmt in out:
+        was = before.get(stmt.get("id")) or before.get(f"{stmt['op']}:{stmt.get('id') or stmt.get('name')}")
+        assert was is None or {k: v for k, v in was.items() if k != change[0]} == {k: v for k, v in stmt.items() if k != change[0]}, "and nothing else is changed"
     assert not watch.faults()
 
 
@@ -244,8 +246,8 @@ def test_what_has_not_is_left_for_somebody_to_decide(lines):
 def test_a_count_that_has_begun_goes_on():
     old, new = [var("hole", 1, max=3), GATE, when("tick", "grab", add("hole"), target="gate")], [when("end", "becomes", test="hole > 3")]
     watch = game(new, old, "hole 2; strokes 4")
-    assert watch.mend() == [{"op": "var", "name": "hole", "value": 2, "min": None, "max": None}] or watch.world.extras["var:hole"]["value"] == 2
-    assert not watch.faults()
+    sent, = watch.mend()
+    assert (sent["op"], sent["name"], sent["value"]) == ("var", "hole", 2) and "max" not in sent and not watch.faults()
     assert game(new, old).mend() == [], "sent again it would start again, and nobody said where it is"
 
 
@@ -369,6 +371,15 @@ def test_the_game_of_the_play_pass_is_looked_at_with_the_rest(monkeypatch):
     assert asked(calls) == ["detail", "director", "play", "repair"] and only(out, "say")[-1]["text"] == "Grab the crown." and len(only(out, "say")) == 1
     out, _, _ = turned(monkeypatch, {"director": place, "play": play})
     assert [s["text"] for s in only(out, "say")] == [NOT_THERE + " Grab the crown."]
+
+
+def test_a_repair_means_by_a_name_what_it_was_shown(monkeypatch):
+    """The play pass called something of its own `gate`, and was given another name for it. The repair speaks of the world as it is."""
+    monkeypatch.setattr(config, "DEPTH", 2)
+    place = [*PLACE, {"op": "spawn", "id": "hut", "asset": "log_cabin", "at": [6, 0, 9]}, {"op": "say", "text": "A gate."}]
+    play = [CROWN, {"op": "say", "text": "Grab it."}, {"op": "spawn", "id": "gate", "asset": "key", "at": [1, 1, 2]}]
+    _, _, session = turned(monkeypatch, {"director": place, "play": play, "repair": [when("end", "grab", target="gate")]})
+    assert len(session.world.things) == 3 and session.world.rules["end"]["target"] == "gate"
 
 
 def test_a_story_that_goes_on_is_looked_at_too(monkeypatch):

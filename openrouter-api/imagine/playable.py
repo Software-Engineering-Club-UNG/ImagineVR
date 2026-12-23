@@ -564,7 +564,7 @@ class Facts:
                 found.append(self._no_health(owner))
             if act == "stage" and action["go"] != "next" and action["go"] not in game.stages and game.open == CLOSED:
                 found.append(self._no_stage(owner, action["go"]))
-            if act == "door" and action["id"] not in game.doors:
+            if act == "door" and action["id"] not in game.doors and game.open != DIRECTED:
                 found.append(Fault(owner, "door", action["id"], f"there is no door `{action['id']}`" + (": there are " + ", ".join(sorted(game.doors)) if game.doors else ""),
                                    f"the door it opens, {_said(action['id'])}, is not there"))
         return found
@@ -737,6 +737,7 @@ class Playable:
     def _rewritten(self, written: list[dict]) -> list[dict]:
         """What the model wrote, repaired, and only what a repair may do: it takes nothing away and stands nothing in the place of what is there."""
         out: list[dict] = []
+        self.checker.called = str       # it was shown the world as it is, not by the names a pass had for its things
         for raw in written:
             stmt = self.checker.repair(raw, strict=False)
             if stmt is None or len(out) >= MOST or not policy.may_write("repair", stmt["op"], self.world) or not policy.may_play("repair", stmt, self.world):
@@ -815,7 +816,9 @@ class Playable:
             if key in new:
                 new[key] = [reread(action) for action in new[key]]
         if new != stmt:
-            return [self._again(new)]
+            # a clock written just now has been running since: it starts again, or it may be past the moment the rule waits for
+            started = [counter] if counter.get("rate") and not self.now.old.get("var:" + fault.name) else []
+            return [*started, self._again(new)]
         if not freed or self.now.old.get("var:" + fault.name) and fault.name not in self.now.values:
             return []       # (sent again it starts again, so not unless it is known how far it had got)
         rest = {k: v for k, v in counter.items() if k != "max"}
