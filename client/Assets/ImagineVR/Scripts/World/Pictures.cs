@@ -45,6 +45,7 @@ namespace ImagineVR
             public Texture2D Texture;
             public Material Material;        // null for the sky, which uses the sky's own
             public bool Dead;
+            internal float Since;
             internal int Users;
             internal float Fade;
             internal UnityWebRequest Request;
@@ -248,8 +249,22 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ fetching
 
+        /// <summary>
+        /// The user has stopped what was being made: the pictures asked for since then that are not here yet
+        /// are not waited for, and what they were for stays as it is seen. Returns their keys.
+        /// </summary>
+        public List<string> Abandon(float since)
+        {
+            var keys = new List<string>();
+            if (_sky != null && _sky.Texture == null && _sky.Since >= since) { keys.Add(_sky.Key); DropSky(); }
+            for (int i = _entries.Count - 1; i >= 0; i--)
+                if (_entries[i].Texture == null && _entries[i].Since >= since) { keys.Add(_entries[i].Key); Evict(_entries[i]); }
+            return keys;
+        }
+
         void Fetch(Entry entry)
         {
+            entry.Since = Time.time;
             if (Server != null && Application.isPlaying) StartCoroutine(Download(entry, Server.ServerUrl.TrimEnd('/') + Route + entry.Key, Server.AppToken));
         }
 

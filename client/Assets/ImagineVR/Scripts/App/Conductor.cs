@@ -10,7 +10,7 @@ namespace ImagineVR
     /// readable pace. A statement is shown as a tool call at the same moment it is applied, so
     /// what the terminal says and what the user sees never drift apart.
     /// </summary>
-    public sealed class Conductor : MonoBehaviour
+    public sealed partial class Conductor : MonoBehaviour
     {
         public World World;
         public Terminal Terminal;
@@ -50,8 +50,7 @@ namespace ImagineVR
         {
             CancelPending();
             _problem = false;
-            StopAllCoroutines();
-            _voice.Stop();
+            Hush();
         }
 
         void Awake()
@@ -144,6 +143,8 @@ namespace ImagineVR
                 source.maxDistance = 30f;
                 source.rolloffMode = AudioRolloffMode.Linear;
                 source.Play();
+                _speeches.RemoveAll(speech => speech == null);
+                _speeches.Add(go);
                 Destroy(go, clip.length + 0.5f);
             }
         }
@@ -151,7 +152,7 @@ namespace ImagineVR
         /// <summary>Plays statements from a script instead of the server: demos, tests, the replay tool.</summary>
         public Turn SubmitScript(string ndjson, string label = null)
         {
-            var turn = new Turn { StartedAt = Time.time };
+            var turn = new Turn { StartedAt = Time.time, Said = label };
             SessionLog.Write("demo", "label", label);
             if (label != null) turn.PromptHandle = Terminal.Prompt(label);
             turn.Push(Statement.Make("status", "state", "building"));
@@ -183,6 +184,8 @@ namespace ImagineVR
                 ShowWaiting();
                 _problem = false;
                 _worldStatements = 0;
+                _begunAt = Time.time;
+                if (Saves != null) Saves.BeginTurn(_current.Said);
                 if (Terminal.State != TerminalState.Listening) Terminal.SetState(TerminalState.Thinking);
             }
 
@@ -204,6 +207,8 @@ namespace ImagineVR
                 case "transcript":
                 {
                     string text = s.Str("text", "");
+                    _current.Said = text;
+                    if (Saves != null) Saves.Asked = text;
                     if (_current.PromptHandle != null) Terminal.FillPrompt(_current.PromptHandle, text.Length > 0 ? text : "(nothing heard)");
                     else Terminal.Prompt(text);
                     return;
@@ -259,6 +264,7 @@ namespace ImagineVR
             bool firstLight = s.Op == "sky" && World.IsDark && _firstLight;
             Showing?.Invoke();
             Terminal.Tool(s);
+            if (Saves != null && s.Op != "speak" && s.Op != "narrate") Saves.Mark();     // what is only said changes nothing
             World.Apply(s);
             if (Saves != null) Saves.Record(s);
             _worldStatements++;

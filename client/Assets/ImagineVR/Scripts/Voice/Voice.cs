@@ -89,7 +89,8 @@ namespace ImagineVR
             {
                 SessionLog.Write("voice", "what", "dropped", "seconds", seconds, "samples", position,
                     "why", seconds < MinSeconds ? "too short" : "nothing recorded");
-                Terminal.SetState(_stateBefore == TerminalState.Problem ? TerminalState.Ready : _stateBefore);
+                // (what was being built when they began to speak may have finished since, or been stopped)
+                Terminal.SetState(_stateBefore == TerminalState.Problem || !Conductor.Busy ? TerminalState.Ready : _stateBefore);
                 return;
             }
             SessionLog.Write("voice", "what", "sent", "seconds", seconds, "samples", position, "rate", _clip.frequency, "loudest", _peak);
