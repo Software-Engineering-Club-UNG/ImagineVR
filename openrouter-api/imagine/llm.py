@@ -92,7 +92,6 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
         "stream": True,
         "temperature": wanted.get("temperature", 0.8),
         "max_tokens": wanted.get("max_tokens", MAX_TOKENS),
-        "usage": {"include": True},
     }
     if config.REASONING in ("low", "medium", "high"):
         # not excluded from the stream: its arrival is how a model that is thinking is told from one that has hung
@@ -143,7 +142,7 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
                     continue
                 used = isinstance(chunk.get("usage"), dict)
                 if used and tell is not None:
-                    tell(chunk["usage"])        # it comes last, in a frame with nothing else in it or beside the last words
+                    tell(chunk["usage"])        # nobody has to ask for it: it comes last, in a frame that says again why the writing stopped
                 if "error" in chunk:
                     raise LLMError("OpenRouter stream failed")
                 choices = chunk.get("choices") or []

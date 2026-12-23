@@ -48,8 +48,8 @@ class Frame(dict):
 
 
 def told(*usage):
-    """Usage in frames with nothing else in them."""
-    return [Frame(choices=[], usage=u) for u in usage]
+    """Usage as OpenRouter sends it: after the last words, beside a choice that is empty but for why the writing stopped."""
+    return [Frame(choices=[{"delta": {"content": ""}, "finish_reason": "stop"}], usage=u) for u in usage]
 
 
 def provider(monkeypatch, replies):
@@ -108,7 +108,7 @@ def record(caplog):
 
 def test_usage_that_comes_alone_or_twice_is_counted_once(monkeypatch, caplog):
     last = Frame(choices=[{"delta": {}, "finish_reason": "stop"}], usage=used(1000, 200))
-    _, _, spent = play(monkeypatch, caplog, {"director": [SAY, last, *told(used(1000, 200), used(1000, 200, cost=0.5))]})
+    _, _, spent = play(monkeypatch, caplog, {"director": [SAY, last, Frame(choices=[], usage=used(1000, 200)), *told(used(1000, 200, cost=0.5))]})
     assert (spent["requests"], spent["in"], spent["out"], spent["cost"], spent["estimated"]) == (1, 1000, 200, 0.5, 0)
     assert spent["calls"][0]["cost_from"] == "provider" and spent["calls"][0]["who"] == "director"
 
