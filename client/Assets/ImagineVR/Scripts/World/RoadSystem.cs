@@ -444,7 +444,6 @@ namespace ImagineVR
                 for (int k = 0; k < count; k++)
                 {
                     Vector3 c = ribbon.Mid[k % lines], L = ribbon.Left[k % lines], R = ribbon.Right[k % lines], side = ribbon.Side[k % lines];
-                    Vector3 dir = Vector3.Cross(side, Vector3.up);
                     if (k > 0)
                     {
                         float seg = Vector3.Distance(prevC, c);
@@ -495,8 +494,8 @@ namespace ImagineVR
                         }
                         if (barriers)
                         {
-                            mb.Col(Pal.Steel).Box((prevL + L) * 0.5f - side * barrier + Vector3.up * 0.45f, Abs(Quaternion.LookRotation(dir) * new Vector3(0.12f, 0.5f, seg + 0.05f)));
-                            mb.Col(Pal.Steel).Box((prevR + R) * 0.5f + side * barrier + Vector3.up * 0.45f, Abs(Quaternion.LookRotation(dir) * new Vector3(0.12f, 0.5f, seg + 0.05f)));
+                            Barrier(mb, prevL - prevSide * barrier, L - side * barrier, prevSide, side);
+                            Barrier(mb, prevR + prevSide * barrier, R + side * barrier, prevSide, side);
                         }
                         dist += seg;
                     }
@@ -542,7 +541,15 @@ namespace ImagineVR
 
         float Ground(Vector3 p) => _world.Terrain.HeightAt(p.x, p.z);
 
-        static Vector3 Abs(Vector3 v) => new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+        /// <summary>A piece of barrier from one cross-section to the next, to the bend and the slope of the road: its two faces and its top.</summary>
+        static void Barrier(MeshBuilder mb, Vector3 from, Vector3 to, Vector3 fromSide, Vector3 toSide)
+        {
+            Vector3 low = Vector3.up * 0.2f, high = Vector3.up * 0.7f;
+            Vector3 a = from - fromSide * 0.06f, b = to - toSide * 0.06f, c = to + toSide * 0.06f, d = from + fromSide * 0.06f;
+            mb.Col(Pal.Steel).Quad(a + low, b + low, b + high, a + high, -toSide);
+            mb.Quad(d + low, c + low, c + high, d + high, toSide);
+            mb.Quad(a + high, b + high, c + high, d + high, Vector3.up);
+        }
 
         static void Mark(MeshBuilder mb, Vector3 a, Vector3 b, Vector3 side, float width, Color color)
         {

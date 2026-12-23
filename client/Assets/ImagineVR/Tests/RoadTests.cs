@@ -283,7 +283,7 @@ namespace ImagineVR.Tests
                 Assert.Less(Mathf.Abs(Wheels - rail), 0.3f, "the car is off its rails at " + at);
                 seen++;
             }
-            Debug.Log("DIAG coaster: " + seen + " places, track from " + low + " to " + high + " m, wheels at most " + worst + " m from it");
+            Debug.Log("Roads: coaster: " + seen + " places, track from " + low + " to " + high + " m, wheels at most " + worst + " m from it");
             Assert.Greater(seen, 100, "all the way round");
             Assert.Greater(high - low, 25f, "over the top and down again");
         }
@@ -299,6 +299,7 @@ namespace ImagineVR.Tests
             _vehicle.Autopilot = Vector2.up;
             int seen = 0;
             float worst = 0f;
+            string bare = null;
             for (int i = 0; i < 1500 && _rigObject.transform.position.z < 78f; i++)
             {
                 yield return null;
@@ -308,12 +309,13 @@ namespace ImagineVR.Tests
                 Assert.IsFalse(float.IsNaN(deck), "off the road at " + at);
                 worst = Mathf.Max(worst, Mathf.Abs(Wheels - deck));
                 Assert.Less(Mathf.Abs(Wheels - deck), 0.2f, "the wheels leave the deck at " + at);
-                if (at.z > 30f && at.z < 60f) Assert.Greater(deck, 2.8f, "level over the low ground");
-                Assert.AreEqual("asphalt", Surfaces.At(_world, new Vector3(at.x, deck + 0.5f, at.z), 1.5f), "what it drives on");
+                if (at.z > 30f && at.z < 60f) Assert.Greater(Wheels, 2.8f, "it is held up over the low ground");
+                if (Surfaces.At(_world, new Vector3(at.x, deck + 0.5f, at.z), 1.5f) != "asphalt") bare = at.ToString();
                 seen++;
             }
-            Debug.Log("DIAG bridge: " + seen + " places, wheels at most " + worst + " m from the deck");
+            Debug.Log("Roads: bridge: " + seen + " places, wheels at most " + worst + " m from the deck");
             Assert.Greater(_rigObject.transform.position.z, 78f, "it got across");
+            Assert.IsNull(bare, "the road was not what it drove on");
             // and off the end of it on to the grass
             for (int i = 0; i < 600 && _rigObject.transform.position.z < 95f; i++) yield return null;
             Assert.AreEqual(_world.Terrain.HeightAt(0f, 95f), Wheels, 0.2f);
@@ -350,6 +352,7 @@ namespace ImagineVR.Tests
             yield return Seconds(2f);
             Prop up = Only("up"), down = Only("down");
             float Deck(Prop p) => Drawn("span", p.transform.position.x, p.transform.position.z, 3f);
+            Assert.Greater(up.Shape.bounds.min.y, 2.8f, "it is held up over the low ground");
             Assert.AreEqual(Deck(up), up.Shape.bounds.min.y, 0.08f, "it came to rest on the deck");
             up.Body.WakeUp();
             up.Body.linearVelocity = new Vector3(0f, 0f, 6f);
@@ -464,7 +467,7 @@ namespace ImagineVR.Tests
                 MeshCollider[] bodies = GameObject.Find("Road_big").GetComponentsInChildren<MeshCollider>();
                 Assert.AreEqual(1, bodies.Length, road);
                 int triangles = bodies[0].sharedMesh.triangles.Length / 3;
-                Debug.Log("DIAG body " + road + ": " + triangles + " triangles");
+                Debug.Log("Roads: body " + road + ": " + triangles + " triangles");
                 Assert.Greater(triangles, 0);
                 Assert.LessOrEqual(triangles, 17000, road);
             }
@@ -490,8 +493,22 @@ namespace ImagineVR.Tests
                     float clear = Drawn(v, t, x, z, 3f) - _world.Terrain.HeightAt(x, z);
                     if (clear < worst) { worst = clear; where = new Vector3(x, 0f, z); }
                 }
-            Debug.Log("DIAG laid again: least clearance " + worst + " at " + where);
+            Debug.Log("Roads: laid again: least clearance " + worst + " at " + where);
             Assert.Greater(worst, 0f, "the ground comes up through it at " + where);
+        }
+
+        [UnityTest]
+        public IEnumerator TheBarriersOfABridgeSlopeWithIt()
+        {
+            yield return Bridge(",\"barriers\":true");
+            Vector3[] v = RoadMesh("span").vertices;
+            int[] t = RoadMesh("span").triangles;
+            for (float z = 8.5f; z < 81.5f; z += 0.7f)
+                foreach (float x in new[] { -3.9f, 3.9f })
+                {
+                    float deck = Drawn(v, t, x * 0.9f, z, 1f);
+                    Assert.AreEqual(deck + 0.7f, Drawn(v, t, x, z, deck + 0.7f), 0.03f, "its top at " + x + ", " + z);
+                }
         }
 
         [UnityTest]
