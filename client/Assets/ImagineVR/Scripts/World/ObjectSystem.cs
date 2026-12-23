@@ -339,7 +339,9 @@ namespace ImagineVR
                     shifted.Clear();
                     foreach (Vector3 point in points) shifted.Add(point + (row[i].position - pos));
                     var route = new Route(shifted, s.Flag("loop", true));
-                    g.Extras.Add(Mover.Create(_world, def, route, Mathf.Clamp(s.Num("speed", 4f), 0.1f, 40f), s.Num("start", 0f), scale, g.Tint, g.Id));
+                    GameObject mover = Mover.Create(_world, def, route, Mathf.Clamp(s.Num("speed", 4f), 0.1f, 40f), s.Num("start", 0f), scale, g.Tint, g.Id);
+                    mover.GetComponent<Mover>().Member = i;
+                    g.Extras.Add(mover);
                 }
             }
             else

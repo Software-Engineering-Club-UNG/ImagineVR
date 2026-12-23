@@ -274,7 +274,7 @@ namespace ImagineVR
                 if (g != null)
                 {
                     // a travelling thing is one of the group's extras; a standing one is one of its placements
-                    if (GetComponent<Mover>() != null) { g.Extras.Remove(gameObject); Destroy(gameObject); return; }
+                    if (GetComponent<Mover>() != null) { g.Extras.Remove(gameObject); g.Taken = true; Destroy(gameObject); return; }
                     Vector3 here = transform.position;
                     int best = -1;
                     float bestD = float.MaxValue;

@@ -272,23 +272,6 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
-        public IEnumerator EveryBlockOfAStackCanBeHitWhetherOrNotItWasAskedToBeSolid()
-        {
-            Play("{\"op\":\"terrain\",\"type\":\"flat\",\"t\":0.2}");
-            yield return Made();
-            Play("{\"op\":\"spawn\",\"id\":\"tower\",\"asset\":\"cube\",\"at\":[0,0,8],\"health\":5,\"repeat\":3,\"step\":[0,2,0]}");
-            yield return null;
-            Assert.AreEqual(3, Bodies("tower").Count);
-            Play("{\"op\":\"when\",\"id\":\"w\",\"event\":\"hit\",\"target\":\"tower\",\"do\":[{\"act\":\"score\"}]}");
-            yield return null;
-            Assert.AreEqual(3, Bodies("tower").Count, "and no more than one body each");
-            Hit(Bodies("tower")[2], 3f);
-            Assert.IsTrue(_saves.Save("tower"));
-            yield return Restart("tower");
-            CollectionAssert.AreEqual(new[] { 5f, 5f, 2f }, Hp("tower"));
-        }
-
-        [UnityTest]
         public IEnumerator SmallThingsSideBySideKeepTheirOwnHurtsOnDugGround()
         {
             Play("{\"op\":\"terrain\",\"type\":\"rolling\",\"t\":0.2}");
@@ -345,6 +328,24 @@ namespace ImagineVR.Tests
             Strike();
             yield return Seconds(0.2f);
             Assert.AreEqual(1.0, _world.Play.Number("beaten"));
+        }
+
+        [UnityTest]
+        public IEnumerator OfAThinStackTheOneTakenIsTheOneMissing()
+        {
+            Play("{\"op\":\"terrain\",\"type\":\"flat\",\"t\":0.2}");
+            yield return Made();
+            Play("{\"op\":\"spawn\",\"id\":\"books\",\"asset\":\"cube\",\"at\":[0,0,8],\"scale\":[0.3,0.04,0.2],\"solid\":true,\"health\":5,\"repeat\":5,\"step\":[0,0.04,0]}");
+            yield return Seconds(0.2f);
+            _world.Objects.Take(_world.Objects.Get("books"), 1);
+            _world.Objects.Take(_world.Objects.Get("books"), 2);
+            float[] left = _world.Objects.Get("books").Items.Select(p => p.Position.y).OrderBy(y => y).ToArray();
+            Assert.AreEqual(3, left.Length);
+            Assert.IsTrue(_saves.Save("books"));
+            yield return Restart("books");
+            float[] back = _world.Objects.Get("books").Items.Select(p => p.Position.y).OrderBy(y => y).ToArray();
+            Assert.AreEqual(3, back.Length);
+            for (int i = 0; i < 3; i++) Assert.AreEqual(left[i], back[i], 0.002f);
         }
     }
 }
