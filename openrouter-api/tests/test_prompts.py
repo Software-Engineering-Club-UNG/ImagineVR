@@ -9,7 +9,7 @@ import pytest
 from imagine import config, llm, structures
 from imagine.catalog import Catalog
 from imagine.language import Checker, WorldState, parse_line
-from imagine.playbook import MOST_CHARACTERS, Playbook
+from imagine.playbook import MOST_CHARACTERS, Example, Playbook
 from imagine.prompts import MODULES, Prompts
 from imagine.router import modules_for
 
@@ -135,7 +135,7 @@ def test_every_line_of_an_example_is_played_as_written(path):
     lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     head = json.loads(lines[0])
     assert head["playbook"] and head["ask"] and len(head["tags"]) >= 4
-    assert sum(len(line) + 1 for line in lines[1:]) < MOST_CHARACTERS + 500, "longer and its ending is never shown"
+    assert len("\n".join(lines[1:])) <= MOST_CHARACTERS, "longer and it is not shown whole"
     c = checker()
     ops = []
     for line in lines[1:]:
@@ -154,6 +154,35 @@ def test_every_line_of_an_example_is_played_as_written(path):
     assert not c.missing, f"assets that do not exist: {c.missing}"
     assert ops[0] == "think" and ops[-1] == "say", "an example is a whole answer"
     assert "when" in ops, "and every one of them gives the user something to do"
+
+
+@pytest.mark.parametrize("path", EXAMPLES, ids=[p.stem for p in EXAMPLES])
+def test_every_example_reaches_the_model_whole(path):
+    written = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    head = json.loads(written[0])
+    example = next(e for e in PLAYBOOK.examples if e.title == head["playbook"])
+    shown = example.render().splitlines()[1:]      # under the request it answers
+    assert shown == written[1:]
+    assert json.loads(shown[-1])["op"] == "say"
+
+
+def test_an_example_too_long_for_the_budget_is_never_cut_short():
+    think, say = '{"op":"think","text":"a long game"}', '{"op":"say","text":"Go."}'
+    music = '{"op":"music","mood":"a long, slow swell of strings under the whole of it"}'
+    rule = '{"op":"when","id":"end","event":"becomes","test":"score > 3","do":[{"act":"win","text":"Done"}]}'
+    filler = '{"op":"spawn","id":"c%03d","asset":"cube","at":[0,0,9]}'
+    body, size = [think], len(think) + len(rule) + len(say) + 2
+    while size + len(filler) + 1 <= MOST_CHARACTERS:
+        body.append(filler % len(body))
+        size += len(body[-1]) + 1
+    # over the budget by its ornament alone: the ornament goes, the rule and the ending stay
+    fits = Example("long", "play it", ["longgame"], body + [music, rule, say])
+    shown = fits.render().split("\n", 1)[1]
+    assert shown.splitlines() == body + [rule, say] and len(shown) <= MOST_CHARACTERS
+    # over it even so: better no example than one with no way to end
+    never = Example("longer", "play it", ["longgame"], body + [filler % 998, filler % 999, rule, say])
+    assert never.render() == ""
+    assert Playbook([never, fits]).nearest("longgame", 2) == [fits]
 
 
 # the examples for joints, teams and breaking, digging, weather and climbing, and herds under a running sun

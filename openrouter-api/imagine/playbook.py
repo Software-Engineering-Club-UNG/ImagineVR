@@ -22,7 +22,9 @@ from .catalog import _STOP, _stem, words
 
 log = logging.getLogger("imagine.playbook")
 
-MOST_CHARACTERS = 3400       # of one example, as shown; longer ones are cut at a line
+MOST_CHARACTERS = 3400       # of one example's statements, as shown
+# all an example can lose and still be a whole answer: nothing refers to these
+_ORNAMENT = frozenset(("music", "ambience"))
 HEADING = "WORKED EXAMPLES: requests like this one, answered well. Borrow the method, never the scene: build THEIR place."
 
 
@@ -36,13 +38,22 @@ class Example:
         self.ask_words = {_stem(w) for w in words(ask) + words(title)} - _STOP
 
     def render(self) -> str:
-        shown, size = [], 0
-        for line in self.lines:
-            if size + len(line) > MOST_CHARACTERS:
-                break
-            shown.append(line)
-            size += len(line) + 1
-        return f'User says: "{self.ask}"\n' + "\n".join(shown)
+        """
+        The whole of it, or nothing: an example cut short teaches a game with no way to end, or a rule
+        about a thing that was never made. One too long goes without its ornaments, and if that is not
+        enough it is not shown.
+        """
+        shown = "\n".join(self.lines)
+        if len(shown) > MOST_CHARACTERS:
+            shown = "\n".join(line for line in self.lines if _op(line) not in _ORNAMENT)
+        return f'User says: "{self.ask}"\n{shown}' if len(shown) <= MOST_CHARACTERS else ""
+
+
+def _op(line: str) -> str:
+    try:
+        return str(json.loads(line).get("op", ""))
+    except (AttributeError, json.JSONDecodeError):
+        return ""
 
 
 class Playbook:
@@ -61,7 +72,11 @@ class Playbook:
                 except (IndexError, KeyError, TypeError, json.JSONDecodeError):
                     log.warning("playbook example %s has no header line, skipped", path.name)
                     continue
-                examples.append(Example(title, ask, tags, lines[1:]))
+                example = Example(title, ask, tags, lines[1:])
+                if not example.render():
+                    log.warning("playbook example %s is over %d characters and is never shown", path.name, MOST_CHARACTERS)
+                    continue
+                examples.append(example)
         return cls(examples)
 
     def nearest(self, text: str, most: int = 2) -> list[Example]:
@@ -72,7 +87,7 @@ class Playbook:
         scored = []
         for example in self.examples:
             score = 2.0 * len(said & example.words) + 1.0 * len(said & (example.ask_words - example.words))
-            if score >= 2.0:
+            if score >= 2.0 and example.render():
                 scored.append((score, example))
         scored.sort(key=lambda pair: -pair[0])
         return [example for _score, example in scored[:most]]
