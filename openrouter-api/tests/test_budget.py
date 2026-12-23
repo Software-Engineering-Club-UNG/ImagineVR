@@ -290,12 +290,56 @@ def test_an_extra_is_not_begun_for_the_last_few_seconds(monkeypatch, caplog):
     replies = {"director": [66, *PLACE], **EXTRAS}
     monkeypatch.setattr(config, "FIRST_TOKEN_SECONDS", 100)
     out, asked, spent = play(monkeypatch, caplog, replies)
-    assert asked == ["director"] and out[-1]["outcome"] == "world_changed" and spent["seconds"]["done"] == 66 and not spent["skipped"]
+    assert asked == ["director"] and out[-1]["outcome"] == "world_changed" and spent["seconds"]["done"] == 66
+    assert spent["late"] == ["detail", "play"] and not spent["skipped"]
     assert [s["text"] for s in only(out, "note")] == ["ran out of time, so some of the detail is left out"]
     out, asked, _ = play(monkeypatch, caplog, {**replies, "director": [64, *PLACE]})
     assert sorted(asked) == ["detail", "director", "play"] and not only(out, "note")
     out, asked, _ = play(monkeypatch, caplog, {"director": [66, CAR, SQUID, SAY]})
     assert asked == ["director"] and "no time left to make it" in only(out, "note")[0]["text"] and len(only(out, "note")) == 1
+
+
+MAKES = {"director": [CAR, SQUID, SAY]}
+
+
+@pytest.fixture
+def patient(monkeypatch):
+    """A model may be silent for longer than a turn lasts, before it is given up."""
+    monkeypatch.setattr(config, "FIRST_TOKEN_SECONDS", 100)
+
+
+@pytest.mark.parametrize("left,tries", [(1, 1), (4.8, 1), (5, 2), (40, 2)])
+def test_an_extra_is_not_asked_for_again_for_the_last_few_seconds(monkeypatch, caplog, patient, left, tries):
+    """Of 70 seconds the last 4.9 are too few to begin anything the turn can do without, the first time or the second."""
+    missing = [[70 - left, httpx.ReadError("cut")], [0.5, MADE, *told(used(1000, 100))]]
+    out, asked, spent = play(monkeypatch, caplog, {**MAKES, "missing": missing})
+    assert asked == ["director", *["missing"] * tries] and out[-1]["outcome"] == "world_changed" and out[-2]["text"] == "Go."
+    assert [(c["who"], c["attempt"], c["outcome"]) for c in spent["calls"]] == [("director", 1, "ok"), ("missing", 1, "failed"), ("missing", 2, "ok")][:1 + tries]
+    assert spent["late"] == ["missing"] * (tries == 1) and spent["skipped"] == [], "it was time there was none of, and not room"
+    assert len(only(out, "make")) == tries - 1 and [s["id"] for s in only(out, "spawn")] == ["car", "squid"], "stood in for, when nobody made it"
+    assert spent["seconds"]["done"] == pytest.approx(70 - left + 0.5 * (tries == 2)) and not only(out, "error")
+
+
+def test_the_answer_is_asked_for_again_whatever_time_is_left(monkeypatch, caplog, patient):
+    out, asked, spent = play(monkeypatch, caplog, {"director": [[69, httpx.ReadError("cut")], [0.5, CAR, SAY]]})
+    assert asked == ["director"] * 2 and out[-1]["outcome"] == "world_changed" and spent["late"] == [] and spent["seconds"]["done"] == 69.5
+    out, asked, spent = play(monkeypatch, caplog, {"director": [[69, CAR, httpx.ReadError("cut")], [SAY]]})
+    assert asked == ["director"] and out[-1]["outcome"] == "failed" and len(only(out, "error")) == 1, "what has begun to answer is not asked twice"
+
+
+@pytest.mark.parametrize("after", [1, 69])
+def test_an_extra_that_broke_off_partway_is_not_asked_for_again(monkeypatch, caplog, patient, after):
+    out, asked, spent = play(monkeypatch, caplog, {**MAKES, "missing": [[after, {**MADE, "name": "other"}, httpx.ReadError("cut")], [MADE]]})
+    assert asked == ["director", "missing"] and (spent["requests"], spent["late"], spent["skipped"]) == (2, [], []), "nobody thought of asking, so nobody was refused"
+    assert out[-1]["outcome"] == "world_changed"
+
+
+def test_want_of_time_and_want_of_room_are_told_apart(monkeypatch, caplog, patient):
+    monkeypatch.setattr(config, "TURN_TOKENS", 9000)
+    failed = [*told(used(9000, 3000)), httpx.ReadError("cut")]
+    for wait, late, skipped in ((1, [], ["missing"]), (69, ["missing"], [])):
+        _, asked, spent = play(monkeypatch, caplog, {**MAKES, "missing": [[wait, *failed], [MADE]]})
+        assert asked == ["director", "missing"] and (spent["late"], spent["skipped"]) == (late, skipped)
 
 
 # ---- by default

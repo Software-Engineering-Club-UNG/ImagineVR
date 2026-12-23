@@ -16,6 +16,7 @@ from collections import deque
 from . import air, feedback, joints, targets, v3
 from .catalog import Catalog
 from .fix import color, flag, name_of, num, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
+from .waiting import spoken_of
 
 STREAM_OPS = ("transcript", "status", "note", "think", "say", "error", "done")
 
@@ -235,7 +236,7 @@ class WorldState:
         self.extras: dict[str, dict] = {}       # "road:main", "zone:cup", "var:score", "stage:gate", "fx:fire_1" -> the statement
         self.sounds: dict[str, int] = {}        # name -> layers, of each `sfx` defined
         self.story: dict | None = None
-        self.edits: dict[str, int] = {}         # name -> when a statement last said something of it: larger is later
+        self.edits: dict[str, int] = {}         # name -> when a statement last said something of it: larger is later (see _forget)
         # with each character: (what the user said, what they answered). It lasts as long as they do.
         self.talk: dict[str, deque[tuple[str, str]]] = {}
         # what the headset may have beyond the statements above, for whoever asks if a game can still be played (playable.py)
@@ -256,6 +257,11 @@ class WorldState:
     def zones(self) -> set[str]:
         return {key[5:] for key in self.extras if key.startswith("zone:")}
 
+    def parts(self) -> list[str]:
+        """The ids of the rooms and the doors of the interior."""
+        found = [part for kind in ("rooms", "doors") for part in (self.structure or {}).get(kind) or []]
+        return [part["id"] for part in found if isinstance(part, dict) and isinstance(part.get("id"), str)]      # (a saved place may hold anything)
+
     def cast(self) -> dict[str, dict]:
         """Everyone who can be spoken to: things given a persona or a name."""
         return {key: thing for key, thing in self.things.items() if thing.get("persona") or thing.get("name")}
@@ -272,21 +278,45 @@ class WorldState:
         return targets.targets(name, self.things, self.catalog, self.made)
 
     def apply(self, stmt: dict) -> None:
+        op, name = stmt["op"], stmt.get("id") or stmt.get("name")
+        name = name if isinstance(name, str) else ""
+        changed = self.targets(name) if op == "modify" and name != "ride" else []       # "ride" is always what they ride, never a thing that has the name
         before = {who: self.things.get(who) for who in self.talk}
-        self._apply(stmt)
+        self._apply(stmt, changed)
         # removed, cleared away or replaced by someone else: whoever has the id next has not met the user
         for who, was in before.items():
-            if not same_person(was, self.things.get(who), stmt["op"] == "modify"):
+            if not same_person(was, self.things.get(who), op == "modify"):
                 self.talk.pop(who, None)
-        name = stmt.get("id") or stmt.get("name")
-        if name and isinstance(name, str):
-            self.edits[name] = next(_EDITS)
+        when = next(_EDITS)
+        self.edits.update((each, when) for each in (name, *changed) if each)
         key = feedback.key_of(stmt)
         if key:
             self.source[key] = self.unsent
             self.came.pop(key, None)        # that was of the statement before this one
+        if name:
+            self.undone = [change for change in self.undone if change[1] != name]       # and so was that
+        # what puts nothing there has taken something away, or was said of nothing here, when no thing has the name it gives
+        if op in ("clear", "structure") or name and not key and name not in self.things:
+            self._forget()
+            if op == "clear":
+                self.undone = [change for change in self.undone if change[1] in self.edits]
 
-    def _apply(self, stmt: dict) -> None:
+    def _forget(self) -> None:
+        """
+        What is kept beside the statements goes with what it is about: no later prompt is worked out by it, and nothing that
+        has the name next is taken for what had it before. Only a name the game here still speaks of keeps the moment it was
+        last spoken of itself: by that playable.py knows what was taken away on purpose.
+        """
+        here = feedback.standing(self)
+        self.source = {key: by for key, by in self.source.items() if key in here}
+        self.came = {key: came for key, came in self.came.items() if key in here}
+        names = {key.split(":", 1)[1] for key in here if ":" in key}
+        gone = self.edits.keys() - names - set(self.parts())
+        for name in gone and gone.difference(*map(spoken_of, (*self.rules.values(), *self.extras.values()))):
+            del self.edits[name]
+
+    def _apply(self, stmt: dict, changed: list[str]) -> None:
+        """`changed`: the ids of the things a `modify` is about."""
         op = stmt["op"]
         if op in ("when", "stage"):
             self.brought.update(v3.brought(stmt))
@@ -362,21 +392,19 @@ class WorldState:
         elif op in ("spawn", "scatter", "give"):
             self.things[stmt["id"]] = stmt
         elif op == "modify":
-            if stmt["id"] == "ride":        # always what they ride, never a thing that has the name
-                if "ride" in self.globals:
-                    self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t")}}
-                return
-            for key in self.targets(stmt["id"]):
+            if stmt["id"] == "ride" and "ride" in self.globals:
+                self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t")}}
+            for key in changed:
                 thing = self.things[key]
-                changed = {k: v for k, v in stmt.items() if k not in _NOT_OF_A_THING}
+                new = {k: v for k, v in stmt.items() if k not in _NOT_OF_A_THING}
                 if "count" in stmt and thing["op"] == "scatter":
                     if stmt["count"] == 0:
                         self.things.pop(key)
                         continue
-                    changed["count"] = stmt["count"]
+                    new["count"] = stmt["count"]
                 if "scale" in stmt:
-                    changed["scale"] = targets.resized(thing, stmt["scale"])
-                self.things[key] = {**thing, **changed}
+                    new["scale"] = targets.resized(thing, stmt["scale"])
+                self.things[key] = {**thing, **new}
         elif op == "remove":
             if self.structure and self.structure["id"] == stmt["id"]:
                 self.structure = None
@@ -387,6 +415,9 @@ class WorldState:
                 self.extras.pop(key)
             for key in [k for k in self.extras if k.split(":", 1)[1] == stmt["id"]]:
                 self.extras.pop(key)
+            self.went.discard(stmt["id"])
+            if stmt["id"] in self.brought and not any(stmt["id"] in v3.brought(s) for s in (*self.rules.values(), *self.extras.values())):
+                self.brought.pop(stmt["id"])        # taken away, and nothing here would bring it again
         elif op == "when":
             self.rules[stmt["id"]] = stmt
 

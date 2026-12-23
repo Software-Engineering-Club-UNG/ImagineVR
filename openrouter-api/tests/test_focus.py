@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from imagine import config, turn
+from imagine import config, feedback, turn
 from imagine.focus import HEAD, Look, view
 from imagine.language import Checker, WorldState, parse_line
 from imagine.session import Session
@@ -309,3 +309,75 @@ def test_an_older_headset_is_kept_to_it_too(monkeypatch):
     session.world = town(487)
     out, calls, _ = run(monkeypatch, {"director": [{"op": "modify", "id": "brass_key", "tint": "#FFD700"}, SAY]}, text="change the brass key", session=session, capabilities="structures-v1")
     assert HEAD in calls[0]["content"] and "brass_key" in named(calls[0]["content"])[0] and ops(out) == ["status", "status", "modify", "say", "done"]
+
+
+# ---------------------------------------------------------------------------- what is gone
+
+def counted(monkeypatch):
+    """Every name that is looked for among the things, from now on."""
+    asked = []
+    looks = WorldState.targets
+    monkeypatch.setattr(WorldState, "targets", lambda self, name: asked.append(name) or looks(self, name))
+    return asked
+
+
+def kept_beside(world):
+    """How much is remembered beside the statements themselves."""
+    return sum(len(vars(world)[name]) for name in ("edits", "source", "came", "undone", "brought", "went", "talk"))
+
+
+OLD = {f"{asset}_{i}" for asset in ("oak_tree", "rock") for i in range(100)}
+SCENE = [{"op": "spawn", "id": name, "asset": name.rsplit("_", 1)[0], "at": [i % 14, 0, i // 14]} for i, name in enumerate(sorted(OLD))]
+
+
+@pytest.mark.parametrize("reports", [True, False])
+@pytest.mark.parametrize("clear", [{"op": "clear", "everything": True}, {"op": "clear"}, {"op": "clear", "keep": ["sky"]}, "one by one"])
+def test_a_place_that_was_cleared_away_is_no_part_of_what_the_next_one_is_about(monkeypatch, clear, reports):
+    asked = counted(monkeypatch)
+    session = Session("t")
+    session.world, sizes = WorldState(CATALOG), []
+    for cycle in range(1, 11):
+        feedback.take(session, feedback.Report(cycle, (cycle, 1), []) if reports else None)
+        session.world.unsent = feedback.UNSENT if reports else None
+        built((None, [{"op": "sky", "preset": "dusk"}, {"op": "give", "id": "lamp_in_hand", "asset": "lantern"}, *SCENE, {"op": "modify", "id": "oak_tree", "tint": "#00FF00"},
+                      *([clear] if isinstance(clear, dict) else [{"op": "remove", "id": name} for name in OLD]),
+                      {"op": "spawn", "id": "oak_tree_house", "asset": "house", "at": [0, 0, 5]}]), world=session.world)
+        asked.clear()
+        assert HEAD in looked(session.world, 60, "make it bigger").text, "too small to show it whole"
+        assert not OLD & set(asked) and "oak_tree" not in asked
+        sizes.append(kept_beside(session.world))
+        session.world.apply({"op": "remove", "id": "oak_tree_house"})
+    assert sizes == sizes[:1] * 10 and sizes[0] <= 2 * 3, "a sky, what is in their hand and a house"
+
+
+def test_making_and_removing_leaves_as_little_as_there_is_left():
+    world = built((None, [{"op": "var", "name": "score"}, KEY]))
+    left = kept_beside(world)
+    for i in range(20):
+        built((None, [{"op": "when", "id": f"r{i}", "event": "use", "target": f"button_{i}", "do": [{"act": "spawn", "id": f"rat_{i}", "asset": "mouse"}]},
+                      {"op": "spawn", "id": f"button_{i}", "asset": "cube"}, {"op": "stage", "id": f"s{i}", "first": True}, {"op": "speak", "id": f"nobody_{i}", "text": "Boo."},
+                      {"op": "saves", "act": "save", "name": f"place {i}"}, {"op": "modify", "id": f"nothing_{i}", "tint": "#00FF00"},
+                      {"op": "scatter", "id": f"pins_{i}", "asset": "bowling_pin", "count": 3}, {"op": "modify", "id": f"pins_{i}", "count": 0},
+                      *({"op": "remove", "id": f"{name}{i}"} for name in ("button_", "s", "r", "rat_"))]), world=world)
+        assert kept_beside(world) == left and world.edits.keys() == {"score", "brass_key"}
+
+
+def test_what_outlasts_a_clear_is_still_what_was_changed_last(monkeypatch):
+    world, here = far_town()
+    built((None, [{"op": "give", "id": "relic", "asset": "lantern"}, {"op": "make", "name": "totem", "parts": [{"shape": "cube"}]}, {"op": "modify", "id": "relic", "tint": "#FFD700"},
+                  {"op": "clear"}]), world=world)
+    assert world.edits.keys() == {"relic", "totem"} and world.edits["relic"] > world.edits["totem"]
+    built((None, [*district(20), *district(21)]), world=world)
+    assert "relic" in shown_of(world, room=3000, lately=["relic"])
+
+
+def test_a_crowd_that_was_changed_is_known_by_its_members():
+    """`crate` named many, and is not one of them: what the statement changed is what it is remembered by."""
+    world = town(247)
+    crowd = {key for key, thing in world.things.items() if thing["asset"] == "crate"}
+    built((None, [{"op": "modify", "id": "crate", "tint": "#0000FF"}]), world=world)
+    assert {name for name, when in world.edits.items() if when == max(world.edits.values())} == crowd and len(crowd) > 20
+    world.apply({"op": "remove", "id": "crate_0_1"})
+    assert "crate_0_1" in world.edits, "a rule is still about it, and playable.py asks when it went"
+    world.apply({"op": "remove", "id": "hit_0_1"})
+    assert not {"crate_0_1", "hit_0_1"} & world.edits.keys() and crowd - {"crate_0_1"} <= world.edits.keys()

@@ -373,7 +373,7 @@ def test_a_type_for_every_statement_that_stands():
                                  {"op": "ride", "asset": "car"}, {"op": "give", "asset": "sword"}, {"op": "terrain", "type": "hills"},
                                  {"op": "music", "mood": "calm"}, {"op": "hud", "objective": "Win"}]:
         checker.check(raw)
-    assert set(session.world.source) == feedback._standing(session.world)
+    assert set(session.world.source) == feedback.standing(session.world)
     feedback.take(session, feedback.Report(2, (1, 1), [{"k": key, "by": [0, 0], "did": "failed", "why": "x"} for key in session.world.source]))
     assert not session.world.came, "of what was never sent nothing is known"
     session.world.source = dict.fromkeys(session.world.source, (0, 0))
@@ -381,3 +381,45 @@ def test_a_type_for_every_statement_that_stands():
     feedback.take(session, feedback.Report(2, (1, 1), [{"k": key, "by": [0, 0], "did": "failed", "why": "x"} for key in session.world.source]))
     lines = session.world.render().split("\n")
     assert len([line for line in lines if "NOT THERE" in line or "did not do this" in line]) == len(session.world.source) + 1
+
+
+# ---------------------------------------------------------------------------- what is gone, and what is not
+
+HELD = [{"op": "sky", "preset": "dusk"}, {"op": "give", "id": "lamp", "asset": "lantern"}, {"op": "spawn", "id": "boat", "asset": "boat", "at": [0, 0, 9]}]
+
+
+def test_what_outlasts_a_clear_keeps_what_became_of_it(place):
+    place.say("a boat by night", writes=HELD)
+    marks = [came("sky", 3, "failed", why="no shader"), came("thing:lamp", 4, "instead", used="cube"), came("thing:boat", 5, "failed", why="x")]
+    place.say("again", *marks, writes=[{"op": "clear", "keep": ["sky"]}, {"op": "spawn", "id": "tree", "asset": "oak_tree"}])
+    world = place.session.world
+    assert world.came.keys() == {"sky", "thing:lamp"} and world.source["sky"] == (1, 3) and world.source["thing:lamp"] == (1, 4)
+    assert world.source.keys() == feedback.standing(world) and world.edits.keys() == {"lamp", "tree"}
+    place.say("and?", *marks)
+    assert "no shader" in place.told and "a plain block" in place.line("lamp") and "boat" not in place.told
+
+
+@pytest.mark.parametrize("gone", [{"op": "remove", "id": "boat"}, {"op": "clear"}, {"op": "clear", "everything": True}])
+def test_a_name_that_is_used_again_starts_afresh(place, gone):
+    """All in the turn that is told of it: what the calls after the director hear of the new one is not what became of the old."""
+    place.say("a boat", writes=HELD)
+    place.say("paint it", writes=[{"op": "modify", "id": "boat", "tint": "#FF0000"}])
+    session = place.session
+    feedback.take(session, feedback.read(header(3, came("thing:boat", 5, "skipped", why="full"), came("modify:boat", 3, "failed", turn=2, why="x"), played=(2, 9))))
+    assert session.world.came.keys() == {"thing:boat"} and session.world.undone == [("modify", "boat", "failed", "x")]
+    session.world.apply(gone)
+    assert not session.world.came and not session.world.undone and "thing:boat" not in session.world.source and "boat" not in session.world.edits
+    session.world.apply({"op": "spawn", "id": "boat", "asset": "boat"})
+    assert "NOT THERE" not in session.world.render() and "your last" not in session.world.render() and feedback.ADVICE not in session.world.render()
+    assert session.world.source["thing:boat"] == feedback.UNSENT
+
+
+def test_a_change_that_failed_is_told_of_though_something_else_is_taken_away(place):
+    place.say("a boat", writes=HELD)
+    place.say("paint them", writes=[{"op": "modify", "id": name, "tint": "#FF0000"} for name in ("gulls", "lamp")])
+    session = place.session
+    feedback.take(session, feedback.read(header(3, came("modify:gulls", 3, "skipped", turn=2), came("modify:lamp", 4, "failed", turn=2), played=(2, 9))))
+    session.world.apply({"op": "remove", "id": "boat"})
+    assert [name for _, name, _, _ in session.world.undone] == ["gulls", "lamp"]
+    session.world.apply({"op": "clear"})
+    assert [name for _, name, _, _ in session.world.undone] == ["lamp"], "it is still in their hand"

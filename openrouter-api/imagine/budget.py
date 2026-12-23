@@ -1,8 +1,9 @@
-"""What one turn asks of models: every request, what it came to, and whether there is room for another.
+"""What one turn asks of models: every request, what it came to, and whether there is time and room for another.
 
 Up to eight calls are at work in one turn, and any of them may be asked again. Each is let go before it starts, against
 the most that all of them could still write, so no two are given the same allowance. The call the turn stands or falls by
-is always let go. The others go in the order of ORDER: each leaves room for the ones before it that may still come.
+is always let go. The others go while the turn is not about to end, in the order of ORDER: each leaves room for the ones
+before it that may still come. To ask one of them again is let go, or not, by the same rule.
 
 Tokens are the provider's own count. A request it gave none for (cut off, failed, or a provider that does not say) is
 estimated from the letters sent and received, and marked as an estimate. Money is what the provider said, else the tokens
@@ -130,7 +131,7 @@ class Request:
         return None if upstream is None else cost + upstream
 
     def again(self) -> "Request | None":
-        """The same asked once more, now that this one is over, or None when there is no room for that."""
+        """The same asked once more, now that this one is over, or None when there is not the time or the room for that."""
         return self.ledger.open(self.who, self.model, self.letters, self.most, self.core, self.attempt + 1)
 
     def row(self) -> dict:
@@ -147,15 +148,18 @@ def _dollars(cost: float | None) -> float | None:
 class Ledger:
     """The one record of a turn."""
 
-    def __init__(self, now: Callable[[], float], tokens: int | None = None, cost: float | None = None, table: dict[str, Price] | None = None):
+    def __init__(self, now: Callable[[], float], tokens: int | None = None, cost: float | None = None, table: dict[str, Price] | None = None,
+                 closing: Callable[[], bool] = lambda: False):
         self.id = uuid.uuid4().hex[:8]
         self.now = now
+        self.closing = closing                              # whether it is too late to begin what the turn can do without (deadline.py)
         self.started = now()
         self.tokens = config.TURN_TOKENS if tokens is None else tokens      # the most it may write; 0 for no limit
         self.cost = config.TURN_COST if cost is None else cost              # and cost, in US dollars
         self.prices = PRICES if table is None else table
         self.requests: list[Request] = []
         self.skipped: list[str] = []                        # who there was no room for
+        self.late: list[str] = []                           # and who there was no time for, the first time or to be asked again
         self.kept: dict[str, tuple[str, int, int]] = {}     # who may still come -> (model, letters, most)
         self.asked = {"pictures": 0, "voices": 0}           # made elsewhere, after the turn if need be: counted here, not priced
         self.over: dict[str, int] = {}                      # who was told more than PROMPT_LETTERS, and by how many letters
@@ -166,8 +170,12 @@ class Ledger:
     # ---- room
 
     def open(self, who: str, model: str, letters: int, most: int, core: bool = False, attempt: int = 1) -> Request | None:
-        """Sets aside all that a request could take and lets it go, or None: there is no room for it."""
+        """Sets aside all that a request could take and lets it go, or None: there is no time for it, or no room."""
         self.kept.pop(who, None)
+        if not core and self.closing():
+            self.late.append(who)
+            log.info("turn %s: no time left to begin the %s call (attempt %d)", self.id, who, attempt)
+            return None
         if not core and not self._fits(who, model, letters, most):
             self.skipped.append(who)
             log.info("turn %s: no room for the %s call (attempt %d)", self.id, who, attempt)
@@ -231,5 +239,5 @@ class Ledger:
             "estimated": sum(r.estimated for r in self.requests),
             # what is known of it; `unpriced` says how many requests are not in it
             "cost": _dollars(sum(known)) if known or not self.requests else None, "unpriced": len(self.requests) - len(known),
-            "skipped": self.skipped, "world": self.views, "over": self.over, **self.asked, "calls": [r.row() for r in self.requests],
+            "skipped": self.skipped, "late": self.late, "world": self.views, "over": self.over, **self.asked, "calls": [r.row() for r in self.requests],
         }
