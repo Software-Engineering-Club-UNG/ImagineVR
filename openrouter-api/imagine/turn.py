@@ -21,7 +21,7 @@ import logging
 import time
 from typing import AsyncIterator
 
-from . import config, gen, llm, policy, stt, tts, v3
+from . import config, gen, llm, policy, refine, stt, tts, v3
 from .catalog import Catalog
 from .fix import name_of
 from .language import Checker, canonical, parse_line
@@ -44,11 +44,12 @@ Hold each to "Making things": real proportions, 12 to 30 parts, colour doing hal
 
 CRAFT = """MODEL THIS: "{name}" (kind: {kind})
 WHAT IT IS: {brief}
-
+{does}
 THE ROUGH VERSION IT REPLACES. Keep its overall size, where its feet or wheels stand, and which way it faces:
 {blockout}
 
 Write one `make` line named "{name}" and nothing else."""
+DOES = "WHAT IT DOES (settled, and kept whatever you write; build the parts to suit it): {does}\n"
 
 PASS = {
     "detail": "The place above has just been laid out for this request. Dress it: follow THE DETAIL PASS. Write only your additions.",
@@ -168,9 +169,9 @@ class _Lines:
             failure = exc
         await self.queue.put((source, None, failure))
 
-    def drop(self, kind: str) -> None:
-        """What the calls of this kind have still to write is not wanted any more."""
-        for source in [s for s in self.writing if s[0] == kind]:
+    def drop(self, *kind: str) -> None:
+        """What the calls whose source begins so have still to write is not wanted any more, nor what they wrote that is still to be read."""
+        for source in [s for s in self.writing if s[:len(kind)] == kind]:
             self.writing.pop(source).cancel()
 
     async def stop(self) -> None:
@@ -180,13 +181,15 @@ class _Lines:
         await asyncio.gather(*self.tasks, return_exceptions=True)
 
 
-async def _craft_lines(prompts: Prompts, name: str, kind: str, brief: str, blockout: list) -> AsyncIterator[dict]:
+async def _craft_lines(prompts: Prompts, rough: dict, brief: str) -> AsyncIterator[dict]:
     """One asset modelled in detail. With pictures on and depth 3, it is drawn first and modelled from the drawing."""
     if config.DEPTH >= 3 and gen.enabled():
         sketch = await gen.concept(brief)
         if sketch:
             llm.options.set({**(llm.options.get() or {}), "images": [sketch]})
-    content = CRAFT.format(name=name, kind=kind, brief=brief, blockout=json.dumps(blockout, separators=(",", ":")))
+    does = refine.does(rough)
+    content = CRAFT.format(name=rough["name"], kind=rough["kind"], brief=brief, does=DOES.format(does=does) if does else "",
+                           blockout=json.dumps(rough["parts"], separators=(",", ":")))
     async for raw in _model_lines(prompts.craft(), content, config.CRAFT_MODEL, attempts=1):
         yield raw
 
@@ -267,6 +270,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
     laid_out = False                        # the director is building a new place: worth the extra calls
     placed = 0
     crafts: dict[str, dict] = {}            # name -> the rough version, for each asset being modelled in detail
+    modelled = 0                            # how many modellers have been set to work, for the ones above and any since written again
     writers: dict[str, Writer] = {}         # the calls that write at once, and what each has called its things
     last_say: dict | None = None            # what is said when everything is built
     fallback_say: dict | None = None
@@ -295,7 +299,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         What the headset is sent for one line. A line passes, in this order: what it means, whether the turn still has
         a use for it, whether whoever wrote it may, its repair, whether that may be played; only then does the world change.
         """
-        nonlocal changed, building, laid_out, placed, last_say, fallback_say, loading
+        nonlocal changed, building, laid_out, placed, modelled, last_say, fallback_say, loading
         op = canonical(raw.get("op"), caps.play)
         who = source[0]
         if op is None or loading and op not in policy.AFTER_A_LOAD:
@@ -304,8 +308,10 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             log.info("not the %s call's to write: %.200s", who, raw)
             return []
         if who == "craft":
-            # it is this asset and no other, whatever the modeller called it
-            raw = {**raw, "name": source[1], "kind": crafts[source[1]]["kind"], "refine": None}
+            # it is this asset and no other, whatever the modeller called it, and it does what the director said it does
+            raw = refine.over(crafts[source[1]], raw)
+            if raw is None:
+                return []
         elif who == "talk" and op == "say":
             raw = {**raw, "op": "speak"}     # a character does not talk through the terminal
         if who == "talk" and op in ("speak", "say") and not raw.get("id"):
@@ -363,12 +369,15 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             return [speak(stmt)]
         if op in _LAYS_OUT and source == lead:
             laid_out = True
+        if op == "make" and who not in policy.ONLY and crafts.pop(stmt["name"], None):
+            lines.drop("craft", stmt["name"])      # written again: the version being modelled is not the one that is meant
         if op == "make" and "refine" in stmt:
             brief = stmt.pop("refine")
             if caps.play and config.DEPTH >= 1 and kind == "user" and who not in policy.ONLY and prompts.modular \
-                    and stmt["name"] not in crafts and len(crafts) < config.CRAFTS:
-                crafts[stmt["name"]] = stmt
-                lines.start(("craft", stmt["name"]), _craft_lines(prompts, stmt["name"], stmt["kind"], brief, stmt["parts"]),
+                    and modelled < config.CRAFTS:
+                modelled += 1
+                crafts[stmt["name"]] = {**stmt, "fires": False} if raw.get("fires") is False else stmt      # refused, not forgotten
+                lines.start(("craft", stmt["name"], placed), _craft_lines(prompts, crafts[stmt["name"]], brief),
                             {"max_tokens": 9000, "temperature": 0.6})
         if caps.gen and gen.enabled():
             wanted = "sky" if op == "sky" else "picture" if op in ("spawn", "scatter") else None
@@ -402,8 +411,10 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                 timed_out = True
                 log.warning("turn %.8s ran out of time with %d calls still writing", session.id, len(lines.writing))
                 break
+            if source not in lines.writing:
+                continue           # dropped
             if raw is None:
-                lines.writing.pop(source, None)
+                del lines.writing[source]
                 if source == lead:
                     if failure is not None:
                         raise failure
@@ -420,7 +431,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                             lines.start((name,), _model_lines(prompts.for_pass(name, modules, interiors), world_now + "\n\n" + PASS[name],
                                                                config.PASS_MODEL, attempts=1), {"max_tokens": 4500})
                 elif failure is not None:
-                    log.warning("the %s call failed and its part is left out: %s", "/".join(source), failure)
+                    log.warning("the %s call failed and its part is left out: %s", "/".join(map(str, source)), failure)
                 if not lines.writing:
                     for stmt in make_missing():       # and what the extras named themselves
                         yield stmt
@@ -471,7 +482,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
     if kind != "talk":
         session.history.append((("(it happened) " if kind == "event" else "") + text, " ".join(said)[:300]))
     session.touch()
-    log.info("turn done: kind=%s changed=%s statements=%d crafts=%d, %.2fs", kind, changed, placed, len(crafts), time.perf_counter() - started)
+    log.info("turn done: kind=%s changed=%s statements=%d crafts=%d, %.2fs", kind, changed, placed, modelled, time.perf_counter() - started)
     yield {"op": "done", "outcome": "world_changed" if changed else "answered"}
 
 
