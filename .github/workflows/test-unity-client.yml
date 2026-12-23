@@ -1,0 +1,137 @@
+name: Test Unity client
+
+# Needs a self-hosted Mac with a licensed Unity: see "Continuous integration" in README.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'client/**'
+      - 'shared/**'
+      - 'scripts/**'
+      - '.github/workflows/test-unity-client.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'client/**'
+      - 'shared/**'
+      - 'scripts/**'
+      - '.github/workflows/test-unity-client.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unity-client-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UNITY_VERSION: 6000.3.26f1
+  UNITY: /Applications/Unity/Hub/Editor/6000.3.26f1/Unity.app/Contents/MacOS/Unity
+
+jobs:
+  check-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13.16'
+      - name: Test the check script
+        run: python3 scripts/test_check.py -v
+      - name: Catalog is written as Unity writes it
+        run: python3 scripts/catalog.py check
+
+  playmode:
+    # Off until the repository variable UNITY_RUNNER is `true`, so that nothing waits for a runner
+    # that is not there. A fork's code stays off our machine; `result` fails either way. A fork can
+    # edit this file, so the real guard is the repository's approval setting (see README.md).
+    if: vars.UNITY_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, macOS, unity-6000.3.26f1]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          lfs: true
+      - name: Check the runner
+        run: |
+          echo "CHECK_OUT=$RUNNER_TEMP/unity-check" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/unity-check"
+          version=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion.txt)
+          [ "$version" = "$UNITY_VERSION" ] || { echo "::error::the project is on Unity $version and this workflow on $UNITY_VERSION"; exit 1; }
+          [ -x "$UNITY" ] || { echo "::error::this runner has no Unity $UNITY_VERSION at $UNITY"; exit 1; }
+      - name: Compile and run the play mode tests
+        run: bash scripts/check.sh play
+      - name: Catalog matches the library
+        if: success() || failure()
+        run: bash scripts/check.sh catalog
+      - name: Say what was tested
+        if: always()
+        run: |
+          if grep -qs 'No valid Unity Editor license' "$CHECK_OUT"/*.log; then echo "::error::this runner's Unity has no valid licence: nothing was tested"; fi
+          {
+            echo "Commit $(git rev-parse HEAD), Unity $UNITY_VERSION, artifact unity-playmode-${{ github.sha }}-${{ github.run_attempt }}."
+            echo 'To reproduce: `scripts/check.sh play` and `scripts/check.sh catalog`'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: unity-playmode-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ env.CHECK_OUT }}
+          if-no-files-found: error
+
+  player:
+    if: vars.UNITY_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, macOS, unity-6000.3.26f1]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          lfs: true
+      - name: Check the runner
+        run: |
+          echo "CHECK_OUT=$RUNNER_TEMP/unity-check" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/unity-check"
+          version=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion.txt)
+          [ "$version" = "$UNITY_VERSION" ] || { echo "::error::the project is on Unity $version and this workflow on $UNITY_VERSION"; exit 1; }
+          [ -x "$UNITY" ] || { echo "::error::this runner has no Unity $UNITY_VERSION at $UNITY"; exit 1; }
+      - name: Build a Mac player and take its pictures
+        env:
+          SCENES: shared/playbook/flight.ndjson shared/playbook/bowling.ndjson shared/interior-examples/house.ndjson
+        run: bash scripts/check.sh build $SCENES
+      - name: Say what was tested
+        if: always()
+        run: |
+          if grep -qs 'No valid Unity Editor license' "$CHECK_OUT"/*.log; then echo "::error::this runner's Unity has no valid licence: nothing was tested"; fi
+          {
+            echo "Commit $(git rev-parse HEAD), Unity $UNITY_VERSION, artifact unity-player-${{ github.sha }}-${{ github.run_attempt }}."
+            echo 'To reproduce: `scripts/check.sh build shared/playbook/flight.ndjson shared/playbook/bowling.ndjson shared/interior-examples/house.ndjson`'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: unity-player-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ env.CHECK_OUT }}
+          if-no-files-found: error
+
+  result:
+    # the one check to require: a job that was skipped, cancelled or never found a runner is not a pass
+    if: always()
+    needs: [check-scripts, playmode, player]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RUNNER_ENABLED: ${{ vars.UNITY_RUNNER }}
+        run: |
+          [ "$RUNNER_ENABLED" = true ] || echo "::error::no Unity runner is enabled (repository variable UNITY_RUNNER): the client was not tested"
+          echo "check-scripts, playmode, player: $RESULTS"
+          [ "$RESULTS" = "success success success" ] || { echo "::error::not all of the client checks ran and passed"; exit 1; }

@@ -27,3 +27,11 @@ def test_a_restored_session_forgets_what_was_said_about_the_place_left():
 def test_what_happened_since_is_the_headsets_alone():
     session = Session("s")
     assert _restore(session, {"op": "sky", "preset": "night"}, {"op": "state", "k": "game"}) == 1
+
+
+def test_a_thing_whose_name_is_not_text_is_left_out():
+    """Every later `modify` looks through the names there are, and would have failed the turn on this one."""
+    session = Session("s")
+    assert _restore(session, {"op": "spawn", "id": 5, "asset": "crate"}, {"op": "spawn", "id": "ball", "asset": "sphere"}) == 1
+    session.world.apply({"op": "modify", "id": "balls", "tint": "#FF0000"})
+    assert set(session.world.things) == {"ball"}

@@ -184,6 +184,8 @@ namespace ImagineVR
         readonly Material _material;
         SkyState _from, _to, _now;
         float _elapsed, _duration = 1f;
+        /// <summary>A change of sky is still under way.</summary>
+        public bool Changing => _elapsed < _duration;
         float _worldRadius = 120f;
         float _lit;     // how far out of the dark room: the guard's floors come up with it
 

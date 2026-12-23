@@ -7,7 +7,7 @@ import contextvars
 import json
 import re
 import time
-from typing import AsyncIterator
+from typing import AsyncIterator, Callable
 
 import httpx
 
@@ -59,6 +59,11 @@ SPLIT = "\n<<<THIS REQUEST>>>\n"
 # How this call differs from the ordinary one: {"max_tokens": 1200, "temperature": 0.5, "images": [data URLs]}.
 # Set by the caller in its own task, so that calls running side by side each keep their own.
 options: contextvars.ContextVar[dict | None] = contextvars.ContextVar("imagine_llm_options", default=None)
+# Told what the provider says a request has used, each time it says so (budget.py). Set the same way.
+on_usage: contextvars.ContextVar[Callable[[dict], None] | None] = contextvars.ContextVar("imagine_llm_usage", default=None)
+
+MAX_TOKENS = 7000           # the most a call may write, unless its options say otherwise
+USAGE_SECONDS = 1.0         # how long an answer that was cut short is still listened to for what it used
 
 
 def build_messages(system_prompt: str, user_content: str, model: str, images: list[str] | None = None) -> list[dict]:
@@ -86,7 +91,7 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
         "messages": build_messages(system_prompt, user_content, model, wanted.get("images")),
         "stream": True,
         "temperature": wanted.get("temperature", 0.8),
-        "max_tokens": wanted.get("max_tokens", 7000),
+        "max_tokens": wanted.get("max_tokens", MAX_TOKENS),
     }
     if config.REASONING in ("low", "medium", "high"):
         # not excluded from the stream: its arrival is how a model that is thinking is told from one that has hung
@@ -103,6 +108,7 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
     # and past that the caller is told, while there is still time to ask again.
     heard = time.monotonic()
     started = False
+    tell = on_usage.get()
     try:
         async with client().stream("POST", URL, headers=headers, json=body) as response:
             if response.status_code != 200:
@@ -111,14 +117,18 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
             buffer = ""
             finished = False
             reason = None
+            cut_short = False
             frames = response.aiter_lines().__aiter__()
             while True:
-                left = (config.STALL_SECONDS if started else config.FIRST_TOKEN_SECONDS) - (time.monotonic() - heard)
+                quiet = USAGE_SECONDS if cut_short else config.STALL_SECONDS if started else config.FIRST_TOKEN_SECONDS
+                left = quiet - (time.monotonic() - heard)
                 try:
                     raw = await asyncio.wait_for(anext(frames), max(left, 0.01))
                 except StopAsyncIteration:
                     break
                 except asyncio.TimeoutError:
+                    if cut_short:
+                        break
                     raise LLMTimeout("OpenRouter went quiet " + ("partway through" if started else "before answering")) from None
                 if not raw.startswith("data:"):
                     continue
@@ -130,14 +140,22 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
                     chunk = json.loads(data)
                 except json.JSONDecodeError:
                     continue
+                used = isinstance(chunk.get("usage"), dict)
+                if used and tell is not None:
+                    tell(chunk["usage"])        # nobody has to ask for it: it comes last, in a frame that says again why the writing stopped
                 if "error" in chunk:
                     raise LLMError("OpenRouter stream failed")
                 choices = chunk.get("choices") or []
-                if not choices:
+                if cut_short and used:
+                    break
+                if not choices or cut_short:
                     continue
                 reason = choices[0].get("finish_reason") or reason
                 if reason in ("length", "error", "content_filter"):
-                    raise LLMError(f"OpenRouter incomplete response: {reason}")
+                    cut_short, heard = True, time.monotonic()
+                    if used:
+                        break
+                    continue        # what it used is still to come, and an answer this long is a dear one
                 message = choices[0].get("delta") or {}
                 delta = message.get("content") or ""
                 if not delta:
@@ -152,6 +170,8 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
                     line, buffer = buffer.split("\n", 1)
                     if line.strip():
                         yield line
+            if cut_short:
+                raise LLMError(f"OpenRouter incomplete response: {reason}")
             if not finished:
                 raise LLMError("OpenRouter stream ended without successful completion")
             if buffer.strip():

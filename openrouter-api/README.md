@@ -51,6 +51,39 @@ heartbeats keep Unity's connection alive while waiting or transcribing.
 `IMAGINE_STT_MODEL` picks the Whisper model (`small.en` is more accurate than `base.en` and roughly
 three times slower per spoken turn on CPU).
 
+## What a turn costs
+
+A request to build a place sets up to eight model calls to work. When it is over the log has one line for all of
+them, `turn of <session> used {...}`: each request with its tokens, its cost and when it began, wrote its first line and
+ended, the totals, the retries, and the seconds to the first status, to the first change sent to the headset and to
+`done`. Tokens are the provider's count, or an estimate marked `estimated` where it gave none (a call that was cut off).
+`cost` is US dollars: what the provider said, else the tokens at your prices. `null` means that nobody knows, and `unpriced`
+says how many requests are missing from the sum. Pictures and voices are made outside the turn: it counts how many it asked
+for and does not price them.
+
+| Setting | Default | |
+|---|---|---|
+| `IMAGINE_TURN_SECONDS` | 70 | when a turn has to be over |
+| `IMAGINE_TURN_TOKENS` | 30,000 + 9,000 for each of `IMAGINE_CRAFTS` | the most tokens all calls of a turn may write; 0 for no limit |
+| `IMAGINE_TURN_COST` | 0 (no limit) | the most a turn may cost in US dollars; needs `IMAGINE_PRICES` |
+| `IMAGINE_PROMPT_LETTERS` | 80,000 | the most one call is told, instructions included; 0 for no limit |
+| `IMAGINE_PRICES` | none | `{"model": [in, out]}` or `[in, out, cached in]`, US dollars for a million tokens |
+
+What a call could write at most is set aside before it starts. The answer itself (and its one retry) is always asked for.
+When there is no room for everything the finer models go first, then the dressing, then the game, then what the library
+lacks; the user is told that some of it was left out. The default for tokens is what a turn takes when every call
+writes all it may, so it only stops retries from adding up. With `IMAGINE_TURN_COST` set, a call to a model with no known price is not
+made unless it is the answer itself.
+
+### A world too big to show whole
+
+Each call is shown the world as the statements that built it. When that would go over `IMAGINE_PROMPT_LETTERS`,
+`imagine/focus.py` shows word for word what bears on the request: what it names and what stands round that, what is held
+and near, what was changed lately, what the game is about now, and the rules, doors and counters tied to any of them. The
+rest is summed up by kind and place with its ids. The world itself is not touched, so what was summed up in one turn can
+be named in the next. The log line says how much each call was shown (`world`) and by how much a prompt that could not
+be made to fit went over (`over`); both that and something named that there was no room for are also warnings.
+
 ## Local development
 
 Use Python 3.13.16 to match CI:

@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import LANGUAGE_VERSION, config, gen, stt, tts, llm, v3, saves
+from . import LANGUAGE_VERSION, budget, config, gen, stt, tts, llm, v3, saves
 from .catalog import Catalog
 from .fix import name_of, pick, text_of
 from .language import to_frame
@@ -85,6 +85,8 @@ async def lifespan(_app: FastAPI):
         log.warning("no OPENROUTER_API_KEY: every turn will answer that no model is connected")
     else:
         log.info("model: %s", config.MODEL)
+        for model in budget.unpriced():
+            log.warning("IMAGINE_TURN_COST is set and IMAGINE_PRICES has no price for %s: it is asked only for the answer itself, nothing optional", model)
     await asyncio.to_thread(stt.warm_up)
     try:
         yield

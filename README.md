@@ -143,6 +143,12 @@ scripts/check.sh build a.ndjson       # the same from a real Mac player: after c
 scripts/check.sh server               # server tests, a few seconds
 ```
 
+`look` and `build` pass only if Unity (and the player) exit well and that run made every picture:
+one at each of `SNAP_TIMES` (default 8 seconds) and a `_final_` one taken when the script has played
+and the world has stopped changing, which is what `census.ndjson` counts. `manifest.ndjson` names
+them. Each script starts in a fresh app, and saved worlds and session logs go to `profile/` under
+the output folder, never to your own. `python3 scripts/test_check.py` tests the wrapper without Unity.
+
 `scripts/check.sh apk` makes the headset build. It is slow and large: use it only to put the app
 on a headset. The commands underneath:
 
@@ -169,6 +175,34 @@ $UNITY -batchmode -quit -projectPath client -executeMethod ImagineVR.EditorTools
 
 A script is a file of ImagineScript lines, such as the examples in `prompt.md`. Each run
 dirties `Resources/Fonts/ImagineMono.asset`; restore it with `git checkout` before committing.
+
+### Continuous integration
+
+`.github/workflows/test-unity-client.yml` runs on changes to `client/`, `shared/` and `scripts/`:
+the check script's own tests, then on our own Mac the play mode tests with catalog parity, and a
+built player's pictures. Each job uploads its logs, results and pictures and names the commit and
+Unity version in its summary.
+
+The Unity jobs are off until a runner is set up. Until then they are skipped and the `result` check
+fails at once, saying the client was not tested. Nothing is required of a pull request, so this does
+not block merging. Set up once, by hand, in this order (the repository is public):
+
+1. Settings, Actions, General, "Approval for running fork pull request workflows": choose "Require
+   approval for all external contributors". A fork can edit the workflow file and aim a job at our
+   machine, so read a fork's changes to `.github/` and `scripts/` before approving its run.
+2. Prepare a Mac, preferably one used for nothing else, or at least a separate user account: Unity
+   6000.3.26f1 with Mac build support in the Hub's default folder, licensed for that user (no
+   licence secret is used), and git-lfs.
+3. Add a self-hosted runner there with labels `self-hosted`, `macOS`, `unity-6000.3.26f1`, started
+   from a logged-in desktop session (the player draws).
+4. Settings, Secrets and variables, Actions, Variables: add `UNITY_RUNNER` with the value `true`.
+5. Run the workflow by hand (Actions, "Test Unity client") and see all four jobs pass.
+
+The Unity jobs skip pull requests from forks, so `result` fails on one until a maintainer pushes it
+to a branch here. To block merges, require the `result` check; a workflow filtered by path never
+reports on other pull requests, so requiring it also stops those until the filter is removed. If the
+runner is offline, the Unity jobs stay queued (GitHub gives up after a day): that is not a pass.
+Headset performance is not measured here.
 
 ### Session logs
 
