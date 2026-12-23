@@ -27,6 +27,37 @@ namespace ImagineVR.Tests
             Begin();
         }
 
+        /// <summary>Where what is played is kept, once a test asks for that.</summary>
+        Saves _saves;
+        string _folder;
+
+        void Keep()
+        {
+            _folder ??= Path.Combine(Application.temporaryCachePath, "placement-test-" + Guid.NewGuid().ToString("N"));
+            _saves = _world.gameObject.AddComponent<Saves>();
+            _saves.Init(_world, null, _folder);
+        }
+
+        /// <summary>The app started again, the user somewhere else, and what was kept loaded.</summary>
+        IEnumerator Again(string name, Vector3 at)
+        {
+            Assert.IsTrue(_saves.Save(name));
+            _saves.Flush();
+            Sweep();
+            yield return null;
+            Begin();
+            Keep();
+            yield return Load(name, at);
+        }
+
+        IEnumerator Load(string name, Vector3 at)
+        {
+            _rigObject.transform.position = at;
+            Assert.IsTrue(_saves.Load(name));
+            for (int i = 0; i < 4000 && _saves.Loading; i++) yield return null;
+            Assert.IsFalse(_saves.Loading);
+        }
+
         void Begin()
         {
             TerrainMath.Extent = 125f;
@@ -41,6 +72,9 @@ namespace ImagineVR.Tests
             Sweep();
             TerrainMath.Extent = _extent;
             World.Radius = _radius;
+            _saves = null;
+            if (_folder != null && Directory.Exists(_folder)) Directory.Delete(_folder, true);
+            _folder = null;
         }
 
         /// <summary>Applies statements, those of these tests written with ' for ", and waits for the ground they make.</summary>
@@ -57,6 +91,7 @@ namespace ImagineVR.Tests
         {
             Assert.IsTrue(Statement.TryParse(line[1] == '\'' ? line.Replace('\'', '"') : line, out Statement s), line);
             _world.Apply(s);
+            if (_saves != null) _saves.Record(s);
             return s;
         }
 
@@ -137,6 +172,15 @@ namespace ImagineVR.Tests
             return null;
         }
 
+        /// <summary>Is one thing that is written down as `Stood` writes it in the way on a road?</summary>
+        bool InTheWay(string one, AssetDef def)
+        {
+            string[] v = one.Split(' ');
+            if (v.Length != 5) return false;
+            float[] n = v.Select(each => float.Parse(each, CultureInfo.InvariantCulture)).ToArray();
+            return OnARoad(new Placement(def.Mesh, new Vector3(n[0], n[1], n[2]), n[3], n[4], Color.white), def);
+        }
+
         /// <summary>
         /// What each statement of the cases above, and of the worked examples, puts where. PLACED_OUT=file writes that down
         /// instead of comparing it: only for a change that is meant to move what nothing is in the way of.
@@ -153,6 +197,7 @@ namespace ImagineVR.Tests
             foreach (Sent.Answer example in Sent.All) if (example.Title.IndexOf(' ') < 0) cases.Add((example.Title, Sent.Lines(example.Title).ToArray()));
             Assert.Greater(cases.Count, Cases.Length + 10, "the worked examples are here too");
             var wrong = new List<string>();
+            var gave = new List<string>();
             int things = 0;
             foreach ((string title, string[] lines) in cases)
             {
@@ -168,6 +213,13 @@ namespace ImagineVR.Tests
                     while (now.ContainsKey(key)) key += "'";
                     now[key] = stood;
                     string differs = was.TryGetValue(key, out string old) ? Differs(old, stood) : "not written down";
+                    // what says that it gave way had something to give way to
+                    if (s.Fields.ContainsKey("_took") && string.IsNullOrEmpty(write))
+                    {
+                        AssetDef def = Library.Asset(s.Str("asset"));
+                        differs = differs == null || !old.Split(';').Any(each => InTheWay(each, def)) ? "nothing of it stood in the way: " + old : null;
+                        gave.Add(key);
+                    }
                     if (differs != null) wrong.Add(key + ": " + differs);
                 }
                 Sweep();
@@ -176,6 +228,7 @@ namespace ImagineVR.Tests
             }
             Assert.Greater(things, 100, "precondition");
             if (!string.IsNullOrEmpty(write)) { File.WriteAllLines(write, now.Select(each => each.Key + "\t" + each.Value)); yield break; }
+            Debug.Log("Placement: gave way: " + string.Join(", ", gave));
             CollectionAssert.IsEmpty(wrong, string.Join("\n", wrong));
         }
 

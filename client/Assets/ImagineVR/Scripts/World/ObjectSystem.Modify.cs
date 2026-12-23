@@ -102,6 +102,7 @@ namespace ImagineVR
                 if (count == 0) { Retire(g, s.T(0.8f)); return; }
                 source.Fields["count"] = (double)count;
                 Populate(g, source, def, count);
+                (s.Refilled ??= new Dictionary<string, object>())[id] = source.Fields.TryGetValue(TookKey, out object how) ? how : null;
                 Strip(g);
                 refilled = true;
                 creatures.Clear();

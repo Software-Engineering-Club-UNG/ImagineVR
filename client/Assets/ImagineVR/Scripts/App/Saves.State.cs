@@ -322,7 +322,7 @@ namespace ImagineVR
             {
                 Statement again = Statement.Wrap(new Dictionary<string, object>(source));
                 string op = again.Str("op");
-                if (op == "spawn" || op == "scatter") { again.Fields["id"] = id; _world.Apply(again.WithOp(op)); }
+                if (op == "spawn" || op == "scatter") { again.Fields["id"] = id; _world.ApplyAgain(again.WithOp(op)); }
             }
             Group g = _world.Objects.Get(id);
             // A save from when an id could be two things at once may list the one that was replaced

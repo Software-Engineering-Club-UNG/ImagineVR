@@ -162,6 +162,20 @@ namespace ImagineVR
             finally { Outcomes.End(outer); }
         }
 
+        /// <summary>
+        /// What built this place is being played to it again: a load, an undo, a `reset`. Each thing goes where it went then,
+        /// and nothing gives way: neither to what has been put there since nor to the user, wherever they stand by now.
+        /// </summary>
+        public bool Again { get; private set; }
+
+        public void ApplyAgain(Statement s)
+        {
+            bool was = Again;
+            Again = true;
+            try { Apply(s); }
+            finally { Again = was; }
+        }
+
         /// <summary>The same for what a rule does, which is no statement of the server's.</summary>
         public void ApplyOwn(Statement s)
         {

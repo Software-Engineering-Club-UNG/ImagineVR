@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using UnityEngine;
 
 namespace ImagineVR
@@ -255,8 +256,8 @@ namespace ImagineVR
         /// </summary>
         public bool Enliven(Group g, AssetDef def, Vector3 position, float scale, string behavior = null)
         {
+            if (!Lives(def, behavior) || !Application.isPlaying) return false;
             if (string.IsNullOrEmpty(behavior)) behavior = Creature.DefaultFor(def);
-            if (behavior == null || behavior == "still" || !Application.isPlaying) return false;
             int alive = 0;
             foreach (Group other in _order) foreach (GameObject extra in other.Extras) if (extra != null && extra.GetComponent<Creature>() != null) alive++;
             if (alive >= Creature.MaxLive) return true;
@@ -899,6 +900,19 @@ namespace ImagineVR
             return cells;
         }
 
+        /// <summary>What a scatter's statement says of how its things came to their places (see Populate). Only for the headset: neither the model nor the server hears of it.</summary>
+        internal const string TookKey = "_took";
+        const string Tally = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        /// <summary>How many more places are looked at for one thing when those it was offered were good but for what may not be blocked.</summary>
+        const int Spare = 30;
+
+        /// <summary>Would this be alive (see Enliven)?</summary>
+        static bool Lives(AssetDef def, string behavior)
+        {
+            if (string.IsNullOrEmpty(behavior)) behavior = Creature.DefaultFor(def);
+            return behavior != null && behavior != "still";
+        }
+
         /// <summary>Fills a scatter. The same seed always gives the same first N positions, so raising the count only adds.</summary>
         /// <returns>Why there is not one of them, if there is not.</returns>
         string Populate(Group g, Statement s, AssetDef def, int count)
@@ -1047,8 +1061,20 @@ namespace ImagineVR
             else if (rows) spots = InRows(frame, def, count, gap, (sMin + sMax) * 0.5f, area, s.TryRange("radius", out _, out _) ? rMin : 0f, s.TryRange("radius", out _, out _) ? rMax : Near, rng);
             int wanted = count;
             if (spots != null) count = spots.Count;
-            bool sizeable = body * sMax >= 0.6f && !cover;
+            bool sizeable = body * sMax >= 0.6f && !cover, gave = false;
             if (sizeable && !line && clusters == 0) tries = Mathf.Max(tries, 30);
+
+            // What is strewn over the country gives way to what drives through it. What is put down a line is where it was
+            // meant to be, cones across a road too, and what is alive goes where it likes.
+            string behavior = s.Str("behavior", s.Has("persona") || s.Has("says") ? "guard" : null);
+            bool strewn = !_world.Again && !cover && !sky && !line && room == null && _world.Roads != null && !Lives(def, behavior);
+            bool Barred(Vector3 at, Quaternion turn, float size) =>
+                strewn && _world.Roads.Bars(new Vector3(at.x, hMin, at.z), turn, new Vector3(size, size * (1f + def.Stretch), size), def.Bounds) && (gave = true);
+            // Where something gave way, how each of them came to its place is written down: how many places were turned
+            // down before it, and which found none. Put up again it goes there, whatever is in the way by then.
+            string told = _world.Again ? s.Str(TookKey) : null;
+            var took = new StringBuilder();
+            int read = 0;
 
             for (int i = 0; i < count; i++)
             {
@@ -1057,16 +1083,26 @@ namespace ImagineVR
                 float scale = Mathf.Lerp(sMin, sMax, (float)rng.NextDouble());
                 float claim = body * scale;
                 Quaternion? turned = null;
-                bool found = false;
+                bool found = false, known = told != null && read < told.Length, without = false;
+                int offers = 0, barred = 0, needed = 0;
+                if (known)
+                {
+                    without = told[read] == '-';
+                    if (without) read++;
+                    needed = read < told.Length ? Tally.IndexOf(told[read++]) : 0;
+                }
                 if (spots != null)
                 {
                     pos = spots[i].position; lift = pos.y; turned = spots[i].rotation;
                     // a place in an arrangement is not given up to the copy before it, only to what stood there already
-                    found = room != null || ((standing == null || Free(pos, claim)) && Suits(pos, where, def, hasWater, waterY, lowest, highest, sky));
+                    found = known ? !without : room != null || ((standing == null || Free(pos, claim)) && Suits(pos, where, def, hasWater, waterY, lowest, highest, sky) && !Barred(pos, spots[i].rotation, scale));
+                    took.Append(found ? "0" : "-0");
                     if (!found) continue;
                 }
-                for (int attempt = 0; attempt < tries && !found; attempt++)
+                // (a place that would do but for a road does not count: another is offered for it)
+                for (int attempt = 0; spots == null && (known ? attempt < needed : attempt < tries + Mathf.Min(barred, Spare) && !found); attempt++)
                 {
+                    offers++;
                     if (line)
                     {
                         // evenly spaced down the line, each nudged a little so it is not ruled
@@ -1089,18 +1125,26 @@ namespace ImagineVR
                     {
                         pos = Offer(i);
                         // crowded out near the middle, a big thing looks further off before it gives up
-                        if (sizeable && attempt >= tries / 2)
+                        if (sizeable && attempt >= tries / 2 && attempt < tries)
                         {
                             Vector3 outward = pos - frame.position;
                             pos = frame.position + outward * Mathf.Min(1f + 0.06f * (attempt - tries / 2 + 1), Outermost(rMax) / Mathf.Max(outward.magnitude, 1f));
                         }
                     }
                     // down a line they are spaced by the line itself, and only kept off what else stands there
+                    if (known) continue;
                     found = Suits(pos, where, def, hasWater, waterY, lowest, highest, sky) && (cover || sky || Free(pos, line ? Mathf.Min(claim, alongLine * scale * 0.5f) : claim, !line));
+                    if (found && Barred(pos, Quaternion.Euler(0f, yaw, 0f), scale)) { found = false; barred++; }
                 }
                 // with nowhere suitable found, a thing asked to keep to one kind of ground is left out,
                 // and so is anything of a size to be seen standing inside its neighbour: fewer, never overlapping
-                if (!found && (where != "any" || sizeable)) continue;
+                if (spots == null)
+                {
+                    without = known ? without : !found && (where != "any" || sizeable || Barred(pos, Quaternion.Euler(0f, yaw, 0f), scale));
+                    if (without) took.Append('-');
+                    took.Append(Tally[offers]);
+                    if (without) continue;
+                }
                 if (cover && _world.Bare(pos)) continue;       // nothing grows through a road or a paved patch
                 if (taken.Count >= wanted) break;
                 taken.Add(new Vector4(pos.x, pos.z, claim, 0f));
@@ -1116,7 +1160,7 @@ namespace ImagineVR
                     scale = Mathf.Min(scale, Mathf.Max(away, 3f) * 0.8f / span);
                     pos.y = Mathf.Max(pos.y, 2.6f + def.Bounds.extents.y * scale);
                 }
-                if (Enliven(g, def, pos, scale, s.Str("behavior", s.Has("persona") || s.Has("says") ? "guard" : null))) continue;
+                if (Enliven(g, def, pos, scale, behavior)) continue;
                 var p = new Placement(def.Mesh, pos, yaw, scale, Color.white) { OnWater = def.OnWater };
                 if (turned.HasValue) p.Rotation = turned.Value;
                 // no two of a kind are quite the same height: a skyline, a wood, a crowd
@@ -1125,6 +1169,7 @@ namespace ImagineVR
                 g.Add(p);
             }
             g.Dirty = true;
+            if (gave) s.Fields[TookKey] = took.ToString(); else if (!_world.Again) s.Fields.Remove(TookKey);
             return g.Items.Count + g.Extras.Count > 0 ? null : spots != null && room == null && count == 0 && s.Has("radius") ? "no ground they can walk to is that far off" : "no ground suited it";
         }
 

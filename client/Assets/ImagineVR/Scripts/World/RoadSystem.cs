@@ -297,6 +297,7 @@ namespace ImagineVR
                 road.Ribbons.Add(ribbon);
                 if (ribbon.Raised) _decks.Add(ribbon);
             }
+            _squares = null;
         }
 
         const float Pavement = 2.6f, Kerb = 0.15f, RailTop = 0.13f;
@@ -724,6 +725,64 @@ namespace ImagineVR
             return false;
         }
 
+        // ------------------------------------------------------------------ kept clear
+
+        /// <summary>How much room what drives, walks or flies along a road has over it.</summary>
+        const float Passes = 4.5f;
+        const float Square = 16f;
+        /// <summary>The pieces of road that pass through each square of ground, so that asking about one place costs the same in any town. Null when a road is new or gone since.</summary>
+        Dictionary<long, List<(Ribbon Of, int Piece)>> _squares;
+
+        static long Key(int x, int z) => ((long)x << 32) ^ (uint)z;
+
+        /// <summary>
+        /// Would something put here stand in the way on a road? `at` is where its foot goes, with its height above the ground in y,
+        /// and `body` its size before it is turned and scaled. The whole width of the roadway is kept clear, round bends and
+        /// over crossings; of a raised road all of the deck, but what is low enough may stand under it. What lies flat is in nobody's way.
+        /// </summary>
+        public bool Bars(Vector3 at, Quaternion rotation, Vector3 scale, in Bounds body)
+        {
+            if (_roads.Count == 0 || body.max.y * scale.y < 0.1f) return false;
+            if (_squares == null) Chart();
+            Vector3 middle = at + rotation * Vector3.Scale(body.center, scale), right = rotation * Vector3.right;
+            var half = new Vector2(body.extents.x * scale.x, body.extents.z * scale.z);
+            right.y = 0f;
+            right.Normalize();
+            float reach = half.magnitude, foot = at.y + body.min.y * scale.y, top = at.y + body.max.y * scale.y, ground = float.NaN;
+            for (int x = Mathf.FloorToInt((middle.x - reach) / Square), x1 = Mathf.FloorToInt((middle.x + reach) / Square); x <= x1; x++)
+                for (int z = Mathf.FloorToInt((middle.z - reach) / Square), z1 = Mathf.FloorToInt((middle.z + reach) / Square); z <= z1; z++)
+                {
+                    if (!_squares.TryGetValue(Key(x, z), out List<(Ribbon, int)> pieces)) continue;
+                    foreach ((Ribbon road, int i) in pieces)
+                    {
+                        if (!road.Near(i, middle, right, half, reach)) continue;
+                        if (!road.Raised) { if (foot < Passes) return true; continue; }
+                        if (float.IsNaN(ground)) ground = _world.SurfaceHeight(at.x, at.z);
+                        road.Heights(i, out float low, out float high);
+                        if (ground + top > low - Ribbon.Thick - 0.1f && ground + foot < high + Passes) return true;
+                    }
+                }
+            return false;
+        }
+
+        void Chart()
+        {
+            _squares = new Dictionary<long, List<(Ribbon, int)>>();
+            foreach (Road road in _roads.Values)
+                foreach (Ribbon ribbon in road.Ribbons)
+                    for (int i = 0; i < ribbon.Spans; i++)
+                    {
+                        Vector3 a = ribbon.Mid[i], b = ribbon.Mid[(i + 1) % ribbon.Mid.Length];
+                        float wide = ribbon.Edge + 0.5f;
+                        for (int x = Mathf.FloorToInt((Mathf.Min(a.x, b.x) - wide) / Square), x1 = Mathf.FloorToInt((Mathf.Max(a.x, b.x) + wide) / Square); x <= x1; x++)
+                            for (int z = Mathf.FloorToInt((Mathf.Min(a.z, b.z) - wide) / Square), z1 = Mathf.FloorToInt((Mathf.Max(a.z, b.z) + wide) / Square); z <= z1; z++)
+                            {
+                                if (!_squares.TryGetValue(Key(x, z), out List<(Ribbon, int)> pieces)) _squares[Key(x, z)] = pieces = new List<(Ribbon, int)>();
+                                pieces.Add((ribbon, i));
+                            }
+                    }
+        }
+
         /// <summary>Traffic: each car goes round its own loop of lanes (along one side, back along the other), and stops for what is in front.</summary>
         void Traffic(Road road, Statement t)
         {
@@ -886,6 +945,7 @@ namespace ImagineVR
             foreach (Ribbon ribbon in road.Ribbons) _decks.Remove(ribbon);
             if (road.Root != null) Object.Destroy(road.Root);
             _roads.Remove(id);
+            _squares = null;
         }
 
         public void Clear()
