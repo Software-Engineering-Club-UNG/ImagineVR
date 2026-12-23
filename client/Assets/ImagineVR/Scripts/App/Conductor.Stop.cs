@@ -74,7 +74,7 @@ namespace ImagineVR
             if (turn == null) return false;
             turn.Closed = true;     // which is how its request finds that it is not to be sent
             _turns.Remove(turn);
-            SessionLog.Write("withdraw", "number", number, "text", turn.Said, "left", _turns.Count);
+            SessionLog.Write("withdraw", "number", number, "text", turn.Private ? null : turn.Said, "left", _turns.Count);
             if (turn.IsAudio) Terminal.FillPrompt(turn.PromptHandle, "(taken back)");
             Terminal.FillNote(turn.NoteHandle, "#" + number + " taken back: it was never sent");
             ShowWaiting();

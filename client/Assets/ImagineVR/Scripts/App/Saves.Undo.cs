@@ -106,7 +106,7 @@ namespace ImagineVR
             _inHand = null;
             string asked = point.Asked;
             if (asked != null && asked.Length > 60) asked = asked.Substring(0, 57) + "...";
-            _world.Note(string.IsNullOrEmpty(asked) ? "undone: what the story changed last" : "undone: \"" + asked + "\"");
+            _world.Note(string.IsNullOrEmpty(asked) ? "undone: what the story changed last" : Preferences.Spoken(asked) ? "undone: what you asked for last" : "undone: \"" + asked + "\"");
             Undone?.Invoke();
         }
 

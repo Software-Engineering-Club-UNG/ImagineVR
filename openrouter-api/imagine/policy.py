@@ -12,15 +12,15 @@ repaired statement, for what a permitted kind can still be used to do.
 from __future__ import annotations
 
 # what a second call may not do to a place the director has just built
-_NOT_IN_A_PASS = frozenset(("clear", "sky", "terrain", "structure", "remove", "think", "weather", "ambience", "physics", "door", "saves", "arrange"))
+_NOT_IN_A_PASS = frozenset(("clear", "sky", "terrain", "structure", "remove", "think", "weather", "ambience", "physics", "door", "saves", "arrange", "style", "prefs"))
 FORBIDDEN = {
     # it adds things. The game is the play pass's to write, and what the user is, rides and is told is not dressing
     "detail": _NOT_IN_A_PASS | {"say", "hud", "stage", "var", "zone", "when", "story", "player", "ride"},
     "play": _NOT_IN_A_PASS,
     # nobody asked for this turn, so it goes on from the place as it stands; only the user's own words empty it,
-    # keep it, bring another back or delete one
-    "event": frozenset(("clear", "saves")),
-    "talk": frozenset(("saves",)),
+    # keep it, bring another back or delete one, or say what they prefer. What they tell a character is between the two of them
+    "event": frozenset(("clear", "saves", "style", "prefs")),
+    "talk": frozenset(("saves", "prefs")),
 }
 # a modeller models, whatever else it has to say, and so does the director when asked for what it forgot to make
 ONLY = {"craft": frozenset(("make",)), "missing": frozenset(("make",)),
@@ -29,7 +29,7 @@ ONLY = {"craft": frozenset(("make",)), "missing": frozenset(("make",)),
         # and whoever is asked a question answers it: a door is not opened for somebody who wants to know how
         "question": frozenset(("say",))}
 # once a saved place has been asked for, what is said is still said; anything built would be built on what is about to go
-AFTER_A_LOAD = frozenset(("say", "think", "speak", "narrate", "saves"))
+AFTER_A_LOAD = frozenset(("say", "think", "speak", "narrate", "saves", "prefs"))
 
 
 def may_write(who: str, op: str, world) -> bool:

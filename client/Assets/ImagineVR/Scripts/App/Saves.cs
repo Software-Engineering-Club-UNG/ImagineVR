@@ -38,7 +38,7 @@ namespace ImagineVR
             get
             {
                 foreach (Entry e in _entries)
-                    if (e.Op != "make" && e.Op != "sfx" && e.Op != "player" && e.Op != "physics") return true;
+                    if (e.Op != "make" && e.Op != "sfx" && e.Op != "player" && e.Op != "physics" && e.Op != "style") return true;
                 return false;
             }
         }
@@ -78,7 +78,7 @@ namespace ImagineVR
                 case "sky": case "light": case "fog": case "terrain": case "weather": case "ambience": case "physics": case "player":
                 case "make": case "structure": case "door": case "spawn": case "scatter": case "give": case "ride": case "modify":
                 case "remove": case "when": case "road": case "zone": case "var": case "hud": case "stage": case "fx": case "sfx":
-                case "music": case "story": case "joint": return true;
+                case "music": case "story": case "joint": case "style": return true;
                 default: return false;
             }
         }
@@ -122,7 +122,7 @@ namespace ImagineVR
                     return;
                 }
                 case "light": Drop("light"); Put("light", s.Op, fields, false); return;    // to the end: the last word on the light
-                case "fog": case "physics": case "ambience": Put(s.Op, s.Op, fields, false); return;
+                case "fog": case "physics": case "ambience": case "style": Put(s.Op, s.Op, fields, false); return;
                 case "weather": Weather(fields); return;
                 case "player":
                     fields.Remove("at"); fields.Remove("face"); fields.Remove("frame");
@@ -890,7 +890,7 @@ namespace ImagineVR
         /// <summary>The save of this name. When `near`, a name that holds it or is held by it will do if only one does.</summary>
         string Find(string name, bool near, out string found) => Find(name, near, out found, out _);
 
-        static bool Near(string key, string other) => (" " + other + " ").Contains(" " + key + " ") || (" " + key + " ").Contains(" " + other + " ");
+        internal static bool Near(string key, string other) => (" " + other + " ").Contains(" " + key + " ") || (" " + key + " ").Contains(" " + other + " ");
 
         /// <summary>`like` are the names near to it, when it is none of them.</summary>
         string Find(string name, bool near, out string found, out List<string> like)

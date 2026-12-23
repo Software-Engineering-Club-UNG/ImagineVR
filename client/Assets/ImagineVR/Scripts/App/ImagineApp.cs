@@ -25,6 +25,7 @@ namespace ImagineVR
         public Voice Voice { get; private set; }
         public Hints Hints { get; private set; }
         public Saves Saves { get; private set; }
+        public Preferences Preferences { get; private set; }
         public Halt Halt { get; private set; }
         public bool Online { get; private set; }
         public ServerState Server { get; private set; }
@@ -107,6 +108,10 @@ namespace ImagineVR
             Saves = gameObject.AddComponent<Saves>();
             Saves.Init(World, Client, System.IO.Path.Combine(Data, "worlds"));
             Conductor.Saves = Saves;
+
+            Preferences = new Preferences(System.IO.Path.Combine(Data, "preferences.json"), Terminal.Note);
+            Conductor.Preferences = Preferences;
+            Client.Preferences = Preferences.Header;
 
             Halt = gameObject.AddComponent<Halt>();
             Halt.Init(Rig, Terminal, Conductor, Saves);
@@ -361,6 +366,7 @@ namespace ImagineVR
             Rig.Haptic(false, 0.3f, 0.5f);
             Welcome();
             Saves.Offer();
+            Preferences.Offer();
             NextIdea();
             Hints.Arm();
             yield return new WaitForSeconds(0.6f);

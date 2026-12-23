@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
 using UnityEngine;
@@ -57,6 +58,27 @@ namespace ImagineVR.Tests
             Play("{\"op\":\"sky\",\"preset\":\"clear_noon\",\"t\":0.2}");
             Play("{\"op\":\"terrain\",\"type\":\"flat\",\"material\":\"grass\",\"t\":0.2}");
             Play("{\"op\":\"spawn\",\"id\":\"tower\",\"asset\":\"rock\",\"at\":[0,0,8]}");
+        }
+
+        [Test]
+        public void TheStyleOfAPlaceIsKeptWithItAndPaintsNothing()
+        {
+            const string brass = "{\"op\":\"style\",\"look\":\"riveted brass\",\"palette\":{\"main\":\"#B08D57\",\"second\":\"#1F6F78\"},\"finishes\":[\"metal\"]}";
+            Assert.IsTrue(Parse(brass).IsWorld);
+            Assert.AreEqual("style(riveted brass, palette: main #B08D57 second #1F6F78)", Parse(brass).ToToolCall(90));
+            Play(brass);
+            Assert.IsFalse(_saves.Ledger.HasPlace, "colours are not yet a place");
+            Assert.IsTrue(_world.Unbuilt);
+            Build();
+            Color was = _world.Objects.Get("tower").Tint;
+            Play("{\"op\":\"style\",\"palette\":{\"main\":\"#B87333\"}}");
+            Assert.AreEqual(was, _world.Objects.Get("tower").Tint);
+            List<string> styles = _saves.Ledger.Lines(true).FindAll(line => line.Contains("\"style\""));
+            Assert.AreEqual(1, styles.Count, "what the server says it is now takes the place of what it was");
+            StringAssert.Contains("#B87333", styles[0]);
+            StringAssert.DoesNotContain("#B08D57", styles[0]);
+            Play("{\"op\":\"clear\",\"keep\":[\"sky\",\"terrain\"]}");
+            Assert.IsEmpty(_saves.Ledger.Lines().FindAll(line => line.Contains("\"style\"")), "another place has its own");
         }
 
         [Test]

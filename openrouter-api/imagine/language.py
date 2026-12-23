@@ -351,7 +351,7 @@ class WorldState:
             self.globals[op] = _placed_by({k: v for k, v in merged.items() if k not in ("t", "image_url")}, stmt, "regions")
         elif op == "weather":
             air.remember(self.globals, stmt)
-        elif op in ("ambience", "physics", "fog", "light"):
+        elif op in ("ambience", "physics", "fog", "light", "style"):
             self.globals[op] = stmt
         elif op == "player":
             # where they were put is not a standing fact about them; the rest is

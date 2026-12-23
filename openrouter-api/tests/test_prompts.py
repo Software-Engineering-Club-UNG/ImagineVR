@@ -33,7 +33,7 @@ def test_every_turn_pays_for_its_prompt():
     for name in MODULES + ("director", "detail_pass", "play_pass", "event", "npc"):
         assert sizes[name] < 5_000, name
     assert sizes["make"] < 12_000, "the modeller's whole prompt"
-    everything = PROMPTS.director(list(MODULES), structures.PROMPT, helped=True)
+    everything = PROMPTS.director([*MODULES, "style"], structures.PROMPT, helped=True)
     assert len(everything) < 40_000, "the most a director call can be told"
 
 

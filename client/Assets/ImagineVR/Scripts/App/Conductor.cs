@@ -15,6 +15,7 @@ namespace ImagineVR
         public TurnClient Client;
         public Rig Rig;
         public Saves Saves;
+        public Preferences Preferences;
 
         /// <summary>Seconds between world statements, so each one can be seen landing.</summary>
         public float Pace = 0.34f;
@@ -173,7 +174,7 @@ namespace ImagineVR
 
         void Play(Statement s, bool world)
         {
-            if (s.Op != "status") SessionLog.Write("play", "op", s.Op, "statement", MiniJson.Serialize(s.Fields));
+            if (s.Op != "status") SessionLog.Write("play", "op", s.Op, "statement", Preferences.ForLog(_current, s, MiniJson.Serialize(s.Fields)));
             switch (s.Op)
             {
                 case "transcript":
@@ -229,6 +230,13 @@ namespace ImagineVR
                 Showing?.Invoke();
                 Terminal.Tool(s);
                 if (Saves != null) Saves.Handle(s);
+                return;
+            }
+            if (s.Op == "prefs")        // it is of no place, so the world and what is written down of it have no part in this
+            {
+                Showing?.Invoke();
+                if (s.Str("act") != "applied") Terminal.Tool(s);
+                if (Preferences != null) Preferences.Handle(s);
                 return;
             }
 

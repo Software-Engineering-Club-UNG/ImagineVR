@@ -93,6 +93,19 @@ each other, a stage nothing leads to. What can be put right one way only is; for
 faults and no new one. If one is left, or there was no time or room to ask, the closing words say what does not work, and the
 log says so, with the rule's id if it may quote (`IMAGINE_LOG_CONTENT`). Nothing built is taken away, and a place without a way to win is not a fault.
 
+### What a build is held to
+
+Up to eight calls write one place. `imagine/brief.py` reads from the words of the request, with no model call, what each of them
+has to keep to: how many of what ("three bells"), what there is to be none of ("no enemies"), and what stands and is to stay ("keep
+the old oak"). The director, both passes and a repair are told all of it, in the user's words; a modeller only what is said of
+the thing it models, and what there is to be none of. It holds until they say something else about the same thing, or the place is
+cleared. What is not plainly said is left alone, and a small edit is told none of it.
+
+What the player prefers in every place comes with the request (`X-Preferences`, `imagine/prefs.py`) and is told to every call,
+small edits, questions and characters too. It goes into no session and no world, and of a turn in which they said what they
+prefer the session remembers only that they did. The log quotes neither; with `IMAGINE_LOG_CONTENT=on` it may quote a line that a
+model wrote and that was dropped, and that can repeat one.
+
 ### A world too big to show whole
 
 Each call is shown the world as the statements that built it. When that would go over `IMAGINE_PROMPT_LETTERS`,

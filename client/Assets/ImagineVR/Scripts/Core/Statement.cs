@@ -35,7 +35,7 @@ namespace ImagineVR
             "make", "when", "structure", "door",
             // the third version (play-v1)
             "road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story",
-            "joint", "sculpt", "saves",
+            "joint", "sculpt", "saves", "style", "prefs",
         };
 
         public bool IsStream => StreamOps.Contains(Op);
@@ -240,7 +240,7 @@ namespace ImagineVR
 
         static readonly string[] Shown =
         {
-            "preset", "type", "material", "asset", "name", "kind", "event", "target", "loop", "count", "area", "place", "distance",
+            "preset", "type", "palette", "material", "asset", "name", "kind", "event", "target", "loop", "count", "area", "place", "distance",
             "density", "size", "intensity", "gravity", "stars", "clouds", "moon", "aurora", "nebula",
             "sun_elevation", "height", "on", "ids", "move", "turn", "scale", "tint", "color", "motion", "physics", "keep", "id",
         };
@@ -292,7 +292,8 @@ namespace ImagineVR
                 case "scatter":
                 case "give": return "asset";
                 case "ambience": return "loop";
-                case "saves": return "act";
+                case "saves": case "prefs": return "act";
+                case "style": return Has("look") ? "look" : null;
                 default: return null;
             }
         }
@@ -308,6 +309,10 @@ namespace ImagineVR
                     var parts = new List<string>();
                     foreach (object item in list) parts.Add(FormatValue(item) ?? "?");
                     return "[" + string.Join(",", parts) + "]";
+                case Dictionary<string, object> named:
+                    var pairs = new List<string>();
+                    foreach (KeyValuePair<string, object> pair in named) pairs.Add(pair.Key + " " + (FormatValue(pair.Value) ?? "?"));
+                    return string.Join(" ", pairs);
                 default: return null;
             }
         }

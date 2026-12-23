@@ -203,6 +203,7 @@ async def turn(
     x_talk_to: str | None = Header(default=None),
     x_session_expected: str | None = Header(default=None),
     x_outcomes: str | None = Header(default=None),
+    x_preferences: str | None = Header(default=None),
 ):
     check_token(x_app_token)
     if not x_session_id:
@@ -263,7 +264,7 @@ async def turn(
             frame=to_frame(x_user_pose), user_state=" ".join((x_user_state or "").split())[:1800],
             capabilities=(x_client_capabilities or "")[:200],
             play_state=" ".join((x_play_state or "").split())[:900], talk_to=name_of(x_talk_to),
-            event=event, playbook=files.playbook, outcomes=x_outcomes or "",
+            event=event, playbook=files.playbook, outcomes=x_outcomes or "", preferences=x_preferences or "",
         )
         pending = None
         try:

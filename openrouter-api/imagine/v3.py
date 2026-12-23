@@ -13,17 +13,17 @@ from __future__ import annotations
 
 import re
 
-from . import air, expr, joints, saves, sculpt, turret
+from . import air, expr, joints, prefs, saves, sculpt, style, turret
 from .fix import color, flag, ground, name_of, num, pick, points, text_of, vec
 
 CAPABILITY = "play-v1"
 GENERATED = "gen-v1"        # the headset can fetch a generated picture, panorama or voice by URL
 
-OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story", "sculpt", "joint", "saves", "arrange")
+OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story", "sculpt", "joint", "saves", "arrange", "style", "prefs")
 OP_ALIASES = {**dict.fromkeys(sculpt.NAMES, "sculpt"), "save": "saves", "load": "saves", "variable": "var", "counter": "var", "timer": "var", "trigger": "zone", "area": "zone", "emitter": "fx",
               "particles": "fx", "objective": "hud", "banner": "hud", "scoreboard": "hud", "quest": "stage", "chapter": "stage",
               "synth": "sfx", "npc": "spawn", "say_as": "speak", "narration": "narrate", "street": "road", "track": "road",
-              "align": "arrange", "line_up": "arrange", "space_evenly": "arrange", "distribute": "arrange", **joints.OPS, **air.OP_ALIASES}
+              "align": "arrange", "line_up": "arrange", "space_evenly": "arrange", "distribute": "arrange", "palette": "style", "preference": "prefs", "preferences": "prefs", **joints.OPS, **air.OP_ALIASES}
 
 MAX_PARTS = 120
 ROLES = ("wheel", "steer", "spinner", "door", "lamp", "seat", "thruster", "gun", "flap", "turret")
@@ -542,8 +542,14 @@ class V3:
                "goal": text_of(raw.get("goal"), 160)}
         return out if any(out.values()) else None
 
+    def _style(self, raw: dict) -> dict | None:
+        return style.check(raw, style.of(self.world))
+
     def _saves(self, raw: dict) -> dict:
         return saves.check(raw, self.shelf)
+
+    def _prefs(self, raw: dict) -> dict:
+        return prefs.check(raw)
 
     # ---- rules
 
