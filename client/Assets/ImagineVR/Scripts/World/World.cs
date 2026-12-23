@@ -169,7 +169,7 @@ namespace ImagineVR
                 case "sculpt": Terrain.Sculpt(s); break;
                 case "weather": Weather.Apply(s); break;
                 case "physics": Props.SetGravity(s.Num("gravity", 1f)); break;
-                case "make": Maker.Make(s); break;
+                case "make": Make(s); break;
                 case "structure": if (Structures.Build(s)) { EnsureLight(); _clearSkyAtTurnEnd = false; } break;
                 case "door": Structures.Door(s); break;
                 case "spawn": EnsureLight(); Pictures.Hang(this, s, Objects.Spawn(s)); Structures.TrackFurnishing(s); Play.AfterSpawn(s); break;
@@ -204,6 +204,13 @@ namespace ImagineVR
                 case "when": Rules.Install(s); break;
                 case "joint": EnsureLight(); Joints.Apply(s); break;
             }
+        }
+
+        /// <summary>Defines a thing, and makes what already goes by that name into it where it stands.</summary>
+        void Make(Statement s)
+        {
+            AssetDef was = Library.Asset(Maker.NameOf(s)), now = Maker.Make(s);
+            if (was != null && was.Made && Library.Asset(now.Id) == now) Objects.Refit(was, now);
         }
 
         /// <summary>

@@ -85,15 +85,7 @@ namespace ImagineVR
             }
             Climbable.Apply(world, s, g, def);
             if (g.Items.Count == 0) return;
-            // pieces that turn on their own (a windmill's sails) are drawn apart from the combined scenery, turning
-            if (def != null && def.Animated && g.Items.Count <= 24 && !g.Extras.Exists(e => e != null && e.name.StartsWith("Turning_", System.StringComparison.Ordinal)))
-                foreach (Placement p in g.Items)
-                {
-                    GameObject spinner = world.Objects.Stand("Turning_" + g.Id, p.Position, p.Rotation, p.OnWater);
-                    spinner.transform.localScale = p.Scale;
-                    Articulated.Attach(spinner, def, g.Tint, false);
-                    g.Extras.Add(spinner);
-                }
+            Turning(world, g, def);
             if (solid || wantsHealth || hittable || surface != null || s.Has("bounce") || s.Has("friction")) Hittables(world, g);
             foreach (GameObject extra in g.Extras)
             {
@@ -111,6 +103,19 @@ namespace ImagineVR
                     Look(world, s, holder, def.Bounds.size.y * p.Scale.y, def.Bounds, p.Scale);
                     if (g.Items.Count > 12) break;      // a label on every tree of a forest helps nobody
                 }
+        }
+
+        /// <summary>Pieces that turn on their own (a windmill's sails) are drawn apart from the combined scenery, turning.</summary>
+        public static void Turning(World world, Group g, AssetDef def)
+        {
+            if (def == null || !def.Animated || g.Items.Count > 24 || g.Extras.Exists(e => e != null && e.name.StartsWith("Turning_", System.StringComparison.Ordinal))) return;
+            foreach (Placement p in g.Items)
+            {
+                GameObject spinner = world.Objects.Stand("Turning_" + g.Id, p.Position, p.Rotation, p.OnWater);
+                spinner.transform.localScale = p.Scale;
+                Articulated.Attach(spinner, def, g.Tint, false);
+                g.Extras.Add(spinner);
+            }
         }
 
         /// <summary>What it breaks as: glass, wood, stone, metal, crate, or `any` for a plain `true`. Null for what does not break.</summary>
@@ -154,6 +159,17 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>What is written on a thing, and its light, put where they go on the shape it has now. `s` is what the thing was made by, or null.</summary>
+        public static void Relook(World world, Statement s, GameObject host, float height, Bounds? bounds = null, Vector3? scale = null)
+        {
+            var words = Statement.Make("modify");
+            if (s != null) foreach (string key in new[] { "label", "sign" }) if (s.Has(key)) words.Fields[key] = s.Fields[key];
+            Look(world, words, host, height, bounds, scale);
+            if (host.TryGetComponent(out LightSource light)) light.Offset = Over(height);
+        }
+
+        static Vector3 Over(float height) => Vector3.up * Mathf.Max(height * 0.8f, 0.3f);
+
         /// <summary>A label over it, a sign on its front, a light: the look a statement may give anything.</summary>
         static void Look(World world, Statement s, GameObject host, float height, Bounds? bounds = null, Vector3? scale = null)
         {
@@ -185,7 +201,7 @@ namespace ImagineVR
                 l.Color = light.TryColor(lightObj != null ? "color" : "light", out Color c) ? c : new Color(1f, 0.85f, 0.63f);
                 l.Range = lightObj != null ? light.Num("range", 8f) : 8f;
                 l.Intensity = lightObj != null ? light.Num("intensity", 1f) : 1f;
-                l.Offset = Vector3.up * Mathf.Max(height * 0.8f, 0.3f);
+                l.Offset = Over(height);
             }
         }
 

@@ -397,16 +397,29 @@ namespace ImagineVR
                 if (!cord) joint.breakTorque = strength;
             }
             if (link.Motor != 0f) a.Body.sleepThreshold = 0f;
-            // the frame a door hangs in, or a seesaw's stand, has boxes for a body: the joined thing is not pushed out of them
-            if (post != null && !cord)
-                foreach (GameObject extra in post.Extras)
-                    if (extra != null) foreach (Collider solid in extra.GetComponents<Collider>()) Physics.IgnoreCollision(a.Shape, solid);
+            if (post != null && !cord) Through(a, post);
             link.Color = s.TryColor("color", out Color color) ? color : kind == "spring" ? new Color(0.62f, 0.64f, 0.68f) : new Color(0.54f, 0.42f, 0.27f);
             a.Joined++;
             if (b != null) b.Joined++;
             a.Body.WakeUp();
             link.Order = e.Made++;
             e.Links.Add(link);
+        }
+
+        /// <summary>The frame a door hangs in, or a seesaw's stand, has boxes for a body: the joined thing is not pushed out of them.</summary>
+        static void Through(Prop a, Group post)
+        {
+            foreach (GameObject extra in post.Extras)
+                if (extra != null) foreach (Collider solid in extra.GetComponents<Collider>()) Physics.IgnoreCollision(a.Shape, solid);
+        }
+
+        /// <summary>The body of what things hang from is not the one it was (see ObjectSystem.Refit): they pass through this one too.</summary>
+        public void Refit(Group post)
+        {
+            foreach (Entry e in _entries)
+                if (e.To == post.Id)
+                    foreach (Link link in e.Links)
+                        if (link.Posted && link.A != null && link.Kind != "rope" && link.Kind != "spring") Through(link.A, post);
         }
 
         // ------------------------------------------------------------------ every frame

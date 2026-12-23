@@ -107,6 +107,8 @@ namespace ImagineVR
         public Material GlowMaterial => _glow;
         /// <summary>What draws this mesh: the plain material, unless something on it has a finish or a pattern.</summary>
         public Material LitFor(Mesh mesh) => Finishes.On(mesh) ? _litPlus : _lit;
+        /// <summary>For a mesh drawn on its own: one for what is solid, and one for what glows if anything on it does.</summary>
+        public Material[] MaterialsFor(Mesh mesh) => mesh.subMeshCount > 1 ? new[] { LitFor(mesh), _glow } : new[] { LitFor(mesh) };
         public int Count => _order.Count;
 
         public ObjectSystem(World world)
@@ -266,10 +268,7 @@ namespace ImagineVR
         public void Solidify(Group g, AssetDef def, Vector3 position, Quaternion rotation, Vector3 scale)
         {
             if (!Application.isPlaying) return;
-            int solids = 0, boxes = 0;
-            foreach (Group other in _order)
-                foreach (GameObject extra in other.Extras)
-                    if (extra != null && extra.name == "Solid") { solids++; if (extra.TryGetComponent(out Footing f)) boxes += f.Boxes; }
+            Bodies(out int solids, out int boxes);
             if (solids >= MaxSolids) return;
             GameObject go = Stand("Solid", position, rotation, def.OnWater);
             go.transform.localScale = scale;
@@ -278,19 +277,32 @@ namespace ImagineVR
             g.Extras.Add(go);
         }
 
+        /// <summary>How many bodies scenery has been given, and the boxes they are made of.</summary>
+        void Bodies(out int solids, out int boxes)
+        {
+            solids = boxes = 0;
+            foreach (Group g in _order)
+                foreach (GameObject extra in g.Extras)
+                    if (extra != null && extra.name == "Solid") { solids++; if (extra.TryGetComponent(out Footing f)) boxes += f.Boxes; }
+        }
+
         /// <summary>
         /// Gives a standing thing its body: one box round all of it, or, when there is a way through it,
-        /// a box round each thing it is built of (while the world has boxes to spare for that).
+        /// a box round each thing it is built of (while the world has boxes to spare for that). One that
+        /// has a body keeps those of its boxes there is a use for, and what they feel like.
         /// </summary>
         static void Embody(GameObject go, AssetDef def, int spare, PhysicsMaterial feel)
         {
             List<Bounds> shapes = def.Shapes;
             bool open = shapes != null && shapes.Count <= spare;
             int count = open ? shapes.Count : 1;
+            BoxCollider[] had = go.GetComponents<BoxCollider>();
+            if (had.Length > 0) feel = had[0].sharedMaterial;
+            for (int i = count; i < had.Length; i++) UnityEngine.Object.DestroyImmediate(had[i]);      // (at once: it may be made again in this same frame)
             for (int i = 0; i < count; i++)
             {
                 Bounds b = open ? shapes[i] : def.Bounds;
-                BoxCollider box = go.AddComponent<BoxCollider>();
+                BoxCollider box = i < had.Length ? had[i] : go.AddComponent<BoxCollider>();
                 box.center = b.center;
                 box.size = open ? b.size : Vector3.Max(b.size, Vector3.one * 0.05f);
                 box.sharedMaterial = feel;

@@ -41,6 +41,7 @@ namespace ImagineVR
         float _bannerAway = 2.2f, _subtitleAway = 1.8f;
         Transform _body;
         RideView _view;
+        AssetDef _shape;
         Vector3 _eye, _seen, _spot;       // the eye in the rig; over the body at rest; and from there to the strip
         float _spotAway, _lookedAt, _shrink = 1f, _free = 1f, _clear = 1f;
         Vector3 _checkedEye, _checkedAt;
@@ -286,9 +287,11 @@ namespace ImagineVR
             if (!_strip.activeSelf) return;
             Vehicle ride = World != null ? World.Vehicle : null;
             Transform body = ride != null ? ride.Body : null;
-            if (body != _body)
+            AssetDef shape = ride != null ? ride.Def : null;
+            if (body != _body || shape != _shape)
             {
                 _body = body;
+                _shape = shape;      // (what is ridden may be made again under them)
                 _view = null;
                 _free = _clear = 1f;
                 DrawOnTop(false);

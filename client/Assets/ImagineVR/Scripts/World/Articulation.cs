@@ -55,6 +55,7 @@ namespace ImagineVR
         /// Gives a host object the asset's look: one renderer when nothing on it moves, or a body and
         /// a child for every moving piece. With `body` false only the pieces are drawn (the body is
         /// already drawn elsewhere, combined with the scenery). Returns null when there are no pieces.
+        /// A host that has a look already (its asset was made again) is given this one in place of it.
         /// </summary>
         public static Articulated Attach(GameObject host, AssetDef def, Color tint, bool body = true)
         {
@@ -65,12 +66,15 @@ namespace ImagineVR
             var props = new MaterialPropertyBlock();
             props.SetColor("_Tint", tint);
             props.SetFloat("_Appear", 1f);
+            TurretRig[] aimed = null;
+            if (host.TryGetComponent(out Articulated a)) aimed = a.Strip();
             if (def.Parts.Count == 0)
             {
+                if (a != null) DestroyImmediate(a);
                 if (body) Renderer(host, full, lit, glow, props);
                 return null;
             }
-            Articulated a = host.AddComponent<Articulated>();
+            if (a == null) a = host.AddComponent<Articulated>();
             a.Def = def;
             if (body) a._body = Renderer(host, def.BodyMesh ?? full, lit, glow, props);
             a._pieces = new Transform[def.Parts.Count];
@@ -99,7 +103,19 @@ namespace ImagineVR
                 a._pieces[i] = go.transform;
             }
             a.Turrets = turrets.ToArray();
+            for (int i = 0; aimed != null && i < aimed.Length && i < a.Turrets.Length; i++) a.Turrets[i].AimAs(aimed[i]);
             return a;
+        }
+
+        /// <summary>Takes its pieces off, at once: it may be made again in this same frame. What it had for turrets is returned, for which way they pointed.</summary>
+        TurretRig[] Strip()
+        {
+            TurretRig[] had = Turrets;
+            foreach (Transform piece in _pieces) if (piece != null) DestroyImmediate(piece.gameObject);
+            foreach (TurretRig turret in had) if (turret.Yaw != null) DestroyImmediate(turret.Yaw.gameObject);
+            _pieces = null;
+            Turrets = System.Array.Empty<TurretRig>();
+            return had;
         }
 
         static MeshRenderer Renderer(GameObject go, Mesh mesh, Material lit, Material glow, MaterialPropertyBlock props)

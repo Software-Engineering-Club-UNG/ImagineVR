@@ -16,9 +16,12 @@ namespace ImagineVR
     {
         public const int MaxParts = 120;
 
+        /// <summary>The name a `make` defines.</summary>
+        public static string NameOf(Statement s) => s.Str("name") ?? s.Str("id") ?? "thing";
+
         public static AssetDef Make(Statement s)
         {
-            string name = s.Str("name") ?? s.Str("id") ?? "thing";
+            string name = NameOf(s);
             string kind = s.Str("kind", "thing");
             var parts = new List<Dictionary<string, object>>();
             if (s.Fields.TryGetValue("parts", out object raw) && raw is List<object> list)

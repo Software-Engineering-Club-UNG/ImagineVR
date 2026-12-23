@@ -66,6 +66,12 @@ namespace ImagineVR
             _beat = Random.value * 6.2831f;
             _thinkAt = Time.time + Random.Range(0f, 0.3f);
             _stride *= Random.Range(0.9f, 1.12f);
+            Wings(b);
+        }
+
+        void Wings(Bounds b)
+        {
+            _wing = _wave = 0f;
             float wide = b.extents.x, long_ = b.extents.z;
             // wings: something small in the air that is wider than it is long (an airliner is neither)
             if (_def.Airborne && _def.Category != "space" && _def.Category != "vehicles" && wide > long_ * 1.3f && (wide < 1f || _def.Category == "animals"))
