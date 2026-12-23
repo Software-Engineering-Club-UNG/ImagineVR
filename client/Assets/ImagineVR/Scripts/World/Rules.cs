@@ -472,6 +472,19 @@ namespace ImagineVR
             return feet;
         }
 
+        /// <summary>Where the thing or zone of this name is: the foot of whoever or whatever stands there, the middle of a zone. False when there is none.</summary>
+        bool Anchor(string name, out Vector3 at)
+        {
+            if (name == "player")
+            {
+                at = Feet(Vector3.zero);
+                return true;
+            }
+            Subject s = Nearest(name, out bool found);
+            at = s.Creature != null ? s.Creature.transform.position : s.Position;
+            return found || _world.Play.ZoneCentre(name, out at);
+        }
+
         // ------------------------------------------------------------------ actions
 
         void Act(Statement a, Subject subject, Pose frame)
@@ -733,7 +746,26 @@ namespace ImagineVR
             int count = Mathf.Clamp(a.Int("count", 1), 1, 12);
             bool aroundUser = a.Str("near") == "player";
             float ring = a.Num("radius", aroundUser ? 18f : 1.2f);
-            if (a.Has("at")) Where(a, "at", frame, out at);
+            // how high over the ground a place that was named asks them to be; each of several keeps that over its own ground
+            float? over = null;
+            if (!aroundUser && a.Has("at"))
+            {
+                if (a.TryVec3("at", out Vector3 local))
+                {
+                    at = Statement.InWorld(frame, local);
+                    over = local.y;
+                }
+                else if (!string.IsNullOrEmpty(a.Str("at")))
+                {
+                    if (!Anchor(a.Str("at"), out at))
+                    {
+                        SessionLog.Write("spawn_skipped", "asset", a.Str("asset", "cube"), "at", a.Str("at"), "reason", "there is nothing of that name");
+                        return;
+                    }
+                    AssetDef def = Library.FindAsset(a.Str("asset", "cube"));
+                    over = at.y - _world.Objects.Foot(new Vector3(at.x, 0f, at.z), def != null && def.OnWater).y;
+                }
+            }
             Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
             string id = a.Str("id");
             int most = a.Int("max", 40);
@@ -751,7 +783,7 @@ namespace ImagineVR
                 float ground = _world.SurfaceHeight(p.x, p.z);
                 string name = id != null && count == 1 ? id : (id ?? "rule_spawn") + "_" + (_spawned++ % 24);
                 Statement s = Statement.Make("spawn", "id", name, "asset", a.Str("asset", "cube"),
-                    "at", new List<object> { (double)p.x, (double)(loose ? Mathf.Max(p.y - ground, 0.2f) : 0f), (double)p.z });
+                    "at", new List<object> { (double)p.x, (double)(loose ? Mathf.Max(over ?? p.y - ground, 0.2f) : over ?? 0f), (double)p.z });
                 foreach (string key in new[] { "scale", "behavior", "tint", "health", "team", "speed", "damage", "sight", "finish", "pattern", "pattern_color", "pattern_scale" })
                     if (a.Fields.TryGetValue(key, out object v)) s.Fields[key] = v;
                 if (loose) s.Fields["physics"] = true;

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Text;
 using NUnit.Framework;
 using UnityEngine;
@@ -364,6 +365,133 @@ namespace ImagineVR.Tests
             yield return Seconds(1f);
             Assert.AreEqual(1.0, Number("n"));
             Assert.AreEqual(1, Count("box"), "the new one, and only that");
+        }
+    }
+
+    /// <summary>Where what a rule makes is put, and how many of a thing it finds there to be.</summary>
+    public class RulePlacesTests : PlayedWorld
+    {
+        [SetUp]
+        public void SetUp()
+        {
+            Bare();
+            _world.Font = Resources.Load<TMPro.TMP_FontAsset>("Fonts/ImagineMono");
+            _rig.LeftGrabber.enabled = _rig.RightGrabber.enabled = false;
+        }
+
+        [TearDown]
+        public void TearDown() => Sweep();
+
+        void Play(string line)
+        {
+            Assert.IsTrue(Statement.TryParse(line.Replace('\'', '"'), out Statement s), line);
+            _world.Apply(s);
+        }
+
+        IEnumerator Land(bool hills)
+        {
+            Play("{'op':'terrain','type':'flat','material':'grass','t':0.2}");
+            yield return Ground();
+            if (hills)
+            {
+                _world.Terrain.Sculpt(TerrainSystem.ModeOf("raise"), 8f, 12f, 6f, 2.5f);
+                yield return Ground();
+            }
+            yield return Seconds(1f);
+        }
+
+        // ------------------------------------------------------------------ how high
+
+        /// <summary>A rule's own action, done as from a rule written where this frame is.</summary>
+        void Do(string action, Pose frame)
+        {
+            _world.Rules.RunActions(new List<Dictionary<string, object>> { MiniJson.ParseObject(action.Replace('\'', '"')) }, frame);
+        }
+
+        /// <summary>Where the things of a group, standing or loose, really are.</summary>
+        List<Vector3> Where(string id)
+        {
+            var all = new List<Vector3>();
+            foreach (Group g in _world.Objects.Groups)
+                if (g.Id == id || g.Id.StartsWith(id + "_", System.StringComparison.Ordinal))
+                    foreach (Placement p in g.Items) all.Add(_world.Objects.Foot(p.Position, false));
+            foreach (Prop p in _world.Props.All)
+                if (p != null && (p.GroupId == id || p.GroupId.StartsWith(id + "_", System.StringComparison.Ordinal))) all.Add(p.transform.position);
+            return all;
+        }
+
+        static void Same(Vector3 wanted, List<Vector3> got, string why)
+        {
+            Assert.AreEqual(1, got.Count, why);
+            Assert.Less(Vector3.Distance(wanted, got[0]), 0.05f, why + ": at " + got[0].ToString("F2") + ", not " + wanted.ToString("F2"));
+        }
+
+        [UnityTest]
+        public IEnumerator ARuleSpawnsAsHighAsASpawnDoes([Values(false, true)] bool hills)
+        {
+            yield return Land(hills);
+            Play("{'op':'spawn','id':'direct','asset':'target','at':[7,3,11]}");
+            Do("{'act':'spawn','id':'ruled','asset':'target','at':[7,3,11]}", Pose.identity);
+            yield return Seconds(0.2f);
+            Same(Where("direct")[0], Where("ruled"), "three metres over the ground");
+            Assert.AreEqual(_world.SurfaceHeight(7f, 11f) + 3f, Where("ruled")[0].y, 0.05f);
+        }
+
+        [UnityTest]
+        public IEnumerator WhatIsSpawnedAtAPlaceUpInTheAirIsAtItsMiddle()
+        {
+            yield return Land(true);
+            const string frame = ",'frame':[3,2,90]}";
+            Play("{'op':'zone','id':'perch','at':[-9,3,4],'radius':1" + frame);
+            Assert.IsTrue(_world.Play.ZoneCentre("perch", out Vector3 centre));
+            Do("{'act':'spawn','id':'ruled','asset':'target','at':'perch'}", new Pose(new Vector3(3f, 0f, 2f), Quaternion.Euler(0f, 90f, 0f)));
+            yield return Seconds(0.2f);
+            Same(centre, Where("ruled"), "in the middle of the zone");
+        }
+
+        [UnityTest]
+        public IEnumerator ASpawnAtSomethingThatHasGoneMakesNothingAndSaysSo([Values("zone", "thing")] string anchor)
+        {
+            string before = ImagineApp.DataFolder, folder = System.IO.Path.Combine(Application.temporaryCachePath, "rule-places-" + System.Guid.NewGuid().ToString("N"));
+            SessionLog.Close();
+            ImagineApp.DataFolder = folder;
+            SessionLog.Open();
+            try
+            {
+                yield return Land(false);
+                if (anchor == "zone") Play("{'op':'zone','id':'perch','at':[2,4,9],'radius':1}");
+                else Play("{'op':'spawn','id':'perch','asset':'crate','at':[2,0,9]}");
+                Do("{'act':'spawn','id':'ruled','asset':'target','at':'perch','delay':0.3}", Pose.identity);
+                Play("{'op':'remove','id':'perch','t':0.2}");
+                yield return Seconds(1f);
+                Assert.AreEqual(0, Where("ruled").Count);
+                Assert.AreEqual(0, Count("target"));
+                string log = SessionLog.Path;
+                SessionLog.Close();
+                StringAssert.Contains("\"spawn_skipped\"", System.IO.File.ReadAllText(log));
+            }
+            finally
+            {
+                SessionLog.Close();
+                ImagineApp.DataFolder = before;
+                if (System.IO.Directory.Exists(folder)) System.IO.Directory.Delete(folder, true);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AWaveRoundTheUserIsOnTheGroundAndWhatIsLooseIsClearOfIt()
+        {
+            yield return Land(true);
+            _vehicle.PlaceAt(new Vector3(8f, _world.SurfaceHeight(8f, 12f), 12f), 0f);
+            yield return Seconds(0.3f);
+            Do("{'act':'spawn','id':'wave','asset':'target','near':'player','radius':3,'count':4,'at':[0,5,0]}", Pose.identity);
+            Do("{'act':'spawn','id':'low','asset':'ball','at':[-6,0,6],'physics':true}", Pose.identity);
+            yield return null;
+            List<Vector3> wave = Where("wave");
+            Assert.AreEqual(4, wave.Count);
+            foreach (Vector3 at in wave) Assert.AreEqual(_world.SurfaceHeight(at.x, at.z), at.y, 0.05f);
+            Prop ball = Only("low");
+            Assert.Greater(ball.transform.position.y - _world.SurfaceHeight(-6f, 6f), 0.15f);
         }
     }
 }
