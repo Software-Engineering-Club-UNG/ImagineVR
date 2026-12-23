@@ -39,7 +39,7 @@ from .names import Names, Writer, in_world
 from .playable import TOKENS, Playable
 from .playbook import Playbook
 from .prompts import Prompts
-from .router import modules_for
+from .router import asks_for_a_game, modules_for
 from .session import Session
 from .waiting import PLACES, Waiting
 
@@ -76,6 +76,8 @@ STOP_SECONDS = 1.0      # how long calls that are no longer wanted are given to 
 MOST_UNREAD = 64
 # statements that lay out a new place: seeing one of these is what makes a turn worth the extra calls
 _LAYS_OUT = frozenset(("terrain", "structure", "road", "clear"))
+_STANDS = frozenset(("spawn", "scatter", "road", "structure"))
+A_PLACE = 6         # new things written at once where something stands already: an addition this large is a place of its own
 
 
 class Caps:
@@ -387,6 +389,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     unmet = ""                              # what they were told of the first thing asked for that could not be done
     cleared = False                         # what the headset said of the user was said in a place that is gone
     edits = dict(session.world.edits)       # what had been said of each thing before this turn
+    had_rooms = bool(session.world.structure)
+    stood = had_rooms or bool(session.world.things or any(key.startswith("road:") for key in session.world.extras))
+    added = 0                               # what the director has put here that was not here in any form
 
     def told(who: str, instructions: str, also: str = "", examples: str = "") -> str:
         """What a call is told beside its instructions: the world, or what bears on this of one too big to show, then the request."""
@@ -417,7 +422,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     else:
         modules = modules_for(text, session.world) if caps.play else []
         if caps.play and config.DEPTH == 0:
-            modules = modules + ["make"]     # nobody else will model what it names, so it is told how
+            modules = modules + ["geometry", "alone"]     # nobody else will model what it names, so it is told how
         system = prompts.director(modules, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
         examples = playbook.render(text, config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
         content = told(lead[0], system, examples=examples)
@@ -440,6 +445,12 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     lines = _Lines(deadline, ledger)
 
     def enriching() -> bool:
+        """
+        Is this a new place, to be dressed and given a game? Where something stood already, laying out is not enough: a road
+        made wider is an edit, and whoever asked for it wants nothing else. There it takes a clear, a large addition, or their asking for a game.
+        """
+        if stood and not cleared and added < A_PLACE and not asks_for_a_game(text):
+            return False
         return caps.play and kind == "user" and config.DEPTH >= 2 and laid_out and prompts.modular and not loading
 
     def speak(stmt: dict) -> dict:
@@ -463,7 +474,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         What the headset is sent for one line. A line passes, in this order: what it means, whether the turn still has
         a use for it, whether whoever wrote it may, its repair, whether that may be played; only then does the world change.
         """
-        nonlocal changed, building, laid_out, cleared, placed, modelled, last_say, fallback_say, loading, unmet
+        nonlocal changed, building, laid_out, cleared, placed, modelled, last_say, fallback_say, loading, unmet, added
         op = canonical(raw.get("op"), caps.play)
         who = source[0]
         if op is None or loading and op not in policy.AFTER_A_LOAD:
@@ -544,6 +555,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             return [speak(stmt)]
         if op in _LAYS_OUT and source == lead:
             laid_out = True
+        if op in _STANDS and source == lead and stmt.get("id") not in edits and not (op == "structure" and had_rooms):
+            added += 1
         if op == "make" and who not in policy.ONLY and crafts.pop(stmt["name"], None):
             lines.drop("craft", stmt["name"])      # written again: the version being modelled is not the one that is meant
         if op == "make" and "refine" in stmt:

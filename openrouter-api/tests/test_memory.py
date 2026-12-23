@@ -33,8 +33,8 @@ def session(monkeypatch):
 @pytest.mark.parametrize("wipe", [CLEAR, {"op": "clear", "everything": True}], ids=["clear", "full clear"])
 @pytest.mark.parametrize("who", ["event", "npc", "detail", "play"])
 def test_a_clear_that_is_refused_sends_nobody_home(monkeypatch, session, who, wipe):
-    how = {"event": {"event": "the bell rang", "text": None}, "npc": {"talk_to": "guide"}}.get(who, {})
-    place = [{"op": "road", "id": "lane"}, CAR, {**CAR, "id": "van"}] if not how else []
+    how = {"event": {"event": "the bell rang", "text": None}, "npc": {"talk_to": "guide"}}.get(who, {"text": "turn this into a game"})
+    place = [{"op": "road", "id": "lane"}, CAR, {**CAR, "id": "van"}] if who in ("detail", "play") else []
     out, _, _ = run(monkeypatch, {"director": place, who: [wipe, BOX]}, session=session, frame=AWAY, **how)
     box = only(out, "spawn")[-1]
     assert not only(out, "clear") and (box["at"], box["frame"]) == ([0, 0, 4], AWAY), "the user is where they were"
@@ -43,7 +43,7 @@ def test_a_clear_that_is_refused_sends_nobody_home(monkeypatch, session, who, wi
 
 @pytest.mark.parametrize("who", ["director", "event", "npc", "play"])
 def test_a_load_that_comes_to_nothing_costs_no_memory(monkeypatch, session, who):
-    how = {"event": {"event": "the bell rang", "text": None}, "npc": {"talk_to": "guide"}}.get(who, {})
+    how = {"event": {"event": "the bell rang", "text": None}, "npc": {"talk_to": "guide"}}.get(who, {"text": "turn this into a game"})
     lead = [{"op": "road", "id": "lane"}, CAR, {**CAR, "id": "van"}] if who == "play" else []
     out, _, _ = run(monkeypatch, {"director": lead, who: AFTER_THE_LOAD if who == "director" else [AFTER_THE_LOAD[0], BOX]}, session=session, frame=AWAY, **how)
     assert len(only(out, "saves")) == (who == "director"), "only the user's own words bring a place back"
@@ -105,7 +105,7 @@ def test_what_travels_under_another_name_still_goes_as_fast_as_it_may(monkeypatc
 
 
 def test_someone_a_pass_gave_the_guides_name_to_is_someone_else(monkeypatch, session):
-    run(monkeypatch, {"director": [{"op": "road", "id": "lane"}, CAR, {**CAR, "id": "van"}], "detail": [JENNY]}, session=session)
+    run(monkeypatch, {"director": [{"op": "road", "id": "lane"}, CAR, {**CAR, "id": "van"}], "detail": [JENNY]}, text="turn this into a game", session=session)
     assert session.world.things["d_guide"]["name"] == "Jenny" and session.world.things["guide"]["name"] == "John"
     asked = ask(monkeypatch, session)
     assert "John" in asked and SECRET in asked

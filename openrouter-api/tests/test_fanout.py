@@ -170,7 +170,7 @@ def test_a_turn_ends_on_time(monkeypatch):
 def test_how_much_a_turn_is_worth_can_be_set(monkeypatch):
     monkeypatch.setattr(config, "DEPTH", 0)
     out, calls, _ = run(monkeypatch, {"director": DIRECTOR, "craft": [FINE_CAR], "detail": DETAIL, "play": PLAY})
-    assert asked(calls) == ["director"] and "You are the modeller" in calls[0]["system"] and "You are not alone" not in calls[0]["system"]
+    assert asked(calls) == ["director"] and "You are the modeller" not in calls[0]["system"] and "Silhouette first" in calls[0]["system"] and "You are not alone" not in calls[0]["system"]
     assert all("refine" not in s for s in out) and [s["text"] for s in out if s["op"] == "say"] == ["The director's words."]
     monkeypatch.setattr(config, "DEPTH", 1)
     assert asked(run(monkeypatch, {"director": DIRECTOR, "craft": [FINE_CAR]})[1]) == ["craft", "director"]

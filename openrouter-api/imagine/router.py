@@ -8,6 +8,8 @@ car that cannot be steered.
 
 from __future__ import annotations
 
+import re
+
 from .catalog import _stem, words
 from .language import WorldState
 
@@ -48,6 +50,17 @@ _INDEX = {name: frozenset(_stem(w) for w in text.split()) for name, text in _WOR
 # said alone, these ask for somewhere to be and something to do there, whatever it turns out to be
 _LINKED = frozenset(_stem(w) for w in _JOINTS.split())
 _OPEN = frozenset(_stem(w) for w in "surprise bored boring fun cool awesome something anything whatever random idea exciting".split())
+
+
+# in so many words: a place that stands is to become something to play
+_A_GAME = frozenset(_stem(w) for w in "game games minigame play playable score scoring win winnable challenge quest mission tournament".split())
+# "add a road race", and not "widen the race track"
+_A_CONTEST = re.compile(r"\b(?:a|an|another|into) (?:\w+ ){0,3}(?:race|match|duel|battle|hunt|siege|derby)\b")
+
+
+def asks_for_a_game(text: str) -> bool:
+    said = words(text or "")
+    return bool({_stem(w) for w in said} & _A_GAME or _A_CONTEST.search(" ".join(said)))
 
 
 def modules_for(text: str, world: WorldState | None = None, most: int = 3) -> list[str]:
