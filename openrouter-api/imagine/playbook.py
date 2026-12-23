@@ -107,6 +107,39 @@ def intent(text: str, world=None) -> str:
     return "edit" if small and _alters(said, standing(world)) else "build"
 
 
+# a question about playing what is there, and not a request that is put as one ("can you...", "what about a dragon")
+_QUESTION = re.compile(r"(help|help me|hint|clue)$|(give me |i need )(a |some |another )?(hint|help|clue)\b"
+                       r"|((can you )?(tell|show) me |explain )?how (do|does|can|should|would|to|many|much|long|far)\b"
+                       r"|((can you )?tell me )?what (can|do|does|should|must|am) (i|we|it|this|that|the)\b"
+                       r"|((can you )?tell me )?what (is|s|are|was|were) (my|our|the|this|that|these|those|left|next)\b"
+                       r"|((can you )?tell me )?who (is|s|are)\b")
+_WHERE = re.compile(r"((can you )?tell me )?where (is|s|are|do|can|should)\b")
+# with one of these at the start of any part of it, it asks for something to be done as well
+_ORDER = re.compile(r"(please |just |now |also |then |can you |could you |would you |let s )*(add|build|bring|change|clear|close|create|delete|do|get rid|give|load|lock|make"
+                    r"|move|open|paint|place|put|remove|replace|reset|restart|save|set|spawn|start|stop|take|teleport|turn|undo|unlock)\b")
+
+
+def only_asks(text: str, world=None) -> bool:
+    """
+    Whether they want to be told something and nothing done. When it is not plain it is not so: an answer in place of what
+    they asked for is worse than an answer from someone who could also have built.
+    """
+    asked = False
+    for part in re.split(r"[.!?;,:\n]+|\b(?:and|then|but|so|or)\b", (text or "").lower()):
+        said = " ".join(words(part))
+        plain = re.sub(r"^((ok|okay|hey|please|um|well|now) )+", "", said + " ").strip()
+        if not plain:
+            continue
+        # where a thing is can be told only of one that is there: of another it means "I don't see it"
+        if _QUESTION.match(plain) or _WHERE.match(plain) and {_stem(w) for w in plain.split()} & standing(world):
+            asked = True
+        elif _ORDER.match(plain) or not asked:
+            return False
+        if re.search(r"\bfor me$", plain):
+            return False
+    return asked
+
+
 class Example:
     def __init__(self, title: str, ask: str, tags: list[str], lines: list[str]):
         self.title = title

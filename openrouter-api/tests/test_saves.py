@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from imagine import config, llm, saves
 from imagine.language import Checker, WorldState
-from imagine.main import app, state
+from imagine.main import app, load_files, state
 from imagine.router import modules_for
 from imagine.session import Session
 from imagine.turn import run_turn
@@ -66,6 +66,7 @@ def test_damaged_and_foreign_lines_are_left_out():
 
 def test_the_restore_route(monkeypatch):
     monkeypatch.setattr(config, "APP_TOKEN", "t")
+    load_files()        # as the server does when it starts, which this client does not wait for
     client = TestClient(app)
     headers = {"X-App-Token": "t", "X-Session-Id": "restore-test"}
     _, body = built()
