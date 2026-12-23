@@ -29,7 +29,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import area, config, exact, feedback, gen, llm, prefs, private, quality, refine, rest, saves, stt, style, tts, v3, which
+from . import area, config, exact, feedback, gen, llm, parts, prefs, private, quality, refine, rest, saves, stt, style, tts, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -371,11 +371,11 @@ def _sorry(message: str) -> dict:
     return {"op": "error", "message": message, "retryable": True}
 
 
-def _why(failure: Exception | None, begun: bool) -> str:
+def _why(failure: Exception | None, begun: bool, offer: str = "") -> str:
     """What the user is told when the call the turn depends on did not finish. No failure means that time ran out."""
     if failure is None or isinstance(failure, llm.LLMTimeout):
-        return "The AI took too long and stopped partway. What's built so far stays; try again." if begun else "The AI took too long to answer. Try again."
-    return "I lost my connection to the AI partway through. What's built so far stays; try again." if begun else "I couldn't get an answer from the AI. Try again."
+        return f"The AI took too long and stopped partway. What's built so far stays{'. ' + offer if offer else '; try again.'}" if begun else "The AI took too long to answer. Try again."
+    return f"I lost my connection to the AI partway through. What's built so far stays{'. ' + offer if offer else '; try again.'}" if begun else "I couldn't get an answer from the AI. Try again."
 
 
 async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, ledger: Ledger, end: dict, *, text: str | None = None,
@@ -432,6 +432,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             session.wanted.offered = None       # what they were asked since is what a "yes" would answer
         else:
             missing = rest.hears(session.wanted, text, session.world, catalog)
+            if isinstance(missing, rest.Again):
+                text, missing = missing.text, None
         step = which.hear(session.choice, text, checker) if missing is None else which.Step()
         session.choice = step.choice
         text, bound = step.text or text, step.bound
@@ -452,8 +454,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     lead = turn.lead
     brief = Brief(text if kind == "user" and not missing else "", session.world, session.asked, small=bool(missing) or intent(text, session.world) == "edit",
                   given=prefs.read(preferences) if caps.prefs else prefs.Prefs())
+    build = missing.build if missing else None      # what this turn is to finish, and what can be gone on with if it does not
     if kind == "user" and not preferring and not missing:
-        session.wanted = session.wanted.asked(text, brief.facts, brief.loose, session.world, catalog)
+        session.wanted = session.wanted.asked(text, brief.facts, brief.loose, session.world, catalog, brief.small)
+        build = session.wanted.builds[-1]
+    turn.build = build
     playable = Playable(checker, play_state, watching=caps.play and kind != "question", area=only)
 
     def told(who: str, instructions: str, also: str = "", examples: str = "") -> str:
@@ -466,6 +471,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             also = only.tell(checker.frame) + also
         if missing:
             also = missing.tell() + also
+        elif build and who in ("director", "missing"):
+            also = parts.tell(build.parts) + also
         state = ("", "") if turn.cleared else (user_state, play_state if caps.play else "")
         most = max(config.PROMPT_LETTERS - len(instructions) - len(also), 1) if config.PROMPT_LETTERS else 0
         about = f"{text} {talk_to}" if kind == "talk" else text
@@ -544,16 +551,15 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             if caps.play and turn.depth >= 2 and prompts.modular:
                 ledger.kept.update({name: (config.PASS_MODEL, letters, PASS_TOKENS) for name in turn.passes})
         if missing:
-            names = _names(session, checker, catalog, waiting)
-            statements.writers[lead[0]] = Writer(names, rest.MARK)          # it brings things and takes no other's place, whatever it calls them
+            statements.writers[lead[0]] = missing.writer(_names(session, checker, catalog, waiting))
         if not lines.start(lead, Ask(system, content, director_model, director_options, core=not missing)) and missing:
             turn.said.append("There is no room left in this request for what is missing, so I changed nothing.")
             yield {"op": "say", "text": turn.said[0]}
             session.history.append((heard, turn.said[0]))
             end["outcome"] = "answered"
             return
-        for item in missing.items if missing else ():
-            item.tried = True
+        if missing:
+            missing.begins()
         finished = False                    # the lead has written all it had to
         lost: Exception | None = None       # or what stopped it
         while (item := await lines.next()) is not None:
@@ -564,6 +570,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                         lost = failure
                         break
                     finished = True
+                    if build:
+                        build.written = True
                     for stmt in make_missing():       # before the extras: it is what they asked for
                         yield stmt
                     ledger.kept.pop("missing", None)
@@ -610,7 +618,10 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                 yield stmt
         if not finished:
             log.warning("turn %.8s: the %s call did not finish: %s", session.id, lead[0], private.failure(lost) if lost else "out of time")
-            yield _sorry(_why(lost, turn.changed or bool(turn.said)))
+            offer = ""
+            if build and turn.changed and not build.small:
+                offer, build.told, session.wanted.offered = build.offer(build.left(session.world)), True, time.monotonic()
+            yield _sorry(_why(lost, turn.changed or bool(turn.said), offer))
             return
         # everything is written, so now it shows whether the game can be played
         for stmt in playable.mend():
@@ -630,6 +641,10 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         if only and (left := only.told()):
             turn.said.append(left)
             yield {"op": "note", "text": left}
+        if missing:
+            missing.finish(turn.changed)
+        elif build:
+            build.finish()
         closing = playable.told(turn.last_say or turn.fallback_say)
         if kind == "user" and (turn.changed or missing) and not turn.loading and (told_missing := session.wanted.told(session.world, catalog)):
             if closing is not None:
@@ -720,7 +735,7 @@ async def _ended_turn(session: Session, catalog: Catalog, system_prompt, deadlin
         ledger.mark("waited")
         session.touch()
         feedback.take(session, report)
-        session.wanted.look(session.world, catalog)      # before anything is taken away again: what has been there is not missed
+        session.wanted.begins(session.world, catalog)
         session.world.unsent = feedback.UNSENT if report else None
         async with aclosing(_run_turn(session, catalog, system_prompt, deadline, ledger, end, **kwargs)) as statements:
             async for stmt in statements:

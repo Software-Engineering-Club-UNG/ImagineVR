@@ -15,6 +15,7 @@ What was there once and went is no gap: they took it away, or their game did. So
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -23,13 +24,14 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
-from . import brief, exact, feedback, private, which
+from . import brief, exact, feedback, parts, private, which
 from .brief import Fact
 from .catalog import words
 
 log = logging.getLogger("imagine.delivered")
 
 MET, MISSING, UNKNOWN = "met", "missing", "not known yet"
+BUILDS = 3              # requests that were cut short and may still be gone on with
 MOST = 16               # things asked for that are remembered of one place
 TOLD = 3                # of what is missing, how many are named
 FIXED = ("count", "one")        # what can be missing in such a way that adding something puts it right
@@ -110,6 +112,7 @@ class Item:
     told: bool = False                          # that it is missing
     tried: bool = False                         # it has been asked for once more, by itself (rest.py)
     left: bool = False                          # and they were told that it did not help
+    build: parts.Build | None = None            # the request it was asked for in
     new: bool = True                            # asked for in this turn, and not in one before it
 
 
@@ -244,6 +247,12 @@ def stands(world, key: str) -> bool | None:
     return True if by is not None and (by == feedback.AS_TOLD or by[0] < world.sure) else None
 
 
+def _got_there(world, key: str) -> bool | None:
+    """Whether the headset has come to it, whatever became of it then."""
+    came = world.came.get(key)
+    return came.did != "lost" if came is not None else stands(world, key)
+
+
 def kind(world, asset, catalog) -> str:
     """What the headset takes an asset for (Maker.cs, Library.cs)."""
     made = world.made.get(asset)
@@ -364,11 +373,12 @@ def _why(world, keys: list[str]) -> str:
 class Wanted:
     """What they asked for of this place that is not known to be there yet."""
 
-    def __init__(self, items: list[Item] | None = None):
+    def __init__(self, items: list[Item] | None = None, builds: list[parts.Build] | None = None):
         self.items = items or []
+        self.builds = builds or []              # what is being built, last, and before it what was cut short and may still be gone on with
         self.offered: float | None = None       # when the last words they heard were the offer to bring what is missing
 
-    def asked(self, text: str, facts: list[Fact], loose: bool, world, catalog) -> "Wanted":
+    def asked(self, text: str, facts: list[Fact], loose: bool, world, catalog, small: bool = False) -> "Wanted":
         """With another request: what it takes back is no longer wanted, and what it asks for is."""
         named, wanted = brief._roots(brief.unquoted(text)), needs(text, facts, world, catalog)
         again = {need.noun for need in wanted}
@@ -377,23 +387,41 @@ class Wanted:
             return need.noun not in again and not (loose and need.kind == "count") and not (need.noun in named and (named & brief._HOW_MANY or _NEVER_MIND.search(text)))
 
         kept = [replace(item, new=False) for item in self.items if not item.settled and holds(item.need)]
-        return Wanted((kept + [Item(need) for need in wanted])[-MOST:])
+        for build in self.builds:
+            build.heard(named)
+        build = parts.Build(text, () if small else parts.read(text), small)
+        going = [one for one in self.builds if not (one.over or one.small)]
+        return Wanted((kept + [Item(need, build=build) for need in wanted])[-MOST:], [*going, build][-BUILDS:])
+
+    def begins(self, world, catalog) -> None:
+        """Another turn, and the headset has said what became of the ones before it. (What has been there, and is taken away now, is not missed.)"""
+        self.look(world, catalog)
+        self.builds = [build for build in self.builds if not build.over]
+        for build in self.builds:
+            build.settle(world, lambda key: _got_there(world, key) is not False)
 
     def cleared(self) -> None:
         """Another place is begun: what was asked for of the one before went with it, and nothing of this one stood there."""
-        self.items = [Item(item.need._replace(least=item.need.least - item.need.before, before=0)) for item in self.items if item.new and item.need.kind != "keep"]
+        self.items = [Item(item.need._replace(least=item.need.least - item.need.before, before=0), build=item.build) for item in self.items if item.new and item.need.kind != "keep"]
+        self.builds = [build for build in self.builds if not build.settled]
 
     def nothing_came(self) -> None:
         """The turn that has just asked for some of it was only answered, or turned down in words: that is not wanted of a place."""
         self.items = [item for item in self.items if not item.new]
+        self.builds = [build for build in self.builds if build.settled]
 
     def stopped(self, was, now, catalog) -> "Wanted":
         """The headset was stopped partway. `was` is all that had been written, `now` what there is of that: the rest was not taken away by them, it never came."""
-        self.look(was, catalog)
-        for item in self.items:
+        left = copy.deepcopy(self)      # the turn that was stopped may still be on its way to finding that out
+        left.look(was, catalog)
+        here = feedback.standing(now)
+        for item in left.items:
             item.had = {key: n for key, n in item.had.items() if key in now.things or key not in was.things or stands(was, f"thing:{key}")}
             item.tried = item.tried and item.left       # that was no try, if it was cut short
-        return self
+        for build in left.builds:
+            build.settle(was, lambda key: key in here if (got := _got_there(was, key)) is None else got)
+        left.builds = [build for build in left.builds if not build.over]
+        return left
 
     def look(self, world, catalog) -> list[Found]:
         """What has become of all of it. Asked again with nothing changed, it says the same."""
@@ -414,7 +442,9 @@ class Wanted:
         found = self.look(world, catalog)
         if found:
             log.info("of what they asked for: %s", private.content("; ".join(f"{one.need.said}: {one.state} ({', '.join(one.ids) or 'nothing'})" for one in found)))
-        news = {one.need: one for one in found if one.state == MISSING}
+        # (what was cut short is not missing: it is still to come)
+        coming = [item.need for item in self.items if item.build and not item.build.over and any(item.build is build for build in self.builds)]
+        news = {one.need: one for one in found if one.state == MISSING and one.need not in coming}
         new = [item for item in self.items if item.need in news and not item.told]
         again = [item for item in self.items if item.need in news and item.tried and not item.left]
         for item in new:
@@ -427,7 +457,12 @@ class Wanted:
         if any(item.need.kind in FIXED and not item.tried for item in new):
             self.offered = time.monotonic()
             said += OFFER
-        return " ".join(filter(None, (said, no_help([news[item.need] for item in again]))))
+        cut, still = next((build for build in reversed(self.builds) if not (build.over or build.told or build.small)), None), ""
+        if cut:
+            cut.told = True
+            self.offered = time.monotonic()
+            still = ("" if cut.open else "What you asked for before was cut short. ") + cut.offer(cut.open)
+        return " ".join(filter(None, (said, no_help([news[item.need] for item in again]), still)))
 
     def missing(self, world, catalog) -> list[tuple[Item, Found]]:
         """What is known not to be there and could be brought."""

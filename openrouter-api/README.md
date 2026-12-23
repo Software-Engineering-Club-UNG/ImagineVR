@@ -144,6 +144,12 @@ and every statement is held to it: as many more as are missing, under new ids, a
 it. No pass follows, and with no room left in the turn's allowance nobody is asked. If it does not help they are told why, and that is the
 end of it. Putting a game right that cannot be won is done in the turn itself and is another matter.
 
+A build that was stopped, or ran out of time, stays as it is until they say "continue". What they had asked for as a list, "a village, an
+orchard and a market", is written one part after another, and from what stood when it was cut short it is known which parts are done
+(`imagine/parts.py`): they are told once what is still to come. One writer then goes on with that, in a request with an allowance of its own.
+No line of it may touch what stands, build a part that is done, model again what has been modelled, or bring back what they took away. Another
+place, a load or a reset leaves nothing to go on with.
+
 ### A quick sketch, or more detail
 
 `IMAGINE_DEPTH` is what a request gets by itself and the most any can get. Somebody who asks for "a quick sketch of a harbour" gets one

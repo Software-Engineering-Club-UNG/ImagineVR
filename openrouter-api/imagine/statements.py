@@ -23,6 +23,7 @@ from .area import Area
 from .fix import name_of
 from .language import Checker, canonical
 from .names import Writer
+from .parts import Build
 from .playable import Playable
 from .quality import Quality
 from .rest import Rest
@@ -66,6 +67,7 @@ class Turn:
     bound: Bound | None = None              # of several things they could have meant, the one that may go
     area: Area | None = None                # the one part of the place that this is to change
     rest: Rest | None = None                # what is still missing, when it is to bring that and nothing else
+    build: Build | None = None              # what can be gone on with if this is cut short
     lead: tuple = ()                        # the call the turn stands or falls by
     edits: dict = field(default_factory=dict)       # what had been said of each thing before this turn
     here: frozenset = frozenset()           # all that stood here before it, by the names feedback.py has for things
@@ -228,6 +230,8 @@ class Statements:
             self.session.wanted.cleared()
             self.waiting.cleared(bool(stmt.get("everything")))
         self.checker.commit(stmt)
+        if turn.build and op not in ("say", "think"):
+            turn.build.wrote.add(feedback.key_of(stmt) or op)
         if op == "style":
             self.style = raw
             if not turn.caps.style:

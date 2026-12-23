@@ -57,13 +57,13 @@ def check(raw: dict, shelf: bool = False) -> dict:
     return out
 
 
-def restore(session, body: bytes, catalog=None, before=None) -> int:
+def restore(session, body: bytes, catalog=None, before=None, report=None) -> int:
     """
     The session's world, made again from the statements the headset is replaying (one JSON object a
     line). A line that cannot be read, or that would upset the world's description, is left out.
     `before` is the session this one goes on from, when the user is still in the same place: a turn was
     stopped, and only what came of it is told again. What was said stays, with whoever is still there.
-    It may be this very session.
+    It may be this very session. `report` is what the headset says of that turn, if it does: how far it had got.
     """
     from .language import WorldState, same_person
 
@@ -87,6 +87,8 @@ def restore(session, body: bytes, catalog=None, before=None) -> int:
             continue
         taken += 1
     world.source = dict.fromkeys(world.source, feedback.AS_TOLD)
+    if before is not None and report is not None:
+        feedback.take(before, report)       # so that what never came is told from what has gone again since
     # taken before anything of this session's is replaced, as `before` may be this session
     said, was = (list(before.history), before.world) if before is not None else ([], None)
     # how many of something there were to be may have been said in the very request that was stopped or undone

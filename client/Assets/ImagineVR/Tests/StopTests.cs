@@ -184,6 +184,7 @@ namespace ImagineVR.Tests
             StringAssert.DoesNotContain("ghost", Restores[0].Body);
             foreach (string id in built) StringAssert.Contains("\"" + id + "\"", Restores[0].Body);
             Assert.AreEqual(session, Restores[0].Header("X-Continues-Session"), "what was said before still holds");
+            StringAssert.IsMatch("^\\{\"turn\":2,\"played\":\\[" + (built.Count > 0 ? "1,[1-9]" : "0,0") + "\\],\"of\":\\[\\]\\}$", Restores[0].Header("X-Outcomes"), "how far it had got");
 
             // an edit of what is there waits for the server to know what that is; and so does the story
             _conductor.SubmitText("paint the street red");

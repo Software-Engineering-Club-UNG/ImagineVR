@@ -448,7 +448,13 @@ namespace ImagineVR
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(statements)) { contentType = "application/x-ndjson" };
                 request.downloadHandler = new DownloadHandlerBuffer();
                 Headers(request, session);
-                if (_goesOn) request.SetRequestHeader("X-Continues-Session", SessionId);
+                if (_goesOn)
+                {
+                    request.SetRequestHeader("X-Continues-Session", SessionId);
+                    // how far into the turn it had got: what is not among the statements and is further on than that never came, and the rest has gone again
+                    string outcomes = Outcomes?.Invoke(_count + 1, SessionId, MostSaid);
+                    if (!string.IsNullOrEmpty(outcomes)) request.SetRequestHeader("X-Outcomes", outcomes);
+                }
                 request.timeout = RestoreTimeout;
                 UnityWebRequestAsyncOperation op = request.SendWebRequest();
                 while (!op.isDone && attempt == _telling) yield return null;

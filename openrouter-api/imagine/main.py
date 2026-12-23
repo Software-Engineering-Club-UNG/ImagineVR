@@ -16,7 +16,7 @@ from typing import NamedTuple
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import LANGUAGE_VERSION, budget, config, gen, stt, tts, llm, v3, saves
+from . import LANGUAGE_VERSION, budget, config, feedback, gen, stt, tts, llm, v3, saves
 from .catalog import Catalog
 from .fix import name_of, pick, text_of
 from .language import to_frame
@@ -303,7 +303,7 @@ async def reset(x_app_token: str | None = Header(default=None), x_session_id: st
 
 @app.post("/v1/session/restore", status_code=204)
 async def restore(request: Request, x_app_token: str | None = Header(default=None), x_session_id: str | None = Header(default=None),
-                  x_continues_session: str | None = Header(default=None)):
+                  x_continues_session: str | None = Header(default=None), x_outcomes: str | None = Header(default=None)):
     """
     The headset has put up a place by itself, or stopped a turn partway: remember what it says there is as this
     session's world, once any turn in hand is over. `X-Continues-Session` names the conversation this one goes on from.
@@ -318,7 +318,7 @@ async def restore(request: Request, x_app_token: str | None = Header(default=Non
             raise HTTPException(status_code=413, detail="saved place too large")
     session = state.sessions.get(x_session_id)
     async with session.lock:
-        saves.restore(session, bytes(body), state.files.catalog, state.sessions.find(x_continues_session))
+        saves.restore(session, bytes(body), state.files.catalog, state.sessions.find(x_continues_session), feedback.read(x_outcomes))
     return Response(status_code=204)
 
 
