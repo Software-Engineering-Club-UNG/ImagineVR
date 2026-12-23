@@ -41,7 +41,7 @@ namespace ImagineVR
         readonly Zones _zones;
         bool _goal;         // what the line says to do is a stage's goal, and nothing else has been said since
         float _stageStarted, _deadUntil = -1f, _slowUntil = -1f, _baseFixed = 1f / 90f;
-        int _frame;
+        int _frame, _deaths;
 
         /// <summary>The headset's own view of the game, drawn in front of the user. Null in tests and without a rig.</summary>
         public Hud Hud;
@@ -308,8 +308,10 @@ namespace ImagineVR
             if (amount > 0f && app != null && app.Rig != null) { app.Rig.Haptic(true, 0.8f, 0.12f); app.Rig.Haptic(false, 0.8f, 0.12f); }
             if (amount > 0f) { Sfx.Play("hurt", _world.Head != null ? _world.Head.position : from, 0.7f); _world.Rules.Fire("hurt", _world.Rules.OfPlayer()); }
             _world.Rules.Changed();
-            if (PlayerHealth > 0f) return;
+            // (what a `hurt` rule did may have healed them, killed them already, or cleared the place)
+            if (PlayerHealth > 0f || _deadUntil > 0f || PlayerMax <= 0f) return;
             // down: a rule may say what happens; if none brings them back, they wake at the last checkpoint
+            _deaths++;
             _deadUntil = Time.time + 2.5f;
             Fade(2.4f, new Color(0.35f, 0f, 0f));
             _world.Rules.Fire("die", _world.Rules.OfPlayer());
@@ -606,7 +608,7 @@ namespace ImagineVR
             DesktopPress();
         }
 
-        readonly List<Prop> _watched = new List<Prop>();
+        readonly List<Prop> _watched = new List<Prop>(), _struck = new List<Prop>();
 
         /// <summary>How fast a thing turns, as far as that can still take it anywhere: a ball spinning like a top stays where it is, and next to nothing slows it.</summary>
         static float Turning(Prop p)
@@ -620,13 +622,13 @@ namespace ImagineVR
         void Watch(float dt)
         {
             Vector3 head = _world.Head != null ? _world.Head.position : Vector3.zero;
-            Prop struck = null;
+            _struck.Clear();
             _watched.Clear();
             _watched.AddRange(_world.Props.All);      // a copy: a rule may add to or take from the world
             foreach (Prop p in _watched)
             {
                 // a shot fired at the user reaches them: they are hurt (only when they can be)
-                if (p != null && p.Hostile && (p.transform.position - head).sqrMagnitude < 0.22f) { struck = p; continue; }
+                if (p != null && p.Hostile && (p.transform.position - head).sqrMagnitude < 0.22f) { _struck.Add(p); continue; }
                 if (p == null || p.Body == null || p.GroupId == "shot" || p.Held || p.Floating) continue;
                 if (!_tracks.TryGetValue(p, out Track t)) { _tracks[p] = new Track { Tipped = IsTipped(p), Up = p.transform.up }; continue; }
                 if (t.Propped && !Leans(p, t)) t.Propped = false;      // stood up again
@@ -642,18 +644,40 @@ namespace ImagineVR
                     if (t.Still > 0.5f) { t.Moved = false; t.Still = 0f; t.Propped = Leans(p, t); _world.Rules.Fire("rest", Rules.Of(p)); _world.Rules.Changed(); }
                 }
             }
-            if (struck != null)
-            {
-                HurtPlayer(struck.Damage, struck.transform.position);
-                Fx.Burst(struck.transform.position, new Color(1f, 0.3f, 0.2f), Color.white, 10, 2f, 0.04f, 0.3f, 0f, true);
-                _world.Props.Destroy(struck);
-            }
+            if (_struck.Count > 0) Strike(head);
             if (_frame % 120 == 0)
             {
                 var gone = new List<Prop>();
                 foreach (Prop p in _tracks.Keys) if (p == null) gone.Add(p);
                 foreach (Prop p in gone) _tracks.Remove(p);
             }
+        }
+
+        /// <summary>
+        /// The shots that have reached the user, the nearest first and of two as near the harder, so that it is the
+        /// same whichever was fired first. Each is spent before it hurts: a rule about that may take the others
+        /// away, or the whole place. Those that come with the one that kills them are spent on that, even if a
+        /// rule has them up again at once.
+        /// </summary>
+        void Strike(Vector3 head)
+        {
+            float Far(Prop p) => (p.transform.position - head).sqrMagnitude;
+            _struck.Sort((a, b) =>
+            {
+                int order = Far(a).CompareTo(Far(b));
+                if (order == 0) order = b.Damage.CompareTo(a.Damage);
+                return order != 0 ? order : a.Number.CompareTo(b.Number);
+            });
+            int deaths = _deaths;
+            foreach (Prop shot in _struck)
+            {
+                if (shot == null || !_world.Props.All.Contains(shot)) continue;
+                Vector3 at = shot.transform.position;
+                _world.Props.Destroy(shot);
+                Fx.Burst(at, new Color(1f, 0.3f, 0.2f), Color.white, 10, 2f, 0.04f, 0.3f, 0f, true);
+                if (deaths == _deaths) HurtPlayer(shot.Damage, at);
+            }
+            _struck.Clear();
         }
 
         void DesktopPress()

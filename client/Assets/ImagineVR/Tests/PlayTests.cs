@@ -175,6 +175,109 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1.0, _world.Play.Number("in"));
         }
 
+        // ------------------------------------------------------------------ shots at the user
+
+        /// <summary>A shot that hangs in the air this far from the user's head.</summary>
+        Prop Shot(Vector3 off, float damage, bool hostile = true)
+        {
+            _world.Props.Fire(_head.transform.position + off, Vector3.forward, Color.red, null, null, damage, hostile);
+            Prop shot = _world.Props.All[_world.Props.All.Count - 1];
+            shot.Body.isKinematic = true;
+            shot.Body.position = shot.transform.position = _head.transform.position + off;
+            return shot;
+        }
+
+        /// <summary>The same shots, whichever was fired first.</summary>
+        List<Prop> Volley(bool reversed, params (Vector3 off, float damage)[] shots)
+        {
+            var made = new Prop[shots.Length];
+            for (int n = 0; n < shots.Length; n++)
+            {
+                int i = reversed ? shots.Length - 1 - n : n;
+                made[i] = Shot(shots[i].off, shots[i].damage);
+            }
+            return new List<Prop>(made);
+        }
+
+        void CountBlows(int health)
+        {
+            foreach (string name in new[] { "blows", "deaths" }) Play("{\"op\":\"var\",\"name\":\"" + name + "\",\"value\":0}");
+            Play("{\"op\":\"player\",\"health\":" + health + "}");
+            Play("{\"op\":\"when\",\"id\":\"blow\",\"event\":\"hurt\",\"target\":\"player\",\"do\":[{\"act\":\"add\",\"var\":\"blows\"},{\"act\":\"say\",\"text\":\"ow\"}]}");
+            Play("{\"op\":\"when\",\"id\":\"death\",\"event\":\"die\",\"target\":\"player\",\"do\":[{\"act\":\"add\",\"var\":\"deaths\"}]}");
+        }
+
+        [UnityTest]
+        public IEnumerator EveryShotThatReachesTheUserInAFrameHurtsThemOnce([Values(false, true)] bool reversed)
+        {
+            CountBlows(100);
+            Prop theirs = Shot(new Vector3(0f, 0.1f, 0.1f), 50f, false), wide = Shot(new Vector3(0f, 0f, 1f), 50f);
+            List<Prop> shots = Volley(reversed, (new Vector3(0.2f, 0f, 0f), 10f), (new Vector3(-0.1f, 0f, 0.25f), 25f));
+            yield return null;
+            yield return null;
+            for (int look = 0; look < 2; look++)
+            {
+                Assert.AreEqual(65f, _world.Play.PlayerHealth, 0.01f);
+                Assert.AreEqual(2.0, _world.Play.Number("blows"));
+                Assert.IsTrue(shots.TrueForAll(shot => shot == null), "both are spent");
+                Assert.IsTrue(theirs != null && wide != null, "one was their own, and one has not reached them");
+                yield return Seconds(0.3f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AVolleyKillsTheUserOnceAndIsSpent([Values(false, true)] bool reversed)
+        {
+            CountBlows(30);
+            List<Prop> shots = Volley(reversed, (new Vector3(0.4f, 0f, 0f), 40f), (new Vector3(0f, 0f, 0.3f), 25f), (new Vector3(0f, 0.1f, 0f), 20f));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(0f, _world.Play.PlayerHealth);
+            Assert.AreEqual(1.0, _world.Play.Number("deaths"));
+            Assert.AreEqual(2.0, _world.Play.Number("blows"), "the nearest first: the second was the last they felt, whichever was fired first");
+            Assert.IsTrue(shots.TrueForAll(shot => shot == null));
+            yield return Seconds(3f);
+            Assert.AreEqual(30f, _world.Play.PlayerHealth, 0.01f, "up again, and nothing left to hit them");
+            Assert.AreEqual(1.0, _world.Play.Number("deaths"));
+        }
+
+        /// <summary>A blow whose rule deals another is one death, and not one for each.</summary>
+        [Test]
+        public void ABlowThatBringsOnTheLastIsOneDeath()
+        {
+            CountBlows(30);
+            Play("{\"op\":\"when\",\"id\":\"more\",\"event\":\"hurt\",\"target\":\"player\",\"times\":1,\"do\":[{\"act\":\"damage\",\"who\":\"player\",\"amount\":50}]}");
+            _world.Play.HurtPlayer(10f, Vector3.zero);
+            Assert.AreEqual(1.0, _world.Play.Number("deaths"));
+        }
+
+        /// <summary>What a blow sets off may take the other shots away, or the whole place.</summary>
+        [UnityTest]
+        public IEnumerator AShotTakenAwayByWhatAnotherSetOffDoesNotHit([Values(false, true)] bool reversed, [Values(false, true)] bool everything)
+        {
+            CountBlows(100);
+            List<Prop> shots = Volley(reversed, (new Vector3(0f, 0f, 0.1f), 10f), (new Vector3(0.3f, 0f, 0f), 25f));
+            Prop wide = Shot(new Vector3(0f, 0f, 1f), 50f);
+            int said = 0;
+            void Take(string text)
+            {
+                said++;
+                if (!everything) { _world.Props.Destroy(shots[1]); return; }
+                _world.ResetEverything(0.1f);
+                Play("{\"op\":\"when\",\"id\":\"death\",\"event\":\"die\",\"target\":\"player\",\"do\":[{\"act\":\"add\",\"var\":\"deaths\"}]}");
+            }
+            _world.Happened += Take;
+            yield return null;
+            yield return Seconds(0.3f);
+            _world.Happened -= Take;
+            Assert.AreEqual(1, said);
+            Assert.IsTrue(shots.TrueForAll(shot => shot == null));
+            Assert.AreEqual(0.0, _world.Play.Number("deaths"));
+            if (everything) { Assert.AreEqual(0f, _world.Play.PlayerMax, "the new place has no health in it"); yield break; }
+            Assert.AreEqual(90f, _world.Play.PlayerHealth, 0.01f, "the nearer, and not the other");
+            Assert.IsTrue(wide != null);
+        }
+
         [Test]
         public void MovingPartsAreCapturedAroundTheirPivots()
         {
