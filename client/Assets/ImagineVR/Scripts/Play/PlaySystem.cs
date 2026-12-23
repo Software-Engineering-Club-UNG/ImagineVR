@@ -40,6 +40,8 @@ namespace ImagineVR
         readonly HashSet<string> _hittable = new HashSet<string>();
         readonly Zones _zones;
         bool _goal;         // what the line says to do is a stage's goal, and nothing else has been said since
+        /// <summary>How long whoever has fallen lies there, if no rule brings them back.</summary>
+        const float Fallen = 2.5f;
         float _stageStarted, _deadUntil = -1f, _slowUntil = -1f, _baseFixed = 1f / 90f;
         int _frame, _deaths;
 
@@ -289,6 +291,7 @@ namespace ImagineVR
             {
                 PlayerMax = Mathf.Max(0f, s.Num("health"));
                 PlayerHealth = PlayerMax;
+                _deadUntil = -1f;
                 if (Hud != null) Hud.Changed();
             }
             if (s.TryVec3("at", out Vector3 local))
@@ -299,9 +302,16 @@ namespace ImagineVR
             }
         }
 
-        public void HurtPlayer(float amount, Vector3 from)
+        /// <summary>
+        /// Takes so much of the user's health, or gives it back when the amount is negative. The fallen feel no
+        /// more, but may be brought back, and are then not fetched to the checkpoint. That is for what something
+        /// has set off: the healing that comes round by itself (`routine`), a zone's or an `every` rule's, is for
+        /// the living, or a place that slowly mends them would have them up at once with next to nothing.
+        /// </summary>
+        public void HurtPlayer(float amount, Vector3 from, bool routine = false)
         {
-            if (PlayerMax <= 0f || amount == 0f || _deadUntil > 0f || _world.Restoring) return;
+            if (PlayerMax <= 0f || amount == 0f || _world.Restoring || _deadUntil > 0f && (amount > 0f || routine)) return;
+            _deadUntil = -1f;
             PlayerHealth = Mathf.Clamp(PlayerHealth - amount, 0f, PlayerMax);
             if (Hud != null) { Hud.Changed(); if (amount > 0f) Hud.Hurt(from); }
             ImagineApp app = ImagineApp.Instance;
@@ -312,7 +322,7 @@ namespace ImagineVR
             if (PlayerHealth > 0f || _deadUntil > 0f || PlayerMax <= 0f) return;
             // down: a rule may say what happens; if none brings them back, they wake at the last checkpoint
             _deaths++;
-            _deadUntil = Time.time + 2.5f;
+            _deadUntil = Time.time + Fallen;
             Fade(2.4f, new Color(0.35f, 0f, 0f));
             _world.Rules.Fire("die", _world.Rules.OfPlayer());
         }
@@ -574,7 +584,19 @@ namespace ImagineVR
         {
             _frame++;
             if (_slowUntil > 0f && Time.unscaledTime >= _slowUntil) { Time.timeScale = 1f; Time.fixedDeltaTime = _baseFixed; _slowUntil = -1f; }
+            // while a saved place is put back no time goes by in it: nothing runs out before it can be played
+            if (!_world.Restoring) Clocks(dt);
+            else { _stageStarted += dt; if (_deadUntil > 0f) _deadUntil += dt; }
 
+            _zones.Tick(dt, _frame);
+            Watch(dt);
+            Surfaces.Tick(_world, _frame);
+            DesktopPress();
+        }
+
+        /// <summary>What goes by the clock: counters that run, a stage's time, what is on its way back, and how long the fallen lie there.</summary>
+        void Clocks(float dt)
+        {
             foreach (string name in _order)
                 if (_defs.TryGetValue(name, out VarDef def) && def.Rate != 0 && _vars[name] is double v)
                 {
@@ -601,11 +623,6 @@ namespace ImagineVR
                     if (Hud != null) Hud.Changed();
                 }
             }
-
-            _zones.Tick(dt, _frame);
-            Watch(dt);
-            Surfaces.Tick(_world, _frame);
-            DesktopPress();
         }
 
         readonly List<Prop> _watched = new List<Prop>(), _struck = new List<Prop>();

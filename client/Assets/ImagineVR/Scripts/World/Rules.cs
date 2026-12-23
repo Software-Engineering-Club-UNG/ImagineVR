@@ -47,6 +47,8 @@ namespace ImagineVR
             public bool Player;
             /// <summary>What the user did it on: the road lapped. A rule may be about that instead of about them.</summary>
             public string On;
+            /// <summary>Nothing happened to it: it was time (`every`).</summary>
+            public bool Routine;
             public GameObject Object => Creature != null ? Creature.gameObject : Prop != null ? Prop.gameObject : Hit != null ? Hit.gameObject : null;
         }
 
@@ -314,7 +316,9 @@ namespace ImagineVR
                 {
                     rule.Next = Time.time + rule.Seconds;
                     if (!Ready(rule)) continue;
-                    Run(rule, Nearest(rule.Target));
+                    Subject due = Nearest(rule.Target);
+                    due.Routine = true;
+                    Run(rule, due);
                 }
                 else if (rule.Event == "near" && Time.frameCount % 6 == i % 6)
                 {
@@ -456,6 +460,7 @@ namespace ImagineVR
         {
             // a joint is not a thing that is anywhere: `remove` of one cuts it
             if (a.Str("act") == "remove" && a.Has("target") && _world.Joints.LetGo(a.Str("target"))) return;
+            bool routine = subject.Routine;
             // `target`: done to that thing in place of the one the event happened to
             if (a.Has("target") && a.Str("act") != "reset" && a.Str("act") != "modify" && a.Str("act") != "teleport")
             {
@@ -586,8 +591,8 @@ namespace ImagineVR
                     float amount = a.Num("amount", a.Str("act") == "damage" ? 1f : 25f) * (a.Str("act") == "heal" ? -1f : 1f);
                     float radius = a.Num("radius", 0f);
                     string who = a.Str("who");
-                    if (radius > 0f) Health.Area(_world, at, radius, amount);
-                    else if (who == "player" || (who == null && subject.Player)) play.HurtPlayer(amount, at);
+                    if (radius > 0f) Health.Area(_world, at, radius, amount, null, routine);
+                    else if (who == "player" || (who == null && subject.Player)) play.HurtPlayer(amount, at, routine);
                     else
                     {
                         bool found = true;

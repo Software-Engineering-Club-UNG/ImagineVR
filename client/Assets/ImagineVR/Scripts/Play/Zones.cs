@@ -300,7 +300,7 @@ namespace ImagineVR
                 {
                     if (z.Kill > 0f) _play.HurtPlayer(100000f, centre);
                     else if (z.Damage > 0f) _play.HurtPlayer(z.Damage, centre);
-                    if (z.Heal > 0f) _play.HurtPlayer(-z.Heal, centre);
+                    if (z.Heal > 0f) _play.HurtPlayer(-z.Heal, centre, true);
                 }
                 if (z.Damage > 0f || z.Kill > 0f)
                     foreach (Creature c in new List<Creature>(Creature.All))
