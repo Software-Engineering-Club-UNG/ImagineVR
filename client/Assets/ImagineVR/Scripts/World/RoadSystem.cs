@@ -22,6 +22,7 @@ namespace ImagineVR
             public readonly List<string> Groups = new List<string>();
             // a circuit
             public List<Vector3> Gates;
+            public float Reach;                 // how near a gate counts as through it
             public int Next = 1;
             public float LapStarted = -1f, Best = -1f;
             // a grid of streets, for building its blocks
@@ -600,11 +601,24 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ a circuit
 
+        /// <summary>
+        /// Checkpoints evenly round the line, the first of them the finish. A lap is all of them in turn,
+        /// so there are never fewer than three (between two, there and back would do) and none
+        /// reaches as far as the next: standing between them is not going round.
+        /// </summary>
         void Circuit(Road road, int gates)
         {
-            List<Vector3> line = road.Lines[0];
-            road.Gates = new List<Vector3>();
-            for (int i = 0; i < gates; i++) road.Gates.Add(line[Mathf.RoundToInt(i * line.Count / (float)gates) % line.Count]);
+            var round = new Route(road.Lines[0], true);
+            road.Reach = road.Width * 0.8f + 4f;
+            float apart = 0f;
+            for (int n = Mathf.Max(gates, 3); n >= 3 && apart <= road.Reach * 2f; n--)
+            {
+                road.Gates = new List<Vector3>();
+                for (int i = 0; i < n; i++) road.Gates.Add(round.At(round.Length * i / n, out _));
+                apart = float.MaxValue;
+                for (int i = 0; i < n; i++) apart = Mathf.Min(apart, Flat(road.Gates[i] - road.Gates[(i + 1) % n]));
+            }
+            road.Reach = Mathf.Min(road.Reach, apart * 0.49f);
             road.Next = 1;
             road.LapStarted = -1f;
             _world.Play.Set("lap", 0.0);
@@ -619,7 +633,7 @@ namespace ImagineVR
             foreach (Road road in _roads.Values)
             {
                 if (road.Gates == null) continue;
-                float reach = road.Width * 0.8f + 4f;
+                float reach = road.Reach;
                 if (road.LapStarted < 0f)
                 {
                     // the clock starts as they cross the line the first time
@@ -628,7 +642,13 @@ namespace ImagineVR
                 }
                 _world.Play.Set("lap_time", System.Math.Round(Time.time - road.LapStarted, 1));
                 Vector3 gate = road.Gates[road.Next % road.Gates.Count];
-                if (Flat(p - gate) > reach) continue;
+                if (Flat(p - gate) > reach)
+                {
+                    // back along the road to the checkpoint before the last: that last one is still to be passed
+                    // (on the road itself there, not on another stretch of it that comes close by)
+                    if (road.Next > 1 && Flat(p - road.Gates[road.Next - 2]) < Mathf.Min(reach, road.Width * 0.5f + 1f)) road.Next--;
+                    continue;
+                }
                 if (road.Next % road.Gates.Count == 0)
                 {
                     float lap = Time.time - road.LapStarted;
@@ -638,8 +658,10 @@ namespace ImagineVR
                     _world.Play.Add("lap", 1);
                     road.LapStarted = Time.time;
                     road.Next = 1;
-                    _world.Rules.Fire("lap", new Rules.Subject { Asset = road.Id, Group = road.Id, Position = p });
-                    _world.Rules.Fire("lap", _world.Rules.OfPlayer());
+                    // one lap is one event: the user did it, on this road, and a rule may name either or neither
+                    Rules.Subject lapped = _world.Rules.OfPlayer();
+                    lapped.On = road.Id;
+                    _world.Rules.Fire("lap", lapped);
                 }
                 else
                 {

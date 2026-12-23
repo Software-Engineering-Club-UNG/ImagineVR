@@ -17,6 +17,6 @@ Roads
 - `{"op":"road","id":"main","kind":"street","shape":"grid","blocks":[3,3],"block":[60,45],"sidewalks":true,"lamps":true,"traffic":{"assets":["car","taxi","bus"],"count":10},"walkers":{"count":8},"buildings":{"assets":["office_block","shop","apartment_block","glass_tower"],"density":0.9}}`
 - `kind`: {{ROAD_KINDS}} (it sets width, surface and markings). `shape`: {{ROAD_SHAPES}}, placed by `at` and `rot_y` and sized by `size` [w,d], `radius` or `length`; or `points:[[x,z],...]` for a road of your own drawing (`"loop":true` closes it). Also `width`, `lanes`, `barriers`, `height` (raised: a bridge, a coaster).
 - `traffic` drives its lanes and stops for what is ahead; `walkers` use the sidewalks; `buildings` line it and face it (give three to five kinds).
-- `"checkpoints":6` on a closed road makes it a circuit: it keeps the counters `lap`, `lap_time` and `best_lap`, and a `lap` event fires each time round.
+- `"checkpoints":6` on a closed road makes it a circuit: it keeps the counters `lap`, `lap_time` and `best_lap`, and a `lap` event fires once each time round, for a rule with no `target` as for one about the road or the `player`.
 - `ride` after the `road` and they start on it, facing along it.
 - A city is a `grid` road with buildings and traffic on `wide` or `vast` `flat` ground of `asphalt` or `concrete`; then landmarks, a park (`regions` of `grass` with trees), and street life placed by hand near the user. A race is a `loop` or `oval` `track` with `barriers`, `checkpoints`, a grandstand, rivals on its `path`, and a rule on `lap`.

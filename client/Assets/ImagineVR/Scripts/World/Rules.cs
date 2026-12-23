@@ -41,6 +41,8 @@ namespace ImagineVR
             /// <summary>How hard it was hit: damage for `health`. 0 means one hit.</summary>
             public float Amount;
             public bool Player;
+            /// <summary>What the user did it on: the road lapped. A rule may be about that instead of about them.</summary>
+            public string On;
             public GameObject Object => Creature != null ? Creature.gameObject : Prop != null ? Prop.gameObject : Hit != null ? Hit.gameObject : null;
         }
 
@@ -115,7 +117,7 @@ namespace ImagineVR
         {
             if (string.IsNullOrEmpty(target) || target == "any") return true;
             if (target == "player") return subject.Player;
-            if (subject.Player) return false;
+            if (subject.Player) return subject.On != null && Names(target, new Subject { Asset = subject.On, Group = subject.On });
             if (target == subject.Group || target == subject.Asset) return true;
             if (subject.Group != null && subject.Group.Length > target.Length && subject.Group.StartsWith(target, System.StringComparison.Ordinal))
             {
