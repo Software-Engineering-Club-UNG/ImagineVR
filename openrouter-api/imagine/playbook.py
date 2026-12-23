@@ -19,6 +19,7 @@ import logging
 import re
 from pathlib import Path
 
+from . import config
 from .catalog import _STOP, _stem, words
 
 log = logging.getLogger("imagine.playbook")
@@ -57,6 +58,7 @@ _CHANGED = frozenset("""red orange yellow green blue purple pink black white bro
     big bigger small smaller tall taller short shorter long longer wide wider huge tiny giant
     faster slower brighter darker louder quieter higher lower harder easier heavier lighter closer farther further
     stronger weaker warmer colder deeper scarier on off up down night day dark bright sunny rainy snowy foggy invisible""".split())
+_REFINE = re.compile(r',\s*"refine":\s*"(?:[^"\\]|\\.)*"')
 _TRAILING = frozenset("please too again now instead for me".split())
 # every scene has these, whatever else is in it
 _ALWAYS_THERE = frozenset(_stem(w) for w in """sky sun moon stars clouds ground floor terrain grass water weather wind rain snow fog
@@ -172,4 +174,5 @@ class Playbook:
 
     def render(self, text: str, most: int = 2, world=None) -> str:
         found = self.nearest(text, most, world)
-        return HEADING + "\n\n" + "\n\n".join(e.render() for e in found) if found else ""
+        shown = HEADING + "\n\n" + "\n\n".join(e.render() for e in found) if found else ""
+        return shown if config.DEPTH else _REFINE.sub("", shown)        # with no modellers, no example asks for one

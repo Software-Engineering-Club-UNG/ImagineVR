@@ -417,7 +417,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     else:
         modules = modules_for(text, session.world) if caps.play else []
         if caps.play and config.DEPTH == 0:
-            modules = modules + ["make"]     # nobody else will model what it names, so it is told how
+            modules = modules + ["geometry", "alone"]     # nobody else will model what it names, so it is told how
         system = prompts.director(modules, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
         examples = playbook.render(text, config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
         content = told(lead[0], system, examples=examples)

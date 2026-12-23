@@ -21,13 +21,15 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import v3
+from . import config, v3
 from .catalog import Catalog
 from .llm import SPLIT
 
 MODULES = ("play", "ride", "story")
 PASSES = ("detail", "play")
 _SLOT = re.compile(r"\{\{([A-Z_]+)\}\}")
+# what a section says when modellers finish what is written, and what it says when nobody does (IMAGINE_DEPTH=0)
+_EITHER = re.compile(r"\{\{IF_MODELLED\}\}(.*?)(?:\{\{ELSE\}\}(.*?))?\{\{END\}\}", re.S)
 
 # lists the prompts quote, taken from the code that checks them so the two cannot drift apart
 _LISTS = {
@@ -47,9 +49,10 @@ def fill(text: str, catalog_text: str) -> str:
 
 
 class Prompts:
-    def __init__(self, legacy: str, sections: dict[str, str] | None = None):
+    def __init__(self, legacy: str, sections: dict[str, str] | None = None, alone: dict[str, str] | None = None):
         self.legacy = legacy
         self.sections = sections or {}
+        self.alone = alone or self.sections     # the same, for when one call does everything
 
     @classmethod
     def load(cls, legacy_path: Path, folder: Path, catalog: Catalog) -> "Prompts":
@@ -60,7 +63,10 @@ class Prompts:
         if folder.is_dir():
             for path in sorted(folder.glob("*.md")):
                 sections[path.stem] = fill(path.read_text(encoding="utf-8"), catalog_text).strip() + "\n"
-        return cls(legacy, sections)
+        if "make" in sections:
+            sections["make"] = sections["make"].replace("{{GEOMETRY}}", sections.get("geometry", "").strip())
+        alone = {name: _EITHER.sub(lambda m: m[2] or "", text) for name, text in sections.items()}
+        return cls(legacy, {name: _EITHER.sub(lambda m: m[1], text) for name, text in sections.items()}, alone)
 
     @classmethod
     def plain(cls, text: str) -> "Prompts":
@@ -74,8 +80,9 @@ class Prompts:
     def _with(self, names, extra: str = "") -> str:
         if not self.modular:
             return self.legacy + extra
-        chosen = "\n".join(self.sections[n] for n in names if n in self.sections) + extra
-        return self.sections["core"] + (SPLIT + chosen if chosen.strip() else "")
+        sections = self.sections if config.DEPTH else self.alone
+        chosen = "\n".join(sections[n] for n in names if n in sections) + extra
+        return sections["core"] + (SPLIT + chosen if chosen.strip() else "")
 
     def director(self, modules: list[str], interiors: str = "", play: bool = True, helped: bool = False) -> str:
         """
