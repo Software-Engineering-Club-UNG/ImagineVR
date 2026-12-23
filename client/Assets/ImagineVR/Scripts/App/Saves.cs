@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace ImagineVR
@@ -310,9 +309,7 @@ namespace ImagineVR
         string _folder;
         bool _dirty, _resetting;
         Coroutine _loading;
-        Task _writing = Task.CompletedTask;
-        volatile Exception _failed;
-        volatile bool _told;
+        string _refused;        // the load last turned down because this place could not be kept first: asked for again, it is meant
 
         public void Init(World world, TurnClient client, string folder)
         {
@@ -322,16 +319,18 @@ namespace ImagineVR
             _world.Emptied += OnEmptied;
             // what was autosaved before this start is set aside, so that building something new does not write over it
             Guard("start", () => { if (File.Exists(PathOf(AutoFile))) Move(PathOf(AutoFile), PathOf(LastFile)); });
+            Look();
             Refresh();
         }
 
         void OnDestroy()
         {
+            _closing = true;
             Flush();
             if (_world != null) { _world.Emptied -= OnEmptied; _world.Restoring = false; }
         }
 
-        void Update() { if (_failed != null && _writing.IsCompleted) Flush(); }
+        void Update() { Conclude(); }
 
         void OnApplicationPause(bool paused)
         {
@@ -368,8 +367,10 @@ namespace ImagineVR
             string name = (s.Str("name") ?? "").Trim();
             if (name.Length > 40) name = name.Substring(0, 40).Trim();
             string key = Key(name);
-            if (key == "it" || key == "this" || key == "this world" || key == "this place") { name = Current ?? ""; key = Key(name); }
-            switch (s.Str("act", "list"))
+            string act = s.Str("act", "list");
+            // for a save no name says the same, and knows of one still being written
+            if (key == "it" || key == "this" || key == "this world" || key == "this place") name = act == "save" ? "" : Current ?? "";
+            switch (act)
             {
                 case "save": Save(name); break;
                 case "load": Load(name); break;
@@ -383,31 +384,31 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ the four things
 
+        /// <summary>Has this place written down under a name. True says that it is being written, and no more: what becomes of it is told, and `Current` set, once it is there (see Saves.Write.cs).</summary>
         public bool Save(string name)
         {
             if (!Ledger.HasPlace) { _world.Note("there is nothing here to save yet"); return false; }
-            if (Key(name).Length == 0) name = Current ?? Unused("world");
+            if (Key(name).Length == 0) name = _wanted ?? Current ?? Unused("world");
             string path = Find(name, false, out string found);
             if (path == null)
             {
-                if (Names().Count >= MaxSaves) { _world.Note("that is " + MaxSaves + " saved worlds, the most there is room for: delete one first"); return false; }
+                if (All(true).Count >= MaxSaves) { _world.Note("that is " + MaxSaves + " saved worlds, the most there is room for: delete one first"); return false; }
                 path = FreePath(Key(name));
             }
-            if (!Write(path, found ?? name)) return false;
-            Current = found ?? name;
-            Refresh();
-            _world.Note("saved as \"" + Current + "\"");
+            _wanted = found ?? name;
+            Write(path, _wanted, true);
             return true;
         }
 
         public bool Delete(string name)
         {
             // only the exact name: a near miss must not cost a world
+            Flush();        // one still being written must not come back after it
             string path = Find(name, false, out string found);
             if (path == null) { _world.Note(Key(name).Length == 0 ? "say which one to delete" : "nothing is saved as \"" + name + "\""); return false; }
-            Flush();
             bool gone = Guard("delete", () => { File.Delete(path); File.Delete(path + ".bak"); File.Delete(path + ".tmp"); });
             if (gone && Key(Current) == Key(found)) Current = null;
+            Look();
             Refresh();
             _world.Note(gone ? "deleted \"" + found + "\"" : "could not delete \"" + found + "\"");
             return gone;
@@ -435,16 +436,32 @@ namespace ImagineVR
                 return false;
             }
             if (damaged) _world.Note("part of that save was damaged: bringing back the rest");
-            // what is here now can be had back as "last"
-            if (Ledger.HasPlace) Write(PathOf(LastFile), Current ?? "last");
-            Current = last ? null : found;
+            bool sure = _refused == path;
+            _refused = null;
             Loading = true;
-            _loading = StartCoroutine(Replay(statements, last ? "where you were" : "\"" + found + "\""));
+            _loading = StartCoroutine(Replay(statements, last ? "where you were" : "\"" + found + "\"", last ? null : found, sure ? null : path));
             return true;
         }
 
-        IEnumerator Replay(List<Statement> statements, string label)
+        IEnumerator Replay(List<Statement> statements, string label, string name, string unsure)
         {
+            if (Ledger.HasPlace)
+            {
+                // what is here now can be had back as "last", and is not taken down before it can be
+                SaveWrite kept = Write(PathOf(LastFile), Current ?? "last", false);
+                while (!kept.Settled) yield return null;
+                if (!kept.Kept && unsure != null)
+                {
+                    _refused = unsure;
+                    Loading = false;
+                    _loading = null;
+                    _world.Note(label + " was not loaded: the place you are in could not be kept first, because the headset would not write the file, and it would have been lost. Ask again to load it anyway");
+                    yield break;
+                }
+            }
+            _place++;
+            _wanted = null;
+            Current = name;
             var left = statements.FindAll(s => s.Op == StateOp);
             statements.RemoveAll(s => s.Op == StateOp);
             var renamed = new Dictionary<string, string>();
@@ -498,7 +515,8 @@ namespace ImagineVR
             _loading = null;
             Loading = false;
             _world.Restoring = false;
-            Current = null;
+            _place++;
+            Current = _wanted = _refused = null;
             Ledger.Clear();
             _dirty = false;
         }
@@ -506,7 +524,8 @@ namespace ImagineVR
         void Autosave()
         {
             if (!_dirty || Loading || _folder == null || !Ledger.HasPlace) return;
-            if (Write(PathOf(AutoFile), Current ?? "last", quiet: true)) _dirty = false;
+            Write(PathOf(AutoFile), Current ?? "last", false);
+            _dirty = false;
         }
 
         // ------------------------------------------------------------------ names and files
@@ -546,19 +565,34 @@ namespace ImagineVR
 
         string PathOf(string file) => Path.Combine(_folder, file + Extension);
 
-        /// <summary>A file for a new name that no other save is in.</summary>
+        /// <summary>A file for a new name that no other save is in, or is about to be.</summary>
         string FreePath(string key)
         {
             string file = FileName(key), path = PathOf(file);
-            for (int n = 2; File.Exists(path) || File.Exists(path + ".bak"); n++) path = PathOf(file + "_" + n);
+            List<KeyValuePair<string, string>> all = All(true);
+            for (int n = 2; File.Exists(path) || File.Exists(path + ".bak") || all.Exists(save => save.Key == path); n++) path = PathOf(file + "_" + n);
             return path;
         }
 
-        /// <summary>Every save's path and the name it was given.</summary>
-        List<KeyValuePair<string, string>> All()
+        /// <summary>
+        /// Every save's path and the name it was given; those still being written for the first time only
+        /// if `coming`. Nothing waits for the disk here: while something is being written the folder is
+        /// not looked into, and what is in it is known already.
+        /// </summary>
+        List<KeyValuePair<string, string>> All(bool coming = false)
         {
-            var all = new List<KeyValuePair<string, string>>();
-            Flush();
+            if (_writes.Count == 0) Look();
+            var all = new List<KeyValuePair<string, string>>(_saved);
+            if (coming)
+                foreach (SaveWrite write in _writes)
+                    if (write.Named && !all.Exists(save => save.Key == write.Path)) all.Add(new KeyValuePair<string, string>(write.Path, write.Name));
+            return all;
+        }
+
+        /// <summary>Reads what saves there are.</summary>
+        void Look()
+        {
+            _saved.Clear();
             Guard("list", () =>
             {
                 if (!Directory.Exists(_folder)) return;
@@ -568,9 +602,8 @@ namespace ImagineVR
                     if (file.EndsWith(Extension, StringComparison.Ordinal)) paths.Add(file);
                     else if (file.EndsWith(Extension + ".bak", StringComparison.Ordinal)) paths.Add(file.Substring(0, file.Length - 4));
                 }
-                foreach (string path in paths) all.Add(new KeyValuePair<string, string>(path, NameIn(path)));
+                foreach (string path in paths) _saved.Add(new KeyValuePair<string, string>(path, NameIn(path)));
             });
-            return all;
         }
 
         static string NameIn(string path)
@@ -609,7 +642,7 @@ namespace ImagineVR
             if (key.Length == 0) return null;
             string path = null;
             int close = 0;
-            foreach (KeyValuePair<string, string> save in All())
+            foreach (KeyValuePair<string, string> save in All(true))
             {
                 string other = Key(save.Value);
                 if (other == key) { found = save.Value; return save.Key; }
@@ -630,58 +663,6 @@ namespace ImagineVR
             string name = stem;
             for (int n = 2; Find(name, false, out _) != null; n++) name = stem + " " + n;
             return name;
-        }
-
-        /// <summary>
-        /// The words are put together now, from the world as it is; the file is written on another
-        /// thread, one write after the other, beside the old file and then put in its place, so there
-        /// is always a whole one.
-        /// </summary>
-        bool Write(string path, string name, bool quiet = false)
-        {
-            List<string> lines = Ledger.Lines();
-            List<string> state = State();
-            var header = new Dictionary<string, object>
-            {
-                ["imagine_save"] = Version, ["name"] = name, ["saved"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
-            };
-            Fit(lines, state, MaxBytes - 256);
-            header["count"] = lines.Count + state.Count;
-            var text = new StringBuilder();
-            text.Append(MiniJson.Serialize(header)).Append('\n');
-            foreach (string line in lines) text.Append(line).Append('\n');
-            foreach (string line in state) text.Append(line).Append('\n');
-            byte[] bytes = Utf8.GetBytes(text.ToString());
-            string folder = _folder;
-            _writing = _writing.ContinueWith(_ =>
-            {
-                try
-                {
-                    Directory.CreateDirectory(folder);
-                    string temporary = path + ".tmp";
-                    using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write))
-                    {
-                        stream.Write(bytes, 0, bytes.Length);
-                        stream.Flush(true);
-                    }
-                    Move(temporary, path);
-                }
-                catch (Exception e) { _failed = e; _told |= !quiet; }
-            }, TaskScheduler.Default);
-            return true;
-        }
-
-        /// <summary>Waits for what is being written, and says so if it would not go.</summary>
-        public void Flush()
-        {
-            _writing.Wait();
-            Exception e = _failed;
-            if (e == null) return;
-            _failed = null;
-            SessionLog.Write("saves", "what", "write", "error", e.GetType().Name, "message", e.Message);
-            if (_told && _world != null) _world.Note("could not save: the headset would not write the file");
-            _told = false;
-            _dirty = true;
         }
 
         /// <summary>
@@ -777,8 +758,9 @@ namespace ImagineVR
         void Refresh()
         {
             var plain = new List<string>();
-            foreach (string name in Names())
+            foreach (KeyValuePair<string, string> save in _saved)
             {
+                string name = save.Value;
                 bool ascii = true;
                 foreach (char c in name) if (c < 32 || c >= 127) ascii = false;   // it travels in an HTTP header
                 if (ascii && plain.Count < 12) plain.Add(name);

@@ -96,6 +96,7 @@ namespace ImagineVR.Tests
             Assert.IsTrue(_saves.Save("castle"));
             Assert.IsTrue(_saves.Save("castle town"));
             Assert.IsTrue(_saves.Save("My Castle"), "the same name again updates it");
+            _saves.Flush();     // it is on the list once it is on the disk
             CollectionAssert.AreEquivalent(new[] { "castle", "castle town" }, _saves.Names());
             Assert.IsFalse(_saves.Delete("town"), "a near miss deletes nothing");
             Assert.IsTrue(_saves.Delete("castle"));
