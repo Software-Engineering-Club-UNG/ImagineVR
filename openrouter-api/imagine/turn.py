@@ -37,7 +37,7 @@ from .deadline import Deadline
 from .focus import Look
 from .language import Checker, parse_line
 from .names import Names, Writer, in_world
-from .playable import TOKENS, Playable
+from .playable import TOKENS, Playable, ending
 from .playbook import Playbook, intent, only_asks
 from .prompts import Prompts
 from .router import modules_for, styles
@@ -439,6 +439,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     lead = turn.lead
     brief = Brief(text if kind == "user" else "", session.world, session.asked, small=intent(text, session.world) == "edit",
                   given=prefs.read(preferences) if caps.prefs else prefs.Prefs())
+    if kind == "user" and not preferring:
+        session.wanted = session.wanted.asked(text, brief.facts, brief.loose, session.world, catalog)
     playable = Playable(checker, play_state, watching=caps.play and kind != "question", area=only)
 
     def told(who: str, instructions: str, also: str = "", examples: str = "") -> str:
@@ -606,6 +608,12 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             turn.said.append(left)
             yield {"op": "note", "text": left}
         closing = playable.told(turn.last_say or turn.fallback_say)
+        if kind == "user" and turn.changed and not turn.loading and (missing := session.wanted.told(session.world, catalog)):
+            if closing is not None:
+                closing = ending(closing, missing)
+            else:
+                turn.said.append(missing)
+                yield {"op": "note", "text": missing}
         if closing is not None and kind == "talk":
             yield {"op": "note", "text": closing["text"]}      # the terminal does not talk over a character
         elif closing is not None:
@@ -617,6 +625,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     if kind == "question" and not turn.said:
         turn.said.append("I'm not sure about that one. Ask me another way, or tell me what to change.")
         yield statements.speak({"op": "say", "text": turn.said[0]})
+    if kind == "user" and not turn.changed:
+        session.wanted.nothing_came()
     if ignored and not turn.changed and not turn.said:
         end["outcome"] = "ignored"
         return
@@ -687,6 +697,7 @@ async def _ended_turn(session: Session, catalog: Catalog, system_prompt, deadlin
         ledger.mark("waited")
         session.touch()
         feedback.take(session, report)
+        session.wanted.look(session.world, catalog)      # before anything is taken away again: what has been there is not missed
         session.world.unsent = feedback.UNSENT if report else None
         async with aclosing(_run_turn(session, catalog, system_prompt, deadline, ledger, end, **kwargs)) as statements:
             async for stmt in statements:

@@ -8,6 +8,7 @@ from collections import deque
 
 from . import config
 from .brief import Fact
+from .delivered import Wanted
 from .language import WorldState
 from .which import Choice
 
@@ -18,6 +19,7 @@ class Session:
         self.world = WorldState()
         self.history: deque[tuple[str, str]] = deque(maxlen=6)  # (user text, assistant reply)
         self.asked: tuple[Fact, ...] = ()   # what they said outright of this place that is still so (brief.py)
+        self.wanted = Wanted()              # what they asked for that is not known to be there yet (delivered.py)
         self.choice: Choice | None = None   # what they have been asked and have not answered yet (which.py)
         self.lock = asyncio.Lock()  # one turn at a time
         self.last_active = time.monotonic()
@@ -65,6 +67,7 @@ class Session:
         self.world = WorldState()
         self.history.clear()
         self.asked = ()
+        self.wanted = Wanted()
         self.choice = None
 
 

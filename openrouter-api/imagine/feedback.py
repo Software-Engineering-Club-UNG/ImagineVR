@@ -102,6 +102,7 @@ def take(session, report: Report | None) -> None:
     world.source = {key: by for key, by in world.source.items() if key in here}
     world.came = {key: came for key, came in world.came.items() if key in here} if report.more else {}
     world.undone = []
+    world.sure = world.sure if report.more else report.turn
     for key, by in world.source.items():
         if by is not None and by > report.played:
             world.source[key] = UNSENT      # and it stays so when later lines have been played

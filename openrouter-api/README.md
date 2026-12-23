@@ -127,6 +127,17 @@ model writes, and an answer that is none takes away neither. It is asked only of
 name that several have. "The red tower", "the tower on the left", "both towers" and "tower 2" say which, and go on as they came, as does
 whatever lives, moves or lies loose: nobody here knows where that is by now.
 
+### Whether it is all there
+
+When a build is written, and again with every later request, what they asked for outright is held against what stands
+(`imagine/delivered.py`): how many of what, who is to be there, what they want to drive or talk to, what there is to be none of, what
+was to stay. There are three answers. It is there when the headset has said so. It is missing when the headset said that it failed, fell
+short or never came, or when nothing here could be it by any name: a boat that can only be looked at is none that they can drive. All
+else is not known, which is all that an older headset ever leaves. What is missing they are told once, in the last words of the turn in
+which that is known. No model is asked, the check that the game can be won (`imagine/playable.py`) is another matter, and nothing is said
+of what is a matter of taste. What was there once and went, they took away: it is not missed again. The log has all three with their ids
+(`of what they asked for`).
+
 ### A quick sketch, or more detail
 
 `IMAGINE_DEPTH` is what a request gets by itself and the most any can get. Somebody who asks for "a quick sketch of a harbour" gets one

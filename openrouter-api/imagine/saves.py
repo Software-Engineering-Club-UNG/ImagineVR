@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 
 from . import feedback, private
+from .delivered import Wanted
 from .fix import pick, read_json, text_of
 
 log = logging.getLogger("imagine.saves")
@@ -90,6 +91,7 @@ def restore(session, body: bytes, catalog=None, before=None) -> int:
     said, was = (list(before.history), before.world) if before is not None else ([], None)
     # how many of something there were to be may have been said in the very request that was stopped or undone
     asked = tuple(fact for fact in before.asked if fact.kind != "count") if before is not None else ()
+    session.wanted = before.wanted.stopped(was, world, catalog) if before is not None else Wanted()
     session.world = world
     session.history.clear()     # what was last said was about the place that was left
     session.history.extend(said)

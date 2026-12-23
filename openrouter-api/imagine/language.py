@@ -251,6 +251,7 @@ class WorldState:
         self.came: dict[str, feedback.Came] = {}    # -> what became of that, if not simply what it says
         self.undone: list[tuple] = []               # changes of the turn before this one that came to nothing
         self.unsent: tuple | None = None            # what `source` says of a statement until it is sent, if that is known at all
+        self.sure = 0                               # the request with which the headset last said all of it: of what was sent before that it is known
         self._auto = 0
 
     @property
@@ -336,9 +337,9 @@ class WorldState:
         if op == "clear":
             keep = set(stmt.get("keep", []))
             if stmt.get("everything"):
-                unsent = self.unsent
+                unsent, sure = self.unsent, self.sure
                 self.__init__(self.catalog)
-                self.unsent = unsent
+                self.unsent, self.sure = unsent, sure
                 return
             self.globals = {k: v for k, v in self.globals.items() if k in keep or k == "player"}
             self.things = {k: v for k, v in self.things.items() if v["op"] == "give"}

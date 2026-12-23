@@ -216,6 +216,7 @@ class Statements:
             return self._prefs(stmt)
         if op == "clear":
             turn.cleared = True
+            self.session.wanted.cleared()
             self.waiting.cleared(bool(stmt.get("everything")))
         self.checker.commit(stmt)
         if op == "style":
