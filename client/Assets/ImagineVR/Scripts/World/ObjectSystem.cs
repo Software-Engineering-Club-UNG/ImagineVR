@@ -618,7 +618,7 @@ namespace ImagineVR
             g.Asset = def.Id;
             if (s.TryColor("tint", out Color tint)) g.Tint = tint;
             g.Motion = MotionFor(s.Str("motion", def.Airborne ? "orbit" : "none"), def);
-            Populate(g, s, def, count);
+            string none = Populate(g, s, def, count);
             if (!g.Id.StartsWith(World.Cover, System.StringComparison.Ordinal))
             {
                 // where the nearest one actually stands, not where the scatter was centred
@@ -627,7 +627,7 @@ namespace ImagineVR
                 Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
                 foreach (Placement p in g.Items) { float d = Flat(p.Position - user).sqrMagnitude; if (d < best) { best = d; nearest = p.Position; } }
                 foreach (GameObject extra in g.Extras) if (extra != null) { float d = Flat(extra.transform.position - user).sqrMagnitude; if (d < best) { best = d; nearest = extra.transform.position; } }
-                _world.Placed(s, name, def, standIn, nearest, g.Items.Count + g.Extras.Count == 0 ? "no ground suited it" : null,
+                _world.Placed(s, name, def, standIn, nearest, none,
                     g.Items.Count, g.Extras.Count);
             }
             return g;
@@ -797,6 +797,12 @@ namespace ImagineVR
             return spots;
         }
 
+        /// <summary>How far from the user things are scattered when nobody says how far.</summary>
+        const float Near = 108f;
+
+        /// <summary>The furthest from the user that a scatter asked for out to `rMax` may be: no further than ever on ordinary ground, and as far as was asked where there is more of it.</summary>
+        static float Outermost(float rMax) => World.Radius > 120f ? Mathf.Max(rMax, Near) : Near;
+
         // The pitch the first rows of big things were laid at. Later rows of a like size fall on the
         // same grid, so the lanes between one statement's blocks line up with the next one's.
         float _rowPitch;
@@ -816,28 +822,86 @@ namespace ImagineVR
                 if (_rowPitch > 0f && span <= _rowPitch - 3f && span >= _rowPitch * 0.3f) pitch = _rowPitch;
                 else _rowPitch = pitch;
             }
-            int reach = Mathf.Min(Mathf.CeilToInt(108f / pitch), 40);
+            float far = Outermost(rMax), rim = Mathf.Max(World.Radius - 8f - span * 0.5f, 0f);     // (the user may go no nearer to the edge than that)
+            Vector3 middle = Quaternion.Inverse(frame.rotation) * -frame.position;     // of the world, as the user has it
+            bool Lies(Vector3 cell, float d)
+            {
+                if (d + span * 0.5f > far || d < rMin || d > rMax || d < World.SafeRadius + span * 0.5f) return false;
+                if ((area == "front" && cell.z < 0f) || (area == "behind" && cell.z > 0f) || (area == "left" && cell.x > 0f) || (area == "right" && cell.x < 0f)) return false;
+                return area != "edges" || rMax < Near || d >= 60f;   // far off, unless a reach of its own was given
+            }
+            // more places than asked for are offered: some will turn out to be taken, or under water
+            int reach = Mathf.Min(Mathf.CeilToInt(Near / pitch), 40), offered = count * 2 + 8;
             var cells = new List<Vector3>();
             for (int i = -reach; i < reach; i++)
                 for (int j = -reach; j < reach; j++)
                 {
                     var cell = new Vector3((i + 0.5f) * pitch, 0f, (j + 0.5f) * pitch);
                     float d = cell.magnitude;
-                    if (d + span * 0.5f > 108f || d < rMin || d > rMax || d < World.SafeRadius + span * 0.5f) continue;
-                    if ((area == "front" && cell.z < 0f) || (area == "behind" && cell.z > 0f) || (area == "left" && cell.x > 0f) || (area == "right" && cell.x < 0f)) continue;
-                    if (area == "edges" && rMax >= 108f && d < 60f) continue;   // far off, unless a reach of its own was given
-                    cells.Add(cell);
+                    if (d + span * 0.5f <= Near && Lies(cell, d)) cells.Add(cell);
                 }
             cells.Sort((p, q) => p.sqrMagnitude.CompareTo(q.sqrMagnitude));
+            cells.RemoveAll(cell => (cell - middle).sqrMagnitude > rim * rim);
+            // that looks no further than so many lanes from the user, and no further than anyone sees on ordinary ground
+            float seen = Mathf.Min(reach * pitch, Near - span * 0.5f);
+            if (seen < Mathf.Min(rMax, far - span * 0.5f) && (cells.Count < offered || cells[offered - 1].magnitude > seen))
+                cells = Further(Mathf.Max(pitch, 0.1f), Mathf.Max(rMin, World.SafeRadius + span * 0.5f), Mathf.Min(rMax, far - span * 0.5f), offered, middle, rim, Lies);
             var spots = new List<Pose>();
-            // more places than asked for are offered: some will turn out to be taken, or under water
-            for (int k = 0; k < cells.Count && spots.Count < count * 2 + 8; k++)
+            for (int k = 0; k < cells.Count && k < offered; k++)
                 spots.Add(new Pose(Statement.InWorld(frame, cells[k]), frame.rotation * Quaternion.Euler(0f, rng.Next(4) * 90f, 0f)));
             return spots;
         }
 
+        /// <summary>
+        /// The places of a grid between `from` and `to` from the user, nearest first and at least `enough` of them if there are.
+        /// It goes outwards a ring at a time, and along each lane only as far as there is ground, so that it costs
+        /// what so many places cost and not what so wide a world would.
+        /// </summary>
+        static List<Vector3> Further(float pitch, float from, float to, int enough, Vector3 middle, float rim, Func<Vector3, float, bool> lies)
+        {
+            var cells = new List<Vector3>();
+            void Lane(float x, float low, float high, float near, float next)
+            {
+                float across = rim * rim - (x - middle.x) * (x - middle.x);
+                if (across < 0f) return;
+                across = Mathf.Sqrt(across);
+                high = Mathf.Min(high, middle.z + across);
+                for (int j = Mathf.CeilToInt(Mathf.Max(low, middle.z - across) / pitch - 0.5f); (j + 0.5f) * pitch <= high; j++)
+                {
+                    var cell = new Vector3(x, 0f, (j + 0.5f) * pitch);
+                    float d = cell.magnitude;
+                    if (d >= near && (d < next || next == to) && lies(cell, d)) cells.Add(cell);
+                }
+            }
+            float ring = enough * pitch * pitch;       // of ground
+            to = Mathf.Min(to, middle.magnitude + rim);
+            for (float near = from, next; near < to && cells.Count < enough; near = next, ring *= 2f)
+            {
+                next = Mathf.Min(Mathf.Sqrt(near * near + ring), to);
+                int lanes = Mathf.CeilToInt(next / pitch);
+                for (int i = -lanes; i < lanes; i++)
+                {
+                    float x = (i + 0.5f) * pitch, outer = next * next - x * x, inner = near * near - x * x;
+                    if (outer < 0f) continue;
+                    outer = Mathf.Sqrt(outer);
+                    inner = inner > 0f ? Mathf.Sqrt(inner) : 0f;
+                    // (no place lies on the middle line, so none is met twice)
+                    Lane(x, -outer - 0.01f, -inner + 0.01f, near, next);
+                    Lane(x, inner - 0.01f, outer + 0.01f, near, next);
+                }
+            }
+            // those as near as each other always in the same order
+            cells.Sort((p, q) =>
+            {
+                int nearer = p.sqrMagnitude.CompareTo(q.sqrMagnitude);
+                return nearer != 0 ? nearer : p.x != q.x ? p.x.CompareTo(q.x) : p.z.CompareTo(q.z);
+            });
+            return cells;
+        }
+
         /// <summary>Fills a scatter. The same seed always gives the same first N positions, so raising the count only adds.</summary>
-        void Populate(Group g, Statement s, AssetDef def, int count)
+        /// <returns>Why there is not one of them, if there is not.</returns>
+        string Populate(Group g, Statement s, AssetDef def, int count)
         {
             g.Items.Clear();
             foreach (GameObject extra in g.Extras) if (extra != null && (extra.name == "Solid" || extra.GetComponent<Creature>() != null)) UnityEngine.Object.Destroy(extra);
@@ -856,8 +920,8 @@ namespace ImagineVR
                 case "left": rMin = 5f; rMax = 45f; arcCenter = -90f; arcHalf = 50f; break;
                 case "right": rMin = 5f; rMax = 45f; arcCenter = 90f; arcHalf = 50f; break;
                 case "ring": rMin = 10f; rMax = 13f; break;
-                case "edges": rMin = 70f; rMax = 108f; break;
-                case "everywhere": rMin = 4f; rMax = 108f; break;
+                case "edges": rMin = 70f; rMax = Near; break;
+                case "everywhere": rMin = 4f; rMax = Near; break;
                 case "sky": rMin = 8f; rMax = 85f; break;
                 default: rMin = 6f; rMax = 60f; break;
             }
@@ -980,7 +1044,7 @@ namespace ImagineVR
             // Arranged: every place is worked out first, in a room or in rows over open ground.
             List<Pose> spots = null;
             if (room != null) spots = InRoom(room, roomPose, s, def, count, sMin, sMax, rng);
-            else if (rows) spots = InRows(frame, def, count, gap, (sMin + sMax) * 0.5f, area, s.TryRange("radius", out _, out _) ? rMin : 0f, s.TryRange("radius", out _, out _) ? rMax : 108f, rng);
+            else if (rows) spots = InRows(frame, def, count, gap, (sMin + sMax) * 0.5f, area, s.TryRange("radius", out _, out _) ? rMin : 0f, s.TryRange("radius", out _, out _) ? rMax : Near, rng);
             int wanted = count;
             if (spots != null) count = spots.Count;
             bool sizeable = body * sMax >= 0.6f && !cover;
@@ -1028,7 +1092,7 @@ namespace ImagineVR
                         if (sizeable && attempt >= tries / 2)
                         {
                             Vector3 outward = pos - frame.position;
-                            pos = frame.position + outward * Mathf.Min(1f + 0.06f * (attempt - tries / 2 + 1), 108f / Mathf.Max(outward.magnitude, 1f));
+                            pos = frame.position + outward * Mathf.Min(1f + 0.06f * (attempt - tries / 2 + 1), Outermost(rMax) / Mathf.Max(outward.magnitude, 1f));
                         }
                     }
                     // down a line they are spaced by the line itself, and only kept off what else stands there
@@ -1061,6 +1125,7 @@ namespace ImagineVR
                 g.Add(p);
             }
             g.Dirty = true;
+            return g.Items.Count + g.Extras.Count > 0 ? null : spots != null && room == null && count == 0 && s.Has("radius") ? "no ground they can walk to is that far off" : "no ground suited it";
         }
 
         static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
