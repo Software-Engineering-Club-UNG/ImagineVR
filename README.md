@@ -166,6 +166,9 @@ scripts/check.sh build a.ndjson       # the same from a real Mac player: after c
 scripts/check.sh server               # server tests, a few seconds
 ```
 
+`play` passes only if Unity exits well, no test failed and at least one passed; it prints how many
+were skipped or inconclusive.
+
 `look` and `build` pass only if Unity (and the player) exit well and that run made every picture:
 one at each of `SNAP_TIMES` (default 8 seconds) and a `_final_` one taken when the script has played
 and the world has stopped changing, which is what `census.ndjson` counts. `manifest.ndjson` names

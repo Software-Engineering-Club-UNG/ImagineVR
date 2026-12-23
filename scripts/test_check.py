@@ -40,7 +40,7 @@ if "ImagineVR.EditorTools.Catalog.Export" in args:
             open("shared/catalog.json", "a").write("more\n")
     sys.exit(0)
 if "-runTests" in args:
-    open(arg("-testResults"), "w").write('<test-run total="1" passed="1" failed="0"/>')
+    open(arg("-testResults"), "w").write(os.environ.get("REPORT", '<test-run result="Passed" total="1" passed="1" failed="0" skipped="0" inconclusive="0"/>'))
     left = os.path.join(os.environ["CHECK_OUT"], "playbooks")
     os.makedirs(left, exist_ok=True)
     open(os.path.join(left, "report.txt"), "w").write(mode)
@@ -247,6 +247,43 @@ class CheckTest(unittest.TestCase):
         code, said = self.check("play", fake="crash")
         self.assertNotEqual(0, code, said)
         self.assertIn("exited with code 3", said)
+
+    @staticmethod
+    def report(result="Passed", passed=0, failed=0, skipped=0, inconclusive=0):
+        return '<test-run result="%s" total="%d" passed="%d" failed="%d" skipped="%d" inconclusive="%d"/>' % (
+            result, passed + failed + skipped + inconclusive, passed, failed, skipped, inconclusive)
+
+    def test_a_run_in_which_nothing_passed_fails(self):
+        for report in (self.report("Skipped:Ignored", skipped=10), self.report("Inconclusive", inconclusive=3),
+                       self.report("Passed", skipped=2, inconclusive=1), self.report("Passed")):
+            code, said = self.check("play", REPORT=report)
+            self.assertNotEqual(0, code, report + said)
+            self.assertIn("no test passed", said)
+            self.assertIn(str(self.root / "out" / "play.xml"), said)
+
+    def test_skips_among_passes_are_counted_and_allowed(self):
+        for result in ("Passed", "Skipped:Ignored", "Skipped(Child)"):
+            code, said = self.check("play", REPORT=self.report(result, passed=4, skipped=2, inconclusive=1))
+            self.assertEqual(0, code, said)
+            self.assertIn("4 of 7 passed, 2 skipped, 1 inconclusive", said)
+
+    def test_a_report_that_is_broken_or_says_it_failed_fails(self):
+        good = self.report(passed=1)
+        broken = ["", good[:-10], "<test-suite/>", good.replace(' result="Passed"', ""), good.replace("Passed", "Failed(Child)", 1)]
+        broken += [good.replace(' %s="%d"' % (name, count), "") for name, count in
+                   (("total", 1), ("passed", 1), ("failed", 0), ("skipped", 0), ("inconclusive", 0))]
+        broken.append(good.replace('passed="1"', 'passed="many"'))
+        for report in broken:
+            code, said = self.check("play", REPORT=report)
+            self.assertNotEqual(0, code, report + said)
+            self.assertIn(str(self.root / "out" / "play.xml"), said)
+            self.assertNotIn("Traceback", said)
+
+    def test_a_failed_test_fails_and_is_named(self):
+        report = self.report("Failed(Child)", passed=2, failed=1).replace("/>", '><test-case fullname="A.B" result="Failed"/></test-run>')
+        code, said = self.check("play", REPORT=report)
+        self.assertNotEqual(0, code, said)
+        self.assertIn("FAILED A.B", said)
 
     def test_a_catalog_that_differs_from_the_library_fails(self):
         for name in ("shared/catalog.json", "client/Assets/ImagineVR/Resources/CatalogVersion.txt"):

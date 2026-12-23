@@ -64,12 +64,34 @@ play)
     [ -f "$OUT/play.xml" ] || { echo "no results: see $OUT/play.log"; exit 1; }
     python3 -I - "$OUT/play.xml" "$code" <<'PY'
 import sys, xml.etree.ElementTree as E
-run = E.parse(sys.argv[1]).getroot()
+report = sys.argv[1]
+def unreadable(why):
+    print('FAILED:', why, 'in', report)
+    sys.exit(1)
+try:
+    run = E.parse(report).getroot()
+except (E.ParseError, OSError) as error:
+    unreadable('no report can be read (%s)' % error)
+if run.tag != 'test-run':
+    unreadable('no test run is reported')
 for case in run.iter('test-case'):
     if case.get('result') == 'Failed':
         print('FAILED', case.get('fullname'), '|', ' '.join((case.findtext('.//message') or '').split())[:400], '|', ' '.join((case.findtext('.//stack-trace') or '').split())[:300])
-print(run.get('passed'), 'of', run.get('total'), 'passed')
-failed = run.get('total') == '0' or run.get('failed') != '0'
+names = ('total', 'passed', 'failed', 'skipped', 'inconclusive')
+try:
+    total, passed, failures, skipped, inconclusive = (int(run.get(name)) for name in names)
+except (TypeError, ValueError):
+    unreadable('the counts of ' + ', '.join(names) + ' are not all there')
+print(passed, 'of', total, 'passed,', skipped, 'skipped,', inconclusive, 'inconclusive')
+# "Skipped" is what a whole run with one ignored test among its passes may be called, so only these are failures
+result = run.get('result') or ''
+failed = failures != 0
+if result.split(':')[0].split('(')[0] not in ('Passed', 'Skipped', 'Inconclusive'):
+    print("FAILED: the run's result is '%s', in %s" % (result, report))
+    failed = True
+if passed < 1:
+    print('FAILED: no test passed, in', report)
+    failed = True
 if not failed and sys.argv[2] != '0':
     print('FAILED: the tests passed but Unity exited with code', sys.argv[2])
     failed = True
