@@ -61,7 +61,7 @@ namespace ImagineVR
         GameObject _handVisualL, _handVisualR;
 
         // On the desktop, keys typed into the prompt box must not also act as controller buttons.
-        bool Blocked => !XrActive && ImagineApp.Typing;
+        internal bool Blocked => !XrActive && ImagineApp.Typing;
 
         public bool TalkHeld => !Blocked && _talk.IsPressed();
         public bool TalkPressed => !Blocked && _talk.WasPressedThisFrame();
@@ -81,6 +81,8 @@ namespace ImagineVR
 
         public float Grip(bool right) => Blocked ? 0f : (right ? _gripR : _gripL).ReadValue<float>();
         public float Trigger(bool right) => Blocked ? 0f : (right ? _triggerR : _triggerL).ReadValue<float>();
+        /// <summary>The grip itself, even while its key is only a letter being typed: what the hands go by then (see Grabber.Rests).</summary>
+        internal float Squeeze(bool right) => (right ? _gripR : _gripL).ReadValue<float>();
 
         public void Build()
         {
@@ -340,6 +342,7 @@ namespace ImagineVR
         bool _gripDown, _triggerDown;
         bool _using, _replaceUse;
         bool _waitTrigger;    // a trigger already pressed at pickup must be released before use
+        bool _resting, _opened;     // the text box has the keyboard; and this hand's grip has been let go of meanwhile
         Vector3 _lastPos, _velocity, _angular;
         Quaternion _lastRot = Quaternion.identity;
         Vector3 _gripOffset;
@@ -407,6 +410,7 @@ namespace ImagineVR
             _lastPos = transform.position;
             _lastRot = transform.rotation;
 
+            if (Rests()) return;
             float trigger = _rig.Trigger(_right);
             bool trig = trigger > 0.4f;
 
@@ -447,6 +451,35 @@ namespace ImagineVR
                 _held.SetTint(PropSystem.PaintColor(_paintIndex));
                 Sfx.Play("blip", transform.position, 0.4f, 1.3f);
             }
+        }
+
+        /// <summary>
+        /// While the desktop's text box has the keyboard, the keys that work the hands are letters: a hand takes, lets
+        /// go of and uses nothing, and what it holds it keeps. Afterwards it keeps that if its grip was never let go
+        /// of, and otherwise puts it down, which is not a throw. A key still down then was typed: it has to be
+        /// pressed anew to do anything. In a headset there is no such box.
+        /// </summary>
+        bool Rests()
+        {
+            if (!_rig.Blocked && !_resting) return false;
+            bool closed = _rig.Squeeze(_right) > 0.55f;
+            if (!_resting) _opened = !_gripDown;
+            if (!closed) _opened = true;
+            _resting = _rig.Blocked;
+            if (_resting)
+            {
+                if (_held != null) { Use(false, 0f); EndUse(_held); }
+                return true;
+            }
+            if (_opened)
+            {
+                ForceRelease();
+                Climbs?.LetGo(_right);
+            }
+            _gripDown = closed;
+            _triggerDown = _rig.Trigger(_right) > 0.4f;
+            _waitTrigger = true;
+            return true;
         }
 
         /// <summary>What the hand is touching and could pick up, nearest first; null when nothing.</summary>
@@ -588,7 +621,7 @@ namespace ImagineVR
         /// <summary>What this hand held is there again, and it has it back, as it held it, if the user is still holding on. No squeeze is asked for: they never let go.</summary>
         public bool TakeBack(Prop prop, Pose hold)
         {
-            if (_held != null || prop == null || _rig.Grip(_right) <= 0.55f) return false;
+            if (_held != null || prop == null || _rig.Squeeze(_right) <= 0.55f || _resting && _opened) return false;
             Grab(prop, "back");
             _gripOffset = hold.position;
             _gripRotation = hold.rotation;

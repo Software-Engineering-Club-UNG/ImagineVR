@@ -138,7 +138,8 @@ and not only what is new, so one that is late or comes twice changes nothing. Ea
 ## Client
 
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
-Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw,
+Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw
+(while you type, letters are only letters: what you hold stays in your hand, and is put down when you are done if you let go of the key),
 click uses, **C** folds the terminal, **F12** starts over, **Esc** stops what is being built, **U** (or hold **Esc**) undoes the last change. Headset: hold **A** to speak,
 **Y** folds the terminal, **X** recentres it, hold **X** two seconds to start over, press **menu** (on the left
 controller) to stop what is being built, hold it to undo the last change, grip
