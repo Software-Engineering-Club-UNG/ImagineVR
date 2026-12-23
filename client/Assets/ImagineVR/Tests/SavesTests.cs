@@ -119,6 +119,37 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator SavingWhatWasBuiltAfterAClearDoesNotWriteOverTheSaveBefore([Values(false, true)] bool still)
+        {
+            Build();
+            Assert.IsTrue(_saves.Save("castle"));
+            if (!still) _saves.Flush();         // or the castle is still being written when it is cleared away
+            string path = Path.Combine(_folder, "w-castle.ndjson");
+            Play("{\"op\":\"clear\",\"keep\":[\"sky\"]}");
+            Play("{\"op\":\"spawn\",\"id\":\"hut\",\"asset\":\"rock\",\"at\":[0,0,5]}");
+            _saves.Flush();
+            string castle = File.ReadAllText(path);
+            StringAssert.Contains("tower", castle);
+            Assert.IsNull(_saves.Current, "this is somewhere else");
+            _saves.Handle(Parse("{\"op\":\"saves\",\"act\":\"delete\",\"name\":\"it\"}"));
+            _saves.Handle(Parse("{\"op\":\"saves\",\"act\":\"save\",\"name\":\"it\"}"));
+            _saves.Flush();
+            Assert.AreEqual(castle, File.ReadAllText(path), "the castle");
+            CollectionAssert.AreEquivalent(new[] { "castle", "world" }, _saves.Names());
+            Assert.AreEqual("world", _saves.Current);
+
+            // and from then on "it" is this one
+            Play("{\"op\":\"spawn\",\"id\":\"well\",\"asset\":\"rock\",\"at\":[2,0,5]}");
+            _saves.Handle(Parse("{\"op\":\"saves\",\"act\":\"save\"}"));
+            _saves.Flush();
+            CollectionAssert.AreEquivalent(new[] { "castle", "world" }, _saves.Names());
+            Assert.IsTrue(_saves.Load("castle"));
+            for (int i = 0; i < 2000 && _saves.Loading; i++) yield return null;
+            Assert.IsNotNull(_world.Objects.Get("tower"));
+            Assert.IsNull(_world.Objects.Get("hut"));
+        }
+
+        [UnityTest]
         public IEnumerator ADamagedFileGivesWhatCanStillBeRead()
         {
             Build();

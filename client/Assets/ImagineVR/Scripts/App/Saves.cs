@@ -381,6 +381,8 @@ namespace ImagineVR
         public void Record(Statement s)
         {
             Ledger.Record(s);
+            // the place is taken away to make room for another, whatever is kept of its sky or ground: saved as "it", that must not go over the save of this one
+            if (s.Op == "clear") Left(null);
             _dirty = true;
         }
 
