@@ -235,10 +235,27 @@ namespace ImagineVR
 
         public static float Friction(string surface, float fallback) => surface != null && Grip.TryGetValue(surface, out float f) ? f : fallback;
 
-        /// <summary>The name of what is under a point: a tagged surface, a painted region of ground, or the ground's own material.</summary>
-        public static string At(World world, Vector3 point, float reach = 0.6f)
+        static readonly RaycastHit[] Below = new RaycastHit[8];
+
+        /// <summary>The first thing straight down that is not `self`: looked for from over a golf ball, that is the ball.</summary>
+        static bool Under(Vector3 from, float reach, Transform self, out RaycastHit hit)
         {
-            if (Physics.Raycast(point + Vector3.up * 0.05f, Vector3.down, out RaycastHit hit, reach, ~0, QueryTriggerInteraction.Ignore))
+            hit = default;
+            int n = Physics.RaycastNonAlloc(from, Vector3.down, Below, reach, ~0, QueryTriggerInteraction.Ignore);
+            bool found = false;
+            for (int i = 0; i < n; i++)
+            {
+                if (self != null && Below[i].transform.IsChildOf(self) || found && Below[i].distance >= hit.distance) continue;
+                hit = Below[i];
+                found = true;
+            }
+            return found;
+        }
+
+        /// <summary>The name of what is under a point: a tagged surface, a painted region of ground, or the ground's own material.</summary>
+        public static string At(World world, Vector3 point, float reach = 0.6f, Transform self = null)
+        {
+            if (Under(point + Vector3.up * 0.05f, reach, self, out RaycastHit hit))
             {
                 SurfaceTag tag = hit.collider.GetComponentInParent<SurfaceTag>();
                 if (tag != null) return tag.Name;
@@ -267,7 +284,7 @@ namespace ImagineVR
                 // in the air (thrown, hanging, swinging) nothing drags it but the air
                 if (!Touching(world, p)) { p.Body.linearDamping = p.Def.Drag; p.Body.angularDamping = 0.4f; continue; }
                 float r = p.Def.Bounds.extents.magnitude * p.transform.localScale.x;
-                string name = At(world, p.transform.position, r + 0.2f);
+                string name = At(world, p.transform.position, r + 0.2f, p.transform);
                 if (name != null && Drag.TryGetValue(name, out float d)) { p.Body.linearDamping = d; p.Body.angularDamping = Mathf.Max(0.05f, d * 0.5f); }
                 else p.Body.linearDamping = p.Def.Drag;
             }

@@ -326,8 +326,13 @@ namespace ImagineVR
             body.linearDamping = def.Drag;
             body.angularDamping = 0.4f;
             body.interpolation = RigidbodyInterpolation.Interpolate;
-            body.collisionDetectionMode = b.extents.magnitude * scale.x < 0.25f
-                ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.Discrete;
+            // round things may turn as fast as they roll: held to the usual limit a golf ball skidded, and stopped, at a walking pace
+            if (def.Shape == ColliderShape.Sphere) body.maxAngularVelocity = Mathf.Max(body.maxAngularVelocity, 30f / Mathf.Max(b.extents.y * scale.y, 0.01f));
+            // Swept (ContinuousDynamic), a small thing is only stopped at the face of what it hits when it goes
+            // further in one step than both are thick. Against anything deeper it was found inside, and pushed out
+            // by the nearest side: a ball rolled at a post went down through the floor and out behind it.
+            body.collisionDetectionMode = b.extents.magnitude * scale.x >= 0.25f ? CollisionDetectionMode.Discrete
+                : groupId == "shot" ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.ContinuousSpeculative;
 
             if (groupId != "shot") Shadows.Cast(go.transform, b, mr);
             Prop prop = go.AddComponent<Prop>();

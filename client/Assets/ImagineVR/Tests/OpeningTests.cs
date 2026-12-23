@@ -64,7 +64,7 @@ namespace ImagineVR.Tests
             ("hut", Part("cube", -1.5f, 1.2f, 0, 0.2f, 2.4f, 3) + "," + Part("cube", 1.5f, 1.2f, 0, 0.2f, 2.4f, 3) + "," + Part("cube", 0, 1.2f, 1.5f, 3, 2.4f, 0.2f) + "," + Part("cube", -1, 1.2f, -1.5f, 1, 2.4f, 0.2f) + "," + Part("cube", 1, 1.2f, -1.5f, 1, 2.4f, 0.2f) + "," + Part("pyramid", 0, 3, 0, 3.6f, 1.2f, 3.6f),
                 new Vector3(0, 1, -3), new Vector3(0, 1, 0.8f), 0.4f),
             ("bin", Part("cube", 0, 0.05f, 0, 1, 0.1f, 1) + "," + Part("cube", -0.45f, 0.5f, 0, 0.1f, 1, 1) + "," + Part("cube", 0.45f, 0.5f, 0, 0.1f, 1, 1) + "," + Part("cube", 0, 0.5f, -0.45f, 1, 1, 0.1f) + "," + Part("cube", 0, 0.5f, 0.45f, 1, 1, 0.1f), new Vector3(0, 2, 0), new Vector3(0, 0.45f, 0), 0.3f),
-            ("frame", Part("cube", 0, 1.1f, -1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,20],\"position\":[-0.4,1.1,-1]") + "," + Part("cube", 0.4f, 1.1f, -1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,-20]") + "," + Part("cube", 0.4f, 1.1f, 1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,20]") + "," + Part("cube", -0.4f, 1.1f, 1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,-20]") + "," + Part("cube", 0, 2.2f, 0, 0.08f, 0.08f, 2.2f),
+            ("frame", Part("cube", 0.4f, 1.1f, -1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,20]") + "," + Part("cube", -0.4f, 1.1f, -1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,-20]") + "," + Part("cube", 0.4f, 1.1f, 1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,20]") + "," + Part("cube", -0.4f, 1.1f, 1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,-20]") + "," + Part("cube", 0, 2.2f, 0, 0.08f, 0.08f, 2.2f),
                 new Vector3(0, 0.4f, -2), new Vector3(0, 0.4f, 2), 0.25f),
         };
 
@@ -107,12 +107,13 @@ namespace ImagineVR.Tests
                         Assert.IsFalse(hit.collider.transform == body, what + ": something in the way at " + body.InverseTransformPoint(hit.point));
                     // and what is drawn beside the way is solid: rays at the pieces themselves are stopped
                     Bounds all = def.Bounds;
+                    all.Expand(0.05f);      // a rod's box is made that thick, whatever the rod is
                     int solid = 0;
                     foreach (Bounds piece in def.Shapes)
                     {
                         Vector3 middle = body.TransformPoint(piece.center);
                         if (Physics.OverlapSphere(middle, 0.001f, ~0, QueryTriggerInteraction.Ignore).Any(c => c.transform == body)) solid++;
-                        Assert.IsTrue(all.Contains(Vector3.Lerp(piece.min, all.center, 0.1f)) && all.Contains(Vector3.Lerp(piece.max, all.center, 0.1f)), what + ": a box reaches outside it: " + piece);
+                        Assert.IsTrue(all.Contains(piece.min) && all.Contains(piece.max), what + ": a box reaches outside it: " + piece + " of " + def.Bounds);
                     }
                     Assert.AreEqual(def.Shapes.Count, solid, what);
                 }
@@ -164,8 +165,8 @@ namespace ImagineVR.Tests
             Vector3 tee = ball.transform.position;
             var said = new List<string>();
             int through = 0, holed = 0, goes = 0;
-            // hard putts: a ball this small rolls on the felt as if on the grass under it
-            foreach (float speed in new[] { 14f, 16f, 18f })
+            // gentle ones, as the course asks for: the felt is what it rolls on, not the grass under that
+            foreach (float speed in new[] { 6f, 7f, 9f })
                 foreach (float aim in new[] { 0f, -0.6f, 0.6f })
                 {
                     goes++;
@@ -181,7 +182,7 @@ namespace ImagineVR.Tests
             Assert.AreEqual(goes, through, "every one of them is through: " + all);
             Assert.GreaterOrEqual(holed, 6, "and most go in: " + all);
             foreach (float side in new[] { -0.8f, 0.8f, -0.6f, 0.6f, 1f })
-                foreach (float speed in new[] { 14f, 18f })
+                foreach (float speed in new[] { 6f, 14f, 18f })
                 {
                     float furthest = 0f;
                     yield return Putt(tee + Vector3.right * side, Vector3.forward * speed, z => furthest = z);
@@ -199,9 +200,11 @@ namespace ImagineVR.Tests
             yield return Seconds(0.2f);
             ball.Body.linearVelocity = velocity;
             float most = 0f;
-            for (float t = 0f; t < 4f; t += Frame)
+            double hole = _world.Play.Number("hole");
+            // until it is in, or lies still
+            for (float t = 0f; t < 15f && _world.Play.Number("hole") == hole; t += Frame)
             {
-                if (ball == null) break;
+                if (ball == null || t > 0.5f && ball.Body.linearVelocity.sqrMagnitude < 0.0025f) break;
                 float z = ball.transform.position.z;
                 most = Mathf.Max(most, z);
                 yield return null;

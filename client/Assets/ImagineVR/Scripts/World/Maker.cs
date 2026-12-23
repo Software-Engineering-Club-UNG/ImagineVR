@@ -296,7 +296,8 @@ namespace ImagineVR
                 case "torus":
                 {
                     float tube = Mathf.Clamp(p.Num("radius", 0.15f), 0.02f, 0.45f);
-                    Ring(0.5f - tube * 2f, 0.5f, -tube, tube);
+                    float half = tube * Mathf.Sin(Mathf.PI / 3f);      // it is drawn six-sided, with a flat above and below
+                    Ring(0.5f - tube * 2f, 0.5f, -half, half);
                     return true;
                 }
                 case "lathe":
