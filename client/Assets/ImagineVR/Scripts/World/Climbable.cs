@@ -66,9 +66,10 @@ namespace ImagineVR
         public static void Modify(World world, Statement s)
         {
             if (!s.Has("climb") && !s.Has("count")) return;
-            foreach (Group g in world.Objects.Matching(s.Str("id")))
+            foreach (string id in world.Objects.Targets(s.Str("id")))      // all that the rest of the change was for
             {
-                if (g.Source == null || g.Asset == null || g.Removing) continue;
+                Group g = world.Objects.Get(id);
+                if (g == null || g.Source == null || g.Asset == null || g.Removing) continue;
                 if (s.Has("climb")) g.Source.Fields["climb"] = s.Flag("climb");
                 Apply(world, g.Source, g, Library.FindAsset(g.Asset));
             }

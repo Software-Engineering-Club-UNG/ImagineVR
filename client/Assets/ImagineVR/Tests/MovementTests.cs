@@ -57,7 +57,14 @@ namespace ImagineVR.Tests
             _world.Apply(s);
         }
 
-        static IEnumerator Seconds(float seconds) { for (float t = 0f; t < seconds; t += Frame) yield return null; }
+        IEnumerator Seconds(float seconds)
+        {
+            // the ground is made on another thread in real time, and these seconds go by as fast as the frames can: on a busy
+            // machine a thing would have fallen out of the world before there was anything under it
+            float asked = Time.realtimeSinceStartup;
+            while ((_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f)) && Time.realtimeSinceStartup - asked < 20f) yield return null;
+            for (float t = 0f; t < seconds; t += Frame) yield return null;
+        }
 
         Vector3 Feet => _rigObject.transform.position;
 

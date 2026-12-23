@@ -37,6 +37,9 @@ namespace ImagineVR
         public static bool Quiet;
         /// <summary>True while the desktop text box has the keyboard, so letter keys do not also act as controller buttons.</summary>
         public static bool Typing;
+        /// <summary>Where saved worlds and session logs go instead of the player's own folder: set by snapshot runs, before the app starts.</summary>
+        public static string DataFolder;
+        public static string Data => DataFolder ?? Application.persistentDataPath;
 
         ImagineSettings _settings;
         TMP_FontAsset _font;
@@ -99,7 +102,7 @@ namespace ImagineVR
             Conductor.Rig = Rig;
 
             Saves = gameObject.AddComponent<Saves>();
-            Saves.Init(World, Client, System.IO.Path.Combine(Application.persistentDataPath, "worlds"));
+            Saves.Init(World, Client, System.IO.Path.Combine(Data, "worlds"));
             Conductor.Saves = Saves;
 
             Voice = gameObject.AddComponent<Voice>();

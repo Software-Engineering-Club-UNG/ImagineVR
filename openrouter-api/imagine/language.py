@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import difflib
 import math
+from collections import deque
 
-from . import air, joints, v3
+from . import air, joints, targets, v3
 from .catalog import Catalog
 from .fix import color, flag, name_of, num, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
 
@@ -83,64 +84,146 @@ def _to_user(frame: list[float] | None, p: list[float]) -> list[float]:
     return [dx * c - dz * s, p[1], dx * s + dz * c]
 
 
-def _moved_actions(actions, move):
-    """Actions that name a place (`teleport to`, `spawn at`, `checkpoint at`), with that place moved."""
-    out = []
-    for action in actions:
-        action = dict(action)
-        for key in ("to", "at"):
-            if isinstance(action.get(key), list) and len(action[key]) == 3:
-                action[key] = move(action[key])
-        out.append(action)
-    return out
+def _heading(degrees: float) -> float:
+    """A turn as the model would write it: over -180, up to 180."""
+    turn = round(degrees, 1) % 360
+    return round(turn - 360 if turn > 180 else turn, 1)
+
+
+# the assets that are plain shapes: they lie square to the user, and everything else turns to face them
+PLAIN = frozenset((*SHAPES, "plank"))
+_QUARTERS = ("front", "right", "behind", "left")
+
+
+def _stands(stmt: dict) -> list[float]:
+    """Where a spawn that names a `place` is put (Spawn in ObjectSystem.cs), but for the room a very big thing is given."""
+    d = stmt.get("distance", 4.0)
+    x, y, z = {"left": (-d, 0.0, 0.0), "right": (d, 0.0, 0.0), "behind": (0.0, 0.0, -d), "center": (0.0, 0.0, 0.0),
+               "above": (0.0, max(d, 3.0), 0.0)}.get(stmt.get("place"), (0.0, 0.0, d))
+    return [x, y + stmt.get("height", 0.0), z]
+
+
+def _faces(stmt: dict, at: list[float]) -> float:
+    """The turn a spawn standing there has before its own `rot_y` is added."""
+    return 0.0 if stmt.get("asset") in PLAIN else math.degrees(math.atan2(-float(at[0]), -float(at[2])))
+
+
+def _is_point(value) -> bool:
+    return isinstance(value, list) and len(value) == 3
 
 
 def reframe(stmt: dict, frame: list[float] | None) -> dict:
-    """The same statement as seen from where the user stands now: the model only ever sees user-relative positions."""
+    """The same statement as seen from where the user stands now: the model only ever sees user-relative positions.
+
+    A place is moved and turned, a direction is only turned, and what a statement left unsaid (a road
+    with no `at` runs through where they stood; a thing faces them) is said once they are elsewhere.
+    Written back by the model from here, each would stand where it stands and point where it points.
+    """
     old = stmt.get("frame")
-    if old == frame:
-        return {k: v for k, v in stmt.items() if k != "frame"}
     out = {k: v for k, v in stmt.items() if k != "frame"}
+    if old == frame or out.get("room"):     # room-local: where the user stands is nothing to it
+        return out
+    op = out.get("op")
+    turn = (old[2] if old else 0.0) - (frame[2] if frame else 0.0)
 
     def move(p):
-        return [round(v, 1) for v in _to_user(frame, _to_world(old, p))]
+        return [round(v, 2) + 0.0 for v in _to_user(frame, _to_world(old, p))]
 
-    if isinstance(out.get("at"), list) and len(out["at"]) == 3:
+    def swing(v):
+        return [round(c, 3) + 0.0 for c in _to_world([0.0, 0.0, turn], v)]
+
+    def head(d: dict, by: float = turn, key: str = "rot_y") -> dict:
+        now = _heading(d.get(key, 0.0) + by)
+        return {**d, key: now} if now or key in d else d
+
+    def actions(listed):
+        """Actions that name a place (`teleport to`, `spawn at`, `checkpoint at`) or a way to face, seen from here."""
+        done = [{**a, **{k: move(a[k]) for k in ("to", "at") if _is_point(a.get(k))}} for a in listed]
+        return [head(a, key="face") if "face" in a else a for a in done]
+
+    if op == "spawn":
+        was = out["at"] if _is_point(out.get("at")) else _stands(out)
+        out = {k: v for k, v in out.items() if k not in ("place", "distance", "height")}
+        out["at"] = move(was)
+        if "path" not in out:       # what travels faces along its path
+            # those in a ring are turned to its middle, wherever that is seen from
+            out = head(out, _faces(out, was) - _faces(out, out["at"]) + (0.0 if out.get("ring") else turn))
+        if _is_point(out.get("step")):
+            out["step"] = swing(out["step"])
+    elif op == "road" and "points" not in out:
+        out = head({**out, "at": move(out.get("at") or [0.0, 0.0, 0.0])})
+    elif _is_point(out.get("at")):
         out["at"] = move(out["at"])
-        out.pop("place", None)
-    if out.get("op") in ("structure", "road") and ("rot_y" in out or out.get("op") == "structure"):
-        out["rot_y"] = round(out.get("rot_y", 0) + (old[2] if old else 0) - (frame[2] if frame else 0), 1)
-    if out.get("room"):
-        return {k: v for k, v in stmt.items() if k != "frame"}  # room-local, not user-relative
+    pushes = op == "zone" and isinstance(out.get("effect"), dict) and "push" in out["effect"]
+    # (a zone fixed to a thing is only told where the user stood when it pushes: see Checker._placed)
+    if op == "structure" or op == "zone" and "size" in out and out.get("shape") != "sphere" and ("on" not in out or pushes):
+        out = head(out)
     for key in ("along", "path", "points"):
         if key in out:
             out[key] = [move(p) for p in out[key]]
     if isinstance(out.get("regions"), list):
-        out["regions"] = [{**r, "at": move(r["at"])} for r in out["regions"]]
+        out["regions"] = [head(r) if "size" in r else r for r in ({**r, "at": move(r["at"])} for r in out["regions"])]
     if isinstance(out.get("board"), dict) and "at" in out["board"]:
-        out["board"] = {**out["board"], "at": move(out["board"]["at"])}
-    if out.get("op") == "joint":
+        out["board"] = head({**out["board"], "at": move(out["board"]["at"])})
+    if pushes:
+        out["effect"] = {**out["effect"], "push": swing(out["effect"]["push"])}
+    if op == "weather" and "wind_dir" in out:
+        out = head(out, key="wind_dir")
+    if op == "joint":
         if isinstance(out.get("to"), list):
             out["to"] = move(out["to"])
-        if isinstance(out.get("axis"), list):
-            turn = [0, 0, (old[2] if old else 0) - (frame[2] if frame else 0)]
-            out["axis"] = [round(v, 2) for v in _to_world(turn, out["axis"])]
+        axis = joints.axis_of(out)
+        if axis and turn % 360:
+            out["axis"] = swing(axis)
     for key in ("do", "enter"):
         if isinstance(out.get(key), list):
-            out[key] = _moved_actions(out[key], move)
-    if out.get("op") == "scatter" and "along" not in out and (old or frame):
+            out[key] = actions(out[key])
+    if op == "scatter" and "along" not in out:
+        # the side of them it was put on (loose things go in front unless told) is by now another side
+        side = out.get("area") or ("front" if out.get("physics") else None)
+        if side in _QUARTERS and round(turn / 90) % 4:
+            out["area"] = _QUARTERS[(_QUARTERS.index(side) + round(turn / 90)) % 4]
         centre = move([0.0, 0.0, 0.0])
         if abs(centre[0]) + abs(centre[2]) > 3:
             out["around"] = centre   # where its middle is now, since they have walked on
     return out
 
 
+def same_person(was: dict | None, now: dict | None, edited: bool = False) -> bool:
+    """Is whoever has this id still who they were? What was said to one character must never reach another.
+
+    A character is their name and their persona. Spawned again with the same ones they have only been
+    moved or dressed differently; with another they are someone else. A `modify` (`edited`) may also
+    rename them or change their mind, but not both at once.
+    """
+    if was is None or now is None:
+        return False
+    named, told = ((was.get(key), now.get(key)) for key in ("name", "persona"))
+    if edited:
+        return not (told[0] and told[1] != told[0]) or bool(named[0]) and named[0] == named[1]
+    if any(a and b and a != b for a, b in (named, told)):
+        return False
+    return any(a and a == b for a, b in (named, told)) or (not any(named + told) and was.get("asset") == now.get("asset"))
+
+
 # ---------------------------------------------------------------------------- the world as the server knows it
+
+# what a `modify` says of itself, of a scatter alone, or of a ride alone
+_NOT_OF_A_THING = frozenset(("op", "id", "t", "count", "grip", "accel", "drive"))
+
+
+def _placed_by(merged: dict, stmt: dict, key: str) -> dict:
+    """What only one field of a merged statement needs: where the user stood when that field was said, not since."""
+    if key in stmt and "frame" not in stmt:
+        merged.pop("frame", None)
+    return merged
+
 
 class WorldState:
     """What has been built, kept as the statements that built it. This is all the model is shown."""
 
-    def __init__(self):
+    def __init__(self, catalog: Catalog | None = None):
+        self.catalog = catalog                  # the library the headset has, to know what a `modify` names (targets.py)
         self.globals: dict[str, dict] = {}      # sky, terrain, weather, ambience, physics, player, ride
         self.things: dict[str, dict] = {}       # id -> spawn | scatter | give
         self.made: dict[str, dict] = {}         # name -> a one-line summary of a `make`
@@ -149,6 +232,8 @@ class WorldState:
         self.extras: dict[str, dict] = {}       # "road:main", "zone:cup", "var:score", "stage:gate", "fx:fire_1" -> the statement
         self.sounds: dict[str, int] = {}        # name -> layers, of each `sfx` defined
         self.story: dict | None = None
+        # with each character: (what the user said, what they answered). It lasts as long as they do.
+        self.talk: dict[str, deque[tuple[str, str]]] = {}
         self._auto = 0
 
     @property
@@ -170,12 +255,24 @@ class WorldState:
             if candidate not in self.things and candidate not in self.rules and not any(k.endswith(":" + candidate) for k in self.extras):
                 return candidate
 
+    def targets(self, name: str) -> list[str]:
+        """The ids of every thing a `modify` of this name changes."""
+        return targets.targets(name, self.things, self.catalog, self.made)
+
     def apply(self, stmt: dict) -> None:
+        before = {who: self.things.get(who) for who in self.talk}
+        self._apply(stmt)
+        # removed, cleared away or replaced by someone else: whoever has the id next has not met the user
+        for who, was in before.items():
+            if not same_person(was, self.things.get(who), stmt["op"] == "modify"):
+                self.talk.pop(who, None)
+
+    def _apply(self, stmt: dict) -> None:
         op = stmt["op"]
         if op == "clear":
             keep = set(stmt.get("keep", []))
             if stmt.get("everything"):
-                self.__init__()
+                self.__init__(self.catalog)
                 return
             self.globals = {k: v for k, v in self.globals.items() if k in keep or k == "player"}
             self.things = {k: v for k, v in self.things.items() if v["op"] == "give"}
@@ -187,7 +284,7 @@ class WorldState:
             merged = {**self.globals.get(op, {}), **stmt} if not stmt.get("preset" if op == "sky" else "type") else stmt
             if op == "terrain" and "size" not in merged and self.globals.get(op, {}).get("size"):
                 merged = {**merged, "size": self.globals[op]["size"]}     # a new kind of ground keeps the size it had
-            self.globals[op] = {k: v for k, v in merged.items() if k not in ("t", "image_url")}
+            self.globals[op] = _placed_by({k: v for k, v in merged.items() if k not in ("t", "image_url")}, stmt, "regions")
         elif op == "weather":
             air.remember(self.globals, stmt)
         elif op in ("ambience", "physics", "fog", "light"):
@@ -208,7 +305,7 @@ class WorldState:
             if "id" in stmt:
                 self.extras[f"stage:{stmt['id']}"] = stmt
         elif op == "hud":
-            kept = {k: v for k, v in {**self.globals.get("hud", {}), **stmt}.items() if k not in ("banner", "seconds", "frame")}
+            kept = _placed_by({k: v for k, v in {**self.globals.get("hud", {}), **stmt}.items() if k not in ("banner", "seconds")}, stmt, "board")
             if stmt.get("hide"):
                 self.globals.pop("hud", None)
             elif len(kept) > 1:
@@ -238,19 +335,21 @@ class WorldState:
         elif op in ("spawn", "scatter", "give"):
             self.things[stmt["id"]] = stmt
         elif op == "modify":
-            target = self.things.get(stmt["id"])
-            if target is not None:
-                changed = {k: v for k, v in stmt.items() if k not in ("op", "id", "t")}
-                if target["op"] == "scatter" and changed.get("count") == 0:
-                    self.things.pop(stmt["id"])
-                else:
-                    # a number on a thing stretched [w,h,d] multiplies it (as the headset does): it keeps its shape
-                    was, to = target.get("scale"), changed.get("scale")
-                    if isinstance(was, list) and len(was) == 3 and isinstance(to, (int, float)):
-                        changed["scale"] = [round(v * to, 3) for v in was]
-                    self.things[stmt["id"]] = {**target, **changed}
-            elif stmt["id"] == "ride" and "ride" in self.globals:
-                self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t")}}
+            if stmt["id"] == "ride":        # always what they ride, never a thing that has the name
+                if "ride" in self.globals:
+                    self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t")}}
+                return
+            for key in self.targets(stmt["id"]):
+                thing = self.things[key]
+                changed = {k: v for k, v in stmt.items() if k not in _NOT_OF_A_THING}
+                if "count" in stmt and thing["op"] == "scatter":
+                    if stmt["count"] == 0:
+                        self.things.pop(key)
+                        continue
+                    changed["count"] = stmt["count"]
+                if "scale" in stmt:
+                    changed["scale"] = targets.resized(thing, stmt["scale"])
+                self.things[key] = {**thing, **changed}
         elif op == "remove":
             if self.structure and self.structure["id"] == stmt["id"]:
                 self.structure = None
@@ -310,6 +409,7 @@ class Checker(v3.V3):
                  wide: bool | None = None, play: bool = False, gen: bool = False, only: tuple[str, ...] | None = None):
         self.catalog = catalog
         self.world = world
+        world.catalog = catalog
         self.frame = frame
         self.structures = structures
         self.wide = structures if wide is None else wide   # the client builds the second version of interiors
@@ -366,6 +466,10 @@ class Checker(v3.V3):
         if stmt["op"] == "clear" and stmt.get("everything"):
             self.made_now.clear()     # the headset forgets what was made, and so must whoever is asked if it is there
         self.world.apply(stmt)
+        if stmt["op"] == "clear":
+            # Either kind of clear brings the user back to the middle of the world, facing along it (`Vehicle.Home`,
+            # from `World.Clear` and `ResetToDark`): what this turn writes from here on is written from there.
+            self.frame = None
 
     def repair(self, raw: dict, strict: bool = True) -> dict | None:
         """The repaired statement, with the world left as it was: what is not going to be played is not to be remembered."""
@@ -388,17 +492,19 @@ class Checker(v3.V3):
             stmt["frame"] = self.frame
         elif self.frame and self.play and self._placed(op, stmt):
             stmt["frame"] = self.frame
+        if self.frame and "wind_dir" in stmt:       # written as the user faces; the headset has no frame for a wind
+            stmt["wind_dir"] = _heading(stmt["wind_dir"] + self.frame[2])
         return stmt
 
     @staticmethod
     def _placed(op: str, stmt: dict) -> bool:
         """Does this statement of the third version say where something is? Then it needs to say where the user stood."""
         if op in ("road", "zone", "fx"):
-            return "on" not in stmt
+            return "on" not in stmt or "push" in stmt.get("effect", {})     # what is fixed to a thing may still push a way
         if op == "joint":     # an axis is written as the user faces too, even with no point given
             return True
         if op in ("when", "stage"):
-            return any(isinstance(a.get(k), list) for a in stmt.get("do", []) + stmt.get("enter", []) for k in ("to", "at"))
+            return any("face" in a or isinstance(a.get("to"), list) or isinstance(a.get("at"), list) for a in stmt.get("do", []) + stmt.get("enter", []))
         return op == "sculpt" or (op == "terrain" and "regions" in stmt) or (op == "player" and "at" in stmt) or (op == "hud" and "board" in stmt)
 
     # ---- talk
