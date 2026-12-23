@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using NUnit.Framework;
@@ -9,6 +10,21 @@ using Object = UnityEngine.Object;
 
 namespace ImagineVR.Tests
 {
+    /// <summary>What the headset is really sent for an example: the server's repaired lines, kept in AdventuresRepaired.txt (test_adventures.py holds them to it).</summary>
+    static class Repaired
+    {
+        public static List<string> Lines(string example)
+        {
+            var lines = new List<string>();
+            bool mine = false;
+            foreach (string line in File.ReadAllLines(Path.Combine(Application.dataPath, "ImagineVR", "Tests", "AdventuresRepaired.txt")))
+                if (line.StartsWith("#", StringComparison.Ordinal)) mine = line == "# " + example;
+                else if (mine && line.Length > 0) lines.Add(line);
+            Assert.IsNotEmpty(lines, example);
+            return lines;
+        }
+    }
+
     /// <summary>The worked examples in shared/playbook with goals of their own: each can be played through to its win.</summary>
     public class ExamplesTests
     {
@@ -71,11 +87,17 @@ namespace ImagineVR.Tests
         IEnumerator Build(string example)
         {
             string path = Path.Combine(Application.dataPath, "..", "..", "shared", "playbook", example + ".ndjson");
-            string[] lines = File.ReadAllLines(path);
-            for (int i = 1; i < lines.Length; i++)      // the first is the header
+            var lines = new List<string>(File.ReadAllLines(path));
+            lines.RemoveAt(0);      // the header
+            yield return Build(lines);
+        }
+
+        IEnumerator Build(List<string> lines)
+        {
+            foreach (string line in lines)
             {
-                if (lines[i].Trim().Length == 0) continue;
-                Assert.IsTrue(Statement.TryParse(lines[i], out Statement s), lines[i]);
+                if (line.Trim().Length == 0) continue;
+                Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
                 _world.Apply(s);
             }
             for (int i = 0; i < 900 && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f)); i++) yield return null;
@@ -228,12 +250,12 @@ namespace ImagineVR.Tests
 
         // The gate is what goes, not the key held nearer; the wall stands clear of it; and they walk through on their own feet.
         [UnityTest]
-        public IEnumerator TheQuestsGateOpensToItsKeyAndCanBeWalkedThrough()
+        public IEnumerator TheQuestsGateOpensToItsKeyAndCanBeWalkedThrough([Values(false, true)] bool repaired)
         {
             HandsAreTheRigs();
             int opened = 0;
             _world.Play.Spoke += (id, text, voice) => { if (text.StartsWith("The gate")) opened++; };
-            yield return Build("quest");
+            if (repaired) yield return Build(Repaired.Lines("quest")); else yield return Build("quest");
             Prop key = Only("gate_key");
 
             IEnumerator Walk(float from, float seconds)
@@ -260,8 +282,14 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1.0, _world.Play.World("inside", new System.Collections.Generic.List<string> { "gateway" }), "precondition: at the gate, not " + stopped.ToString("F2"));
             Assert.AreEqual("find_key", _world.Play.Stage);
 
-            typeof(Grabber).GetMethod("Grab", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_rig.RightGrabber, new object[] { key, "test" });
+            void Take() => typeof(Grabber).GetMethod("Grab", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_rig.RightGrabber, new object[] { key, "test" });
+            Take();
             Assert.AreEqual("open_gate", _world.Play.Stage);
+            _rig.RightGrabber.ForceRelease();
+            yield return Walk(22f, 5f);
+            Assert.Less(_rigObject.transform.position.z, 29f, "still locked: the key was left behind");
+            Assert.AreEqual("open_gate", _world.Play.Stage);
+            Take();
             _vehicle.PlaceAt(new Vector3(4f, 0f, 15f), 0f);
             yield return Seconds(0.2f);
             Assert.AreEqual(0, opened);
