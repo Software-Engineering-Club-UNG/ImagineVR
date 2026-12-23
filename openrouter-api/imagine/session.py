@@ -73,6 +73,10 @@ class SessionStore:
         session.touch()
         return session
 
+    def find(self, session_id: str | None) -> Session | None:
+        """The session of this name if there is one; none is made."""
+        return self._sessions.get(session_id or "")
+
     async def reset(self, session_id: str) -> None:
         session = self._sessions.get(session_id)
         if session:

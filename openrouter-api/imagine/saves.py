@@ -30,12 +30,14 @@ def check(raw: dict) -> dict:
     return {"act": act, "name": text_of(raw.get("name") or raw.get("id"), 40)}
 
 
-def restore(session, body: bytes, catalog=None) -> int:
+def restore(session, body: bytes, catalog=None, before=None) -> int:
     """
     The session's world, made again from the statements the headset is replaying (one JSON object a
     line). A line that cannot be read, or that would upset the world's description, is left out.
+    `before` is the session this one goes on from, when the user is still in the same place: a turn was
+    stopped, and only what came of it is told again. What was said stays, with whoever is still there.
     """
-    from .language import WorldState
+    from .language import WorldState, same_person
 
     world = WorldState(catalog)
     taken = 0
@@ -57,6 +59,10 @@ def restore(session, body: bytes, catalog=None) -> int:
             continue
         taken += 1
     session.world = world
-    session.talk.clear()
     session.history.clear()     # what was last said was about the place that was left
+    if before is not None:
+        session.history.extend(before.history)
+        for who, talk in before.talk.items():
+            if same_person(before.world.things.get(who), world.things.get(who)):
+                session.spoken_with(who).extend(talk)
     return taken

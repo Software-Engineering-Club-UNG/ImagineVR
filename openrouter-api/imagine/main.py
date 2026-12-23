@@ -226,8 +226,12 @@ async def reset(x_app_token: str | None = Header(default=None), x_session_id: st
 
 
 @app.post("/v1/session/restore", status_code=204)
-async def restore(request: Request, x_app_token: str | None = Header(default=None), x_session_id: str | None = Header(default=None)):
-    """The headset has loaded a saved place: remember it as this session's world, once any turn in hand is over."""
+async def restore(request: Request, x_app_token: str | None = Header(default=None), x_session_id: str | None = Header(default=None),
+                  x_continues_session: str | None = Header(default=None)):
+    """
+    The headset has put up a place by itself, or stopped a turn partway: remember what it says there is as this
+    session's world, once any turn in hand is over. `X-Continues-Session` names the conversation this one goes on from.
+    """
     check_token(x_app_token)
     if not x_session_id:
         raise HTTPException(status_code=400, detail="missing X-Session-Id")
@@ -238,7 +242,7 @@ async def restore(request: Request, x_app_token: str | None = Header(default=Non
             raise HTTPException(status_code=413, detail="saved place too large")
     session = state.sessions.get(x_session_id)
     async with session.lock:
-        saves.restore(session, bytes(body), state.catalog)
+        saves.restore(session, bytes(body), state.catalog, state.sessions.find(x_continues_session))
     return Response(status_code=204)
 
 
