@@ -170,6 +170,20 @@ namespace ImagineVR
 
         static Vector3 Over(float height) => Vector3.up * Mathf.Max(height * 0.8f, 0.3f);
 
+        /// <summary>What a statement may give anything for a look, and a `modify` may take off it again.</summary>
+        public static readonly string[] Decorations = { "label", "sign", "light" };
+
+        /// <summary>Takes off a thing what a `modify` clears of its look: at once, as it may be given another in this same frame.</summary>
+        public static void Undress(GameObject host, Statement s)
+        {
+            foreach (string key in Decorations)
+            {
+                if (!s.Clears(key)) continue;
+                Object had = key == "light" ? (Object)host.GetComponent<LightSource>() : host.transform.Find(key == "label" ? "Label" : "Sign")?.gameObject;
+                if (had != null) Object.DestroyImmediate(had);
+            }
+        }
+
         /// <summary>A label over it, a sign on its front, a light: the look a statement may give anything.</summary>
         static void Look(World world, Statement s, GameObject host, float height, Bounds? bounds = null, Vector3? scale = null)
         {

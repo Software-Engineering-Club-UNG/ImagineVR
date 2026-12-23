@@ -13,7 +13,7 @@ import itertools
 import math
 from collections import deque
 
-from . import air, feedback, joints, targets, v3
+from . import air, exact, feedback, joints, targets, v3
 from .catalog import Catalog
 from .fix import color, flag, name_of, num, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
 from .waiting import spoken_of
@@ -397,7 +397,7 @@ class WorldState:
             self.things[stmt["id"]] = stmt
         elif op == "modify":
             if stmt["id"] == "ride" and "ride" in self.globals:
-                self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t")}}
+                self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t") and v is not None}}
             for key in changed:
                 thing = self.things[key]
                 new = {k: v for k, v in stmt.items() if k not in _NOT_OF_A_THING}
@@ -408,7 +408,7 @@ class WorldState:
                     new["count"] = stmt["count"]
                 if "scale" in stmt:
                     new["scale"] = targets.resized(thing, stmt["scale"])
-                self.things[key] = {**thing, **new}
+                self.things[key] = {k: v for k, v in {**thing, **new}.items() if v is not None}     # (null: it was taken off, see exact.py)
         elif op == "remove":
             if self.structure and self.structure["id"] == stmt["id"]:
                 self.structure = None
@@ -485,7 +485,8 @@ class Checker(v3.V3):
     """Turns what the model wrote into what the headset plays. One per turn."""
 
     def __init__(self, catalog: Catalog, world: WorldState, frame: list[float] | None = None, structures: bool = False,
-                 wide: bool | None = None, play: bool = False, gen: bool = False, only: tuple[str, ...] | None = None, shelf: bool = False):
+                 wide: bool | None = None, play: bool = False, gen: bool = False, only: tuple[str, ...] | None = None, shelf: bool = False,
+                 exactly: bool = False):
         self.catalog = catalog
         self.world = world
         world.catalog = catalog
@@ -495,6 +496,7 @@ class Checker(v3.V3):
         self.play = play                                   # the client plays the third version of the language (v3.py)
         self.gen = gen and play                            # ...and can fetch what is generated for it by URL
         self.shelf = shelf and play                        # its saves can be renamed, and deleted ones fetched back
+        self.exactly = exactly and play                    # it can change what stands by exact amounts (exact.py)
         self.only = only                                   # when set, the only statements this turn may write
         self.problem: str | None = None
         self.remark: str | None = None    # what the user should know of a statement that is played, but not quite as it was asked for
@@ -568,7 +570,7 @@ class Checker(v3.V3):
         stmt = handler(raw, strict) if op in ("spawn", "scatter", "give", "ride") else handler(raw)
         if stmt is None:
             return None
-        stmt = {"op": op, **{k: v for k, v in stmt.items() if v is not None}}
+        stmt = {"op": op, **{k: v for k, v in stmt.items() if v is not None}, **(dict.fromkeys(exact.cleared(raw, stmt)) if op == "modify" and self.exactly else {})}
         if op == "modify" and not stmt.keys() - {"op", "id"}:
             # nothing in it is something an edit can set: played, it would change nothing and still use up the user's one undo
             self.problem = f'Nothing changed on "{stmt["id"]}": that is not something I can change about it.'

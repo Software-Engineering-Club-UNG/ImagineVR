@@ -28,7 +28,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import config, feedback, gen, llm, private, refine, saves, stt, tts, v3
+from . import config, exact, feedback, gen, llm, private, refine, saves, stt, tts, v3
 from .budget import Ledger, Request
 from .catalog import Catalog
 from .deadline import Deadline
@@ -89,6 +89,7 @@ class Caps:
         self.play = v3.CAPABILITY in offered
         self.gen = self.play and v3.GENERATED in offered
         self.shelf = self.play and saves.CAPABILITY in offered
+        self.exactly = self.play and exact.CAPABILITY in offered
 
     def interiors(self) -> str:
         from .structures import PROMPT, PROMPT_V1
@@ -409,7 +410,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to)
     lead = turn.lead
     interiors = caps.interiors()
-    checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen, shelf=caps.shelf,
+    checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen, shelf=caps.shelf, exactly=caps.exactly,
                       only=TALK_OPS if kind == "talk" else None)
     playable = Playable(checker, play_state, watching=caps.play and kind != "question")
 
@@ -446,6 +447,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             modules = ["saves"]
         if "saves" in modules and caps.shelf:
             modules = modules + ["shelf"]
+        if not caps.exactly:
+            modules = [name for name in modules if name != "exact"]
         if caps.play and config.DEPTH == 0:
             modules = modules + ["geometry", "alone"]     # nobody else will model what it names, so it is told how
         system = prompts.director(modules, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)

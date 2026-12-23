@@ -82,6 +82,9 @@ namespace ImagineVR
 
         public bool Has(string key) => Fields.TryGetValue(key, out object v) && v != null;
 
+        /// <summary>Does it say that there is to be none of this? A `modify` says so with a null; what it leaves out stays as it is.</summary>
+        public bool Clears(string key) => Fields.TryGetValue(key, out object v) && v == null;
+
         public string Str(string key, string fallback = null)
         {
             if (Fields.TryGetValue(key, out object v) && v != null)

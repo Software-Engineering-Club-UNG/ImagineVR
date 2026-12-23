@@ -83,6 +83,7 @@ namespace ImagineVR
                 if (resized) Grow(g, props, creatures, by);
             }
             foreach (string key in Settings) if (s.Has(key)) source.Fields[key] = s.Fields[key];
+            foreach (string key in ThingSettings.Decorations) if (s.Clears(key)) source.Fields.Remove(key);
             if (s.Has("tint")) source.Fields["tint"] = s.Fields["tint"];
             if (s.Has("motion")) source.Fields["motion"] = s.Fields["motion"];
 
@@ -111,6 +112,10 @@ namespace ImagineVR
             }
 
             bool woken = g != null && Wake(g, s);
+
+            if (g != null) foreach (GameObject extra in g.Extras) if (extra != null) ThingSettings.Undress(extra, s);
+            foreach (Prop p in props) ThingSettings.Undress(p.gameObject, s);
+            foreach (Creature c in creatures) ThingSettings.Undress(c.gameObject, s);
 
             if (s.TryColor("tint", out Color tint))
             {
