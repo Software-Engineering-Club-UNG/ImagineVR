@@ -1,6 +1,7 @@
 import json
 import math
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import rooms_as_they_were
 from imagine.catalog import Catalog
 from imagine.language import Checker, WorldState, reframe
 from imagine.structures import normalize
+from test_fanout import run
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = Catalog.load(ROOT / "shared" / "catalog.json")
@@ -121,6 +123,116 @@ def test_a_hub_that_fitted_is_the_hub_it_was():
             same += 1
             assert [json.dumps(z) for z in now["zones"]] == [json.dumps(z) for z in was["zones"]], raw
     assert same > 300 and mended > 100
+
+
+def placed(plan, frame=None):
+    """Every corner of a plan as the headset puts it in the world (`Build` in StructureSystem.cs)."""
+    def turned(x, z, yaw):
+        c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        return x * c + z * s, z * c - x * s
+    x, z, yaw = frame or (0, 0, 0)
+    ox, oz = turned(plan["at"][0], plan["at"][2], yaw)
+    for zone in plan["zones"]:
+        for i in (-0.5, 0.5):
+            for j in (-0.5, 0.5):
+                a, b = turned(zone["center"][0] + i * zone["size"][0], zone["center"][2] + j * zone["size"][2], yaw + plan["rot_y"])
+                yield x + ox + a, z + oz + b
+
+
+def furthest(plan, frame=None):
+    return max(math.hypot(*corner) for corner in placed(plan, frame))
+
+
+def read(name):
+    return (ROOT / "client" / "Assets" / "ImagineVR" / "Scripts" / "World" / name).read_text(encoding="utf-8")
+
+
+def test_the_headset_has_room_for_what_the_server_lets_through():
+    edge = [float(re.search(pattern, read("TerrainSystem.cs"))[1]) for pattern in (r"Extent = (\d+)f \* _scale;", r"World.Radius = TerrainMath.Extent - (\d+)f;")]
+    kept = float(re.search(r"magnitude > World.Radius - (\d+)\) throw", read("StructureSystem.cs"))[1])
+    scale = {name: float(value) for name, value in re.findall(r'size == "(\w+)" \? ([\d.]+)f', read("TerrainSystem.cs"))}
+    assert set(scale) == {"wide", "vast"}
+    for size, times in {"normal": 1, **scale}.items():
+        c = checker()
+        c.play = True
+        c.check({"op": "terrain", "type": "flat", "size": size})
+        far = c.check({"op": "structure", "at": [5000, 0, 0]})
+        assert furthest(far) == pytest.approx(edge[0] * times - edge[1] - kept - 2, abs=0.01), "two metres are left to walk on"
+
+
+ROW = {"id": "station", "rooms": [{"id": f"hall_{i}", "size": [30, 30]} for i in range(1, 9)]}
+NEAR_NORMAL, NEAR_WIDE = [70, -60, 130], [260, -230, 130]
+
+
+def row_on(size, frame=None, **more):
+    c = Checker(CATALOG, WorldState(), frame, structures=True, play=True)
+    c.check({"op": "terrain", "type": "flat", "size": size})
+    return c.check({"op": "structure", **ROW, **more}), c.remark
+
+
+@pytest.mark.parametrize("frame, more", [(None, {}), (NEAR_NORMAL, {"at": [10, 0, 20], "rot_y": 35}), ([0, 109, 200], {"at": [0, 0, -100]})])
+def test_a_row_too_long_for_the_ground_is_made_to_fit_it(frame, more):
+    plan, remark = row_on("normal", frame, **more)
+    assert furthest(plan, frame) <= 110 and not overlapping(plan) and not unreached(plan)
+    assert [r["id"] for r in plan["rooms"]] == [r["id"] for r in ROW["rooms"]] and len(plan["zones"]) == 15 and len(plan["doors"]) == 8
+    assert {z["size"][2] for z in plan["zones"][8:]} == {2}, "the halls give way first"
+    assert [r["size"] for r in plan["rooms"]] == [[30, 3, 25.49]] * 8, "and then only as much as is needed of the rooms"
+    assert remark == ("Those rooms in a row would be 268 m, too long for ground 220 m across, so the halls between them are 2 m long "
+                      "and none of them is more than 25.49 m deep.")
+    again, _ = row_on("normal", frame, **{**more, "rooms": plan["rooms"], "at": plan["at"]})
+    assert [z["size"] for z in again["zones"]] == [z["size"] for z in plan["zones"]], "written back, it is not made smaller again"
+
+
+@pytest.mark.parametrize("frame, more", [(None, {}), (NEAR_WIDE, {"at": [10, 0, 20], "rot_y": 35})])
+def test_the_same_row_is_as_long_as_it_was_asked_for_where_there_is_room(frame, more):
+    plan, remark = row_on("wide", frame, **more)
+    assert [r["size"] for r in plan["rooms"]] == [[30, 3, 30]] * 8 and remark is None
+    assert {z["size"][2] for z in plan["zones"][8:]} == {4} and furthest(plan, frame) <= 385
+
+
+def test_only_what_is_too_deep_gives_way():
+    rooms = [{"id": "shed", "size": [2, 2]}, *({"id": f"hangar_{i}", "size": [20, 30]} for i in range(7))]
+    told = []
+    plan = normalize({"rooms": rooms}, told=told)
+    assert told and plan["rooms"][0]["size"] == [2, 3, 2] and {r["size"][2] for r in plan["rooms"][1:]} == {29.01}
+    told = []
+    plan = normalize({"rooms": [{"size": [6, 28]}] * 7}, told=told)       # 196 m of rooms and 24 of halls
+    assert {r["size"][2] for r in plan["rooms"]} == {28} and {z["size"][2] for z in plan["zones"][7:]} == {3.9}
+    assert told == ["Those rooms in a row would be 220 m, too long for ground 220 m across, so the halls between them are 3.9 m long."]
+    told = []
+    assert normalize({"halls": False, "rooms": [{"size": [30, 30]}] * 8}, told=told)["zones"][8]["size"][2] == 0.4 and "halls" not in told[0]
+
+
+def test_a_plan_is_moved_only_as_far_as_it_has_to_be():
+    # its corners are inside the edge, though a circle drawn round it is not
+    assert normalize({"at": [94, 0, 0], "rooms": [{"size": [30, 6]}]})["at"] == [94, 0, 0]
+    assert normalize({"at": [-104, 0, 0], "rooms": [{"size": [4, 4]}]}, [95, 0, 0])["at"] == [-104, 0, 0], "as far from them as that, it is still well inside"
+    plan = normalize({"at": [100, 0, 40], "rot_y": 20, "rooms": [{"size": [30, 30]}, {"size": [5, 30]}]})
+    assert furthest(plan) == pytest.approx(110, abs=0.001) and plan["at"][2] / plan["at"][0] == pytest.approx(0.4)
+
+
+def test_a_plan_that_fitted_is_the_plan_it_was():
+    rng, same = random.Random(254), 0
+    for _ in range(3000):
+        raw, frame = asked_at_random(rng, rng.choice(("chain", "chain", "hub"))), rng.choice((None, [0, 0, 0], [30, -45, 70], [-80, 60, 200]))
+        told, asked = [], raw.get("at", [0, 0, 0])
+        was, now = rooms_as_they_were.normalize(raw, frame), normalize(raw, frame, told=told)
+        assert furthest(now, frame) <= 110.0001 and not overlapping(now) and not unreached(now), raw
+        assert bool(told) == ([r["size"] for r in now["rooms"]] != [r["size"] for r in was["rooms"]]) or "halls" in told[0]
+        if furthest({**was, "at": asked}, frame) <= 110 and not overlapping(was):
+            assert now["at"] == asked and not told, raw
+            if was["at"] == asked:
+                same += 1
+                assert json.dumps(now) == json.dumps(was), raw
+    assert same > 1000
+
+
+def test_the_user_is_told_what_became_of_a_row_too_long(monkeypatch):
+    for size, notes in (("normal", 1), ("wide", 0)):
+        out, _, _ = run(monkeypatch, {"director": [{"op": "terrain", "type": "flat", "size": size}, {"op": "structure", **ROW}, {"op": "say", "text": "There."}]},
+                        text="a station I can walk down")
+        assert [s["op"] for s in out if s["op"] in ("note", "structure", "say")] == ["note"] * notes + ["structure", "say"]
+        assert all("268 m" in s["text"] for s in out if s["op"] == "note")
 
 
 def test_world_bounds_respect_user_frame():
@@ -263,12 +375,18 @@ def test_rows_in_the_open_and_what_a_first_version_client_is_sent():
     assert "room" not in sent and "arrange" not in sent
 
 
+GROUND = {size: {"op": "terrain", "type": "flat", "height": 0.1, "size": size} for size in ("normal", "wide")}
+
 # title -> where the user stands, and what is written: each is sent to a headset that has nothing yet
 SENT = {
     "a small lobby and two large wings": (None, [LOBBY]),
     "a small lobby and two large wings, no halls": (None, [{**LOBBY, "halls": False}]),
     "four unequal wings": ([12, -20, 40], [{**UNEQUAL, "theme": "house"}]),
     "four unequal wings, no halls": (None, [{**UNEQUAL, "halls": False}]),
+    "eight long rooms": (None, [GROUND["normal"], {**ROW, "theme": "dungeon"}]),
+    "eight long rooms by the edge": (NEAR_NORMAL, [GROUND["normal"], {**ROW, "at": [10, 0, 20], "rot_y": 35, "enter": True}]),
+    "eight long rooms on wide ground": (None, [GROUND["wide"], {**ROW, "theme": "dungeon"}]),
+    "eight long rooms by the edge of wide ground": (NEAR_WIDE, [GROUND["wide"], {**ROW, "theme": "house", "at": [10, 0, 20], "rot_y": 35, "enter": True}]),
 }
 
 

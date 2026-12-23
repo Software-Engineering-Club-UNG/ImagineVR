@@ -1,4 +1,4 @@
-"""The room plans of commit 2db537e, before large wings were kept out of each other (#253).
+"""The room plans of commit 2db537e, before large wings were kept out of each other (#253) and long rows were made to fit the ground (#254).
 
 Whatever came out right then has to come out the same now: test_structures.py compares the two.
 """

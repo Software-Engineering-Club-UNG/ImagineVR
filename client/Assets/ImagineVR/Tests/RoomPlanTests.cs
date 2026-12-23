@@ -19,10 +19,13 @@ namespace ImagineVR.Tests
         GameObject _root, _head, _walker;
         World _world;
         Statement _plan;
+        float _extent, _radius;
 
         [SetUp]
         public void SetUp()
         {
+            _extent = TerrainMath.Extent;
+            _radius = World.Radius;
             _head = new GameObject("TestHead");
             _root = new GameObject("TestWorld");
             _world = _root.AddComponent<World>();
@@ -38,6 +41,8 @@ namespace ImagineVR.Tests
             Object.DestroyImmediate(_walker);
             Object.DestroyImmediate(_root);
             Object.DestroyImmediate(_head);
+            TerrainMath.Extent = _extent;
+            World.Radius = _radius;
         }
 
         IEnumerator Build(string title)
@@ -49,6 +54,7 @@ namespace ImagineVR.Tests
                 if (!mine) continue;
                 Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
                 _world.Apply(s);
+                for (int i = 0; s.Op == "terrain" && i < 1500 && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f)); i++) yield return null;
                 if (s.Op == "structure") _plan = s;
             }
             Assert.IsNotNull(_plan, title + " is not in RoomsSent.txt");
@@ -113,6 +119,23 @@ namespace ImagineVR.Tests
             [Values("a small lobby and two large wings", "a small lobby and two large wings, no halls", "four unequal wings", "four unequal wings, no halls")] string title)
         {
             yield return Build(title);
+            WalkedThrough();
+        }
+
+        [UnityTest]
+        public IEnumerator EightLongRoomsStandOnTheGroundThereIsAndAreWalkedFromEndToEnd(
+            [Values("eight long rooms", "eight long rooms by the edge", "eight long rooms on wide ground", "eight long rooms by the edge of wide ground")] string title)
+        {
+            yield return Build(title);
+            Assert.AreEqual(8, _plan.ObjList("rooms").Count);
+            Assert.AreEqual(title.Contains("wide") ? 395f : 120f, World.Radius, 0.01f);
+            Pose place = Whole();
+            foreach (Statement zone in _plan.ObjList("zones").Select(Statement.Wrap))
+                for (int corner = 0; corner < 4; corner++)
+                {
+                    Vector3 at = Statement.InWorld(place, zone.Vec("center", Vector3.zero) + Vector3.Scale(zone.Vec("size", Vector3.zero), new Vector3(corner % 2 - 0.5f, 0, corner / 2 - 0.5f)));
+                    Assert.LessOrEqual(new Vector2(at.x, at.z).magnitude, World.Radius - 8f, zone.Str("id"));
+                }
             WalkedThrough();
         }
     }

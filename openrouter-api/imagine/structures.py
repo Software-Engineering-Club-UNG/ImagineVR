@@ -87,7 +87,66 @@ def _ways(rooms: list[dict], gap: float) -> list[float]:
     return min(choices, key=lambda ways: round(sum(ways), 4))
 
 
-def normalize(raw: dict, frame=None, wide: bool = True) -> dict:
+def _row(rooms: list[dict], gap: float, limit: float, told: list[str]) -> float:
+    """
+    How long the halls of a row are: `gap`, but when the row cannot lie on ground that reaches `limit` from its middle. Then the
+    halls give way first, down to the 2 m a door opens into, and after them the deepest rooms, all to the one depth that is left
+    for them: a small room stays the size it is. What was changed is put in `told`, in words.
+    """
+    depths, halls = [room["size"][2] for room in rooms], len(rooms) - 1
+    long, z, reach = sum(depths) + gap * halls, 0, 0
+    for room in rooms:
+        reach = max(reach, *(math.hypot(room["size"][0] / 2, edge - long / 2) for edge in (z, z + room["size"][2])))
+        z += room["size"][2] + gap
+    if reach <= limit:
+        return gap
+    room_for = 2 * math.sqrt(limit ** 2 - (max(room["size"][0] for room in rooms) / 2) ** 2)
+    changes = []
+    shorter = min(gap, max(2, math.floor((room_for - sum(depths)) / halls * 10) / 10))
+    if shorter < gap:
+        gap = shorter
+        changes.append(f"the halls between them are {gap:g} m long")
+    left = room_for - gap * halls
+    for i, depth in enumerate(sorted(depths)):
+        many = len(rooms) - i
+        if depth * many > left:
+            most = math.floor(left / many * 100) / 100
+            for room in rooms:
+                room["size"][2] = min(room["size"][2], most)
+            changes.append(f"none of them is more than {most:g} m deep")
+            break
+        left -= depth
+    told.append(f"Those rooms in a row would be {long:.0f} m, too long for ground {2 * limit:.0f} m across, so " + " and ".join(changes) + ".")
+    return gap
+
+
+def _within(zones: list[dict], x: float, z: float, turn: float, limit: float) -> float:
+    """
+    How much of the way out to (x, z) the middle of a plan turned by `turn` can stand with every corner within `limit` of the
+    middle of the world: 1, all of it, when it fits where it was asked for.
+    """
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    corners = [(zone["center"][0] + i * zone["size"][0] / 2, zone["center"][2] + j * zone["size"][2] / 2)
+               for zone in zones for i in (-1, 1) for j in (-1, 1)]
+    corners = [(a * c + b * s, b * c - a * s) for a, b in corners]
+
+    def fits(part: float) -> bool:
+        return all(math.hypot(x * part + a, z * part + b) <= limit for a, b in corners)
+
+    if fits(1):
+        return 1
+    near, far = 0.0, 1.0
+    for _ in range(24):
+        half = (near + far) / 2
+        near, far = (half, far) if fits(half) else (near, half)
+    return near
+
+
+def normalize(raw: dict, frame=None, wide: bool = True, limit: float = 110, told: list[str] | None = None) -> dict:
+    """
+    The plan of an interior, laid out. No corner of it is further than `limit` from the middle of the world; what had to be made
+    smaller for that is said in `told`.
+    """
     # Import here to avoid a language <-> structures module cycle.
     from .language import color, name_of, num, pick, vec, flag
 
@@ -128,7 +187,7 @@ def normalize(raw: dict, frame=None, wide: bool = True) -> dict:
     vectors = {"north": (0, 1), "east": (1, 0), "south": (0, -1), "west": (-1, 0)}
     opposite = {"north": "south", "south": "north", "east": "west", "west": "east"}
     gap = 4 if halls else 0.4   # a corridor, or only the thickness of the wall the two rooms share
-    ways = _ways(rooms, gap) if layout == "hub" else [gap] * (len(rooms) - 1)
+    ways = _ways(rooms, gap) if layout == "hub" else [_row(rooms, gap, limit, [] if told is None else told)] * (len(rooms) - 1)
     for i in range(1, len(rooms)):
         a, b = rooms[0 if layout == "hub" else i - 1], rooms[i]
         side = ("north", "east", "south", "west")[i - 1] if layout == "hub" else "north"
@@ -170,10 +229,9 @@ def normalize(raw: dict, frame=None, wide: bool = True) -> dict:
             if sides:
                 room["windows"] = sides
     zones = rooms + zones
-    at = vec(raw.get("at"), 3, -100, 100) or [0, 0, 0]
+    at = vec(raw.get("at"), 3, -2 * limit, 2 * limit) or [0, 0, 0]      # as far as one edge of the ground is from the other
     at[1] = 0
     yaw = num(raw.get("rot_y"), -360, 360, 0)
-    # Keep every corner within the walking world. Move the centre back if necessary.
     x0 = min(z["center"][0] - z["size"][0] / 2 for z in zones)
     x1 = max(z["center"][0] + z["size"][0] / 2 for z in zones)
     z0 = min(z["center"][2] - z["size"][2] / 2 for z in zones)
@@ -183,15 +241,14 @@ def normalize(raw: dict, frame=None, wide: bool = True) -> dict:
     for z in zones:
         z["center"][0] -= offset[0]
         z["center"][2] -= offset[1]
-    radius = math.hypot((x1 - x0) / 2, (z1 - z0) / 2) + 1
-    wx, wz = at[0], at[2]
+    # Keep every corner within the walking world: a plan past its edge comes back only as far as it has to.
+    wx, wz, turn = at[0], at[2], yaw
     if frame:
         fc, fs = math.cos(math.radians(frame[2])), math.sin(math.radians(frame[2]))
-        wx, wz = frame[0] + wx * fc + wz * fs, frame[1] - wx * fs + wz * fc
-    distance = math.hypot(wx, wz)
-    allowed = max(0, 110 - radius)
-    if distance > allowed:
-        wx, wz = wx * allowed / distance, wz * allowed / distance
+        wx, wz, turn = frame[0] + wx * fc + wz * fs, frame[1] - wx * fs + wz * fc, frame[2] + yaw
+    part = _within(zones, wx, wz, turn, limit)
+    if part < 1:
+        wx, wz = wx * part, wz * part
         if frame:
             dx, dz = wx - frame[0], wz - frame[1]
             at = [dx * fc - dz * fs, 0, dx * fs + dz * fc]

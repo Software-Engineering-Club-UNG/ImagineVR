@@ -125,7 +125,7 @@ class Statements:
             return told
         if not waited:      # what waited is older than all that is waiting behind it
             self.waiting.overtaken(source, op, raw, self.session.world.structure)
-        return self._accepted(op, raw, stmt, source)
+        return told + self._accepted(op, raw, stmt, source)
 
     # ---- decided, and nothing changed by it
 
@@ -150,7 +150,7 @@ class Statements:
         return op, raw
 
     def _repaired(self, op: str, raw: dict, strict: bool, source: tuple) -> tuple[dict | None, list[dict]]:
-        """The statement as it can be played. None when it cannot, or not yet, and then what the user is told of that."""
+        """The statement as it can be played, or None when it cannot, or not yet; and what the user is told of that."""
         who, checker = source[0], self.checker
         writer = self.writers.get(who)
         checker.called = writer.called if writer else str
@@ -174,7 +174,7 @@ class Statements:
         if not policy.may_play(who, stmt, self.session.world):
             log.info("%s is not the %s call's to do: %s", op, who, private.content(stmt))
             return None, []
-        return stmt, []
+        return stmt, [{"op": "note", "text": checker.remark}] if checker.remark else []
 
     # ---- and from here on it stands
 

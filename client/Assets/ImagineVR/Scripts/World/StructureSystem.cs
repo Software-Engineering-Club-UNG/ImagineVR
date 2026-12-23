@@ -244,11 +244,25 @@ namespace ImagineVR
             go.AddComponent<MeshFilter>().sharedMesh = mesh; go.AddComponent<MeshRenderer>().sharedMaterial = material;
         }
 
+        /// <summary>
+        /// A floor or a ceiling, in metre squares. Where two squares meet there is no side to see, and none is made: eight of
+        /// the largest rooms there are came to more triangles than an interior may have, and were not built.
+        /// </summary>
         static void Tile(MeshBuilder mb, float width, float depth, float y, Color color)
         {
-            for (float x = -width / 2; x < width / 2 - 0.001f; x += 1)
-                for (float z = -depth / 2; z < depth / 2 - 0.001f; z += 1)
-                { float w = Mathf.Min(1, width / 2 - x), d = Mathf.Min(1, depth / 2 - z); mb.Col(color).Box(new Vector3(x + w / 2, y, z + d / 2), new Vector3(w, 0.20f, d)); }
+            mb.Col(color);
+            float low = y - 0.10f, high = y + 0.10f;
+            for (float x0 = -width / 2; x0 < width / 2 - 0.001f; x0 += 1)
+                for (float z0 = -depth / 2; z0 < depth / 2 - 0.001f; z0 += 1)
+                {
+                    float x1 = Mathf.Min(x0 + 1, width / 2), z1 = Mathf.Min(z0 + 1, depth / 2);
+                    mb.Quad(new Vector3(x0, high, z0), new Vector3(x1, high, z0), new Vector3(x1, high, z1), new Vector3(x0, high, z1), Vector3.up);
+                    mb.Quad(new Vector3(x0, low, z0), new Vector3(x1, low, z0), new Vector3(x1, low, z1), new Vector3(x0, low, z1), Vector3.down);
+                    if (x0 < 0.001f - width / 2) mb.Quad(new Vector3(x0, low, z0), new Vector3(x0, low, z1), new Vector3(x0, high, z1), new Vector3(x0, high, z0), Vector3.left);
+                    if (x1 > width / 2 - 0.001f) mb.Quad(new Vector3(x1, low, z0), new Vector3(x1, low, z1), new Vector3(x1, high, z1), new Vector3(x1, high, z0), Vector3.right);
+                    if (z0 < 0.001f - depth / 2) mb.Quad(new Vector3(x0, low, z0), new Vector3(x1, low, z0), new Vector3(x1, high, z0), new Vector3(x0, high, z0), Vector3.back);
+                    if (z1 > depth / 2 - 0.001f) mb.Quad(new Vector3(x0, low, z1), new Vector3(x1, low, z1), new Vector3(x1, high, z1), new Vector3(x0, high, z1), Vector3.forward);
+                }
         }
 
         /// <summary>A stretch of wall from `bottom` to `height`, in the theme's texture: rough courses of brick, panels, or smooth.</summary>

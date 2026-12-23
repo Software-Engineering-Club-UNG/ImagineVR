@@ -497,6 +497,7 @@ class Checker(v3.V3):
         self.shelf = shelf and play                        # its saves can be renamed, and deleted ones fetched back
         self.only = only                                   # when set, the only statements this turn may write
         self.problem: str | None = None
+        self.remark: str | None = None    # what the user should know of a statement that is played, but not quite as it was asked for
         self.missing: list[str] = []      # asset names used that neither the catalog nor a `make` provides
         self.made_now: set[str] = set()
         self.called = lambda name: name   # what the world calls a thing that whoever is writing calls this (names.py)
@@ -555,6 +556,7 @@ class Checker(v3.V3):
 
     def repair(self, raw: dict, strict: bool = True) -> dict | None:
         """The repaired statement, with the world left as it was: what is not going to be played is not to be remembered."""
+        self.remark = None
         op = canonical(raw.get("op"), self.play)
         if op is None:
             return None
@@ -764,7 +766,12 @@ class Checker(v3.V3):
             self.problem = "This app needs an update before it can build explorable interiors."
             return None
         from .structures import normalize
-        return normalize(raw, self.frame, self.wide)
+        # The headset builds nothing past 8 m from the edge of its world, and lets nobody walk there (`World.Radius`, which is 5
+        # more than `reach`). Two metres inside that there is still ground to step out onto from an outer door.
+        told: list[str] = []
+        plan = normalize(raw, self.frame, self.wide, self.reach - 5, told)
+        self.remark = " ".join(told) or None
+        return plan
 
     def _door(self, raw):
         # Nothing is refused: a door named a little wrongly is the nearest one there is, and with no
