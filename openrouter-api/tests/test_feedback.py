@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -328,10 +329,8 @@ def test_a_game_put_right_by_the_server_is_kept_count_of_like_the_rest(place):
     assert "NOT THERE" in place.line("won")
 
 
-# exactly what the headset sends for the reply in OutcomesTests.cs, where the same line is
-FROM_UNITY = ('{"turn":2,"played":[1,9],"of":[{"k":"modify:gulls","by":[1,9],"did":"skipped","why":"nothing by that name is here"},'
-              '{"k":"thing:cursed","by":[1,7],"did":"failed","why":"InvalidOperationException: it \'cannot\' be built"},'
-              '{"k":"thing:odd","by":[1,5],"did":"instead","used":"cube"},{"k":"thing:keep","by":[1,6],"did":"placed","at":[0,0,15.2]}]}')
+# exactly what the headset sends for such a reply: OutcomesTests.cs holds it to this
+FROM_UNITY = (Path(__file__).resolve().parents[2] / "client/Assets/ImagineVR/Tests/OutcomesSent.txt").read_text(encoding="utf-8").strip()
 
 
 def test_the_line_the_headset_sends_goes_through_the_whole_server(monkeypatch):
@@ -360,7 +359,7 @@ def test_the_line_the_headset_sends_goes_through_the_whole_server(monkeypatch):
     assert say(FROM_UNITY).status_code == 200
     told = {name: next(line for line in asked[1].split("\n") if f'"id":"{name}"' in line) for name in ("light", "odd", "keep", "cursed", "last")}
     assert "it 'cannot' be built" in told["cursed"] and "NOT THERE" in told["cursed"]
-    assert "a plain block" in told["odd"] and '"at":[0.0,0.0,15.2]' in told["keep"]
+    assert "a plain block" in told["odd"] and '"at":[0.0,0.0,6.2]' in told["keep"]
     assert told["light"].endswith("}") and told["last"].endswith("}")
     assert 'modify of "gulls" did nothing' in asked[1]
 
