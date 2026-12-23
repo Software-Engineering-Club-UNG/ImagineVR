@@ -179,7 +179,7 @@ namespace ImagineVR.Tests
             Play("{\"op\":\"spawn\",\"id\":\"loose\",\"asset\":\"contraption\",\"at\":[3,0,6],\"scale\":0.5,\"physics\":true,\"tint\":\"#80FF80\"}");
             Play("{\"op\":\"spawn\",\"id\":\"tied\",\"asset\":\"contraption\",\"at\":[-3,2,6],\"scale\":0.3,\"physics\":true}");
             Play("{\"op\":\"joint\",\"id\":\"rope\",\"kind\":\"rope\",\"a\":\"tied\",\"to\":[-3,4,6]}");
-            Play("{\"op\":\"spawn\",\"id\":\"held\",\"asset\":\"contraption\",\"at\":[0.5,0,1],\"scale\":0.1,\"physics\":true,\"health\":4}");
+            Play("{\"op\":\"spawn\",\"id\":\"held\",\"asset\":\"contraption\",\"at\":[0.5,0,1],\"scale\":0.12,\"physics\":true,\"health\":4}");
             yield return Seconds(2f);
             Prop loose = Only("loose"), tied = Only("tied"), held = Only("held");
             held.GetComponent<Health>().Hp = 1f;
@@ -211,6 +211,7 @@ namespace ImagineVR.Tests
                 Assert.AreSame(box, p.Shape);
                 Assert.AreEqual(now.Bounds.max.y * p.transform.localScale.y, p.Length, 0.11f, p.GroupId);
             }
+            Assert.AreEqual(CollisionDetectionMode.Discrete, held.Body.collisionDetectionMode, "no longer a small thing");
             Assert.AreEqual(1f, held.GetComponent<Health>().Hp, "what it had lost");
             Assert.AreSame(rope, tied.GetComponent<Joint>(), "still tied");
             Assert.IsTrue(rope != null);
@@ -294,6 +295,44 @@ namespace ImagineVR.Tests
             Is(cart.gameObject, now, "the cart");
             Assert.AreEqual(now.Bounds.max.y, beast.Height, 0.01f);
             Assert.AreEqual(1, _world.Objects.Get("cart").Extras.Count(e => e != null && e.GetComponent<Mover>() != null));
+        }
+
+        /// <summary>A gun is part of the shape, and what it is for is not: something told to shoot does so with whatever gun it now has, or none.</summary>
+        [UnityTest]
+        public IEnumerator WhatWasToldToShootUsesTheGunItNowHas()
+        {
+            yield return Ground();
+            const string dome = ",{\"shape\":\"cube\",\"role\":\"turret\",\"turret\":\"main\",\"position\":[0,1.5,0],\"scale\":[1.4,0.6,1.4]}";
+            string armed = Rough.TrimEnd(']') + dome + ",{\"shape\":\"cube\",\"role\":\"gun\",\"turret\":\"main\",\"position\":[0,1.5,1.5],\"scale\":[0.2,0.2,3]}]";
+            string backwards = Rough.TrimEnd(']') + dome + ",{\"shape\":\"cube\",\"role\":\"gun\",\"turret\":\"main\",\"position\":[0,1.6,-2],\"scale\":[0.3,0.3,4]}]";
+            Make(Rough, "vehicle", ",\"climb\":true");
+            Play("{\"op\":\"spawn\",\"id\":\"foe\",\"asset\":\"contraption\",\"path\":[[25,0,-10],[25,0,60]],\"speed\":0.5,\"behavior\":\"shoot\",\"sight\":100,\"health\":50}");
+            yield return Seconds(0.5f);
+            GameObject foe = _world.Objects.Get("foe").Extras.Single(e => e != null && e.GetComponent<Mover>() != null);
+            Assert.IsNull(foe.GetComponent<Gunner>(), "precondition: nothing to shoot with");
+
+            AssetDef now = Make(armed, "vehicle", ",\"climb\":true");
+            Assert.IsNotNull(foe.GetComponent<Gunner>(), "it has a gun now, and was told to shoot");
+            Assert.Less(foe.GetComponent<Climbable>().Distance(foe.transform.TransformPoint(now.Bounds.max)), 0.05f, "climbed as far as it now reaches");
+            yield return Seconds(5f);
+            TurretRig gun = foe.GetComponent<Articulated>().Turrets[0];
+            float heading = gun.Heading;
+            Assert.Greater(Mathf.Abs(Mathf.DeltaAngle(0f, heading)), 30f, "precondition: turned on the user");
+
+            now = Make(backwards, "vehicle", ",\"climb\":true");
+            yield return null;
+            Is(foe, now, "the foe");
+            Assert.AreEqual(1, foe.GetComponents<Gunner>().Length);
+            gun = foe.GetComponent<Articulated>().Turrets.Single();
+            Assert.AreEqual(0f, Mathf.DeltaAngle(heading, gun.Heading), 5f, "on the user still, whichever way its gun is drawn");
+            Assert.AreEqual(1, foe.GetComponentsInChildren<Transform>().Count(t => t.name == "Turret"));
+            yield return Seconds(3f);
+            Assert.AreEqual(50f, foe.GetComponent<Health>().Hp, "its own shots do not hit it");
+
+            now = Make(Rough, "vehicle", ",\"climb\":true");
+            yield return Seconds(1f);
+            Is(foe, now, "the foe");
+            Assert.IsNull(foe.GetComponent<Gunner>(), "nothing to shoot with again");
         }
 
         /// <summary>A thing drawn by itself, with its moving pieces, is drawn as that asset is and nothing else is on it.</summary>

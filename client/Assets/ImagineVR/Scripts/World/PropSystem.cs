@@ -327,8 +327,7 @@ namespace ImagineVR
             // Swept (ContinuousDynamic), a small thing is only stopped at the face of what it hits when it goes
             // further in one step than both are thick. Against anything deeper it was found inside, and pushed out
             // by the nearest side: a ball rolled at a post went down through the floor and out behind it.
-            body.collisionDetectionMode = b.extents.magnitude * scale.x >= 0.25f ? CollisionDetectionMode.Discrete
-                : groupId == "shot" ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.ContinuousSpeculative;
+            body.collisionDetectionMode = Small(b, scale) ? groupId == "shot" ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.ContinuousSpeculative : CollisionDetectionMode.Discrete;
 
             if (groupId != "shot") Shadows.Cast(go.transform, b, mr);
             Prop prop = go.AddComponent<Prop>();
@@ -352,6 +351,8 @@ namespace ImagineVR
             box.size = Vector3.Max(b.size, Vector3.one * 0.02f);
         }
 
+        static bool Small(Bounds b, Vector3 scale) => b.extents.magnitude * scale.x < 0.25f;
+
         static float MassOf(AssetDef def, Vector3 scale) => Mathf.Clamp(def.Mass * Mathf.Pow(Mathf.Max(0.05f, scale.x * scale.y * scale.z), 0.7f), 0.02f, 400f);
 
         /// <summary>
@@ -373,6 +374,7 @@ namespace ImagineVR
                 p.Visual.GetComponent<MeshFilter>().sharedMesh = mesh;
                 p.Visual.GetComponent<MeshRenderer>().sharedMaterials = _world.Objects.MaterialsFor(mesh);
                 if (Mathf.Abs(p.Body.mass - MassOf(was, scale)) < p.Body.mass * 0.02f) p.Body.mass = MassOf(now, scale);      // one it was told stays
+                p.Body.collisionDetectionMode = Small(b, scale) ? CollisionDetectionMode.ContinuousSpeculative : CollisionDetectionMode.Discrete;
                 p.Length = Mathf.Max(0.1f, b.max.y * scale.y);
                 float low = p.Shape.bounds.min.y;
                 if (p.Shape is BoxCollider box) Box(box, b);      // what is made is never a ball or a capsule

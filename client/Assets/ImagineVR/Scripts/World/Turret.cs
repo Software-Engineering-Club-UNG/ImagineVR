@@ -253,7 +253,7 @@ namespace ImagineVR
         /// <summary>Points where the one it takes the place of did.</summary>
         public void AimAs(TurretRig was)
         {
-            _yaw = Mathf.Repeat(was._yaw - was.Def.Rest + Def.Rest, 360f);
+            _yaw = was._yaw;
             _pitch = Mathf.Clamp(was._pitch, _low, _high);
         }
 

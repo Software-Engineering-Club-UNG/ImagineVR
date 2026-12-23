@@ -19,6 +19,7 @@ namespace ImagineVR
             int still = 0, moving = 0;
             foreach (Group g in _order)
             {
+                if (g.Removing) continue;      // it goes as what it was
                 bool mine = false;
                 for (int i = 0; i < g.Items.Count; i++)
                 {
@@ -30,13 +31,15 @@ namespace ImagineVR
                     still++;
                 }
                 if (mine) g.Dirty = true;
-                if (g.Asset != was.Id) continue;
                 foreach (GameObject extra in g.Extras)
-                    if (extra != null && extra.TryGetComponent(out Mover mover) && mover.Refit(was, now))
-                    {
-                        ThingSettings.Relook(_world, g.Source, extra, now.Bounds.size.y, now.Bounds, Vector3.one);
-                        moving++;
-                    }
+                {
+                    if (extra == null || !extra.TryGetComponent(out Mover mover) || !mover.Refit(was, now)) continue;
+                    // told to shoot before there was anything on it to shoot with
+                    if (g.Source != null && !extra.TryGetComponent(out Gunner _)) Gunner.Tell(_world, extra, now, g.Source);
+                    ThingSettings.Relook(_world, g.Source, extra, now.Bounds.size.y, now.Bounds, Vector3.one);
+                    mine = true;
+                    moving++;
+                }
                 if (mine) Refit(g, was, now);
             }
             int alive = 0;
