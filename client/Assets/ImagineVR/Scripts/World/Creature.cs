@@ -190,8 +190,9 @@ namespace ImagineVR
                 {
                     _windupUntil = -1f;
                     _readyAt = Time.time + 1.2f;
-                    if (d < near + 1f && foe != null) foe.Blow(_damage, transform.position);
-                    else if (d < near + 1f) _world.Play.HurtPlayer(_damage, transform.position + Vector3.up * _height * 0.7f);
+                    if (!Lands(foe, d, near + 1f)) return;
+                    if (foe != null) foe.Blow(_damage, transform.position);
+                    else _world.Play.HurtPlayer(_damage, transform.position + Vector3.up * _height * 0.7f);
                 }
             }
             else if (d < _sight && Time.time >= _readyAt)
