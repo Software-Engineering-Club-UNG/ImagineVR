@@ -111,6 +111,8 @@ uv run --with httpx python scripts/smoke.py          # against a running server 
 ```
 
 Routes: `POST /v1/turn` (audio or text in, streamed NDJSON out), `POST /v1/session/reset`,
+`POST /v1/session/restore` (the statements of the place the headset is in; with `X-Continues-Session`,
+the session whose conversation goes on in it, as after a turn that was stopped),
 `GET /v1/health`, `GET /health`. Headers: `X-App-Token`, `X-Session-Id`,
 `X-User-Pose` (`x,z,yaw` or `home`), `X-User-State` (what they hold and ride).
 
@@ -122,9 +124,15 @@ headset keeps it; the model just starts from "empty" for that session).
 
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
 Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw,
-click uses, **C** folds the terminal, **F12** starts over. Headset: hold **A** to speak,
-**Y** folds the terminal, **X** recentres it, hold **X** two seconds to start over, grip
+click uses, **C** folds the terminal, **F12** starts over, **Esc** stops what is being built, **U** (or hold **Esc**) undoes the last change. Headset: hold **A** to speak,
+**Y** folds the terminal, **X** recentres it, hold **X** two seconds to start over, press **menu** (on the left
+controller) to stop what is being built, hold it to undo the last change, grip
 must stay squeezed to hold any item; release drops or throws it. Trigger uses held items, left stick moves/strafes, and right stick turns 45 degrees both on foot and while riding. Touch and trigger alone do not grab. Grip a ladder or anything made climbable and pull to climb, hand over hand (desktop: hold E or Q at it, then WASD). Point an empty hand at a nearby door and press trigger to open it (desktop: look and press F). See [explorable interiors](INTERIORS.md).
+
+Stopping and undoing are done by the headset itself, with or without a server. What was built
+before a stop stays, and what comes later is ignored. Undo takes back the last turn that changed
+the place, all of it, whether the user or the story started it, and puts back what had happened there
+(score, doors, damage, what was held). It goes back one turn, once, and leaves saved places alone.
 
 The [held-item expansion](HELD_ITEMS.md) adds 100 built-in item recipes with native trigger/throw behaviors, plus upgrades to existing fishing rods, boomerangs, discs and portable lights.
 

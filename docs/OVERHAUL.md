@@ -31,7 +31,7 @@ Old headsets (no `play-v1` in `X-Client-Capabilities`) get exactly the old promp
 | vehicles | | `App/Drive.cs`, `App/Vehicle.cs`, `World/Articulation.cs`, `Library/MeshBuilder.cs` (part capture) |
 | world | | `World/RoadSystem.cs`, `World/TerrainSystem.cs` (size, regions), `Library/Architecture.cs`, `Play/Things.cs` (surfaces, lights, effects), `Play/Lights.cs` |
 | sound | `tts.py` (voices) | `Audio/Synth.cs`, `Audio/Music.cs` |
-| model calls | `turn.py`, `prompts.py`, `prompts/*.md`, `router.py`, `playbook.py`, `gen.py` | `Net/TurnClient.cs`, `App/Conductor.cs`, `App/ImagineApp.cs` |
+| model calls | `turn.py`, `prompts.py`, `prompts/*.md`, `router.py`, `playbook.py`, `gen.py` | `Net/TurnClient.cs`, `App/Conductor.cs`, `App/Conductor.Stop.cs`, `App/Halt.cs` (stop and undo buttons), `App/Saves.Undo.cs`, `App/ImagineApp.cs` |
 | library | `shared/catalog.json` (`since: 3` entries) | `Resources/LibraryV3.json` from `scripts/library_v3.py`, loaded by `Library/Assets.ThirdVersion.cs` |
 
 ## 3. QA checklist, in order
@@ -78,6 +78,7 @@ Old headsets (no `play-v1` in `X-Client-Capabilities`) get exactly the old promp
 
 - **Generated pictures** (off unless `IMAGINE_IMAGES=on`; each costs money) show as the sky or on the largest face of a plain shape, at most 12 at once. Not on other assets, though the server still makes one for them. No real picture has been fetched yet.
 - **Saved worlds**: at most 30, of 512 KB and 600 statements each. A bigger place is not saved over a whole one: the user is told, and what fits of it is kept as a recovery copy (`_auto_part`, `_last_part`). The server must be as new as the headset (`POST /v1/session/restore`): until it has taken a loaded place, no turn is sent (`TurnClient.Restored`).
+- **Undo** goes back one turn, once (`Saves.Undo.cs`). The place is noted just before a turn first changes it, not when it is asked for, so what happens by itself after the turn (a tower the user knocks down) goes with it. A place of over 2400 statements is not noted, and undo says so. The left menu button has not been tried on a headset.
 - **Sculpted ground** is solid on a 2.5 m grid, coarser than it is drawn, so things may float or sink a little in a small crater. `vast` ground gets no craters from explosions.
 - **Joints** do not hold creatures or things on a path. 24 pieces to a chain, 64 links in all.
 - **The clock** (`sky` with `cycle`) replaces the sky's own colours while it runs.

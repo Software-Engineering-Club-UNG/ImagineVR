@@ -24,7 +24,7 @@ namespace ImagineVR
         Conductor _conductor;
         Saves _saves;
         float _heldSince = -1f, _shownUntil = -1f;
-        bool _stopped, _undoing;
+        bool _stopped, _undoing, _typing;
 
         public void Init(Rig rig, Terminal terminal, Conductor conductor, Saves saves)
         {
@@ -38,12 +38,15 @@ namespace ImagineVR
 
         void OnDisable() { _heldSince = -1f; }
 
+        // the Esc that leaves the text box has done so before this frame's Update: it is not to stop anything as well
+        void LateUpdate() { _typing = ImagineApp.Typing; }
+
         void Update()
         {
             _terminal.StopKey = _conductor.Busy ? _rig.XrActive ? "menu" : "Esc" : null;
             Tidy();
             if (_rig.UndoPressed) { Undo(); return; }
-            if (_rig.HaltPressed)
+            if (_rig.HaltPressed && !_typing)
             {
                 _heldSince = Time.unscaledTime;
                 _stopped = Stop();
