@@ -147,7 +147,7 @@ namespace ImagineVR
                 else
                 {
                     double d = (double)v;
-                    if (def.As == "time") text = TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling(d))).ToString(d >= 3600 ? @"h\:mm\:ss" : @"m\:ss");
+                    if (def.As == "time") text = ClockFace(name);
                     else text = Math.Abs(d - Math.Round(d)) < 0.01 ? ((long)Math.Round(d)).ToString(CultureInfo.InvariantCulture) : d.ToString("0.0", CultureInfo.InvariantCulture);
                     if (def.As == "bar" && def.Max > 0 && def.Max < double.MaxValue) fill = Mathf.Clamp01((float)(d / def.Max));
                     else if (def.Max < double.MaxValue && def.Max > 0 && def.As == "number") text += "/" + ((long)def.Max).ToString(CultureInfo.InvariantCulture);
@@ -155,6 +155,26 @@ namespace ImagineVR
                 list.Add((name, def.Label, text, fill));
             }
             return list;
+        }
+
+        /// <summary>
+        /// The second a clock shows. What is left of a countdown is rounded up, so that it shows 0:00 only when it
+        /// has run out; time gone by is rounded down. What is shown and when it is drawn again both go by this.
+        /// </summary>
+        static long ShownSecond(double seconds, double rate)
+        {
+            const double Drift = 1e-6;      // a second added up frame by frame may miss being whole by a hair
+            return (long)Math.Max(0.0, rate < 0 ? Math.Ceiling(seconds - Drift) : Math.Floor(seconds + Drift));
+        }
+
+        /// <summary>A counter that is a clock as it is written, "4:05" or "1:00:00", on the strip and on a board; null for any other.</summary>
+        public string ClockFace(string name)
+        {
+            if (!_defs.TryGetValue(name, out VarDef def) || def.As != "time" || !(Var(name) is double seconds)) return null;
+            long s = ShownSecond(seconds, def.Rate);
+            // (split once it is rounded, or 59:59.5 left is 60:00)
+            return (s < 3600 ? (s / 60).ToString(CultureInfo.InvariantCulture) : (s / 3600).ToString(CultureInfo.InvariantCulture) + ":" + (s / 60 % 60).ToString("00"))
+                + ":" + (s % 60).ToString("00");
         }
 
         /// <summary>What the headset tells the server of the game: "score 3; frame 2; stage wave_2; health 80".</summary>
@@ -601,8 +621,8 @@ namespace ImagineVR
                     double next = Math.Min(Math.Max(v + def.Rate * dt, def.Min), def.Max);
                     if (def.As == "time" && def.Rate < 0) next = Math.Max(next, 0);
                     _vars[name] = next;
-                    // a clock is a change worth testing for only when its whole seconds change
-                    if (Math.Floor(next) != Math.Floor(v)) { _world.Rules.Changed(); if (Hud != null) Hud.Changed(); }
+                    // a clock is a change worth testing for, or drawing, only when its whole seconds change, or the one it shows
+                    if (Math.Floor(next) != Math.Floor(v) || def.As == "time" && ShownSecond(next, def.Rate) != ShownSecond(v, def.Rate)) { _world.Rules.Changed(); if (Hud != null) Hud.Changed(); }
                 }
 
             if (Stage != null && _stages.TryGetValue(Stage, out StageDef stage) && stage.Timeout > 0f && Time.time - _stageStarted > stage.Timeout)
