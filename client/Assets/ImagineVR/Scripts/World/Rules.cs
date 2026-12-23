@@ -91,7 +91,7 @@ namespace ImagineVR
             SessionLog.Write("rule", "id", id, "event", rule.Event, "target", rule.Target, "zone", rule.Zone, "actions", rule.Do.Count,
                 "test", rule.Test != null ? rule.Test.Source : null, "valid", rule.Test == null || rule.Test.Valid);
             // once, now, if its condition and stage allow; not when a save puts it back
-            if (rule.Event == "start") { if (Ready(rule)) Run(rule, Nearest(rule.Target)); rule.Spent = true; }
+            if (rule.Event == "start") { rule.Spent = true; if (Ready(rule)) Run(rule, Nearest(rule.Target)); }
             // something a rule is about can be struck, pressed and counted even when it is plain scenery
             if (rule.Event == "hit" || rule.Event == "press" || rule.Event == "die" || rule.Event == "hurt") _world.Play.MakeHittable(rule.Target);
         }
@@ -188,7 +188,6 @@ namespace ImagineVR
                 if (!Names(rule.Target, subject)) continue;
                 if (!Ready(rule)) continue;
                 took |= Run(rule, subject);
-                if (rule.Once) rule.Spent = true;
             }
             return took;
         }
@@ -217,6 +216,7 @@ namespace ImagineVR
         bool Run(Rule rule, in Subject subject)
         {
             bool took = false;
+            if (rule.Once) rule.Spent = true;       // used up before it does anything: what it does may be the very thing it waited for
             rule.LastFired = Time.time;
             rule.Fired++;
             SessionLog.Write("rule_fired", "id", rule.Id, "event", rule.Event, "asset", subject.Asset, "group", subject.Group, "at", subject.Position);
@@ -315,7 +315,6 @@ namespace ImagineVR
                     rule.Next = Time.time + rule.Seconds;
                     if (!Ready(rule)) continue;
                     Run(rule, Nearest(rule.Target));
-                    if (rule.Once) rule.Spent = true;
                 }
                 else if (rule.Event == "near" && Time.frameCount % 6 == i % 6)
                 {
@@ -330,11 +329,7 @@ namespace ImagineVR
                     {
                         rule.Reached = nearest;
                         rule.Since = _made;
-                        if (Ready(rule))
-                        {
-                            Run(rule, nearest);
-                            if (rule.Once) rule.Spent = true;
-                        }
+                        if (Ready(rule)) Run(rule, nearest);
                     }
                     rule.Inside = inside;
                 }
@@ -346,7 +341,6 @@ namespace ImagineVR
                     {
                         rule.WasTrue = true;
                         Run(rule, OfPlayer());
-                        if (rule.Once) rule.Spent = true;
                     }
                     else rule.WasTrue = now;
                 }
