@@ -46,7 +46,7 @@ namespace ImagineVR.Tests
         {
             Answer answer = Of(title);
             Assert.IsNotNull(answer, title + " is not in PlaybooksSent.txt: python tests/test_playbooks.py writes it");
-            return answer.First;
+            return answer.First.FindAll(line => Statement.TryParse(line, out Statement s) && s.IsWorld);
         }
     }
 
