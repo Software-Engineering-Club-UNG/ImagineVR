@@ -199,13 +199,13 @@ namespace ImagineVR.Tests
         public IEnumerator ABowlingBallThatStopsShortOfThePitIsStillCounted()
         {
             yield return Build("bowling");
-            // in the gutter beside the pins, too slow to get past them
+            // in the gutter, too slow to get as far as the pit
             Prop slow = GivenBall();
             Assert.IsNotNull(slow);
             slow.Drop();
-            slow.Body.position = slow.transform.position = new Vector3(0.75f, 0.17f, 15f);
-            slow.Body.linearVelocity = new Vector3(0f, 0f, 1f);
-            float reached = 15f;
+            slow.Body.position = slow.transform.position = new Vector3(0.75f, 0.17f, 14f);
+            slow.Body.linearVelocity = new Vector3(0f, 0f, 0.4f);
+            float reached = 14f;
             for (float t = 0f; t < 30f && Number("throws") == 0; t += Frame)
             {
                 yield return null;
@@ -222,6 +222,21 @@ namespace ImagineVR.Tests
             ball.Body.position = ball.transform.position = new Vector3(0f, 0.4f, 1f);
             yield return Seconds(6f);
             Assert.AreEqual(1, Number("throws"));
+        }
+
+        [UnityTest]
+        public IEnumerator ABowlingBallThrownOverTheRailIsStillCounted()
+        {
+            yield return Build("bowling");
+            Prop ball = GivenBall();
+            Assert.IsNotNull(ball);
+            ball.Drop();
+            ball.Body.position = ball.transform.position = new Vector3(1.6f, 0.19f, 10f);
+            ball.Body.linearVelocity = new Vector3(0f, 0f, 0.4f);
+            yield return Until(() => Number("throws") > 0, 30f);
+            Assert.AreEqual(1, Number("throws"));
+            yield return Seconds(3f);
+            Assert.IsNotNull(GivenBall(), "and another is given");
         }
 
         // ------------------------------------------------------------------ mini golf
