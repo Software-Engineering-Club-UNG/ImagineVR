@@ -164,12 +164,12 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
                         heard = time.monotonic()
                     continue
                 started = True
-                heard = time.monotonic()
                 buffer += delta
                 while "\n" in buffer:
                     line, buffer = buffer.split("\n", 1)
                     if line.strip():
                         yield line
+                heard = time.monotonic()        # only now: while its lines wait to be taken, it is not the provider that is quiet
             if cut_short:
                 raise LLMError(f"OpenRouter incomplete response: {reason}")
             if not finished:

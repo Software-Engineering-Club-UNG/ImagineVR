@@ -12,7 +12,7 @@ import httpx
 import pytest
 import uvicorn
 
-from imagine import config, llm, main, stt
+from imagine import config, llm, main, stt, turn
 from test_fanout import NEW
 from test_game_check import CROWN
 
@@ -99,6 +99,30 @@ def test_a_headset_that_hangs_up_ends_the_turn(monkeypatch, server, stage):
         said = headset.post("/v1/turn", json={"text": "hello"}, headers=headers).text
         assert '"Here."' in said and '"outcome":"answered"' in said
         assert [text for text, _ in session.history] == ["hello"]
+
+
+def test_a_headset_that_hangs_up_on_a_model_that_never_pauses(monkeypatch, server):
+    """It has always written more than there is room for, so it is hung up on while it waits to hand a line over."""
+    wrote, ended = [], threading.Event()
+
+    async def model(system, content, model=None):
+        try:
+            for n in range(100_000):
+                wrote.append(n)
+                yield json.dumps({**STREET, "id": "crate_%d" % n})
+        finally:
+            ended.set()
+
+    monkeypatch.setattr(llm, "stream_lines", model)
+    with httpx.Client(base_url=server, timeout=10) as headset:
+        with headset.stream("POST", "/v1/turn", json={"text": "crates"}, headers={"X-Session-Id": "flood", "X-Client-Capabilities": NEW}) as reply:
+            lines = reply.iter_lines()
+            while '"crate_9"' not in next(lines):
+                pass
+        until(ended.is_set)
+        session = main.state.sessions.get("flood")
+        until(lambda: not session.lock.locked())
+    assert len(wrote) <= len(session.world.things) + turn.MOST_UNREAD + 1 < 100_000
 
 
 def test_the_place_told_after_a_stop_is_what_the_next_turn_is_about(monkeypatch, server):
