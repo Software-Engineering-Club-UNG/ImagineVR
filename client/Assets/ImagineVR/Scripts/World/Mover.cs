@@ -45,6 +45,9 @@ namespace ImagineVR
     /// </summary>
     public sealed class Mover : MonoBehaviour
     {
+        /// <summary>Which of its statement's row this is, counted from nought: the same one however far along it is, and whichever others are left.</summary>
+        public int Member;
+
         World _world;
         Route _route;
         float _speed, _distance, _now, _roll, _lastYaw;

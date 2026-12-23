@@ -247,7 +247,7 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
-        public IEnumerator AnOldSaveLoadsAndAnOverfullOneStillSaves()
+        public IEnumerator AnOldSaveLoadsAndAnOverfullOneIsNotCutDownToASave()
         {
             Directory.CreateDirectory(_folder);
             File.WriteAllText(Path.Combine(_folder, "w-old.ndjson"), "{\"imagine_save\":1,\"name\":\"old\",\"count\":3}\n" +
@@ -258,14 +258,18 @@ namespace ImagineVR.Tests
 
             string filler = new string('x', 3000);
             for (int i = 0; i < 250; i++)
-                _saves.Ledger.Record(Statement.Make("story", "title", filler).WithOp(i % 2 == 0 ? "story" : "story"));
+                _saves.Record(Statement.Make("story", "title", filler).WithOp(i % 2 == 0 ? "story" : "story"));
             for (int i = 0; i < 250; i++)
-                _saves.Ledger.Record(Statement.Make("zone", "id", "z" + i, "note", filler));
-            Assert.IsTrue(_saves.Save("big"));
+                _saves.Record(Statement.Make("zone", "id", "z" + i, "note", filler));
+            Assert.IsFalse(_saves.Save("big"));
+            _saves.TurnEnded();
             _saves.Flush();
-            var file = new FileInfo(Path.Combine(_folder, "w-big.ndjson"));
+            Assert.IsFalse(File.Exists(Path.Combine(_folder, "w-big.ndjson")));
+            // what fits of it is kept all the same, and says that it is not all
+            var file = new FileInfo(Path.Combine(_folder, "_auto_part.ndjson"));
             Assert.LessOrEqual(file.Length, Saves.MaxBytes);
             StringAssert.Contains("\"rock\"", File.ReadAllText(file.FullName));
+            StringAssert.Contains("\"partial\":true", File.ReadAllText(file.FullName));
         }
 
         [UnityTest]

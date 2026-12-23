@@ -19,11 +19,11 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ writing
 
-        /// <summary>A fault here costs what has happened, never the save.</summary>
-        List<string> State()
+        /// <summary>A fault here costs what has happened, never the save; `hurt` when there was one.</summary>
+        List<string> State(out bool hurt)
         {
             var lines = new List<string>();
-            Guard("state", () =>
+            hurt = !Guard("state", () =>
             {
                 Dictionary<string, object> game = _world.Play.Progress();
                 foreach (var pair in _world.Rules.History()) game[pair.Key] = pair.Value;
@@ -129,6 +129,12 @@ namespace ImagineVR
                         var left = new List<object>();
                         foreach (Placement p in g.Items) left.Add(Numbers(p.Position.x, p.Position.y, p.Position.z));
                         fields["s"] = left;
+                        if (g.Items.Count == 0)     // or it is a row of travellers: which of them still go round
+                        {
+                            var going = new List<object>();
+                            foreach (GameObject extra in g.Extras) if (extra != null && extra.TryGetComponent(out Mover m)) going.Add((double)m.Member);
+                            fields["m"] = going;
+                        }
                     }
                     // made by a rule or a stage, which will not run again: it brings its own statement
                     if (g != null && g.Source != null && !built.Contains(id)) fields["src"] = g.Source.Fields;
@@ -137,15 +143,22 @@ namespace ImagineVR
             }
         }
 
-        /// <summary>Scenery and travellers that have taken damage.</summary>
+        /// <summary>
+        /// Scenery and travellers that have taken damage: x, z, what is left, whose; then what tells it
+        /// from its neighbours, its height above the ground and, of a row that travels, which one it is.
+        /// </summary>
         void Hurt(List<string> lines)
         {
             var hurt = new List<object>();
             foreach (Hittable h in Hittable.All)
             {
                 if (h == null || !h.transform.IsChildOf(_world.transform) || !h.TryGetComponent(out Health life) || life.Hp >= life.Max) continue;
-                List<object> one = Numbers(h.transform.position.x, h.transform.position.z, life.Hp);
+                Vector3 at = h.transform.position;
+                // (what has the least left is not written down as having none)
+                List<object> one = Numbers(at.x, at.z, life.Hp > 0f ? Mathf.Max(life.Hp, 0.001f) : 0f);
                 one.Add(h.Group);
+                one.AddRange(Numbers(at.y - _world.SurfaceHeight(at.x, at.z)));
+                if (h.TryGetComponent(out Mover m)) one.Add((double)m.Member);
                 hurt.Add(one);
             }
             if (hurt.Count > 0) Line(lines, "hurt", new Dictionary<string, object> { ["list"] = hurt });
@@ -246,13 +259,29 @@ namespace ImagineVR
             if (g != null && s.Has("s"))
             {
                 List<List<object>> left = Rows(s, "s");
-                for (int i = g.Items.Count - 1; i >= 0; i--)
+                // each that is left is the nearest one no other has claimed: thin things lie closer than any reach
+                var kept = new HashSet<int>();
+                foreach (List<object> r in left)
                 {
-                    Vector3 at = g.Items[i].Position;
-                    int match = left.FindIndex(r => (at - new Vector3(N(r, 0), N(r, 1), N(r, 2))).sqrMagnitude < 0.01f);
-                    if (match >= 0) left.RemoveAt(match); else _world.Objects.Take(g, i);
+                    int best = -1;
+                    float bestD = 0.01f;
+                    for (int i = 0; i < g.Items.Count; i++)
+                    {
+                        float d = (g.Items[i].Position - new Vector3(N(r, 0), N(r, 1), N(r, 2))).sqrMagnitude;
+                        if (d < bestD && !kept.Contains(i)) { bestD = d; best = i; }
+                    }
+                    if (best >= 0) kept.Add(best);
                 }
+                for (int i = g.Items.Count - 1; i >= 0; i--) if (!kept.Contains(i)) _world.Objects.Take(g, i);
             }
+            if (g != null && s.Fields.TryGetValue("m", out object v2) && v2 is List<object> going)
+                foreach (GameObject extra in new List<GameObject>(g.Extras))
+                {
+                    if (extra == null || !extra.TryGetComponent(out Mover m) || going.Contains((double)m.Member)) continue;
+                    g.Extras.Remove(extra);
+                    g.Taken = true;
+                    Destroy(extra);
+                }
         }
 
         bool Any(string id)
@@ -289,6 +318,7 @@ namespace ImagineVR
                     if (h == null) h = Health.Give(p.gameObject, N(r, 12));
                     h.Max = N(r, 12);
                     h.Hp = N(r, 11, h.Max);
+                    h.Dead = h.Hp <= 0f;        // beaten once is enough
                 }
                 p.transform.localScale = size;
                 if ((flags & Held) != 0)
@@ -340,17 +370,41 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>
+        /// One record is one thing: the nearest that no other record has claimed. A save from before
+        /// the height was written cannot say which of a stack it was, and then it is the lowest left.
+        /// </summary>
         void Damage(Statement hurt, Dictionary<string, string> renamed)
         {
             if (hurt == null) return;
+            var claimed = new HashSet<Hittable>();
             foreach (List<object> r in Rows(hurt, "list"))
             {
                 string id = T(r, 3);
                 if (id == null) continue;
                 if (renamed.TryGetValue(id, out string now)) id = now;
+                Hittable best = null;
+                float bestD = float.MaxValue;
                 foreach (Hittable h in Hittable.All)
-                    if (h != null && h.Group == id && new Vector2(h.transform.position.x - N(r, 0), h.transform.position.z - N(r, 1)).sqrMagnitude < 0.05f
-                        && h.TryGetComponent(out Health life)) life.Hp = Mathf.Min(life.Max, N(r, 2, life.Max));
+                {
+                    if (h == null || h.Group != id || claimed.Contains(h) || !h.TryGetComponent(out Health _)) continue;
+                    Vector3 at = h.transform.position;
+                    float d = new Vector2(at.x - N(r, 0), at.z - N(r, 1)).sqrMagnitude;
+                    // a traveller has gone on since: which of the row it is, is what counts
+                    if (h.TryGetComponent(out Mover m)) { if (r.Count > 5 && m.Member != (int)N(r, 5)) continue; }
+                    else if (d >= 0.05f) continue;
+                    else
+                    {
+                        float up = at.y - _world.SurfaceHeight(at.x, at.z);
+                        d += r.Count > 4 ? (up - N(r, 4)) * (up - N(r, 4)) : up * 0.0001f;
+                    }
+                    if (d < bestD) { bestD = d; best = h; }
+                }
+                if (best == null) continue;
+                claimed.Add(best);
+                Health life = best.GetComponent<Health>();
+                life.Hp = Mathf.Clamp(N(r, 2, life.Max), 0f, life.Max);
+                life.Dead = life.Hp <= 0f;      // beaten once is enough
             }
         }
     }

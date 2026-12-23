@@ -41,6 +41,12 @@ namespace ImagineVR
     /// <summary>Whether something asked now would be built: answering is not the same as able to.</summary>
     public enum ServerState { Unchecked, Unreachable, TokenRejected, NoModel, Ready }
 
+    /// <summary>
+    /// Does the server remember the place the user is in? `Telling` while it is being told of it, `Behind`
+    /// when it would not or could not be told: the place is as good as ever, but nothing can be asked about it.
+    /// </summary>
+    public enum RestoreState { InStep, Telling, Behind }
+
     /// <summary>Talks to the server: posts a request and feeds each line of the streamed reply into a Turn as it arrives.</summary>
     public sealed class TurnClient : MonoBehaviour
     {
@@ -84,7 +90,10 @@ namespace ImagineVR
             string old = SessionId;
             foreach (Turn turn in _open) turn.Closed = true;   // their requests stop on the next frame
             _open.Clear();
+            _telling++;         // a place that was still to be told is left too
+            _retryAt = Never;
             SessionId = Guid.NewGuid().ToString("N");
+            Became(RestoreState.InStep);
             return old;
         }
 
@@ -191,15 +200,25 @@ namespace ImagineVR
         IEnumerator Run(Turn turn, byte[] body, string contentType)
         {
             _open.Add(turn); // include turns waiting for playback or snapshot upload in cancellation
-            try { yield return RunCurrent(turn, body, contentType, SessionId); }
+            try { yield return RunCurrent(turn, body, contentType); }
             finally { _open.Remove(turn); }
         }
 
-        IEnumerator RunCurrent(Turn turn, byte[] body, string contentType, string session)
+        IEnumerator RunCurrent(Turn turn, byte[] body, string contentType)
         {
             Conductor conductor = GetComponent<Conductor>();
-            while (_resettingSession == session || conductor != null && !conductor.IsCurrent(turn)) { if (turn.Closed) yield break; yield return null; }
+            while (_resettingSession == SessionId || conductor != null && !conductor.IsCurrent(turn)) { if (turn.Closed) yield break; yield return null; }
+            // what the server remembers is another place: it is told of this one first, or the turn is given back
+            if (!turn.Closed) RetryRestore();
+            while (Restored == RestoreState.Telling) { if (turn.Closed) yield break; yield return null; }
             if (turn.Closed) yield break;
+            if (Restored == RestoreState.Behind)
+            {
+                SessionLog.Write("send", "result", "server behind");
+                turn.Fail("The server could not be given this place, so that was not sent. Nothing here is lost: say it again to try once more.");
+                yield break;
+            }
+            string session = SessionId;     // now, and not when it was said: a place may have been loaded since
             // they were speaking to someone who has gone since: it is not quietly told to anyone else
             if (!string.IsNullOrEmpty(turn.Recipient) && !StillThere(turn.Recipient))
             {
@@ -224,7 +243,7 @@ namespace ImagineVR
                 if (!string.IsNullOrEmpty(play)) request.SetRequestHeader("X-Play-State", Ascii(play));
                 if (!string.IsNullOrEmpty(turn.Recipient)) request.SetRequestHeader("X-Talk-To", turn.Recipient);
                 SessionLog.Write("send", "turn", handler.Number, "type", contentType, "bytes", body.Length, "pose", pose,
-                    "text", contentType == "application/json" ? Encoding.UTF8.GetString(body) : null, "session", SessionId);
+                    "text", contentType == "application/json" ? Encoding.UTF8.GetString(body) : null, "session", session);
                 float started = Time.realtimeSinceStartup;
                 UnityWebRequestAsyncOperation op = request.SendWebRequest();
                 while (!op.isDone)
@@ -328,24 +347,88 @@ namespace ImagineVR
             }
         }
 
-        /// <summary>
-        /// A saved place was loaded: the server is given the statements that build it, so that what is
-        /// asked next is about this place. Turns wait for it, as they do for a reset.
-        /// </summary>
-        public IEnumerator RestoreSession(string statements)
+        // ------------------------------------------------------------------ the place the server remembers
+        //
+        // The server knows a place by the statements it has sent. When the headset puts up a place of its own
+        // accord it tells the server what builds it, and until the server says it has that, what it remembers
+        // is somewhere else and nothing is asked of it. Each attempt is a conversation of its own, taken up
+        // only when it is answered: whatever happens to an earlier attempt, late or half done, happens in a
+        // conversation nobody is in, and the turn that asked for the place can finish in the old one.
+
+        const float Never = float.PositiveInfinity;
+
+        /// <summary>The statements that build the place as it stands, one a line. Asked for at every attempt.</summary>
+        public Func<string> Place;
+        public RestoreState Restored { get; private set; }
+        /// <summary>`Restored` is something else now. In the main thread.</summary>
+        public event Action<RestoreState> RestoredChanged;
+        /// <summary>Seconds an attempt may take; and from a failed one to the next, at first and at most.</summary>
+        public int RestoreTimeout = 20;
+        public float RetryFirst = 3f, RetryMost = 30f;
+
+        int _telling;           // the attempt that counts: an answer to any before it is out of date
+        float _retryAt = Never, _retryWait;
+
+        /// <summary>The user is in a place the server did not build: it is told, and told again until it has it.</summary>
+        public void Restore()
         {
-            string target = SessionId;
-            _resettingSession = target;
+            _retryWait = RetryFirst;
+            Tell();
+        }
+
+        /// <summary>Tells the server at once, if it is behind and not being told already. True when that was begun.</summary>
+        public bool RetryRestore()
+        {
+            if (Restored != RestoreState.Behind) return false;
+            Tell();
+            return true;
+        }
+
+        void Update() { if (Time.realtimeSinceStartup >= _retryAt) Tell(); }
+
+        void Became(RestoreState state)
+        {
+            if (state == Restored) return;
+            Restored = state;
+            RestoredChanged?.Invoke(state);
+        }
+
+        void Tell()
+        {
+            _retryAt = Never;
+            Became(RestoreState.Telling);
+            StartCoroutine(Tell(++_telling, Place != null ? Place() : ""));
+        }
+
+        IEnumerator Tell(int attempt, string statements)
+        {
+            string session = Guid.NewGuid().ToString("N");
             using (var request = new UnityWebRequest(Url("/v1/session/restore"), UnityWebRequest.kHttpVerbPOST))
             {
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(statements)) { contentType = "application/x-ndjson" };
                 request.downloadHandler = new DownloadHandlerBuffer();
-                Headers(request, target);
-                request.timeout = 40;   // the turn that asked for the load may still be finishing
-                yield return request.SendWebRequest();
-                SessionLog.Write("saves", "what", "server restore", "result", request.result.ToString(), "status", (int)request.responseCode);
+                Headers(request, session);
+                request.timeout = RestoreTimeout;
+                UnityWebRequestAsyncOperation op = request.SendWebRequest();
+                while (!op.isDone && attempt == _telling) yield return null;
+                if (attempt != _telling) { request.Abort(); yield break; }     // another place since, or none
+                long status = request.responseCode;
+                SessionLog.Write("saves", "what", "server restore", "result", request.result.ToString(), "status", (int)status, "session", session);
+                if (request.result == UnityWebRequest.Result.Success)
+                {
+                    string old = SessionId;
+                    SessionId = session;
+                    StartCoroutine(ResetSession(old));
+                    Became(RestoreState.InStep);
+                    yield break;
+                }
+                if (request.result == UnityWebRequest.Result.ConnectionError || status == 401) Doubt = true;
+                // what it will not take now it will not take in a moment either: that waits to be asked for (RetryRestore)
+                bool refused = status >= 400 && status < 500 && status != 408 && status != 429;
+                if (!refused) _retryAt = Time.realtimeSinceStartup + _retryWait;
+                _retryWait = Mathf.Min(_retryWait * 2f, RetryMost);
+                Became(RestoreState.Behind);
             }
-            if (_resettingSession == target) _resettingSession = null;
         }
 
         /// <summary>Tells the server to forget a conversation: this one, or an old one that was replaced.</summary>

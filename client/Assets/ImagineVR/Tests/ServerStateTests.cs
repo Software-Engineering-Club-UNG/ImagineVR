@@ -26,12 +26,14 @@ namespace ImagineVR.Tests
         public void SetUp()
         {
             Sfx.Init(null);      // kept outside the app, which is destroyed after each test
-            _down = _refuse = _noModel = false;
+            _down = _refuse = _noModel = _slow = _lost = false;
             _server = new FakeServer
             {
                 Auto = r =>
                 {
+                    if (_slow && r.Path == "/v1/health") return;
                     if (_down) r.Answer(503);
+                    else if (r.Path == "/v1/session/restore" && (_refuse || _lost)) r.Answer(_refuse ? 401 : 500);
                     else if (r.Path == "/v1/health") r.Answer(200, "{\"ok\":true,\"model\":\"" + (_noModel ? "offline" : "anthropic/claude-sonnet-4.5") + "\"}");
                     else if (r.Path == "/v1/speak") r.Answer(_refuse ? 401 : 400, "{\"message\":\"no\"}");
                     else r.Answer(204);
@@ -144,6 +146,68 @@ namespace ImagineVR.Tests
             StringAssert.Contains("Ready", Plain(Named("Status")));
             Assert.IsNotNull(_app.World.Objects.Get("kept"));
             Assert.AreEqual(1, _server.To("/v1/session/reset").Count, "made to forget only when the app started, if ever");
+        }
+
+        volatile bool _slow, _lost;     // the first question is left waiting; or a place told to the server does not get there
+
+        /// <summary>The place has been put up by the headset itself, as a load does it.</summary>
+        void PutUp(string id)
+        {
+            Assert.IsTrue(Statement.TryParse("{\"op\":\"spawn\",\"id\":\"" + id + "\",\"asset\":\"knight\"}", out Statement spawn));
+            _app.World.Apply(spawn);
+            _app.Saves.Record(spawn);
+            _app.Client.Restore();
+        }
+
+        [UnityTest]
+        public IEnumerator APlaceTheServerHasNotGotIsSaidAndTheWarningLiftsOnceItHas()
+        {
+            yield return null;
+            _app.StartCoroutine(_app.WatchServer());
+            yield return Until(() => _app.Server == ServerState.Ready, "ready");
+
+            // the server is well, and only does not take the place
+            _app.Client.RetryFirst = _app.Client.RetryMost = 0.5f;
+            _lost = true;
+            PutUp("kept");
+            yield return Until(() => _server.To("/v1/session/restore").Count == 3, "it to be tried again");
+            yield return Shows("the server has not got this place", "What is here stays", "ask for something to try at once");
+            StringAssert.Contains("Server behind", Plain(Named("Status")));
+            Assert.AreEqual(1, Regex.Matches(Printed(), "has not got this place").Count, "said once, however often it is tried");
+            _lost = false;
+            yield return Until(() => _app.Client.Restored == RestoreState.InStep, "the server to have it");
+            yield return Shows("the server has this place now");
+            StringAssert.Contains("Ready", Plain(Named("Status")));
+
+            // it is behind because the token is refused: that is not tried again until the token is taken
+            _refuse = true;
+            _app.Client.Restore();
+            yield return Until(() => _app.Server == ServerState.TokenRejected, "the token");
+            yield return Shows("refused this app's token");
+            StringAssert.Contains("Token refused", Plain(Named("Status")), "what has to be put right first");
+            int tried = _server.To("/v1/session/restore").Count;
+            _refuse = false;
+            yield return Until(() => _app.Client.Restored == RestoreState.InStep, "the server to have it");
+            Assert.AreEqual(tried + 1, _server.To("/v1/session/restore").Count);
+            yield return Shows();
+            StringAssert.Contains("Ready", Plain(Named("Status")));
+            Assert.IsNotNull(_app.World.Objects.Get("kept"));
+        }
+
+        [UnityTest]
+        public IEnumerator APlacePutUpBeforeTheServerWasFoundIsNotForgottenByIt()
+        {
+            yield return null;
+            _slow = true;
+            _app.StartCoroutine(_app.WatchServer());
+            yield return Until(() => _server.To("/v1/health").Count == 1, "the first question");
+            PutUp("kept");
+            yield return Until(() => _app.Client.Restored == RestoreState.InStep, "the server to have it");
+            _slow = false;
+            _server.To("/v1/health")[0].Answer(200, "{\"ok\":true,\"model\":\"m\"}");
+            yield return Until(() => _app.Server == ServerState.Ready, "ready");
+            for (float end = Time.realtimeSinceStartup + 0.3f; Time.realtimeSinceStartup < end;) yield return null;
+            foreach (FakeServer.Request r in _server.To("/v1/session/reset")) Assert.AreNotEqual(_app.Client.SessionId, r.Header("X-Session-Id"));
         }
 
         [UnityTest]
