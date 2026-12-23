@@ -337,6 +337,19 @@ namespace ImagineVR.Tests
         IEnumerator PlayHockey()
         {
             yield return Take(Given("hockey_stick"));
+            // one that is struck may send another in with it, and that is two goals: what is not to be is one puck counted twice
+            var went = new HashSet<Prop>();
+            Assert.IsTrue(_world.Play.ZoneCentre("goal", out Vector3 net));
+            IEnumerator Watch()
+            {
+                while (true)
+                {
+                    foreach (Prop p in _world.Props.All)
+                        if (p != null && p.Def.Id == "hockey_puck" && Mathf.Abs(p.transform.position.x - net.x) < 1.95f && Mathf.Abs(p.transform.position.z - net.z) < 0.55f) went.Add(p);
+                    yield return null;
+                }
+            }
+            Coroutine watch = _app.StartCoroutine(Watch());
             for (int shot = 0; shot < 14 && Number("goals") < 3; shot++)
             {
                 Prop puck = null;
@@ -357,7 +370,9 @@ namespace ImagineVR.Tests
             Debug.Log("hockey: " + Number("goals") + " goals");
             yield return Win(1f);
             yield return Seconds(1.5f);     // the puck comes back off the net: that is not another goal
-            Assert.AreEqual(3, Number("goals"));
+            _app.StopCoroutine(watch);
+            Assert.GreaterOrEqual(Number("goals"), 3);
+            Assert.LessOrEqual(Number("goals"), went.Count, "a puck was counted twice");
         }
 
         IEnumerator PlayHoops()
@@ -717,7 +732,8 @@ namespace ImagineVR.Tests
                 {
                     var pace = new Pace(20f);
                     Pull(0f);
-                    for (float s = 0f; s < 0.6f; s += Frame) { pace.Of(Middle(bandit)); yield return null; }
+                    for (float s = 0f; s < 0.6f && Number("kills") == kills; s += Frame) { pace.Of(Middle(bandit)); yield return null; }
+                    if (Number("kills") != kills) break;       // by what was still in the air from the last pass
                     // up behind him: how to get there is flying, and that is played in the flight through the rings
                     Vector3 there = Middle(bandit), goes = Level(pace.Of(there)).normalized;
                     Assert.Greater(goes.magnitude, 0.9f, bandit + " flies");
