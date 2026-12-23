@@ -156,6 +156,28 @@ namespace ImagineVR.Tests
             }
         }
 
+        /// <summary>What is said without a frame was said from home, after a clear that kept the ground. In a save it must not pass for said from where the ground was.</summary>
+        [Test]
+        public void GroundEditedAfterAClearIsSavedWhereItWasMade()
+        {
+            string Ground(params string[] lines)
+            {
+                var ledger = new Ledger();
+                foreach (string line in lines) { Assert.IsTrue(Statement.TryParse(line, out Statement s), line); ledger.Record(s); }
+                return ledger.Lines()[0];
+            }
+            const string Away = "{\"op\":\"terrain\",\"type\":\"flat\",\"regions\":[{\"at\":[0,0,10],\"radius\":5}],\"frame\":[100,30,90]}";
+            const string Clear = "{\"op\":\"clear\",\"keep\":[\"terrain\"]}";
+            string home = Ground(Away, Clear, "{\"op\":\"terrain\",\"regions\":[{\"at\":[0,0,20],\"radius\":5}]}");
+            StringAssert.Contains("20", home);
+            StringAssert.DoesNotContain("frame", home);
+            // a word about anything else leaves the place alone, and so where it was said from
+            StringAssert.Contains("\"frame\":[100", Ground(Away, Clear, "{\"op\":\"terrain\",\"tint\":\"#FF0000\"}"));
+            string board = Ground("{\"op\":\"hud\",\"board\":{\"id\":\"b\",\"at\":[0,2,8]},\"frame\":[100,30,90]}", "{\"op\":\"hud\",\"objective\":\"Win\"}");
+            StringAssert.Contains("\"frame\":[100", board);
+            StringAssert.Contains("Win", board);
+        }
+
         IEnumerator Begin(object lines)
         {
             Play("{\"op\":\"clear\",\"everything\":true}");
