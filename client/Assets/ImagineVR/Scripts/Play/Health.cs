@@ -169,17 +169,18 @@ namespace ImagineVR
         {
             if (speed < 0.5f) return;
             List<Rules.Subject> near = null;
-            void Offer(GameObject go, Collider body, in Rules.Subject s)
+            void Offer(GameObject go, in Rules.Subject s)
             {
-                if (go == except || body == null || !Breakable(go)) return;
-                float d = Mathf.Sqrt(body.bounds.SqrDistance(at));      // to its nearest side: a wall is as near as its face
+                if (go == except || !Breakable(go)) return;
+                float d = float.MaxValue;      // to its nearest side: a wall is as near as its face
+                foreach (Collider body in go.GetComponents<Collider>()) d = Mathf.Min(d, Mathf.Sqrt(body.bounds.SqrDistance(at)));
                 if (d > radius) return;
                 Rules.Subject struck = s;
                 struck.Amount = Impact(go, speed * (1f - 0.6f * d / radius));
                 (near ??= new List<Rules.Subject>()).Add(struck);
             }
-            foreach (Prop p in world.Props.All) if (p != null && !p.Held) Offer(p.gameObject, p.Shape, Rules.Of(p));
-            foreach (Hittable h in Hittable.All) if (h != null) Offer(h.gameObject, h.GetComponent<Collider>(), Rules.Of(h));
+            foreach (Prop p in world.Props.All) if (p != null && !p.Held) Offer(p.gameObject, Rules.Of(p));
+            foreach (Hittable h in Hittable.All) if (h != null) Offer(h.gameObject, Rules.Of(h));
             if (near != null) foreach (Rules.Subject s in near) if (s.Object != null) world.Rules.Fire("hit", s);
         }
 
@@ -277,6 +278,7 @@ namespace ImagineVR
                     // a travelling thing is one of the group's extras; a standing one is one of its placements
                     if (GetComponent<Mover>() != null) { g.Extras.Remove(gameObject); g.Taken = true; Destroy(gameObject); return; }
                     Vector3 here = transform.position;
+                    float above = TryGetComponent(out Footing f) ? f.Above : 0f;
                     int best = -1;
                     float bestD = float.MaxValue;
                     for (int i = 0; i < g.Items.Count; i++)
@@ -284,7 +286,7 @@ namespace ImagineVR
                         Vector3 p = g.Items[i].Position;
                         float d = new Vector2(p.x - here.x, p.z - here.z).magnitude;
                         if (d > 0.25f) continue;
-                        d += Mathf.Abs(world.SurfaceHeight(p.x, p.z) + p.y - here.y);      // one of a stack: this one, not the one under it
+                        d += Mathf.Abs(p.y - above);      // one of a stack: this one, not the one under it
                         if (d < bestD) { bestD = d; best = i; }
                     }
                     if (best >= 0) { world.Objects.Take(g, best); return; }

@@ -3,19 +3,29 @@ using UnityEngine;
 
 namespace ImagineVR
 {
-    /// <summary>A route through the world: points joined by straight lines, each point's y a height above the ground.</summary>
+    /// <summary>
+    /// A route through the world: points joined by straight lines, each point's y a height above the
+    /// ground. One laid along a road has the road's own heights instead, whatever they are at the time.
+    /// </summary>
     public sealed class Route
     {
         readonly List<Vector3> _points;
         readonly List<float> _at = new List<float>();   // distance along the route at each point
+        readonly Ribbon _road;              // what it is laid along, or null
+        readonly List<float> _along;        // how far along that each point is
         public readonly bool Loop;
+        /// <summary>Laid along a road: its heights are heights in the world, not above the ground.</summary>
+        public bool Laid => _road != null;
         public float Length { get; private set; }
 
-        public Route(List<Vector3> points, bool loop)
+        /// <summary>`back`: a loop goes from its last point to its first; without, it is at once at its first again.</summary>
+        public Route(List<Vector3> points, bool loop, Ribbon road = null, List<float> along = null, bool back = true)
         {
             _points = new List<Vector3>(points);
             Loop = loop;
-            if (loop && _points.Count > 2) _points.Add(_points[0]);
+            _road = road;
+            _along = road != null ? new List<float>(along) : null;
+            if (loop && back && _points.Count > 2) { _points.Add(_points[0]); _along?.Add(_along[0]); }
             float d = 0f;
             for (int i = 0; i < _points.Count; i++)
             {
@@ -34,6 +44,7 @@ namespace ImagineVR
             int i = 1;
             while (i < _points.Count - 1 && _at[i] < distance) i++;
             Vector3 a = _points[i - 1], b = _points[i];
+            if (_road != null) { a.y = _road.Top(_along[i - 1]); b.y = _road.Top(_along[i]); }
             heading = b - a;
             return Vector3.Lerp(a, b, Mathf.InverseLerp(_at[i - 1], _at[i], distance));
         }
@@ -54,6 +65,8 @@ namespace ImagineVR
         bool _flies;
         Vector3 _half, _middle;     // its size and middle as it stands
         Articulated _parts;
+        AssetDef _def;
+        ShadowCaster _shadow;
         static readonly Collider[] Ahead = new Collider[12];
 
         /// <summary>How fast it goes when nothing is in its way, in metres a second.</summary>
@@ -65,18 +78,42 @@ namespace ImagineVR
             go.transform.SetParent(world.transform, false);
             go.transform.localScale = scale;
             Mover m = go.AddComponent<Mover>();
-            // wheels roll, propellers spin, rotors turn: whatever moves on it moves
-            m._parts = Articulated.Attach(go, def, tint);
-            Shadows.Cast(go.transform, def.Bounds);
+            m._shadow = Shadows.Cast(go.transform, def.Bounds);
+            m.Fit(def, tint);
             m._world = world;
             m._route = route;
             m._speed = m._now = speed;
             m._flies = def.FliesRidden;
-            m._half = Vector3.Scale(def.Bounds.extents, scale);
-            m._middle = Vector3.Scale(def.Bounds.center, scale);
             m._distance = Mathf.Clamp01(start) * route.Length;
             m.Place(1f, 0f);
             return go;
+        }
+
+        void Fit(AssetDef def, Color tint)
+        {
+            _def = def;
+            // wheels roll, propellers spin, rotors turn: whatever moves on it moves
+            _parts = Articulated.Attach(gameObject, def, tint);
+            Bounds b = def.Bounds;
+            _half = Vector3.Scale(b.extents, transform.localScale);
+            _middle = Vector3.Scale(b.center, transform.localScale);
+            _shadow.Half = new Vector2(b.extents.x, b.extents.z);
+        }
+
+        /// <summary>What it is was made again (see ObjectSystem.Refit): it goes on along its route as that. False when it is something else.</summary>
+        public bool Refit(AssetDef was, AssetDef now)
+        {
+            if (_def != was) return false;
+            var props = new MaterialPropertyBlock();
+            GetComponent<MeshRenderer>().GetPropertyBlock(props);
+            Fit(now, props.GetColor("_Tint"));
+            if (TryGetComponent(out BoxCollider box))
+            {
+                box.center = now.Bounds.center;
+                box.size = Vector3.Max(now.Bounds.size, Vector3.one * 0.1f);
+            }
+            if (TryGetComponent(out Gunner gunner)) gunner.Refit(now, _parts);
+            return true;
         }
 
         void Update()
@@ -91,6 +128,7 @@ namespace ImagineVR
             Place(1f - Mathf.Exp(-dt * 6f), dt);
         }
         bool _blocked;
+        float _stands = float.NaN;      // the height of the ground, or the deck, it is on
 
         bool Blocked()
         {
@@ -100,7 +138,7 @@ namespace ImagineVR
             for (int i = 0; i < n; i++)
             {
                 Collider c = Ahead[i];
-                if (c.transform.IsChildOf(transform)) continue;
+                if (c.transform.IsChildOf(transform) || Apart(c.transform.position)) continue;
                 if (c.GetComponentInParent<Mover>() != null || c.GetComponentInParent<Creature>() != null || c.GetComponentInParent<Rig>() != null || c is CharacterController) return true;
             }
             // the user on foot, or what they ride, standing in the road
@@ -125,6 +163,7 @@ namespace ImagineVR
                 across = Mathf.Abs(Vector3.Dot(body.forward, right)) * half.z + Mathf.Abs(Vector3.Dot(body.right, right)) * half.x;
                 closing -= ride.Speed * Vector3.Dot(ride.transform.forward, forward);     // going the same way, it need only keep behind
             }
+            if (Apart(at)) return false;
             Vector3 to = at - transform.TransformPoint(new Vector3(_middle.x / transform.localScale.x, 0f, _middle.z / transform.localScale.z));
             if (Mathf.Abs(to.y) > 5f || Mathf.Abs(Vector3.Dot(to, right)) > across + _half.x + 0.3f) return false;
             float gap = Vector3.Dot(to, forward) - along - _half.z;
@@ -133,16 +172,25 @@ namespace ImagineVR
             return gap > -1.5f && gap < 2f + closing * 0.15f + closing * closing / (2f * Braking);
         }
 
+        /// <summary>On a bridge over this one, or under the one it is on.</summary>
+        bool Apart(Vector3 other) => _world.Roads != null && _world.Roads.HasDecks && _world.Roads.Between(other, transform.position);
+
         const float Braking = 8f;
 
         void Place(float turn, float dt)
         {
             Vector3 p = _route.At(_distance, out Vector3 heading);
-            p.y += _world.Terrain.HeightAt(p.x, p.z);
+            if (!_route.Laid)
+            {
+                float ground = _world.Terrain.HeightAt(p.x, p.z);
+                if (!_flies && !float.IsNaN(_stands)) ground = _world.Footing(new Vector3(p.x, _stands, p.z), ground, World.Step + _now * dt);
+                _stands = ground;
+                p.y += ground;
+            }
             transform.position = p;
             if (heading.sqrMagnitude > 0.0001f && (_route.Loop || _distance < _route.Length))
             {
-                Quaternion look = Quaternion.LookRotation(_flies ? heading : new Vector3(heading.x, 0f, heading.z));
+                Quaternion look = Quaternion.LookRotation(_flies || _route.Laid ? heading : new Vector3(heading.x, 0f, heading.z));
                 float yaw = look.eulerAngles.y;
                 float rate = dt > 0f ? Mathf.DeltaAngle(_lastYaw, yaw) / dt : 0f;
                 _lastYaw = yaw;

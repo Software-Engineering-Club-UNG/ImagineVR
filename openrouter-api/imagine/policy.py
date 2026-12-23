@@ -23,7 +23,9 @@ FORBIDDEN = {
     "talk": frozenset(("saves",)),
 }
 # a modeller models, whatever else it has to say, and so does the director when asked for what it forgot to make
-ONLY = {"craft": frozenset(("make",)), "missing": frozenset(("make",))}
+ONLY = {"craft": frozenset(("make",)), "missing": frozenset(("make",)),
+        # whoever is asked to put a game right writes rules, and what they wait for (playable.py)
+        "repair": frozenset(("when", "var", "zone", "stage", "spawn"))}
 # once a saved place has been asked for, what is said is still said; anything built would be built on what is about to go
 AFTER_A_LOAD = frozenset(("say", "think", "speak", "narrate", "saves"))
 
@@ -36,6 +38,9 @@ def may_write(who: str, op: str, world) -> bool:
 
 
 def may_play(who: str, stmt: dict, world) -> bool:
+    if who == "repair":
+        # it stands nothing in the place of what is there, and does nothing there and then: the game may be under way
+        return stmt["op"] != "spawn" or stmt["id"] not in world.things if stmt["op"] != "when" else stmt["event"] != "start"
     if who not in ("detail", "play"):
         return True
     if stmt["op"] == "modify" and stmt.get("count") == 0:

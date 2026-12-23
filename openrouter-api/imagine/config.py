@@ -97,9 +97,10 @@ PROMPT_LETTERS = _int("IMAGINE_PROMPT_LETTERS", 80_000, 0, 10_000_000)
 # What one turn may ask of models (budget.py). First, how many tokens all its calls together may write, 0 for no limit:
 # writing is what costs the most and takes the time, and each call says beforehand how much it will do at most. The default
 # is the most that everything a turn does can write when no call has to be made again: the director (7,000), a call for what
-# the library lacks and another for what the others name (7,000 each), the two passes (4,500 each), and a modeller (9,000)
-# for each of CRAFTS. So it changes nothing until calls have failed after writing, and then stops them adding up.
-TURN_TOKENS = _int("IMAGINE_TURN_TOKENS", 30_000 + 9_000 * CRAFTS, 0, 10_000_000)
+# the library lacks and another for what the others name (7,000 each), the two passes (4,500 each), a modeller (9,000)
+# for each of CRAFTS, and putting right a game that cannot be played (2,000). So it changes nothing until calls have failed
+# after writing, and then stops them adding up.
+TURN_TOKENS = _int("IMAGINE_TURN_TOKENS", 32_000 + 9_000 * CRAFTS, 0, 10_000_000)
 # And US dollars, 0 (the default) for no limit. It needs IMAGINE_PRICES: a call whose price is not known cannot be shown to
 # fit, so with a limit set only the answer itself is asked for.
 TURN_COST = max(0.0, float(_env("IMAGINE_TURN_COST", "0") or 0))

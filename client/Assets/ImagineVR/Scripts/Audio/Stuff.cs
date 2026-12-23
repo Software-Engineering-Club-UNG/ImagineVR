@@ -197,7 +197,7 @@ namespace ImagineVR
             if (c.TryGetComponent(out Hittable hit)) return Of(Library.FindAsset(hit.Asset));
             if (c.GetComponentInParent<StructureDoor>() != null || world != null && world.Structures.Owns(c)) return OfTheme(world != null ? world.Structures.Theme : null);
             if (c is CharacterController) return Stuff.Flesh;
-            if (world != null && c is MeshCollider) return OfName(world.Terrain.MaterialAt(at.x, at.z));
+            if (world != null && c is MeshCollider) return OfName(world.MaterialAt(at));
             return Stuff.Stone;
         }
 

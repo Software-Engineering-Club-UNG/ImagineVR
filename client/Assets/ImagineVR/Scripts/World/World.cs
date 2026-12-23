@@ -21,6 +21,23 @@ namespace ImagineVR
             return float.IsNaN(floor) ? Terrain.HeightAt(x, z) : floor;
         }
 
+        /// <summary>How far up something can go from where it stands without having to be lifted.</summary>
+        public const float Step = 0.6f;
+
+        /// <summary>
+        /// What something with its feet at this height stands on: the deck of a raised road, when that is
+        /// under its feet or no more than `step` above them, or else `ground`. So what is on a bridge is
+        /// held up by it, and what is under one stays there.
+        /// </summary>
+        public float Footing(Vector3 feet, float ground, float step = Step) =>
+            Roads != null && Roads.HasDecks && Roads.Deck(feet.x, feet.z, feet.y + step, out float deck, out _) && deck > ground ? deck : ground;
+
+        /// <summary>What the ground is here, `point` being on it or a little over it: a road, or the ground's own material.</summary>
+        public string MaterialAt(Vector3 point, float reach = 0.5f) => (Roads != null ? Roads.Surface(point, reach) : null) ?? Terrain.MaterialAt(point.x, point.z);
+
+        /// <summary>A route through points written in a `path`: along a road, when they are on one.</summary>
+        public Route RouteThrough(List<Vector3> points, bool loop) => Roads != null ? Roads.Along(points, loop) : new Route(points, loop);
+
         public static World Instance { get; private set; }
 
         public SkySystem Sky { get; private set; }
@@ -114,6 +131,7 @@ namespace ImagineVR
 
         void OnGroundChanged()
         {
+            if (Roads != null) Roads.Relay();
             Objects.Resettle();
             Play.Zones.Resettle();
         }
@@ -170,7 +188,7 @@ namespace ImagineVR
                 case "sculpt": Terrain.Sculpt(s); break;
                 case "weather": Weather.Apply(s); break;
                 case "physics": Props.SetGravity(s.Num("gravity", 1f)); break;
-                case "make": Maker.Make(s); break;
+                case "make": Make(s); break;
                 case "structure": if (Structures.Build(s)) { EnsureLight(); _clearSkyAtTurnEnd = false; } break;
                 case "door": Structures.Door(s); break;
                 case "spawn": EnsureLight(); Pictures.Hang(this, s, Objects.Spawn(s)); Structures.TrackFurnishing(s); Play.AfterSpawn(s); break;
@@ -207,6 +225,13 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>Defines a thing, and makes what already goes by that name into it where it stands.</summary>
+        void Make(Statement s)
+        {
+            AssetDef was = Library.Asset(Maker.NameOf(s)), now = Maker.Make(s);
+            if (was != null && was.Made && Library.Asset(now.Id) == now) Objects.Refit(was, now);
+        }
+
         /// <summary>
         /// An empty hand pointed at something to ride, and the trigger pulled: the user is in or on it,
         /// where it stood. A car parked by a `spawn`, one of a scattered herd, a creature walking past.
@@ -219,7 +244,7 @@ namespace ImagineVR
             {
                 AssetDef def = Library.FindAsset(group.Asset);
                 Placement p = Objects.Take(group, index);
-                Vector3 at = new Vector3(p.Position.x, SurfaceHeight(p.Position.x, p.Position.z), p.Position.z);
+                Vector3 at = new Vector3(p.Position.x, SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
                 Vehicle.Board(def, group.Tint, at, p.Rotation.eulerAngles.y);
                 return true;
             }
@@ -420,10 +445,7 @@ namespace ImagineVR
         public void AddLabel(Group group, string text, Vector3 position, float height, float size = 2.2f)
         {
             if (Font == null) return;
-            var go = new GameObject("Label");
-            go.transform.SetParent(transform, false);
-            float ground = Terrain.HeightAt(position.x, position.z);
-            go.transform.position = new Vector3(position.x, ground + position.y + height, position.z);
+            GameObject go = Objects.Stand("Label", position + Vector3.up * height, Quaternion.identity, false);
             var tmp = go.AddComponent<TextMeshPro>();
             tmp.font = Font;
             tmp.text = text;

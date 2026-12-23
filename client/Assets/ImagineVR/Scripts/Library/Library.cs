@@ -108,6 +108,8 @@ namespace ImagineVR
                     Parts = mb.Parts;
                     Marks = new List<KeyValuePair<string, Vector3>>(mb.Marks);
                     Holds = new List<ClimbHold>(mb.Holds);
+                    _pieces = new List<Bounds>(mb.Pieces);
+                    _shaped = false;
                     foreach (KeyValuePair<string, Vector3> mark in Marks)
                         if (mark.Key == "seat" && !HasSeat) { Seat = mark.Value + Vector3.up * 0.75f; HasSeat = true; }
                 }
@@ -125,7 +127,7 @@ namespace ImagineVR
             get
             {
                 Mesh m = Mesh;
-                foreach (PartDef p in Parts) if (p.When == "always" && (p.Spin != Vector3.zero || p.Swing != Vector3.zero || p.Bob > 0f)) return true;
+                foreach (PartDef p in Parts) if (p.Restless) return true;
                 return false;
             }
         }
@@ -134,6 +136,18 @@ namespace ImagineVR
 
         /// <summary>Size of the solid part of the model (halos excluded). Use this, not Mesh.bounds, for physics and fitting.</summary>
         public Bounds Bounds { get { Mesh m = Mesh; return m != null ? _bounds : default; } }
+        List<Bounds> _pieces, _shapes;
+        bool _shaped;
+        /// <summary>The boxes its body is made of where it stands, when there is a way through it or into it. Null for everything else: one box, its Bounds.</summary>
+        public List<Bounds> Shapes
+        {
+            get
+            {
+                Mesh m = Mesh;
+                if (!_shaped) { _shapes = Openings.Shapes(_pieces); _shaped = true; }
+                return _shapes;
+            }
+        }
         /// <summary>Throw the built mesh away, after changing the recipe.</summary>
         public void Rebuild() { _mesh = null; }
         /// <summary>The same thing with a finish or a pattern all over it (see Finishes).</summary>
