@@ -139,6 +139,35 @@ namespace ImagineVR
             return free;
         }
 
+        /// <summary>
+        /// This is the ground `before` was, painted anew: what was done to that has been done to this, to the very height. Or
+        /// some of it has been given another form since; then this is left as it was made, and those of the changes are
+        /// returned that are to be made again: all but the ones in the middle of what is now `shaped` otherwise. Null when
+        /// there is nothing to make.
+        /// </summary>
+        public List<float[]> Follow(TerrainData before, List<TerrainRegion> shaped)
+        {
+            float[] made = before._madeHeights;
+            if (made == null || made.Length != Heights.Length) return null;
+            List<float[]> again = before.Journal.FindAll(e => !shaped.Exists(r => r.Weight(e[1], e[2]) > 0.5f));
+            if (again.Count < before.Journal.Count) return again;
+            int n = TerrainMath.N, i0 = n, i1 = -1, j0 = n, j1 = -1;
+            for (int k = 0; k < made.Length; k++)
+            {
+                if (Mathf.Abs(Heights[k] - made[k]) > 0.0005f) return again;
+                if (before.Heights[k] == made[k]) continue;
+                i0 = Mathf.Min(i0, k % n); i1 = Mathf.Max(i1, k % n);
+                j0 = Mathf.Min(j0, k / n); j1 = Mathf.Max(j1, k / n);
+            }
+            _craters.AddRange(before._craters);
+            Journal.AddRange(before.Journal);
+            if (i1 < 0) return null;
+            Keep();
+            Array.Copy(before.Heights, Heights, Heights.Length);
+            Redraw(null, i0, i1, j0, j1);
+            return null;
+        }
+
         /// <summary>The ground as it was made.</summary>
         public void Unsculpt()
         {
@@ -254,8 +283,8 @@ namespace ImagineVR
             get
             {
                 Layer layer = _pending ?? _current;
-                if (layer == null || layer.Data == null) return null;
-                var all = new List<float[]>(layer.Data.Journal);
+                var all = new List<float[]>();
+                if (layer != null && layer.Data != null && (_job == null || _carry)) all.AddRange(layer.Data.Journal);       // or they were made to ground that is on its way out
                 foreach (Queued q in _edits) all.Add(new[] { (float)q.Mode, q.X, q.Z, q.Radius, q.Depth });     // asked for, not yet made
                 return all;
             }
@@ -357,13 +386,7 @@ namespace ImagineVR
 
             if (_restore) data.Unsculpt();
             _restore = false;
-            foreach (Queued q in _edits)
-            {
-                Protected(q.X, q.Z, q.Radius * 1.5f + 3f, out Func<float, float, bool> built);
-                data.Edit(q.Mode, q.X, q.Z, q.Radius, q.Depth, _keep, _roads, _roadWidths, built);
-                if (data.Journal.Count >= TerrainData.MaxJournal) data.Journal.RemoveAt(0);
-                data.Journal.Add(new[] { (float)q.Mode, q.X, q.Z, q.Radius, q.Depth });
-            }
+            foreach (Queued q in _edits) Make(data, q.Mode, q.X, q.Z, q.Radius, q.Depth);
             bool atOnce = _edits.Exists(q => q.AtOnce);     // a saved place going back up: the user is put on it afterwards
             _edits.Clear();
             // ground moving under the user goes there gradually, and takes them with it
@@ -379,6 +402,32 @@ namespace ImagineVR
             }
             // the collider waits for the end: a worker reading the heights would stop the ground on its way
             Show(layer, area, !Lifting);
+        }
+
+        void Make(TerrainData data, GroundEdit mode, float x, float z, float radius, float depth)
+        {
+            Protected(x, z, radius * 1.5f + 3f, out Func<float, float, bool> built);
+            data.Edit(mode, x, z, radius, depth, _keep, _roads, _roadWidths, built);
+            if (data.Journal.Count >= TerrainData.MaxJournal) data.Journal.RemoveAt(0);
+            data.Journal.Add(new[] { (float)mode, x, z, radius, depth });
+        }
+
+        /// <summary>
+        /// The ground there is has been made again, with something about it changed: what was dug and raised is there from the
+        /// start. What is still asked for, or on its way under the user's feet, goes on in the new one.
+        /// </summary>
+        void Carry(TerrainData before, TerrainData after)
+        {
+            List<float[]> again = after.Follow(before, _shaped);
+            if (again == null) return;
+            Lifting = false;        // the heights it was going between are not these
+            if (_restore) return;   // it is all to go
+            foreach (float[] e in again)
+            {
+                if ((GroundEdit)e[0] == GroundEdit.Crater) after.TakeCrater(e[1], e[2], e[3]);
+                Make(after, (GroundEdit)e[0], e[1], e[2], e[3], e[4]);
+            }
+            if (again.Count > 0) after.Redraw(null, 0, TerrainMath.N - 1, 0, TerrainMath.N - 1);
         }
 
         void Lift(Layer layer)

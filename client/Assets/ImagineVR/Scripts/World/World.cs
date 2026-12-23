@@ -193,11 +193,12 @@ namespace ImagineVR
                 case "light": Sky.ApplyLight(s); break;
                 case "fog": Sky.ApplyFog(s); break;
                 case "terrain":
+                    bool anew = _clearGroundAtTurnEnd;
                     _clearGroundAtTurnEnd = false;
                     EnsureLight();
                     TerrainType type = s.Has("type") ? Library.Resolve(Library.TerrainTypes, s.Str("type")) : null;
                     if (type != null && type.Shape == TerrainShape.None) Terrain.Clear(s.T(2f));
-                    else { Terrain.Apply(s); DressGround(); }
+                    else { Terrain.Apply(s, false, anew); DressGround(); }
                     break;
                 case "sculpt": Terrain.Sculpt(s); break;
                 case "weather": Weather.Apply(s); break;

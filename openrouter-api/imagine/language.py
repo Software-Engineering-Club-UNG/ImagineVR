@@ -336,9 +336,13 @@ class WorldState:
             self.brought = {k: v for k, v in self.brought.items() if v["op"] == "give"}
             self.went = set()
         elif op in ("sky", "terrain"):
-            merged = {**self.globals.get(op, {}), **stmt} if not stmt.get("preset" if op == "sky" else "type") else stmt
-            if op == "terrain" and "size" not in merged and self.globals.get(op, {}).get("size"):
-                merged = {**merged, "size": self.globals[op]["size"]}     # a new kind of ground keeps the size it had
+            old = self.globals.get(op, {})
+            # another sky, or another kind of ground, is all new. The kind it is already is still that ground: the headset
+            # changes what is said about it and keeps the rest (`Apply` in TerrainSystem.cs)
+            anew = stmt.get("preset") if op == "sky" else stmt.get("type") and stmt["type"] != old.get("type")
+            merged = stmt if anew else {**old, **stmt}
+            if op == "terrain" and "size" not in merged and old.get("size"):
+                merged = {**merged, "size": old["size"]}     # a new kind of ground keeps the size it had
             self.globals[op] = _placed_by({k: v for k, v in merged.items() if k not in ("t", "image_url")}, stmt, "regions")
         elif op == "weather":
             air.remember(self.globals, stmt)
