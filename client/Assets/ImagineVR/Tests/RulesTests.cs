@@ -70,5 +70,90 @@ namespace ImagineVR.Tests
             _world.Restoring = false;
             Assert.AreEqual(0.0, Number("n"), "nor does it run for being put back");
         }
+
+        // ------------------------------------------------------------------ `delay`
+
+        [UnityTest]
+        public IEnumerator ActionsWithTheSameDelayRunInTheOrderWritten()
+        {
+            foreach (string actions in new[]
+            {
+                "{\"act\":\"set\",\"var\":\"n\",\"to\":5,\"delay\":0.2},{\"act\":\"add\",\"var\":\"n\",\"by\":1,\"delay\":0.2}",
+                "{\"act\":\"set\",\"delay\":0.2,\"var\":\"n\",\"to\":5.0},{\"act\":\"add\",\"delay\":0.2,\"var\":\"n\",\"by\":1.0}",      // as the server repairs it
+            })
+            {
+                Play("{\"op\":\"var\",\"name\":\"n\",\"value\":0}");
+                Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"start\",\"do\":[" + actions + "]}");
+                yield return Seconds(0.1f);
+                Assert.AreEqual(0.0, Number("n"), "not yet");
+                yield return Seconds(0.2f);
+                Assert.AreEqual(6.0, Number("n"), "set to five, and then one more");
+            }
+        }
+
+        static string Note(string letter, string delay) => "{\"act\":\"set\",\"var\":\"log\",\"text\":\"{log}" + letter + "\"" + (delay != null ? ",\"delay\":" + delay : "") + "}";
+
+        /// <summary>One frame as long as the game lets a frame be: everything below falls due within it.</summary>
+        static IEnumerator LongFrame()
+        {
+            Time.captureDeltaTime = 0.3f;
+            float from = Time.time;
+            yield return null;
+            Time.captureDeltaTime = Frame;
+            Assert.Greater(Time.time - from, 0.25f, "precondition: a long frame");
+        }
+
+        [UnityTest]
+        public IEnumerator AfterALongFrameWhatFellDueRunsByItsTimeAndWhatThatStartsComesAfter()
+        {
+            Play("{\"op\":\"var\",\"name\":\"log\",\"text\":\"-\"}");
+            Play("{\"op\":\"stage\",\"id\":\"one\",\"first\":true}");
+            Play("{\"op\":\"stage\",\"id\":\"two\",\"enter\":[" + Note("n", "0.05") + "," + Note("i", null) + "]}");
+            yield return null;
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"start\",\"do\":[" + Note("d", "0.2") + "," + Note("a", "0.05") + ",{\"act\":\"stage\",\"go\":\"two\",\"delay\":0.1}," + Note("c", "0.15") + "," + Note("e", "0.2") + "," + Note("b", "0.05") + "]}");
+            yield return LongFrame();
+            Assert.AreEqual("-abicde", _world.Play.Var("log"), "by the time each was due, and as written where that was the same");
+            yield return Seconds(0.1f);
+            Assert.AreEqual("-abicden", _world.Play.Var("log"), "what was put off on the way is not lost");
+        }
+
+        [UnityTest]
+        public IEnumerator ABurstOfDelayedActionsIsSpreadOverFramesAndStaysInOrder()
+        {
+            Play("{\"op\":\"var\",\"name\":\"n\",\"value\":0}");
+            // each counts one on only if it comes next
+            var burst = new StringBuilder();
+            for (int i = 0; i < 240; i++) burst.Append(i > 0 ? "," : "").Append("{\"act\":\"add\",\"var\":\"n\",\"by\":\"n == ").Append(i).Append("\",\"delay\":0.1}");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"start\",\"do\":[" + burst + "]}");
+            for (int i = 0; i < 40 && Number("n") == 0.0; i++) yield return null;
+            Assert.AreEqual(200.0, Number("n"), "no more in a frame than actions that were not delayed");
+            yield return null;
+            Assert.AreEqual(240.0, Number("n"), "and the next frame goes on where it stopped");
+        }
+
+        // The place is cleared by something an action sets off: nothing of the old rules is done to the new place.
+        [UnityTest]
+        public IEnumerator ClearingWhileActionsRunDropsTheRestAndKeepsWhatIsNew()
+        {
+            foreach (string delay in new[] { "", ",\"delay\":0.1" })
+            {
+                Play("{\"op\":\"var\",\"name\":\"n\",\"value\":0}");
+                Play("{\"op\":\"var\",\"name\":\"m\",\"value\":0}");
+                bool cleared = false;
+                void Clear(string text)
+                {
+                    cleared = true;
+                    _world.Rules.Clear(true);
+                    Play("{\"op\":\"when\",\"id\":\"new\",\"event\":\"start\",\"do\":[{\"act\":\"add\",\"var\":\"m\"},{\"act\":\"add\",\"var\":\"m\",\"delay\":0.1}]}");
+                }
+                _world.Happened += Clear;
+                Play("{\"op\":\"when\",\"id\":\"old\",\"event\":\"start\",\"do\":[{\"act\":\"add\",\"var\":\"n\"" + delay + "},{\"act\":\"say\",\"text\":\"clear\"" + delay + "},{\"act\":\"add\",\"var\":\"n\",\"by\":10" + delay + "},{\"act\":\"add\",\"var\":\"n\",\"by\":10,\"delay\":0.15}]}");
+                yield return Seconds(0.4f);
+                _world.Happened -= Clear;
+                Assert.IsTrue(cleared);
+                Assert.AreEqual(1.0, Number("n"), "delay" + delay);
+                Assert.AreEqual(2.0, Number("m"), "delay" + delay);
+            }
+        }
     }
 }

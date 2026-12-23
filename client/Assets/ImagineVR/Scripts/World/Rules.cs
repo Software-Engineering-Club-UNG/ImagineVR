@@ -28,7 +28,7 @@ namespace ImagineVR
             public List<Dictionary<string, object>> Do;
         }
 
-        struct Pending { public float At; public Dictionary<string, object> Action; public Subject Subject; public Pose Frame; }
+        struct Pending { public float At; public int Order; public Dictionary<string, object> Action; public Subject Subject; public Pose Frame; }
 
         /// <summary>What an event happened to. Any of these may be missing.</summary>
         public struct Subject
@@ -46,12 +46,12 @@ namespace ImagineVR
 
         readonly World _world;
         readonly List<Rule> _rules = new List<Rule>();
-        readonly List<Pending> _pending = new List<Pending>();
+        readonly List<Pending> _pending = new List<Pending>();      // by when it is due, and as it was put off where that is the same
         int _spawned;
         // rules and stages can set themselves off (a stage that goes to itself, a `hurt` rule that hurts):
         // only so deep and so many at once, the rest waits for the next frame, and only so much can wait
         const int MaxDepth = 6, MaxAtOnce = 200, MaxPending = 256;
-        int _depth, _acted, _actedFrame;
+        int _depth, _acted, _actedFrame, _putOff, _cleared;
         float _testAt;
         bool _changed;
 
@@ -92,6 +92,7 @@ namespace ImagineVR
         {
             _rules.Clear();
             _pending.Clear();
+            _cleared++;
             if (!keepScore) _world.Play.Set("score", 0.0);
         }
 
@@ -213,7 +214,8 @@ namespace ImagineVR
                 Statement a = Statement.Wrap(rule.Do[i]);
                 allowed[i] = !a.Has("if") || Expr.Of(a.Str("if")).Truth(_world.Play);
             }
-            for (int i = 0; i < rule.Do.Count; i++)
+            int cleared = _cleared;
+            for (int i = 0; i < rule.Do.Count && cleared == _cleared; i++)      // (what it did may have cleared the place it was a rule of)
             {
                 if (!allowed[i]) continue;
                 took |= Schedule(rule.Do[i], subject, rule.Frame);
@@ -225,8 +227,10 @@ namespace ImagineVR
         public void RunActions(List<Dictionary<string, object>> actions, Pose frame)
         {
             Subject here = OfPlayer();
+            int cleared = _cleared;
             foreach (Dictionary<string, object> action in actions)
             {
+                if (cleared != _cleared) return;
                 Statement a = Statement.Wrap(action);
                 if (a.Has("if") && !Expr.Of(a.Str("if")).Truth(_world.Play)) continue;
                 Schedule(action, here, frame);
@@ -238,32 +242,51 @@ namespace ImagineVR
             Statement a = Statement.Wrap(action);
             string act = a.Str("act", "");
             bool took = act == "remove" || act == "respawn" || act == "explode" || act == "launch";
-            float delay = a.Num("delay", 0f);
-            if (_actedFrame != Time.frameCount) { _actedFrame = Time.frameCount; _acted = 0; }
-            if (delay > 0.01f || _depth >= MaxDepth || _acted >= MaxAtOnce)
+            float delay = Mathf.Max(a.Num("delay", 0f), 0f);
+            if (delay > 0.01f || _depth >= MaxDepth || !Room())
             {
-                if (_pending.Count < MaxPending) _pending.Add(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
+                PutOff(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
                 if (act == "respawn" && !a.Has("target") && subject.Creature != null) subject.Creature.Awaited = true;
             }
-            else
-            {
-                _acted++;
-                _depth++;
-                try { Act(a, subject, frame); }
-                finally { _depth--; }
-            }
+            else Do(a, subject, frame);
             return took && !a.Has("target");
+        }
+
+        /// <summary>Is there any more to be done this frame? What was put off and what was not are counted together.</summary>
+        bool Room()
+        {
+            if (_actedFrame != Time.frameCount) { _actedFrame = Time.frameCount; _acted = 0; }
+            return _acted < MaxAtOnce;
+        }
+
+        void Do(Statement a, in Subject subject, Pose frame)
+        {
+            _acted++;
+            _depth++;
+            try { Act(a, subject, frame); }
+            finally { _depth--; }
+        }
+
+        void PutOff(Pending p)
+        {
+            if (_pending.Count >= MaxPending) return;
+            p.Order = _putOff++;
+            int i = _pending.Count;
+            while (i > 0 && _pending[i - 1].At > p.At) i--;
+            _pending.Insert(i, p);
         }
 
         public void Tick(float dt)
         {
-            // (an action may clear the list, or add to the end of it)
-            for (int i = _pending.Count - 1; i >= 0; i--)
+            // What is due, soonest first. An action may clear the list, or put more off: what is put off
+            // from here on waits for the next frame, even if it is due at once, or a stage that goes to
+            // itself would use up every frame.
+            int from = _putOff;
+            while (_pending.Count > 0 && _pending[0].At <= Time.time && _pending[0].Order < from && Room())
             {
-                if (i >= _pending.Count || Time.time < _pending[i].At) continue;
-                Pending p = _pending[i];
-                _pending.RemoveAt(i);
-                Act(Statement.Wrap(p.Action), p.Subject, p.Frame);
+                Pending p = _pending[0];
+                _pending.RemoveAt(0);
+                Do(Statement.Wrap(p.Action), p.Subject, p.Frame);
             }
             if (_rules.Count == 0) return;
             Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
