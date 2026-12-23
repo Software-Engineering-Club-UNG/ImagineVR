@@ -263,6 +263,20 @@ def names(text) -> set[str]:
     return found
 
 
+def renamed(text: str, called) -> str:
+    """The same expression with the things it asks the world about called something else. Counters keep their names."""
+    def walk(tree, in_world_call=False):
+        kind = tree[0]
+        if kind in ("var", "text"):
+            return (kind, called(tree[1])) if in_world_call else tree
+        if kind == "call":
+            return (kind, tree[1], [walk(arg, tree[1] in WORLD) for arg in tree[2]])
+        return tree if kind == "num" else (kind, *(walk(child, in_world_call) for child in tree[1:]))
+
+    tree = parse(text)
+    return write(walk(tree)) if tree is not None else text
+
+
 # ---------------------------------------------------------------------------- evaluation
 # The headset is where expressions run. This copy exists so the two implementations can be held
 # to the same answers by one table of cases (shared/expr-cases.json), and for tools.
