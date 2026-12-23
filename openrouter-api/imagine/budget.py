@@ -18,7 +18,7 @@ import math
 import uuid
 from typing import Callable, NamedTuple
 
-from . import config
+from . import config, private
 from .language import STREAM_OPS
 
 log = logging.getLogger("imagine.budget")
@@ -217,9 +217,9 @@ class Ledger:
     def looked(self, who: str, view) -> None:
         """What a call was shown of the world. All of it is not worth a word."""
         if view.shown < view.of:
-            self.views[who] = {"shown": view.shown, "of": view.of, "missed": list(view.missed)}
+            self.views[who] = {"shown": view.shown, "of": view.of, "missed": list(view.missed) if config.LOG_CONTENT else len(view.missed)}
             if view.missed:
-                log.warning("turn %s: no room to show the %s call what it was asked about: %s", self.id, who, ", ".join(view.missed))
+                log.warning("turn %s: no room to show the %s call what it was asked about: %s", self.id, who, private.content(", ".join(view.missed)))
 
     def mark(self, what: str) -> None:
         self.marks.setdefault(what, self.now())

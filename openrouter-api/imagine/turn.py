@@ -28,7 +28,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import config, feedback, gen, llm, policy, refine, stt, tts, v3
+from . import config, feedback, gen, llm, policy, private, refine, stt, tts, v3
 from .budget import Ledger, Request
 from .catalog import Catalog
 from .deadline import Deadline
@@ -175,13 +175,13 @@ async def _model_lines(ask: Ask, request: Request) -> AsyncIterator[dict]:
                         request.heard(line)
                         stmt = parse_line(line)
                         if stmt is None:
-                            log.info("model line dropped (not a statement): %.200s", line.strip())
+                            log.info("model line dropped (not a statement): %s", private.content(line.strip()))
                             continue
                         wrote = True
                         yield stmt
             return
         except llm.LLMError as exc:
-            log.warning("model failed (attempt %d, %s): %s", request.attempt, "partway" if wrote else "before writing", exc)
+            log.warning("model failed (attempt %d, %s): %s", request.attempt, "partway" if wrote else "before writing", private.failure(exc))
             again = None if wrote or request.attempt >= ask.attempts else request.again()
             if again is None:
                 raise
@@ -351,7 +351,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             text = await _transcribe(audio, heard_here(session), deadline, talking)
         except Exception as exc:  # noqa: BLE001
             late = isinstance(exc, asyncio.TimeoutError)
-            log.warning("turn %.8s ran out of time before it was known what was said", session.id) if late else log.exception("transcription failed")
+            log.warning("turn %.8s ran out of time before it was known what was said", session.id) if late else log.error("transcription failed: %s", private.failure(exc))
             yield {"op": "transcript", "text": ""}
             yield _sorry("It took too long to make out what you said. Try again." if late else "I couldn't process the audio. Try again.")
             return
@@ -363,7 +363,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         ledger.mark("transcribed")
 
     text = (event or text or "").strip()[:600]
-    log.info("turn %.8s heard %r, user at %s", session.id, text, frame or "the middle")
+    log.info("turn %.8s heard %s, user at %s", session.id, private.content(text), frame or "the middle")
     yield {"op": "status", "state": "thinking"}
 
     if config.OFFLINE:
@@ -469,7 +469,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         if op is None or loading and op not in policy.AFTER_A_LOAD:
             return []
         if not policy.may_write(who, op, session.world):
-            log.info("not the %s call's to write: %.200s", who, raw)
+            log.info("%s is not the %s call's to write: %s", op, who, private.content(raw))
             return []
         if who == "craft":
             # it is this asset and no other, whatever the modeller called it, and it does what the director said it does
@@ -499,12 +499,12 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                 waiting.overtaken(source, op, raw, None)
                 waiting.add(source, op, raw, asset)
             else:
-                log.info("statement dropped: %.200s", raw)
+                log.info("%s dropped, nothing in it could be used: %s", op, private.content(raw))
             return []
         if writer:
             stmt = writer.resolve(stmt, named=op == "give" or bool(name_of(raw.get("id"))))
         if not policy.may_play(who, stmt, session.world):
-            log.info("not the %s call's to do: %.200s", who, stmt)
+            log.info("%s is not the %s call's to do: %s", op, who, private.content(stmt))
             return []
         if not waited:      # what waited is older than all that is waiting behind it
             waiting.overtaken(source, op, raw, session.world.structure)
@@ -575,7 +575,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         if not names:
             return []
         sought.update(names)
-        log.info("turn %.8s not in the library: %s", session.id, ", ".join(names))
+        log.info("turn %.8s: %d not in the library: %s", session.id, len(names), private.content(", ".join(names)))
         also = "\n\n" + MAKE_MISSING.format(names="\n".join("- " + n for n in names))
         fits = not config.PROMPT_LETTERS or len(system) + len(content) + len(also) <= config.PROMPT_LETTERS
         started = lines.start(("missing", *names), Ask(system, content + also if fits else told("missing", system, also, examples)))
@@ -620,7 +620,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                             lines.start((name,), ask)
                     ledger.kept.clear()
                 elif failure is not None:
-                    log.warning("the %s call failed and its part is left out: %s", "/".join(map(str, source)), failure)
+                    log.warning("the %s call failed and its part is left out: %s", source[0], private.failure(failure))
                 if not lines.writing:
                     for stmt in make_missing():       # and what the extras named themselves
                         yield stmt
@@ -645,7 +645,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             for stmt in play(entry.raw, strict=False, source=entry.source):
                 yield stmt
         if not finished:
-            log.warning("turn %.8s: the %s call did not finish: %s", session.id, lead[0], lost or "out of time")
+            log.warning("turn %.8s: the %s call did not finish: %s", session.id, lead[0], private.failure(lost) if lost else "out of time")
             yield _sorry(_why(lost, changed or bool(said)))
             return
         # everything is written, so now it shows whether the game can be played
@@ -660,7 +660,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     if item[1] is not None:
                         written.append(item[1])
                     elif item[2] is not None:
-                        log.warning("the repair call failed: %s", item[2])
+                        log.warning("the repair call failed: %s", private.failure(item[2]))
                 for stmt in playable.mend(written):
                     yield stmt
         closing = playable.told(last_say or fallback_say)
@@ -740,8 +740,8 @@ async def _ended_turn(session: Session, catalog: Catalog, system_prompt, deadlin
         async with aclosing(_run_turn(session, catalog, system_prompt, deadline, ledger, end, **kwargs)) as statements:
             async for stmt in statements:
                 yield stmt
-    except Exception:  # noqa: BLE001 - never leave the stream without `done`
-        log.exception("turn failed")
+    except Exception as exc:  # noqa: BLE001 - never leave the stream without `done`
+        log.error("turn failed: %s", private.failure(exc))
         end["outcome"] = "failed"
         yield _sorry("Something went wrong on my side. Try again.")
     finally:

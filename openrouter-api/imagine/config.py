@@ -46,6 +46,8 @@ TTS_LOCAL_MODEL = _env("IMAGINE_TTS_LOCAL_MODEL")    # kokoro .onnx file
 TTS_LOCAL_VOICES = _env("IMAGINE_TTS_LOCAL_VOICES")  # kokoro voices .bin file
 
 APP_TOKEN = _env("IMAGINE_APP_TOKEN", "dev-token")
+# Whether the log may quote what players say and what is written for them (private.py). Only "on" is yes.
+LOG_CONTENT = _env("IMAGINE_LOG_CONTENT").lower() == "on"
 PUBLIC_URL = _env("IMAGINE_PUBLIC_URL").rstrip("/")
 
 def catalog_path(server_dir: Path = SERVER_DIR) -> Path:

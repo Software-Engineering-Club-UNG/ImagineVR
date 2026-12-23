@@ -29,8 +29,10 @@ There is no hosted server and nothing deploys this. Run it locally (below) and p
 with a matching token and catalog. Keep the committed Unity `AppToken` as `dev-token`; never put a
 real token in Git or a PR. An application token in a shipped client is a demo access control, not a
 substitute for individual-user authentication. Configure provider spending limits.
-Sessions are in memory and are lost on restart. Audio is not intentionally persisted. Turn diagnostics include bounded transcript/request
-text; headset session logs also include what the user said. Tokens are not logged.
+Sessions are in memory and are lost on restart. Audio is not intentionally persisted. The server's log says how each turn went (its
+kind, how long it took, what was dropped and why a call failed) and quotes nothing that was said, or written for the player,
+unless `IMAGINE_LOG_CONTENT=on`; what it has instead is how many letters that was. Headset session logs do include what the
+user said. Tokens are never logged.
 
 From `openrouter-api`, run `python scripts/smoke.py` with `IMAGINE_URL` and
 `IMAGINE_APP_TOKEN` set. It is the acceptance check for the model and the prompt together
@@ -89,7 +91,7 @@ a counter to pass its own `max`, a target or a zone that is not there and that n
 each other, a stage nothing leads to. What can be put right one way only is; for the rest the model is asked once
 (`repair` in the log line). Each change is tried on a copy of the world first and is sent only if it leaves fewer such
 faults and no new one. If one is left, or there was no time or room to ask, the closing words say what does not work, and the
-log says it with the rule's id. Nothing built is taken away, and a place without a way to win is not a fault.
+log says so, with the rule's id if it may quote (`IMAGINE_LOG_CONTENT`). Nothing built is taken away, and a place without a way to win is not a fault.
 
 ### A world too big to show whole
 

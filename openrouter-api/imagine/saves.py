@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 
-from . import feedback
+from . import feedback, private
 from .fix import pick, read_json, text_of
 
 log = logging.getLogger("imagine.saves")
@@ -57,7 +57,7 @@ def restore(session, body: bytes, catalog=None, before=None) -> int:
                 raise ValueError("a name that is not text: nothing could ever speak of it, and looking for others would trip on it")
             world.apply(stmt)
         except Exception:  # noqa: BLE001 - a damaged line costs itself and nothing else
-            log.info("saved line left out: %.200s", line)
+            log.info("saved line left out: %s", private.content(line))
             continue
         taken += 1
     world.source = dict.fromkeys(world.source, feedback.AS_TOLD)

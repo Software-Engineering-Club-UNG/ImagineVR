@@ -144,6 +144,8 @@ async def lifespan(_app: FastAPI):
         )
     load_files(force=True)
     reset_stt_slots()
+    if config.LOG_CONTENT:
+        log.warning("IMAGINE_LOG_CONTENT is on: this log quotes what players say and what is written for them")
     if config.OFFLINE:
         log.warning("no OPENROUTER_API_KEY: every turn will answer that no model is connected")
     else:
