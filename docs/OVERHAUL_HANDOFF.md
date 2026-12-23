@@ -60,6 +60,7 @@ user turn, play-v1 client:
   when the director ends, if it laid out a place (terrain|structure|road|clear) and placed >= 3:
       detail pass and play pass start together (system = core + pass section), reading the world as the director left it
   all lines go through one queue into Checker.check -> NDJSON. Deadline IMAGINE_TURN_SECONDS (70).
+  a world that does not fit in IMAGINE_PROMPT_LETTERS is shown to each call by what bears on the request (focus.py), the rest summed up by id.
   every model call starts in _Lines.start, which sets aside what it could write at most (budget.py) and refuses what there is no room for.
   the director's `say` is held; the play pass's `say` is used if there is one. `refine` never reaches the headset.
 ```

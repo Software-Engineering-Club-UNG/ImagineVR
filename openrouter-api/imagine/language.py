@@ -271,7 +271,7 @@ class WorldState:
             if not same_person(was, self.things.get(who), stmt["op"] == "modify"):
                 self.talk.pop(who, None)
         name = stmt.get("id") or stmt.get("name")
-        if name:
+        if name and isinstance(name, str):
             self.edits[name] = next(_EDITS)
 
     def _apply(self, stmt: dict) -> None:
@@ -388,13 +388,13 @@ class WorldState:
             out.append(entry("", self.structure))
         out += [entry(key, s) for key, s in self.extras.items() if key.startswith("road:")]
         for name, info in self.made.items():
-            out.append(("made:" + name, {"op": "make", **info},
+            out.append((f"made:{name}", {"op": "make", **info},
                         f'(you made "{name}": {info["kind"]}, {info["parts"]} parts{", fires" if info["fires"] else ""})'))
         for name in self.sounds:
-            out.append(("sound:" + name, {"op": "sfx"}, f'(you defined the sound "{name}")'))
-        out += [entry("thing:" + key, s) for key, s in self.things.items()]
+            out.append((f"sound:{name}", {"op": "sfx"}, f'(you defined the sound "{name}")'))
+        out += [entry(f"thing:{key}", s) for key, s in self.things.items()]
         out += [entry(key, s) for key, s in self.extras.items() if not key.startswith("road:")]
-        out += [entry("when:" + key, s) for key, s in self.rules.items()]
+        out += [entry(f"when:{key}", s) for key, s in self.rules.items()]
         return out
 
     @staticmethod

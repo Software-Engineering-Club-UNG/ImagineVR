@@ -11,6 +11,7 @@ from pathlib import Path
 
 from imagine import saves
 from imagine.catalog import Catalog
+from imagine.focus import Look, view
 from imagine.language import OPS, Checker, WorldState, parse_line
 from imagine.router import modules_for
 from imagine.v3 import ACTIONS, EVENTS, OPS as NEW_OPS
@@ -139,6 +140,15 @@ def remembered(world: WorldState, frame) -> None:
     modules_for("make it windy", world)
 
 
+def glimpsed(world: WorldState, frame) -> None:
+    """As a prompt has it when it does not fit."""
+    world.catalog = CATALOG
+    room = len(world.render(frame)) * 2 // 3
+    seen = view(world, room, frame, look=Look(0, "make the car windy", "a town"))
+    seen.text.encode("utf-8")
+    assert seen.over == max(len(seen.text) - room, 0)
+
+
 def test_mutated_statements_never_break_the_checker():
     rng = random.Random(1909)
     seeds = corpus()
@@ -158,6 +168,8 @@ def test_mutated_statements_never_break_the_checker():
             except Exception as error:
                 raise AssertionError(f"round {round_} step {step}: {type(error).__name__}: {error}\n{line[:1500]}") from error
             assert time.perf_counter() - before < 0.5, f"slow: {line[:500]}"
+        if round_ % 10 == 0:
+            glimpsed(checker.world, [1.0, 2.0, -30.0])
     assert time.perf_counter() - started < 30
 
 
@@ -201,6 +213,7 @@ def test_a_mutated_saved_place_is_restored_without_failing():
         body = "\n".join([json.dumps(mutate(rng, rng.choice(seeds))) for _ in range(20)] + [rng.choice(RAW_LINES)])
         saves.restore(Session, body.encode("utf-8", errors="replace"))
         remembered(Session.world, [1.0, 1.0, 45.0])
+        glimpsed(Session.world, [1.0, 1.0, 45.0])
 
 
 # The headset's half of this test (client/Assets/ImagineVR/Tests/FuzzTests.cs) is fed what a headset would

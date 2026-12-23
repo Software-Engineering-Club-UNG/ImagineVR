@@ -32,6 +32,7 @@ from .budget import Ledger, Request
 from .catalog import Catalog
 from .deadline import Deadline
 from .fix import name_of
+from .focus import Look
 from .language import Checker, canonical, parse_line
 from .names import Names, Writer, in_world
 from .playbook import Playbook
@@ -103,8 +104,8 @@ def heard_here(session: Session) -> str:
 
 
 def build_user_content(session: Session, text: str, frame: list | None, user_state: str, play_state: str = "",
-                       examples: str = "", heading: str = "USER SAYS") -> str:
-    parts = ["CURRENT WORLD:", session.world.render(frame, user_state, play_state), ""]
+                       examples: str = "", heading: str = "USER SAYS", look: Look | None = None) -> str:
+    parts = ["CURRENT WORLD:", "", ""]
     if session.history:
         parts.append("RECENT CONVERSATION:")
         for said, replied in session.history:
@@ -115,15 +116,21 @@ def build_user_content(session: Session, text: str, frame: list | None, user_sta
     if examples:
         parts += [examples, ""]
     parts.append(f'{heading}: "{text}"')
+    return _with_world(parts, 1, look, session.world, frame, user_state, play_state)
+
+
+def _with_world(parts: list[str], place: int, look: Look | None, world, *state) -> str:
+    """The parts with the world put in its place: all of it, or as much as `look` has room for beside the others."""
+    parts[place] = look.at(world, *state, beside=len("\n".join(parts))) if look else world.render(*state)
     return "\n".join(parts)
 
 
-def build_talk_content(session: Session, who: str, text: str, frame: list | None, user_state: str, play_state: str) -> str:
+def build_talk_content(session: Session, who: str, text: str, frame: list | None, user_state: str, play_state: str, look: Look | None = None) -> str:
     thing = session.world.things.get(who, {})
     name = thing.get("name") or str(thing.get("asset", who)).replace("_", " ")
     parts = [f'YOU ARE: {name} (id "{who}", a {str(thing.get("asset", "person")).replace("_", " ")})',
              "WHO YOU ARE: " + (thing.get("persona") or "Someone who lives here. Friendly, brief, and knows this place."),
-             "", "THE WORLD AROUND YOU:", session.world.render(frame, user_state, play_state), ""]
+             "", "THE WORLD AROUND YOU:", "", ""]
     spoken = session.spoken_with(who)
     if spoken:
         parts.append("WHAT HAS BEEN SAID BETWEEN YOU:")
@@ -131,7 +138,7 @@ def build_talk_content(session: Session, who: str, text: str, frame: list | None
             parts += [f"them: {said}", f"you: {replied}"]
         parts.append("")
     parts.append(f'THEY SAY TO YOU: "{text}"')
-    return "\n".join(parts)
+    return _with_world(parts, 4, look, session.world, frame, user_state, play_state)
 
 
 class Ask(NamedTuple):
@@ -346,17 +353,34 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen,
                       only=TALK_OPS if kind == "talk" else None)
 
+    cleared = False                         # what the headset said of the user was said in a place that is gone
+    edits = dict(session.world.edits)       # what had been said of each thing before this turn
+
+    def told(who: str, instructions: str, also: str = "", examples: str = "") -> str:
+        """What a call is told beside its instructions: the world, or what bears on this of one too big to show, then the request."""
+        state = ("", "") if cleared else (user_state, play_state if caps.play else "")
+        most = max(config.PROMPT_LETTERS - len(instructions) - len(also), 1) if config.PROMPT_LETTERS else 0
+        about = f"{text} {talk_to}" if kind == "talk" else text
+        look = Look(most, about, session.history[-1][0] if session.history else "",
+                    [name for name, when in session.world.edits.items() if edits.get(name) != when])
+        if kind == "talk":
+            told_so = build_talk_content(session, talk_to, text, checker.frame, *state, look)
+        else:
+            told_so = build_user_content(session, text, checker.frame, *state, examples, "THIS JUST HAPPENED" if kind == "event" and caps.play else "USER SAYS", look)
+        ledger.looked(who, look.view)
+        return told_so + also
+
     director_options = None
     modules: list[str] = []
     examples = ""
     if kind == "talk":
         dialogue = session.spoken_with(talk_to)    # held on to: should they leave during this, whoever has their id next is not told of it
         system = prompts.npc()
-        content = build_talk_content(session, talk_to, text, frame, user_state, play_state)
+        content = told(lead[0], system)
         director_model, director_options = config.NPC_MODEL, {"max_tokens": 700, "temperature": 0.9}
     elif kind == "event" and caps.play:
         system = prompts.event(interiors)
-        content = build_user_content(session, text, frame, user_state, play_state, heading="THIS JUST HAPPENED")
+        content = told(lead[0], system)
         director_model = None
     else:
         modules = modules_for(text, session.world) if caps.play else []
@@ -364,7 +388,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             modules = modules + ["make"]     # nobody else will model what it names, so it is told how
         system = prompts.director(modules, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
         examples = playbook.render(text, config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
-        content = build_user_content(session, text, frame, user_state, play_state if caps.play else "", examples)
+        content = told(lead[0], system, examples=examples)
         director_model = None
 
     waiting = Waiting(lead)                 # statements that need an asset made first, and what was written about them
@@ -375,7 +399,6 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     ignored = False
     loading = False                         # a saved place replaces this one: nothing else of this turn is built
     laid_out = False                        # the director is building a new place: worth the extra calls
-    cleared = False                         # what the headset said of the user was said in a place that is gone
     placed = 0
     crafts: dict[str, dict] = {}            # name -> the rough version, for each asset being modelled in detail
     modelled = 0                            # how many modellers have been set to work, for the ones above and any since written again
@@ -511,7 +534,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             return []
         sought.update(names)
         log.info("turn %.8s not in the library: %s", session.id, ", ".join(names))
-        started = lines.start(("missing", *names), Ask(system, content + "\n\n" + MAKE_MISSING.format(names="\n".join("- " + n for n in names))))
+        also = "\n\n" + MAKE_MISSING.format(names="\n".join("- " + n for n in names))
+        fits = not config.PROMPT_LETTERS or len(system) + len(content) + len(also) <= config.PROMPT_LETTERS
+        started = lines.start(("missing", *names), Ask(system, content + also if fits else told("missing", system, also, examples)))
         what = "making it" if started else "and no time left to make it, so something close stands in" if lines.refused["missing"] == "time" \
             else "and too much else to make at once, so something close stands in; ask again and I'll make it"
         return [{"op": "note", "text": "no " + ", ".join(n.replace("_", " ") for n in names) + " in the library, " + what}]
@@ -542,12 +567,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                         given |= waiting.ids()
                         names = Names(given, spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
                         writers.update({name: Writer(names, name[0]) for name in PASS})
-                        state = ("", "") if cleared else (user_state, play_state)
                         passes = {}
                         for name in PASS:
+                            instructions = prompts.for_pass(name, modules, interiors)
                             # whoever writes the game is shown the same worked examples the director was
-                            world_now = build_user_content(session, text, checker.frame, *state, examples if name == "play" else "")
-                            passes[name] = Ask(prompts.for_pass(name, modules, interiors), world_now + "\n\n" + PASS[name],
+                            passes[name] = Ask(instructions, told(name, instructions, "\n\n" + PASS[name], examples if name == "play" else ""),
                                                config.PASS_MODEL, {"max_tokens": PASS_TOKENS}, attempts=1)
                             ledger.kept[name] = passes[name].takes()
                         for name, ask in passes.items():

@@ -2,19 +2,20 @@
 
 A world that fits is shown as it always was, every statement of it. When it does not fit, what bears most on the request
 is shown word for word and the rest is summed up by kind, place and id: each thing still has its name, so it can be
-changed or spoken of. This only ever reads the world. What is left out of one prompt is still there, for the checker, for
-the headset and for the next prompt that asks after it.
+changed or spoken of. This only ever reads the world, and takes it as it is: a saved place may hold statements no checker
+would have let through. What is left out of one prompt is still there, for the checker, for the headset and for the next
+prompt that asks after it.
 
-What matters is worked out as a distance, the least first. It starts from what the request names, then from what is held
-and near, what was changed lately, and what the game is about now; and it goes on from each to what it speaks of (a rule to
-its door) and what speaks of it (a key to its rule), one step further each time. What is said of many at once is said of
-each of them less: "the key" is one thing, "the houses" is a crowd, which its summary covers and a `modify` reaches by name.
+What matters is worked out as a distance, the least first. It starts from what the request names and what stands round
+that, then from what is held and near, what was changed lately, and what the game is about now; and it goes on from each
+to what it speaks of (a rule to its door) and what speaks of it (a key to its rule), one step further each time. What is
+said of many at once is said of each of them less: "the key" is one thing, "the houses" is a crowd, which its summary
+covers and a `modify` reaches by name.
 """
 
 from __future__ import annotations
 
 import heapq
-import logging
 import math
 import re
 from collections import defaultdict
@@ -22,9 +23,7 @@ from typing import Iterable, NamedTuple
 
 from . import names
 from .catalog import _STOP, _stem, words
-from .waiting import _related
-
-log = logging.getLogger("imagine.focus")
+from .fix import num
 
 HEAD = ("(There is more here than can be shown. What is above bears most on this request and is word for word; what follows is "
         "there too, summed up. Change or remove it by its id as usual, and do not build it again.)")
@@ -32,8 +31,8 @@ SUMMARY = 0.2               # the share of the room that is kept for the rest, s
 ROOM_FOR_MORE = 40          # letters kept for "(and 120 more)"
 
 # where each kind of reason starts, in steps
-NAMED, NEW, LAST_TIME, HELD, NEAR, LATELY, GAME = 0.0, 1.0, 3.0, 4.0, 5.0, 6.0, 6.0
-_OTHERWISE = {"road": 6.0, "scatter": 7.0, "var": 8.0, "stage": 9.0, "made": 9.0, "sound": 9.0}
+NAMED, NEW, ROUND_IT, LAST_TIME, HELD, NEAR, LATELY, GAME = 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 6.0
+_OTHERWISE = {"road": 6.0, "scatter": 7.0, "var": 8.0, "when": 8.0, "stage": 9.0, "made": 9.0, "sound": 9.0}
 FAR = 30.0
 METRES = 8.0                # to a step
 _PROSE = frozenset(("op", "text", "name", "label", "sign", "persona", "says", "goal", "image", "event", "act"))
@@ -111,9 +110,21 @@ def _spoken_of(stmt: dict) -> tuple[set[str], set[str]]:
         elif isinstance(value, str):
             found.update(_NAME.findall(value.lower()))
     groups: set[str] = set()
-    if "id" in stmt:
-        names.renamed(stmt, str, lambda name: groups.add(name) or name, str, str)
+    try:
+        if "id" in stmt:
+            names.renamed(stmt, str, lambda name: groups.add(name) or name, str, str)
+    except (TypeError, ValueError, AttributeError, KeyError):
+        pass        # out of shape: the words in it will have to do
     return found, groups - {"any"}
+
+
+def _spot(stmt: dict) -> list | None:
+    """Where something stands, or begins, as the user sees it."""
+    if stmt.get("room"):
+        return None
+    line = next((stmt[key] for key in ("path", "along", "points") if isinstance(stmt.get(key), list) and stmt[key]), None)
+    at = stmt.get("at") or stmt.get("around") or (line[0] if line else None)
+    return at if isinstance(at, list) and len(at) == 3 and all(num(v, -1e6, 1e6) is not None and not isinstance(v, str) for v in at) else None
 
 
 def _away(stmt: dict, here: str) -> float:
@@ -122,16 +133,17 @@ def _away(stmt: dict, here: str) -> float:
         return NEAR if stmt["room"] == here else NEAR + 5
     if stmt["op"] == "give":
         return NEAR
-    line = next((stmt[key] for key in ("path", "along", "points") if stmt.get(key)), None)
-    at = stmt.get("at") or stmt.get("around") or (line[0] if line else None)
-    if isinstance(at, list) and len(at) == 3:
+    at = _spot(stmt)
+    if at:
         return NEAR + math.hypot(at[0], at[2]) / METRES
-    return NEAR + stmt.get("distance", 4.0) / METRES if stmt["op"] == "spawn" else FAR
+    return NEAR + num(stmt.get("distance"), 0, 1e6, 4.0) / METRES if stmt["op"] == "spawn" else FAR
 
 
 def _steps(world, entries, user_state: str, play_state: str, look: Look) -> tuple[dict[str, float], set[str]]:
     """How far each statement is from what this call is about, and which of them the request names outright."""
     things = {key: stmt for key, stmt, _ in entries if key}
+    parts = [part for kind in ("rooms", "doors") for part in (world.structure or {}).get(kind) or []]
+    things.update({"part:" + part["id"]: {"op": "part"} for part in parts if isinstance(part, dict) and isinstance(part.get("id"), str)})      # always shown, and there to lead on from
     called: dict[str, set[str]] = defaultdict(set)          # a name -> what has it
     worded: dict[str, set[str]] = defaultdict(set)          # a word -> what has it in its name, or in what is written on it
     for key, stmt in things.items():
@@ -147,10 +159,12 @@ def _steps(world, entries, user_state: str, play_state: str, look: Look) -> tupl
         if name in called:
             return called[name]
         if name not in groups:
-            groups[name] = {"thing:" + found for found in world.targets(name)} or {k for n, ks in called.items() if _related(n, name) for k in ks}
+            groups[name] = {"thing:" + found for found in world.targets(name)}
         return groups[name]
 
     steps = {key: _OTHERWISE.get(key.split(":", 1)[0], FAR) for key in things}
+    # a rule about something matters as much as that does; one about anybody or anything is the game itself
+    steps.update({key: FAR for key, stmt in things.items() if stmt["op"] == "when" and stmt.get("target", "any") not in ("any", "player")})
     wanted: set[str] = set()
 
     def start(found: set[str], base: float) -> None:
@@ -181,6 +195,12 @@ def _steps(world, entries, user_state: str, play_state: str, look: Look) -> tupl
             for key in stand_for(name):
                 steps[key] = min(steps[key], LATELY + age / 10)
 
+    for spot in [_spot(things[key]) for key in wanted]:
+        for key, stmt in things.items() if spot else ():
+            at = _spot(stmt)
+            if at:
+                steps[key] = min(steps[key], ROUND_IT + math.hypot(at[0] - spot[0], at[2] - spot[2]) / METRES)
+
     # and from each to what it speaks of, and what speaks of it
     beside: dict[str, list[tuple[str, float]]] = defaultdict(list)
     speakers: dict[str, set[str]] = defaultdict(set)
@@ -203,7 +223,7 @@ def _steps(world, entries, user_state: str, play_state: str, look: Look) -> tupl
             if far + step < steps[other]:
                 steps[other] = far + step
                 heapq.heappush(heap, (far + step, other))
-    return steps, wanted
+    return steps, {key for key in wanted if not key.startswith("part:")}
 
 
 # ---------------------------------------------------------------------------- the rest, summed up
@@ -237,26 +257,26 @@ def _group(entry, cell: float) -> tuple:
     if stmt["op"] == "scatter":
         label = "scatter of " + label
     if stmt.get("room"):
-        return label, "in " + stmt["room"], None
-    at = stmt.get("at")
-    if not cell or not (isinstance(at, list) and len(at) == 3):
+        return label, f"in {stmt['room']}", None
+    at = _spot(stmt)
+    if not cell or not at:
         return label, "", None
     return label, "", (round(at[0] / cell), round(at[2] / cell))
 
 
 def _line(label: str, where: str, part, members: list, whole: bool) -> str:
     if part is not None:
-        spots = [stmt["at"] for _, stmt, _ in members]
+        spots = [_spot(stmt) for _, stmt, _ in members]
         where = "near [%d,0,%d]" % (round(sum(p[0] for p in spots) / len(spots)), round(sum(p[2] for p in spots) / len(spots)))
     head = " ".join(filter(None, (str(len(members)), label, where)))
     return f"({head}: {_ids([key.split(':', 1)[1] for key, _, _ in members])})" if whole else f"({head})"
 
 
 def _summed(rest: list, room: int) -> list[str]:
-    """Lines for what is not shown, no longer than `room` together: by kind and district, else by kind, else the nearest and a count."""
+    """Lines for what is not shown, no longer than `room` together: by kind and district, as fine as fits, else the nearest and a count."""
     if not rest:
         return []
-    for cell in (80.0, 0.0):
+    for cell in (80.0, 400.0, 0.0):
         groups: dict[tuple, list] = defaultdict(list)
         for entry in rest:
             groups[_group(entry, cell)].append(entry)

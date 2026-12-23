@@ -88,6 +88,12 @@ NPC_MODEL = _env("IMAGINE_NPC_MODEL") or MODEL           # who speaks for charac
 TURN_SECONDS = float(_env("IMAGINE_TURN_SECONDS", "70")) # all of that must be done by then; what is not is left out
 OPTIONAL_SHARE = 0.07       # with less of it left than this (5 seconds of 70) only the answer itself is begun: the rest would be paid for and cut off
 
+# How many letters one call may be told: its instructions, the world, the talk so far, the examples and the request; 0 for
+# no limit. (What it writes is limited on its own.) Everything but the world has a size of its own, up to about 56,000 for
+# a request that needs every section and more like 35,000 for most; the world has the rest, and one that does not fit is
+# shown by what bears on the request (focus.py). A place full to the headset's limit takes about 20,000, so most never do.
+PROMPT_LETTERS = _int("IMAGINE_PROMPT_LETTERS", 80_000, 0, 10_000_000)
+
 # What one turn may ask of models (budget.py). First, how many tokens all its calls together may write, 0 for no limit:
 # writing is what costs the most and takes the time, and each call says beforehand how much it will do at most. The default
 # is the most that everything a turn does can write when no call has to be made again: the director (7,000), a call for what

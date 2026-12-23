@@ -156,6 +156,8 @@ class Ledger:
         self.skipped: list[str] = []                        # who there was no room for
         self.kept: dict[str, tuple[str, int, int]] = {}     # who may still come -> (model, letters, most)
         self.asked = {"pictures": 0, "voices": 0}           # made elsewhere, after the turn if need be: counted here, not priced
+        self.over: dict[str, int] = {}                      # who was told more than PROMPT_LETTERS, and by how many letters
+        self.views: dict[str, dict] = {}                    # who was shown only a part of the world (focus.py), and how much
         self.marks: dict[str, float] = {}                   # when each thing first happened
         self.outcome = "abandoned"                          # until `done` is sent: the headset hung up
 
@@ -168,6 +170,9 @@ class Ledger:
             self.skipped.append(who)
             log.info("turn %s: no room for the %s call (attempt %d)", self.id, who, attempt)
             return None
+        if config.PROMPT_LETTERS and letters > config.PROMPT_LETTERS:
+            self.over[who] = letters - config.PROMPT_LETTERS
+            log.warning("turn %s: the %s call is told %d letters more than the %d it may be", self.id, who, self.over[who], config.PROMPT_LETTERS)
         request = Request(self, who, model, letters, most, core, attempt)
         self.requests.append(request)
         return request
@@ -199,6 +204,13 @@ class Ledger:
         elif op not in _NOT_AN_EDIT:
             self.mark("first_edit")
 
+    def looked(self, who: str, view) -> None:
+        """What a call was shown of the world. All of it is not worth a word."""
+        if view.shown < view.of:
+            self.views[who] = {"shown": view.shown, "of": view.of, "missed": list(view.missed)}
+            if view.missed:
+                log.warning("turn %s: no room to show the %s call what it was asked about: %s", self.id, who, ", ".join(view.missed))
+
     def mark(self, what: str) -> None:
         self.marks.setdefault(what, self.now())
 
@@ -217,5 +229,5 @@ class Ledger:
             "estimated": sum(r.estimated for r in self.requests),
             # what is known of it; `unpriced` says how many requests are not in it
             "cost": _dollars(sum(known)) if known or not self.requests else None, "unpriced": len(self.requests) - len(known),
-            "skipped": self.skipped, **self.asked, "calls": [r.row() for r in self.requests],
+            "skipped": self.skipped, "world": self.views, "over": self.over, **self.asked, "calls": [r.row() for r in self.requests],
         }
