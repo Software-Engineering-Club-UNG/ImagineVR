@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import difflib
 import math
+from collections import deque
 
 from . import air, joints, targets, v3
 from .catalog import Catalog
@@ -173,6 +174,23 @@ def reframe(stmt: dict, frame: list[float] | None) -> dict:
     return out
 
 
+def same_person(was: dict | None, now: dict | None, edited: bool = False) -> bool:
+    """Is whoever has this id still who they were? What was said to one character must never reach another.
+
+    A character is their name and their persona. Spawned again with the same ones they have only been
+    moved or dressed differently; with another they are someone else. A `modify` (`edited`) may also
+    rename them or change their mind, but not both at once.
+    """
+    if was is None or now is None:
+        return False
+    named, told = ((was.get(key), now.get(key)) for key in ("name", "persona"))
+    if edited:
+        return not (told[0] and told[1] != told[0]) or bool(named[0]) and named[0] == named[1]
+    if any(a and b and a != b for a, b in (named, told)):
+        return False
+    return any(a and a == b for a, b in (named, told)) or (not any(named + told) and was.get("asset") == now.get("asset"))
+
+
 # ---------------------------------------------------------------------------- the world as the server knows it
 
 # what a `modify` says of itself, of a scatter alone, or of a ride alone
@@ -199,6 +217,8 @@ class WorldState:
         self.extras: dict[str, dict] = {}       # "road:main", "zone:cup", "var:score", "stage:gate", "fx:fire_1" -> the statement
         self.sounds: dict[str, int] = {}        # name -> layers, of each `sfx` defined
         self.story: dict | None = None
+        # with each character: (what the user said, what they answered). It lasts as long as they do.
+        self.talk: dict[str, deque[tuple[str, str]]] = {}
         self._auto = 0
 
     @property
@@ -225,6 +245,14 @@ class WorldState:
         return targets.targets(name, self.things, self.catalog, self.made)
 
     def apply(self, stmt: dict) -> None:
+        before = {who: self.things.get(who) for who in self.talk}
+        self._apply(stmt)
+        # removed, cleared away or replaced by someone else: whoever has the id next has not met the user
+        for who, was in before.items():
+            if not same_person(was, self.things.get(who), stmt["op"] == "modify"):
+                self.talk.pop(who, None)
+
+    def _apply(self, stmt: dict) -> None:
         op = stmt["op"]
         if op == "clear":
             keep = set(stmt.get("keep", []))

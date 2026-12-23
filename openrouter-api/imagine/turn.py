@@ -233,6 +233,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
     modules: list[str] = []
     examples = ""
     if kind == "talk":
+        spoken = session.spoken_with(talk_to)      # held on to: should they leave during this, whoever has their id next is not told of it
         system = prompts.npc()
         content = build_talk_content(session, talk_to, text, frame, user_state, play_state)
         director_model, director_options = config.NPC_MODEL, {"max_tokens": 700, "temperature": 0.9}
@@ -428,7 +429,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             if reply:
                 said.append(reply["text"])
                 yield speak(reply)
-        session.spoken_with(talk_to).append((text, " ".join(said)[:300]))
+        spoken.append((text, " ".join(said)[:300]))
     elif not changed and not said:
         if kind == "event":
             yield {"op": "done", "outcome": "ignored"}
