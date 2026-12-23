@@ -11,6 +11,9 @@ written:
     the play pass     makes it something to do, and says what that is
 
 A follow-up ("make it night") is still one call. So is every turn of an older headset.
+
+All of it, from waiting for the turn before to the last retry, is done by one deadline (deadline.py). What the
+director did not finish is a turn that failed; what the others did not finish is left out. Either way what was built stays.
 """
 
 from __future__ import annotations
@@ -19,15 +22,20 @@ import asyncio
 import json
 import logging
 import time
+from contextlib import aclosing
 from typing import AsyncIterator
 
-from . import config, gen, llm, stt, tts, v3
+from . import config, gen, llm, policy, refine, stt, tts, v3
 from .catalog import Catalog
-from .language import Checker, parse_line
+from .deadline import Deadline
+from .fix import name_of
+from .language import Checker, canonical, parse_line
+from .names import Names, Writer, in_world
 from .playbook import Playbook
 from .prompts import Prompts
 from .router import modules_for
 from .session import Session
+from .waiting import PLACES, Waiting
 
 log = logging.getLogger("imagine.turn")
 
@@ -41,20 +49,20 @@ Hold each to "Making things": real proportions, 12 to 30 parts, colour doing hal
 
 CRAFT = """MODEL THIS: "{name}" (kind: {kind})
 WHAT IT IS: {brief}
-
+{does}
 THE ROUGH VERSION IT REPLACES. Keep its overall size, where its feet or wheels stand, and which way it faces:
 {blockout}
 
 Write one `make` line named "{name}" and nothing else."""
+DOES = "WHAT IT DOES (settled, and kept whatever you write; build the parts to suit it): {does}\n"
 
 PASS = {
     "detail": "The place above has just been laid out for this request. Dress it: follow THE DETAIL PASS. Write only your additions.",
     "play": "The place above has just been laid out for this request. Give them something to do in it: follow THE PLAY PASS. Write only your additions, and end with the `say`.",
 }
-# what a second call may not do to a place the director has just built
-_NOT_IN_A_PASS = frozenset(("clear", "sky", "terrain", "structure", "remove", "think", "weather", "ambience", "physics", "door"))
 # what a character may do when spoken to
 TALK_OPS = ("speak", "say", "give", "door", "modify", "hud", "stage", "var", "spawn", "remove", "narrate", "music", "when")
+STOP_SECONDS = 1.0      # how long calls that are no longer wanted are given to hang up
 # statements that lay out a new place: seeing one of these is what makes a turn worth the extra calls
 _LAYS_OUT = frozenset(("terrain", "structure", "road", "clear"))
 
@@ -142,16 +150,43 @@ async def _model_lines(system_prompt: str, content: str, model: str | None = Non
 
 
 class _Lines:
-    """Lines from several model calls, handed over in the order they arrive."""
+    """Lines from several model calls, handed over in the order they arrive, until time is up."""
 
-    def __init__(self):
+    def __init__(self, deadline: Deadline):
+        self.deadline = deadline
         self.queue: asyncio.Queue = asyncio.Queue()
         self.tasks: list[asyncio.Task] = []
-        self.open = 0
+        self.writing: dict[tuple, asyncio.Task] = {}      # the calls whose end has not been read yet
 
-    def start(self, source: tuple, lines: AsyncIterator[dict], options: dict | None = None) -> None:
-        self.open += 1
-        self.tasks.append(asyncio.create_task(self._pump(source, lines, options)))
+    def start(self, source: tuple, lines: AsyncIterator[dict], options: dict | None = None) -> bool:
+        """Sets a call to work. False when it is not worth starting: every model call of a turn goes through here."""
+        if self.deadline.passed:
+            return False
+        task = asyncio.create_task(self._pump(source, lines, options))
+        self.tasks.append(task)
+        self.writing[source] = task
+        return True
+
+    async def next(self) -> tuple[tuple, dict | None, Exception | None] | None:
+        """
+        The next line, or the end of a call (no line, and what went wrong if anything did). None when every call has
+        ended or time is up; `writing` then holds the ones that were cut off. What arrived in time is still handed over.
+        """
+        while self.writing:
+            try:
+                item = self.queue.get_nowait() if self.deadline.passed else await self.deadline.wait(self.queue.get())
+            except asyncio.TimeoutError:
+                continue
+            except asyncio.QueueEmpty:
+                return None
+            finally:
+                if self.deadline.passed:
+                    self._cancel()       # or one that never pauses would have us reading for ever
+            if item[0] in self.writing:      # else it was dropped
+                if item[1] is None:
+                    del self.writing[item[0]]
+                return item
+        return None
 
     async def _pump(self, source: tuple, lines: AsyncIterator[dict], options: dict | None) -> None:
         if options:
@@ -166,45 +201,86 @@ class _Lines:
             failure = exc
         await self.queue.put((source, None, failure))
 
-    async def stop(self) -> None:
+    def drop(self, *kind: str) -> None:
+        """What the calls whose source begins so have still to write is not wanted any more, nor what they wrote that is still to be read."""
+        for source in [s for s in self.writing if s[:len(kind)] == kind]:
+            self.writing.pop(source).cancel()
+
+    def _cancel(self) -> None:
         for task in self.tasks:
             if not task.done():
                 task.cancel()
-        await asyncio.gather(*self.tasks, return_exceptions=True)
+
+    async def stop(self) -> None:
+        self._cancel()
+        if self.tasks:
+            await asyncio.wait(self.tasks, timeout=STOP_SECONDS)      # one that will not hang up is left to it: nobody reads what it writes
 
 
-async def _craft_lines(prompts: Prompts, name: str, kind: str, brief: str, blockout: list) -> AsyncIterator[dict]:
+async def _craft_lines(prompts: Prompts, rough: dict, brief: str) -> AsyncIterator[dict]:
     """One asset modelled in detail. With pictures on and depth 3, it is drawn first and modelled from the drawing."""
     if config.DEPTH >= 3 and gen.enabled():
         sketch = await gen.concept(brief)
         if sketch:
             llm.options.set({**(llm.options.get() or {}), "images": [sketch]})
-    content = CRAFT.format(name=name, kind=kind, brief=brief, blockout=json.dumps(blockout, separators=(",", ":")))
+    does = refine.does(rough)
+    content = CRAFT.format(name=rough["name"], kind=rough["kind"], brief=brief, does=DOES.format(does=does) if does else "",
+                           blockout=json.dumps(rough["parts"], separators=(",", ":")))
     async for raw in _model_lines(prompts.craft(), content, config.CRAFT_MODEL, attempts=1):
         yield raw
 
 
-async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: str | None = None,
+async def _transcribe(audio: bytes, hint: str, deadline: Deadline) -> str:
+    """
+    What was said. The recogniser runs in a thread, which cannot be stopped: it keeps its slot until it
+    has really ended, whoever has given up waiting for it, or the next turn's would run beside it.
+    """
+    slots = _stt_slots
+    await deadline.wait(slots.acquire())
+    job = asyncio.create_task(stt.transcribe(audio, hint))
+    _stt_jobs.add(job)      # the loop alone does not keep a task alive
+
+    def over(done: asyncio.Task) -> None:
+        _stt_jobs.discard(done)
+        slots.release()
+        if not done.cancelled():
+            done.exception()      # looked at, whether or not anyone is still waiting
+
+    job.add_done_callback(over)
+    return await deadline.wait(asyncio.shield(job))
+
+
+def _sorry(message: str) -> dict:
+    return {"op": "error", "message": message, "retryable": True}
+
+
+def _why(failure: Exception | None, begun: bool) -> str:
+    """What the user is told when the call the turn depends on did not finish. No failure means that time ran out."""
+    if failure is None or isinstance(failure, llm.LLMTimeout):
+        return "The AI took too long and stopped partway. What's built so far stays; try again." if begun else "The AI took too long to answer. Try again."
+    return "I lost my connection to the AI partway through. What's built so far stays; try again." if begun else "I couldn't get an answer from the AI. Try again."
+
+
+async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, end: dict, *, text: str | None = None,
                     audio: bytes | None = None, base_url: str = "", frame: list | None = None,
                     user_state: str = "", capabilities: str = "", play_state: str = "", talk_to: str = "",
                     event: str = "", playbook: Playbook | None = None) -> AsyncIterator[dict]:
+    """Everything a turn sends but its `done`: `end` is that, and says it failed until it is known not to have."""
     started = time.perf_counter()
-    deadline = time.monotonic() + config.TURN_SECONDS
 
     if audio is not None:
         try:
-            async with _stt_slots:
-                text = await stt.transcribe(audio, heard_here(session))
-        except Exception:  # noqa: BLE001
-            log.exception("transcription failed")
+            text = await _transcribe(audio, heard_here(session), deadline)
+        except Exception as exc:  # noqa: BLE001
+            late = isinstance(exc, asyncio.TimeoutError)
+            log.warning("turn %.8s ran out of time before it was known what was said", session.id) if late else log.exception("transcription failed")
             yield {"op": "transcript", "text": ""}
-            yield {"op": "error", "message": "I couldn't process the audio. Try again.", "retryable": True}
-            yield {"op": "done", "outcome": "failed"}
+            yield _sorry("It took too long to make out what you said. Try again." if late else "I couldn't process the audio. Try again.")
             return
         yield {"op": "transcript", "text": text}
         if not text:
             yield {"op": "say", "text": "I didn't catch that. Hold the button and say it again."}
-            yield {"op": "done", "outcome": "not_understood"}
+            end["outcome"] = "not_understood"
             return
 
     text = (event or text or "").strip()[:600]
@@ -213,7 +289,6 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
 
     if config.OFFLINE:
         yield {"op": "say", "text": NO_MODEL}
-        yield {"op": "done", "outcome": "failed"}
         return
 
     caps = Caps(capabilities)
@@ -221,10 +296,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         catalog = catalog.before(3)     # what an older headset has recipes for, and nothing it has not
     prompts = system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)
     kind = "user"
-    if caps.play and event:
+    if event:
         kind = "event"
     elif caps.play and talk_to and talk_to in session.world.things:
         kind = "talk"
+    lead = ("director" if kind == "user" else kind,)      # the call the turn stands or falls by
     interiors = caps.interiors()
     checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen,
                       only=TALK_OPS if kind == "talk" else None)
@@ -236,7 +312,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         system = prompts.npc()
         content = build_talk_content(session, talk_to, text, frame, user_state, play_state)
         director_model, director_options = config.NPC_MODEL, {"max_tokens": 700, "temperature": 0.9}
-    elif kind == "event":
+    elif kind == "event" and caps.play:
         system = prompts.event(interiors)
         content = build_user_content(session, text, frame, user_state, play_state, heading="THIS JUST HAPPENED")
         director_model = None
@@ -249,7 +325,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         content = build_user_content(session, text, frame, user_state, play_state if caps.play else "", examples)
         director_model = None
 
-    held: list[tuple[tuple, dict]] = []     # statements waiting on an asset that has to be made first
+    waiting = Waiting(lead)                 # statements that need an asset made first, and what was written about them
+    sought: set[str] = set()                # the missing assets the model has been asked to make
     said: list[str] = []
     changed = False
     building = False
@@ -258,13 +335,14 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
     laid_out = False                        # the director is building a new place: worth the extra calls
     placed = 0
     crafts: dict[str, dict] = {}            # name -> the rough version, for each asset being modelled in detail
-    owned: dict[str, tuple] = {}            # id -> the call that put it there, this turn
+    modelled = 0                            # how many modellers have been set to work, for the ones above and any since written again
+    writers: dict[str, Writer] = {}         # the calls that write at once, and what each has called its things
     last_say: dict | None = None            # what is said when everything is built
     fallback_say: dict | None = None
-    lines = _Lines()
+    lines = _Lines(deadline)
 
     def enriching() -> bool:
-        return caps.play and kind == "user" and config.DEPTH >= 2 and laid_out and prompts.modular
+        return caps.play and kind == "user" and config.DEPTH >= 2 and laid_out and prompts.modular and not loading
 
     def speak(stmt: dict) -> dict:
         """A statement someone hears: given the address its voice will be at."""
@@ -273,54 +351,74 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
             stmt["audio"] = f"{base_url}/v1/audio/{tts.start(stmt['text'], voice or ('narrator' if stmt['op'] != 'speak' else None))}"
         return stmt
 
-    def play(raw: dict, strict: bool, source: tuple = ("director",)) -> list[dict]:
-        nonlocal changed, building, laid_out, placed, last_say, fallback_say, loading
-        op = str(raw.get("op", "")).strip().lower()
+    def play(raw: dict, strict: bool, source: tuple) -> list[dict]:
+        """What the headset is sent for one line, and then for whatever was waiting for just that."""
+        out = play_one(raw, strict, source)
+        while ready := waiting.ready(checker.knows):
+            for entry in ready:
+                out += play_one(entry.raw, strict, entry.source, waited=True)
+        return out
+
+    def play_one(raw: dict, strict: bool, source: tuple, waited: bool = False) -> list[dict]:
+        """
+        What the headset is sent for one line. A line passes, in this order: what it means, whether the turn still has
+        a use for it, whether whoever wrote it may, its repair, whether that may be played; only then does the world change.
+        """
+        nonlocal changed, building, laid_out, placed, modelled, last_say, fallback_say, loading
+        op = canonical(raw.get("op"), caps.play)
         who = source[0]
+        if op is None or loading and op not in policy.AFTER_A_LOAD:
+            return []
+        if not policy.may_write(who, op, session.world):
+            log.info("not the %s call's to write: %.200s", who, raw)
+            return []
         if who == "craft":
-            if op not in ("make", "blueprint"):
+            # it is this asset and no other, whatever the modeller called it, and it does what the director said it does
+            raw = refine.over(crafts[source[1]], raw)
+            if raw is None:
                 return []
-            # it is this asset and no other, whatever the modeller called it
-            raw = {**raw, "name": source[1], "kind": crafts[source[1]]["kind"], "refine": None}
-        elif who in PASS:
-            if op in _NOT_IN_A_PASS or (who == "detail" and op in ("say", "hud", "stage", "var", "zone", "when")):
-                return []
-            # two calls writing at once may pick the same id: the later one is a second thing, not a replacement
-            identity = str(raw.get("id") or "")
-            if op in ("spawn", "scatter", "road", "zone", "fx", "when", "joint") and identity and owned.get(identity, source) != source:
-                raw = {**raw, "id": identity + "_" + who[0]}
         elif who == "talk" and op == "say":
             raw = {**raw, "op": "speak"}     # a character does not talk through the terminal
         if who == "talk" and op in ("speak", "say") and not raw.get("id"):
             raw = {**raw, "id": talk_to}
 
-        before = len(checker.missing)
-        stmt = checker.check(raw, strict)
+        if strict and not waited and waiting.holds(source, op, raw):
+            waiting.add(source, op, raw)
+            return []
+        writer = writers.get(who)
+        checker.called = writer.called if writer else str
+        stmt = checker.repair(raw, strict)
         if stmt is None:
             if checker.problem:
                 problem, checker.problem = checker.problem, None
                 return [{"op": "note", "text": problem}]
-            if len(checker.missing) > before or (strict and str(raw.get("asset", "")) and not checker.knows(str(raw.get("asset")))):
-                held.append((source, raw))
+            asset = name_of(raw.get("asset")) if strict and op in PLACES else ""
+            if asset and not checker.knows(asset):
+                waiting.overtaken(source, op, raw, None)
+                waiting.add(source, op, raw, asset)
             else:
                 log.info("statement dropped: %.200s", raw)
             return []
-        op = stmt["op"]
+        if writer:
+            stmt = writer.resolve(stmt, named=op == "give" or bool(name_of(raw.get("id"))))
+        if not policy.may_play(who, stmt, session.world):
+            log.info("not the %s call's to do: %.200s", who, stmt)
+            return []
+        if not waited:      # what waited is older than all that is waiting behind it
+            waiting.overtaken(source, op, raw, session.world.structure)
+        if op == "clear":
+            waiting.cleared(bool(stmt.get("everything")))
+        checker.commit(stmt)
         if op == "saves":
-            if who != "director" or kind != "user":
-                return []      # only the user's own words keep, bring back or delete a place
-            loading = loading or stmt["act"] == "load"
+            if stmt["act"] == "load" and not loading:
+                # the place as it was is what stands if the load fails, so nothing written for it may still turn up
+                loading = True
+                waiting.cleared(everything=True)
+                lines.drop("craft")
             said.append("(%s %s)" % (stmt["act"], stmt.get("name") or "the world"))
             return [stmt]
-        if loading and op not in ("say", "think", "speak", "narrate"):
-            return []
-        if op in ("spawn", "scatter", "road", "zone", "fx", "when", "joint") and stmt.get("id"):
-            owned.setdefault(stmt["id"], source)
 
         if op == "say":
-            if held and strict:
-                held.append((source, raw))     # it talks about things that are not there yet
-                return []
             if who == "director" and enriching():
                 fallback_say = stmt            # the play pass will know better what there is to do
                 return []
@@ -334,15 +432,19 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         if op in ("speak", "narrate"):
             said.append(stmt["text"])     # something said is not something built: no "building", and the turn may still be only an answer
             return [speak(stmt)]
-        if op in _LAYS_OUT and who == "director":
+        if op in _LAYS_OUT and source == lead:
             laid_out = True
+        if op == "make" and who not in policy.ONLY and crafts.pop(stmt["name"], None):
+            lines.drop("craft", stmt["name"])      # written again: the version being modelled is not the one that is meant
         if op == "make" and "refine" in stmt:
             brief = stmt.pop("refine")
-            if caps.play and config.DEPTH >= 1 and kind == "user" and who != "craft" and prompts.modular \
-                    and stmt["name"] not in crafts and len(crafts) < config.CRAFTS:
-                crafts[stmt["name"]] = stmt
-                lines.start(("craft", stmt["name"]), _craft_lines(prompts, stmt["name"], stmt["kind"], brief, stmt["parts"]),
-                            {"max_tokens": 9000, "temperature": 0.6})
+            if caps.play and config.DEPTH >= 1 and kind == "user" and who not in policy.ONLY and prompts.modular \
+                    and modelled < config.CRAFTS:
+                rough = {**stmt, "fires": False} if raw.get("fires") is False else stmt      # refused, not forgotten
+                if lines.start(("craft", stmt["name"], placed), _craft_lines(prompts, rough, brief),
+                               {"max_tokens": 9000, "temperature": 0.6}):
+                    crafts[stmt["name"]] = rough
+                    modelled += 1
         if caps.gen and gen.enabled():
             wanted = "sky" if op == "sky" else "picture" if op in ("spawn", "scatter") else None
             shows = wanted == "sky" or (wanted and gen.takes_a_picture(
@@ -357,72 +459,76 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         placed += 1
         return out + [stmt]
 
+    def make_missing() -> list[dict]:
+        """Asks, once, for whatever has been named that nobody has."""
+        names = [name for name in waiting.needs() if name not in sought]
+        if not names:
+            return []
+        sought.update(names)
+        log.info("turn %.8s not in the library: %s", session.id, ", ".join(names))
+        if not lines.start(("missing", *names), _model_lines(system, content + "\n\n" + MAKE_MISSING.format(names="\n".join("- " + n for n in names)))):
+            return []
+        return [{"op": "note", "text": "no " + ", ".join(n.replace("_", " ") for n in names) + " in the library, making it"}]
+
     try:
-        lines.start(("director",), _model_lines(system, content, director_model), director_options)
-        timed_out = False
-        while lines.open:
-            try:
-                source, raw, failure = await asyncio.wait_for(lines.queue.get(), max(deadline - time.monotonic(), 0.01))
-            except asyncio.TimeoutError:
-                timed_out = True
-                log.warning("turn %.8s ran out of time with %d calls still writing", session.id, lines.open)
-                break
+        lines.start(lead, _model_lines(system, content, director_model), director_options)
+        finished = False                    # the lead has written all it had to
+        lost: Exception | None = None       # or what stopped it
+        while (item := await lines.next()) is not None:
+            source, raw, failure = item
             if raw is None:
-                lines.open -= 1
-                if source[0] == "director":
+                if source == lead:
                     if failure is not None:
-                        raise failure
+                        lost = failure
+                        break
+                    finished = True
+                    for stmt in make_missing():       # before the extras: it is what they asked for
+                        yield stmt
                     if enriching() and placed >= 3:
+                        given, spoken = in_world(session.world)
+                        given |= waiting.ids()
+                        names = Names(given, spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
+                        writers.update({name: Writer(names, name[0]) for name in PASS})
                         for name in PASS:
                             # whoever writes the game is shown the same worked examples the director was
                             world_now = build_user_content(session, text, frame, user_state, play_state, examples if name == "play" else "")
                             lines.start((name,), _model_lines(prompts.for_pass(name, modules, interiors), world_now + "\n\n" + PASS[name],
                                                                config.PASS_MODEL, attempts=1), {"max_tokens": 4500})
                 elif failure is not None:
-                    log.warning("the %s call failed and its part is left out: %s", "/".join(source), failure)
+                    log.warning("the %s call failed and its part is left out: %s", "/".join(map(str, source)), failure)
+                if not lines.writing:
+                    for stmt in make_missing():       # and what the extras named themselves
+                        yield stmt
                 continue
-            if source[0] == "director" and str(raw.get("op", "")).lower() == "ignore":
+            if source == lead and str(raw.get("op", "")).strip().lower() == "ignore":
                 ignored = True     # not addressed to us: silence is the right answer
                 continue
             # a character handing over "a key" means the nearest key there is: nothing waits to be made in a conversation
-            for stmt in play(raw, strict=kind != "talk", source=("talk",) if kind == "talk" else source):
+            for stmt in play(raw, strict=kind != "talk", source=source):
                 yield stmt
 
-        if checker.missing and not timed_out and kind != "talk":
-            # The model named things nobody has. It is asked to make them; whatever it still does
-            # not make is played anyway, and the headset stands a labelled block in for it.
-            names = list(checker.missing)
-            log.info("turn %.8s not in the library: %s", session.id, ", ".join(names))
-            yield {"op": "note", "text": "no " + ", ".join(n.replace("_", " ") for n in names) + " in the library, making it"}
-            try:
-                async for raw in _model_lines(system, content + "\n\n" + MAKE_MISSING.format(names="\n".join("- " + n for n in names))):
-                    if str(raw.get("op", "")).lower() in ("make", "blueprint"):
-                        for stmt in play({**raw, "refine": None}, strict=False):
-                            yield stmt
-            except llm.LLMError as exc:
-                log.warning("making the missing assets failed: %s", exc)
-        waiting, held = held, []
-        for source, raw in waiting:
-            for stmt in play(raw, strict=False, source=source):
+        if lost is not None and not isinstance(lost, llm.LLMError):
+            raise lost
+        if finished and lines.writing:
+            log.warning("turn %.8s ran out of time with %d calls still writing", session.id, len(lines.writing))
+            yield {"op": "note", "text": "ran out of time, so some of the detail is left out"}
+        for entry in waiting.rest():
+            # what nobody made is played anyway: the headset stands the nearest thing, or a labelled block, in for it
+            for stmt in play(entry.raw, strict=False, source=entry.source):
                 yield stmt
+        if not finished:
+            log.warning("turn %.8s: the %s call did not finish: %s", session.id, lead[0], lost or "out of time")
+            yield _sorry(_why(lost, changed or bool(said)))
+            return
         closing = last_say or fallback_say
         if closing is not None:
             said.append(closing["text"])
             yield speak(closing)
-    except llm.LLMError:
-        yield {"op": "error", "message": "I lost my connection to the AI partway through. What's built so far stays; try again.", "retryable": True}
-        yield {"op": "done", "outcome": "failed"}
-        return
-    except Exception:  # noqa: BLE001 - never leave the stream without `done`
-        log.exception("turn failed")
-        yield {"op": "error", "message": "Something went wrong on my side. Try again.", "retryable": True}
-        yield {"op": "done", "outcome": "failed"}
-        return
     finally:
         await lines.stop()
 
     if ignored and not changed and not said:
-        yield {"op": "done", "outcome": "ignored"}
+        end["outcome"] = "ignored"
         return
     if kind == "talk":
         if not said:
@@ -433,18 +539,19 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         session.spoken_with(talk_to).append((text, " ".join(said)[:300]))
     elif not changed and not said:
         if kind == "event":
-            yield {"op": "done", "outcome": "ignored"}
+            end["outcome"] = "ignored"
             return
         yield {"op": "say", "text": "I couldn't work out how to build that. Try saying it another way."}
         said.append("")
     if kind != "talk":
         session.history.append((("(it happened) " if kind == "event" else "") + text, " ".join(said)[:300]))
     session.touch()
-    log.info("turn done: kind=%s changed=%s statements=%d crafts=%d, %.2fs", kind, changed, placed, len(crafts), time.perf_counter() - started)
-    yield {"op": "done", "outcome": "world_changed" if changed else "answered"}
+    log.info("turn done: kind=%s changed=%s statements=%d crafts=%d, %.2fs", kind, changed, placed, modelled, time.perf_counter() - started)
+    end["outcome"] = "world_changed" if changed else "answered"
 
 
 _stt_slots = asyncio.Semaphore(1)
+_stt_jobs: set[asyncio.Task] = set()
 
 
 def reset_stt_slots():
@@ -453,8 +560,25 @@ def reset_stt_slots():
     _stt_slots = asyncio.Semaphore(1)
 
 
-async def run_turn(session, catalog, system_prompt, **kwargs):
-    async with session.lock:
+async def run_turn(session: Session, catalog: Catalog, system_prompt, **kwargs) -> AsyncIterator[dict]:
+    """A turn from first to last: whatever becomes of it, it is over in time and ends with one `done`, which says how it went."""
+    deadline = Deadline(config.TURN_SECONDS)
+    end = {"op": "done", "outcome": "failed"}
+    try:
+        await deadline.wait(session.lock.acquire())
+    except asyncio.TimeoutError:
+        yield _sorry("I'm still busy with the last thing you asked for. Try again in a moment.")
+        yield end
+        return
+    try:
         session.touch()
-        async for stmt in _run_turn(session, catalog, system_prompt, **kwargs):
-            yield stmt
+        async with aclosing(_run_turn(session, catalog, system_prompt, deadline, end, **kwargs)) as statements:
+            async for stmt in statements:
+                yield stmt
+    except Exception:  # noqa: BLE001 - never leave the stream without `done`
+        log.exception("turn failed")
+        end["outcome"] = "failed"
+        yield _sorry("Something went wrong on my side. Try again.")
+    finally:
+        session.lock.release()
+    yield end

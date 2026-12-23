@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import zlib
 
 _ID = re.compile(r"[^a-z0-9_]+")
 _COLOR = re.compile(r"^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$")
@@ -29,9 +30,14 @@ def read_json(text: str):
     return value
 
 
+def shorten(name: str, most: int = 40) -> str:
+    """A name no longer than names may be. Two that differ only past the end of that stay two: the end says which was which."""
+    return name if len(name) <= most else f"{name[:most - 6].rstrip('_')}_{zlib.crc32(name.encode()) & 0xFFFFF:05x}"
+
+
 def name_of(value, fallback: str = "") -> str:
     text = _ID.sub("_", str(value or "").strip().lower()).strip("_")
-    return text[:40] or fallback
+    return shorten(text) or fallback
 
 
 def finite(value) -> bool:

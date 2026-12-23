@@ -16,6 +16,8 @@ namespace ImagineVR
         public object PromptHandle;     // terminal line to fill in when the transcript arrives
         public bool IsAudio;
         public bool IsEvent;        // asked by the world (a story's `direct`), not said by the user
+        public bool FromUser;       // said or typed by the user, and so addressed to someone
+        public string Recipient;    // who it was said to, fixed when it was said: a character's id, or null for the builder
         public float StartedAt;
 
         public void Push(Statement s)
@@ -35,6 +37,9 @@ namespace ImagineVR
             Closed = true;
         }
     }
+
+    /// <summary>Whether something asked now would be built: answering is not the same as able to.</summary>
+    public enum ServerState { Unchecked, Unreachable, TokenRejected, NoModel, Ready }
 
     /// <summary>Talks to the server: posts a request and feeds each line of the streamed reply into a Turn as it arrives.</summary>
     public sealed class TurnClient : MonoBehaviour
@@ -61,6 +66,9 @@ namespace ImagineVR
         /// picture shaders run, generated pictures (gen-v1). Voices need only play-v1.
         /// </summary>
         public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,gen-v1" : "structures-v1,structures-v2,play-v1";
+
+        /// <summary>A turn failed in a way the last check may not know of: the server is worth asking about again.</summary>
+        public bool Doubt;
 
         readonly List<Turn> _open = new List<Turn>();
         int _count;
@@ -92,7 +100,7 @@ namespace ImagineVR
 
         public Turn SendText(string text)
         {
-            var turn = new Turn { StartedAt = Time.time };
+            var turn = new Turn { StartedAt = Time.time, FromUser = true, Recipient = TalkTo?.Invoke() };
             byte[] body = Encoding.UTF8.GetBytes(MiniJson.Serialize(new Dictionary<string, object> { ["text"] = text }));
             StartCoroutine(Run(turn, body, "application/json"));
             return turn;
@@ -100,7 +108,7 @@ namespace ImagineVR
 
         public Turn SendAudio(byte[] wav)
         {
-            var turn = new Turn { StartedAt = Time.time, IsAudio = true };
+            var turn = new Turn { StartedAt = Time.time, IsAudio = true, FromUser = true, Recipient = TalkTo?.Invoke() };
             StartCoroutine(Run(turn, wav, "audio/wav"));
             return turn;
         }
@@ -192,6 +200,13 @@ namespace ImagineVR
             Conductor conductor = GetComponent<Conductor>();
             while (_resettingSession == session || conductor != null && !conductor.IsCurrent(turn)) { if (turn.Closed) yield break; yield return null; }
             if (turn.Closed) yield break;
+            // they were speaking to someone who has gone since: it is not quietly told to anyone else
+            if (!string.IsNullOrEmpty(turn.Recipient) && !StillThere(turn.Recipient))
+            {
+                SessionLog.Write("send", "result", "recipient gone", "to", turn.Recipient);
+                turn.Fail(NameOf(turn.Recipient) + " is no longer here, so that was not sent to anyone. Say it again.");
+                yield break;
+            }
             using (var request = new UnityWebRequest(Url("/v1/turn"), UnityWebRequest.kHttpVerbPOST))
             {
                 var handler = new LineHandler(turn) { Number = ++_count };
@@ -207,8 +222,7 @@ namespace ImagineVR
                 if (!string.IsNullOrEmpty(state)) request.SetRequestHeader("X-User-State", state);
                 string play = PlayState != null ? PlayState() : null;
                 if (!string.IsNullOrEmpty(play)) request.SetRequestHeader("X-Play-State", Ascii(play));
-                string talk = !turn.IsEvent && TalkTo != null ? TalkTo() : null;
-                if (!string.IsNullOrEmpty(talk)) request.SetRequestHeader("X-Talk-To", talk);
+                if (!string.IsNullOrEmpty(turn.Recipient)) request.SetRequestHeader("X-Talk-To", turn.Recipient);
                 SessionLog.Write("send", "turn", handler.Number, "type", contentType, "bytes", body.Length, "pose", pose,
                     "text", contentType == "application/json" ? Encoding.UTF8.GetString(body) : null, "session", SessionId);
                 float started = Time.realtimeSinceStartup;
@@ -222,6 +236,7 @@ namespace ImagineVR
                         request.Abort();
                         _open.Remove(turn);
                         SessionLog.Write("reply", "turn", handler.Number, "result", "timed out", "seconds", now - started, "lines", handler.Lines);
+                        Doubt = true;
                         turn.Fail("The server stopped answering. What's built so far stays; try again.");
                         yield break;
                     }
@@ -234,10 +249,12 @@ namespace ImagineVR
 
                 if (request.result == UnityWebRequest.Result.ConnectionError)
                 {
+                    Doubt = true;
                     turn.Fail("I can't reach the server. Check the connection and try again.");
                 }
                 else if (request.responseCode == 401)
                 {
+                    Doubt = true;
                     turn.Fail("The server rejected this app's token.");
                 }
                 else if (request.responseCode == 429)
@@ -253,6 +270,16 @@ namespace ImagineVR
                     turn.Fail("The reply was cut off. What's built so far stays; try again.");
                 }
             }
+        }
+
+        /// <summary>A character's id as something to call them by.</summary>
+        public static string NameOf(string id) => id.Replace('_', ' ');
+
+        /// <summary>Is there still someone by this id to speak to: one knocked over who will get up again counts.</summary>
+        static bool StillThere(string id)
+        {
+            foreach (Creature c in Creature.All) if (c != null && c.GroupId == id && c.Talks && !c.Finished) return true;
+            return false;
         }
 
         /// <summary>HTTP headers carry plain ASCII: anything else in a counter's text is left out rather than refused.</summary>
@@ -273,6 +300,31 @@ namespace ImagineVR
                 Dictionary<string, object> result = null;
                 if (request.result == UnityWebRequest.Result.Success) result = MiniJson.ParseObject(request.downloadHandler.text);
                 callback(result);
+            }
+        }
+
+        /// <summary>
+        /// Can something be built: is the server there, does it take this app's token, and has it a model?
+        /// Nothing it remembers is touched. The second argument is what it said of its health, or null.
+        /// </summary>
+        public IEnumerator Check(Action<ServerState, Dictionary<string, object>> callback)
+        {
+            Dictionary<string, object> health = null;
+            yield return Health(h => health = h);
+            if (health == null) { callback(ServerState.Unreachable, null); yield break; }
+            // health is open to anyone. An empty line to speak is turned away on the token first and on
+            // the line after, so it tries the token and costs, says and forgets nothing.
+            using (var request = new UnityWebRequest(Url("/v1/speak"), UnityWebRequest.kHttpVerbPOST))
+            {
+                request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes("{}")) { contentType = "application/json" };
+                request.downloadHandler = new DownloadHandlerBuffer();
+                Headers(request);
+                request.timeout = 5;
+                yield return request.SendWebRequest();
+                bool offline = health.TryGetValue("model", out object model) && model as string == "offline";
+                if (request.result == UnityWebRequest.Result.ConnectionError) callback(ServerState.Unreachable, null);
+                else if (request.responseCode == 401) callback(ServerState.TokenRejected, health);
+                else callback(offline ? ServerState.NoModel : ServerState.Ready, health);
             }
         }
 

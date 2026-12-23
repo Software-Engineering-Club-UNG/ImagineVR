@@ -27,3 +27,13 @@ def test_an_app_from_before_the_rewrite_is_not_turned_away(monkeypatch):
     monkeypatch.setattr(config, "APP_TOKEN", "t")
     assert client.post("/v1/session/runtime", headers={"X-App-Token": "t"}, json={"generation": 3, "sequence": 9}).status_code == 200
     assert client.post("/v1/session/runtime", headers={"X-App-Token": "wrong"}, json={}).status_code == 401
+
+
+def test_the_headset_can_try_its_token_without_touching_anything(monkeypatch):
+    """The app asks for an empty line to be spoken: the token is judged first, and nothing is said, kept or forgotten."""
+    from imagine import config, main
+    monkeypatch.setattr(config, "APP_TOKEN", "t")
+    held = dict(vars(main.state.sessions))
+    assert client.post("/v1/speak", headers={"X-App-Token": "wrong"}, json={}).status_code == 401
+    assert client.post("/v1/speak", headers={"X-App-Token": "t"}, json={}).status_code == 400
+    assert vars(main.state.sessions) == held
