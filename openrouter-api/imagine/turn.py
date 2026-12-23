@@ -334,6 +334,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     ignored = False
     loading = False                         # a saved place replaces this one: nothing else of this turn is built
     laid_out = False                        # the director is building a new place: worth the extra calls
+    cleared = False                         # what the headset said of the user was said in a place that is gone
     placed = 0
     crafts: dict[str, dict] = {}            # name -> the rough version, for each asset being modelled in detail
     modelled = 0                            # how many modellers have been set to work, for the ones above and any since written again
@@ -365,7 +366,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         What the headset is sent for one line. A line passes, in this order: what it means, whether the turn still has
         a use for it, whether whoever wrote it may, its repair, whether that may be played; only then does the world change.
         """
-        nonlocal changed, building, laid_out, placed, modelled, last_say, fallback_say, loading
+        nonlocal changed, building, laid_out, cleared, placed, modelled, last_say, fallback_say, loading
         op = canonical(raw.get("op"), caps.play)
         who = source[0]
         if op is None or loading and op not in policy.AFTER_A_LOAD:
@@ -408,6 +409,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         if not waited:      # what waited is older than all that is waiting behind it
             waiting.overtaken(source, op, raw, session.world.structure)
         if op == "clear":
+            cleared = True
             waiting.cleared(bool(stmt.get("everything")))
         checker.commit(stmt)
         if op == "saves":
@@ -490,9 +492,10 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                         given |= waiting.ids()
                         names = Names(given, spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
                         writers.update({name: Writer(names, name[0]) for name in PASS})
+                        state = ("", "") if cleared else (user_state, play_state)
                         for name in PASS:
                             # whoever writes the game is shown the same worked examples the director was
-                            world_now = build_user_content(session, text, checker.frame, user_state, play_state, examples if name == "play" else "")
+                            world_now = build_user_content(session, text, checker.frame, *state, examples if name == "play" else "")
                             lines.start((name,), _model_lines(prompts.for_pass(name, modules, interiors), world_now + "\n\n" + PASS[name],
                                                                config.PASS_MODEL, attempts=1), {"max_tokens": 4500})
                 elif failure is not None:

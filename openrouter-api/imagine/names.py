@@ -127,7 +127,16 @@ class Writer:
         return renamed(stmt, self.define if named else self._give, self.refer, self.make, self.asset)
 
     def called(self, name: str) -> str:
-        return self.ids.get(name, name)
+        """What the world calls the thing or the group it has given that name, if it has; any other name is left as it is."""
+        return self.ids.get(name) or name not in self.names.given and self._group(name) or name
+
+    def _group(self, name: str) -> str | None:
+        """`pins`, and it wrote pins_1 and pins_2: what those now begin with."""
+        for mine, final in self.ids.items():
+            tail = mine[len(name):]
+            if mine.startswith(name + "_") and final.endswith(tail):
+                return final[:-len(tail)]
+        return None
 
     def define(self, name: str) -> str:
         if name not in self.ids:
@@ -148,10 +157,9 @@ class Writer:
             return name
         if name in self.assets:
             return self.assets[name]
-        for mine, final in self.ids.items():
-            tail = mine[len(name):]
-            if mine.startswith(name + "_") and final.endswith(tail):
-                return final[:-len(tail)]      # `pins`, and it wrote pins_1 and pins_2
+        group = self._group(name)
+        if group:
+            return group
         if any(other.startswith(name + "_") for other in self.names.given) or self._mine(name) or self.names.known(name):
             return name
         return self.define(name)
