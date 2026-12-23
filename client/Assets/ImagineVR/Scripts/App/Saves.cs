@@ -220,16 +220,16 @@ namespace ImagineVR
         }
 
         /// <summary>Would these statements make this thing as it now is? Not when a rule has since put something else under its id.</summary>
-        public bool Makes(string id, Statement now)
+        public bool Makes(string id, Statement now, Dictionary<string, int> index)
         {
-            int i = Find("thing:" + id);
-            if (i < 0) return false;
+            if (!index.TryGetValue("thing:" + id, out int i)) return false;
             if (_entries[i].Op != now.Op) return false;
             // what a `modify` cannot have changed
             foreach (string key in new[] { "asset", "physics", "at", "repeat", "path" })
             {
                 _entries[i].Fields.TryGetValue(key, out object said);
                 now.Fields.TryGetValue(key, out object made);
+                if (ReferenceEquals(said, made)) continue;      // as it nearly always is: the very one that was written down
                 if (MiniJson.Serialize(said) != MiniJson.Serialize(made)) return false;
             }
             return true;
@@ -278,6 +278,14 @@ namespace ImagineVR
         {
             for (int i = 0; i < _entries.Count; i++) if (_entries[i].Key == key) return i;
             return -1;
+        }
+
+        /// <summary>Where each statement is, by its key, until the next change: for whoever has hundreds of them to look up.</summary>
+        public Dictionary<string, int> Index()
+        {
+            var index = new Dictionary<string, int>(_entries.Count);
+            for (int i = 0; i < _entries.Count; i++) index.TryAdd(_entries[i].Key, i);
+            return index;
         }
 
         void Drop(string key) { int i = Find(key); if (i >= 0) _entries.RemoveAt(i); }
@@ -606,6 +614,7 @@ namespace ImagineVR
             if (_loading != null) StopCoroutine(_loading);
             _loading = null;
             _replaying = null;
+            _inHand = null;
             Loading = false;
             _world.Restoring = false;
             Left(null);

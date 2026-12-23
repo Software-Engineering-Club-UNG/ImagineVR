@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using UnityEngine;
 
 namespace ImagineVR
 {
@@ -24,11 +25,13 @@ namespace ImagineVR
             public string Name, Asked;
             public Ledger Ledger;
             public List<Dictionary<string, object>> State;
+            public Pose Left, Right;        // how each hand held what it did
         }
 
         Point _point;
         bool _marked, _tooBig;      // this turn has changed something; and the place it changed was too big to note
         List<KeyValuePair<Prop, bool>> _inHand;     // while a place is put back: what was held in it, and whether in the right hand
+        Pose _heldLeft, _heldRight;
 
         /// <summary>Whose hands what was held goes back to. Without them it waits within reach.</summary>
         public Rig Rig;
@@ -55,6 +58,9 @@ namespace ImagineVR
             _marked = true;
             _tooBig = Ledger.Count > MaxNoted;
             _point = _tooBig ? null : new Point { Name = Current, Asked = Asked, Ledger = Ledger.Copy(), State = Lines(out _) };
+            if (_point == null || Rig == null) return;
+            if (Rig.LeftGrabber != null) _point.Left = Rig.LeftGrabber.Hold;
+            if (Rig.RightGrabber != null) _point.Right = Rig.RightGrabber.Hold;
         }
 
         /// <summary>There is no going back from here: everything was started over.</summary>
@@ -90,6 +96,8 @@ namespace ImagineVR
                 yield break;
             }
             _inHand = new List<KeyValuePair<Prop, bool>>();
+            _heldLeft = point.Left;
+            _heldRight = point.Right;
             // the save it was called after may have been deleted since
             IEnumerator up = PutUp(reading.Result, point.Name != null && Find(point.Name, false, out _) != null ? point.Name : null);
             while (up.MoveNext()) yield return up.Current;
@@ -104,7 +112,11 @@ namespace ImagineVR
         void HandBack()
         {
             if (_inHand == null || Rig == null) return;
-            foreach (KeyValuePair<Prop, bool> held in _inHand) (held.Value ? Rig.RightGrabber : Rig.LeftGrabber)?.TakeBack(held.Key);
+            foreach (KeyValuePair<Prop, bool> held in _inHand)
+            {
+                Grabber hand = held.Value ? Rig.RightGrabber : Rig.LeftGrabber;
+                if (hand != null) hand.TakeBack(held.Key, held.Value ? _heldRight : _heldLeft);
+            }
         }
     }
 }

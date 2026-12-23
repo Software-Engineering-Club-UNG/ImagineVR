@@ -70,6 +70,7 @@ namespace ImagineVR.Tests
             _conductor.Saves = _saves;
             _halt = _app.AddComponent<Halt>();
             _halt.Init(_rig, _terminal, _conductor, _saves);
+            _world.Noted += _terminal.Note;     // as the app does
         }
 
         [TearDown]

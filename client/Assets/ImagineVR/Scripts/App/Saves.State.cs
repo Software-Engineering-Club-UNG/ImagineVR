@@ -74,6 +74,7 @@ namespace ImagineVR
         {
             var ids = new List<string>();
             var built = new HashSet<string>(Ledger.Things());
+            Dictionary<string, int> index = Ledger.Index();
             var seen = new HashSet<string>();
             void Add(string id) { if (!string.IsNullOrEmpty(id) && id != "shot" && !id.StartsWith(World.Cover, StringComparison.Ordinal) && seen.Add(id)) ids.Add(id); }
             foreach (string id in built) Add(id);
@@ -148,7 +149,7 @@ namespace ImagineVR
                     if (g != null && g.Source != null && !built.Contains(id)) fields["src"] = new Dictionary<string, object>(g.Source.Fields);
                     // so does what a rule put in place of what a statement had made
                     Statement now = g != null ? g.Source : _world.Play.Source(id);
-                    if (now != null && built.Contains(id) && !Ledger.Makes(id, now)) fields["src"] = new Dictionary<string, object>(now.Fields);
+                    if (now != null && built.Contains(id) && !Ledger.Makes(id, now, index)) fields["src"] = new Dictionary<string, object>(now.Fields);
                 }
                 Line(lines, "thing", fields);
             }

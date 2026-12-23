@@ -26,6 +26,8 @@ namespace ImagineVR.Tests
         string _data, _dataBefore;
         InputDevice _left, _right;
         Keyboard _keys;
+        InputSettings.EditorInputBehaviorInPlayMode _focus;
+        InputSettings.BackgroundBehavior _behind;
 
         [SetUp]
         public void SetUp()
@@ -43,6 +45,11 @@ namespace ImagineVR.Tests
             StringAssert.StartsWith(_data, SessionLog.Path);
             _app.Client.Settings.ServerUrl = _server.Url;
             _app.Conductor.Pace = 0f;
+            // no window has the focus in a test run, and a keyboard is off without it
+            _focus = InputSystem.settings.editorInputBehaviorInPlayMode;
+            _behind = InputSystem.settings.backgroundBehavior;
+            InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
             // a controller with the one button; what a Touch controller calls it in OpenXR
             InputSystem.RegisterLayout("{\"name\":\"" + Layout + "\",\"extend\":\"XRController\",\"controls\":[{\"name\":\"menu\",\"layout\":\"Button\"}]}");
             _left = InputSystem.AddDevice(Layout);
@@ -58,6 +65,8 @@ namespace ImagineVR.Tests
             Time.captureDeltaTime = 0f;
             foreach (InputDevice device in new[] { _left, _right, _keys }) if (device != null) InputSystem.RemoveDevice(device);
             InputSystem.RemoveLayout(Layout);
+            InputSystem.settings.editorInputBehaviorInPlayMode = _focus;
+            InputSystem.settings.backgroundBehavior = _behind;
             Object.DestroyImmediate(_holder);
             ImagineApp.DataFolder = _dataBefore;
             if (Directory.Exists(_data)) Directory.Delete(_data, true);
@@ -160,6 +169,8 @@ namespace ImagineVR.Tests
             yield return Until(() => !There("b"), "the undoing");
             yield return Until(() => !_app.Saves.Loading, "the place");
             Assert.IsTrue(There("a"));
+            yield return null;
+            yield return null;
             StringAssert.Contains("Undone", Says("Status"));
             yield return Seconds(2f);       // held on to: once is enough
             Assert.IsTrue(There("a"));
@@ -186,6 +197,74 @@ namespace ImagineVR.Tests
             Assert.IsTrue(There("a"));
         }
 
+        /// <summary>The status line says what is so again, and the button does what it did.</summary>
+        IEnumerator StatusIsGivenBack()
+        {
+            yield return Seconds(3f);
+            string says = Says("Status");
+            foreach (string mine in new[] { "Stopped", "Undo", "undo", "Nothing" }) StringAssert.DoesNotContain(mine, says);
+            _app.Terminal.SetState(TerminalState.Listening);
+            yield return null;
+            yield return null;
+            Assert.AreNotEqual(says, Says("Status"), "and changes with the state");
+            _app.Terminal.SetState(TerminalState.Ready);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator WhateverItIsStoppedInTheMiddleOfTheStatusLineIsGivenBack([Values("text box", "text box in the middle of a hold", "loading", "held while loading", "started over while undoing")] string what)
+        {
+            yield return null;
+            yield return Built("a", 0f);
+            if (what.Contains("loading"))
+            {
+                Assert.IsTrue(_app.Saves.Save("home"));
+                _app.Saves.Flush();
+                for (int i = 0; i < 12; i++) yield return Built("more_" + i, 3f + i);
+                _app.Conductor.SubmitScript("{\"op\":\"saves\",\"act\":\"load\",\"name\":\"home\"}", "take me home");
+                yield return Until(() => _app.Saves.Loading, "the load");
+                Assert.IsTrue(_app.Conductor.Busy, "precondition");
+                Set(Button("menu"), true);
+                yield return null;
+                yield return null;
+                Assert.IsFalse(_app.Conductor.Busy);
+                if (what == "held while loading") yield return Seconds(2f);
+                Set(Button("menu"), false);
+                yield return Until(() => !_app.Saves.Loading, "the place");
+            }
+            else if (what == "started over while undoing")
+            {
+                yield return Built("b", 3f);
+                Assert.IsTrue(_app.Halt.Undo());
+                Assert.IsTrue(_app.Saves.Loading, "precondition");
+                yield return null;
+                _app.World.ResetEverything(0f);
+                Assert.IsFalse(_app.Saves.Loading);
+            }
+            else
+            {
+                int turns = Turns.Count;
+                _app.Conductor.SubmitText("a city");
+                yield return Until(() => Turns.Count == turns + 1, "the turn");
+                if (what == "text box")
+                {
+                    ImagineApp.Typing = true;       // the box is open, and the key is not for it
+                    yield return null;
+                    Assert.IsTrue(_app.Halt.Stop());
+                }
+                else
+                {
+                    Set(Button("Esc"), true);
+                    yield return Seconds(1f);
+                    StringAssert.Contains("Keep holding to undo", Says("Status"));
+                    ImagineApp.Typing = true;
+                }
+                Assert.IsFalse(_app.Conductor.Busy);
+                yield return null;
+            }
+            yield return StatusIsGivenBack();
+        }
+
         [UnityTest]
         public IEnumerator UUndoesAtOnceAndNeitherKeyDoesAnythingToSomeoneTyping()
         {
@@ -199,9 +278,13 @@ namespace ImagineVR.Tests
             _app.Conductor.SubmitText("a city");
             yield return null;
             // the Esc that leaves the text box, which the app hears of first
+            void Leave() { ImagineApp.Typing = false; }
             Set(Button("Esc"), true);
-            ImagineApp.Typing = false;
+            InputSystem.onAfterUpdate += Leave;
             yield return null;
+            yield return null;
+            InputSystem.onAfterUpdate -= Leave;
+            Assert.IsFalse(ImagineApp.Typing, "precondition");
             Set(Button("Esc"), false);
             yield return null;
             yield return null;

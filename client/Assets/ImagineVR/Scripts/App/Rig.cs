@@ -582,11 +582,16 @@ namespace ImagineVR
             Sfx.Play("release", transform.position, 0.4f);
         }
 
-        /// <summary>What this hand held is there again, and it has it back if the user is still holding on. No squeeze is asked for: they never let go.</summary>
-        public bool TakeBack(Prop prop)
+        /// <summary>Where what is held sits in the hand.</summary>
+        public Pose Hold => new Pose(_gripOffset, _gripRotation);
+
+        /// <summary>What this hand held is there again, and it has it back, as it held it, if the user is still holding on. No squeeze is asked for: they never let go.</summary>
+        public bool TakeBack(Prop prop, Pose hold)
         {
             if (_held != null || prop == null || _rig.Grip(_right) <= 0.55f) return false;
             Grab(prop, "back");
+            _gripOffset = hold.position;
+            _gripRotation = hold.rotation;
             return true;
         }
 
