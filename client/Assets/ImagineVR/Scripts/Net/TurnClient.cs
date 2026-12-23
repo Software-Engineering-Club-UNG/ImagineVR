@@ -38,6 +38,9 @@ namespace ImagineVR
         }
     }
 
+    /// <summary>Whether something asked now would be built: answering is not the same as able to.</summary>
+    public enum ServerState { Unchecked, Unreachable, TokenRejected, NoModel, Ready }
+
     /// <summary>Talks to the server: posts a request and feeds each line of the streamed reply into a Turn as it arrives.</summary>
     public sealed class TurnClient : MonoBehaviour
     {
@@ -63,6 +66,9 @@ namespace ImagineVR
         /// picture shaders run, generated pictures (gen-v1). Voices need only play-v1.
         /// </summary>
         public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,gen-v1" : "structures-v1,structures-v2,play-v1";
+
+        /// <summary>A turn failed in a way the last check may not know of: the server is worth asking about again.</summary>
+        public bool Doubt;
 
         readonly List<Turn> _open = new List<Turn>();
         int _count;
@@ -230,6 +236,7 @@ namespace ImagineVR
                         request.Abort();
                         _open.Remove(turn);
                         SessionLog.Write("reply", "turn", handler.Number, "result", "timed out", "seconds", now - started, "lines", handler.Lines);
+                        Doubt = true;
                         turn.Fail("The server stopped answering. What's built so far stays; try again.");
                         yield break;
                     }
@@ -242,10 +249,12 @@ namespace ImagineVR
 
                 if (request.result == UnityWebRequest.Result.ConnectionError)
                 {
+                    Doubt = true;
                     turn.Fail("I can't reach the server. Check the connection and try again.");
                 }
                 else if (request.responseCode == 401)
                 {
+                    Doubt = true;
                     turn.Fail("The server rejected this app's token.");
                 }
                 else if (request.responseCode == 429)
@@ -291,6 +300,31 @@ namespace ImagineVR
                 Dictionary<string, object> result = null;
                 if (request.result == UnityWebRequest.Result.Success) result = MiniJson.ParseObject(request.downloadHandler.text);
                 callback(result);
+            }
+        }
+
+        /// <summary>
+        /// Can something be built: is the server there, does it take this app's token, and has it a model?
+        /// Nothing it remembers is touched. The second argument is what it said of its health, or null.
+        /// </summary>
+        public IEnumerator Check(Action<ServerState, Dictionary<string, object>> callback)
+        {
+            Dictionary<string, object> health = null;
+            yield return Health(h => health = h);
+            if (health == null) { callback(ServerState.Unreachable, null); yield break; }
+            // health is open to anyone. An empty line to speak is turned away on the token first and on
+            // the line after, so it tries the token and costs, says and forgets nothing.
+            using (var request = new UnityWebRequest(Url("/v1/speak"), UnityWebRequest.kHttpVerbPOST))
+            {
+                request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes("{}")) { contentType = "application/json" };
+                request.downloadHandler = new DownloadHandlerBuffer();
+                Headers(request);
+                request.timeout = 5;
+                yield return request.SendWebRequest();
+                bool offline = health.TryGetValue("model", out object model) && model as string == "offline";
+                if (request.result == UnityWebRequest.Result.ConnectionError) callback(ServerState.Unreachable, null);
+                else if (request.responseCode == 401) callback(ServerState.TokenRejected, health);
+                else callback(offline ? ServerState.NoModel : ServerState.Ready, health);
             }
         }
 
