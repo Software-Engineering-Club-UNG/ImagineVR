@@ -250,6 +250,13 @@ namespace ImagineVR
 
         public void Kick() { _recoil = 1f; }
 
+        /// <summary>Points where the one it takes the place of did.</summary>
+        public void AimAs(TurretRig was)
+        {
+            _yaw = was._yaw;
+            _pitch = Mathf.Clamp(was._pitch, _low, _high);
+        }
+
         /// <summary>
         /// Turns towards a point in the world, holding over for how far a shot of this speed falls on
         /// the way (0: it flies straight). With nothing to aim at it comes back to rest.
@@ -322,6 +329,15 @@ namespace ImagineVR
             if (s.Has("damage")) g._damage = Mathf.Clamp(s.Num("damage"), 0f, 1000f);
             if (s.Has("sight")) g._sight = Mathf.Clamp(s.Num("sight"), 1f, 200f);
             if (s.Has("behavior")) g.enabled = s.Str("behavior") == "shoot";
+        }
+
+        /// <summary>What it is was made again: with a turret still, it goes on shooting from that; without one it has nothing to shoot with.</summary>
+        public void Refit(AssetDef def, Articulated parts)
+        {
+            _def = def;
+            _parts = parts;
+            _shootAt = -1f;
+            if (parts == null || parts.Turrets.Length == 0) DestroyImmediate(this);
         }
 
         void OnDisable() { if (_parts != null) _parts.Aiming = false; _shootAt = -1f; }

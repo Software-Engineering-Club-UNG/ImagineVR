@@ -276,7 +276,7 @@ namespace ImagineVR
                     return StuffSense.TreadOn(StuffSense.Of(_world, hit.collider, hit.point));
             }
             if (!float.IsNaN(_world.Structures.FloorAt(feet))) return StuffSense.TreadOn(StuffSense.OfTheme(_world.Structures.Theme));
-            return StuffSense.TreadOf(_world.Terrain.MaterialAt(feet.x, feet.z));
+            return StuffSense.TreadOf(_world.MaterialAt(feet));
         }
 
         public void UserStep(Vector3 feet, float size)

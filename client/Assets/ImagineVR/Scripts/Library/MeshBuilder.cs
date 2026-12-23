@@ -119,6 +119,47 @@ namespace ImagineVR
             return this;
         }
 
+        /// <summary>What the thing is built of, as upright boxes in its own space: what its body may be made from (see Openings).</summary>
+        public readonly List<Bounds> Pieces = new List<Bounds>();
+
+        /// <summary>What was drawn since `firstVertex` is one piece it is built of.</summary>
+        public MeshBuilder Piece(int firstVertex)
+        {
+            if (firstVertex >= _verts.Count) return this;
+            var tight = new Bounds(_verts[firstVertex], Vector3.zero);
+            for (int i = firstVertex + 1; i < _verts.Count; i++) tight.Encapsulate(_verts[i]);
+            if (Mathf.Abs(_xf.determinant) < 1e-9f) { Pieces.Add(tight); return this; }
+            Matrix4x4 into = _xf.inverse;
+            var box = new Bounds(into.MultiplyPoint3x4(_verts[firstVertex]), Vector3.zero);
+            for (int i = firstVertex + 1; i < _verts.Count; i++) box.Encapsulate(into.MultiplyPoint3x4(_verts[i]));
+            return Piece(box, tight);
+        }
+
+        /// <summary>A box under the current transform is one piece it is built of.</summary>
+        public MeshBuilder Piece(Bounds box) => Piece(box, new Bounds(Vector3.zero, Vector3.one * 1e6f));
+
+        MeshBuilder Piece(Bounds box, Bounds within)
+        {
+            Vector3 x = _xf.MultiplyVector(Vector3.right * box.size.x), y = _xf.MultiplyVector(Vector3.up * box.size.y), z = _xf.MultiplyVector(Vector3.forward * box.size.z);
+            Vector3 along = x, other = y, third = z;
+            if (y.sqrMagnitude > along.sqrMagnitude) { along = y; other = x; }
+            if (z.sqrMagnitude > along.sqrMagnitude) { third = along; along = z; }
+            // a long piece that leans is taken in lengths: one upright box round a strut fills everything beside it
+            Vector3 lean = new Vector3(Mathf.Abs(along.x), Mathf.Abs(along.y), Mathf.Abs(along.z));
+            float sideways = lean.x + lean.y + lean.z - Mathf.Max(lean.x, Mathf.Max(lean.y, lean.z)) - Mathf.Min(lean.x, Mathf.Min(lean.y, lean.z));
+            float thick = Mathf.Max(other.magnitude, Mathf.Max(third.magnitude, along.magnitude * 0.05f));
+            int lengths = Mathf.Clamp(Mathf.CeilToInt(sideways / Mathf.Max(thick, 1e-5f) - 0.2f), 1, 6);
+            Vector3 centre = _xf.MultiplyPoint3x4(box.center), size = default;
+            for (int k = 0; k < 3; k++) size[k] = lean[k] / lengths + Mathf.Abs(other[k]) + Mathf.Abs(third[k]);
+            for (int i = 0; i < lengths; i++)
+            {
+                var piece = new Bounds(centre + along * ((i + 0.5f) / lengths - 0.5f), size);
+                piece.SetMinMax(Vector3.Max(piece.min, within.min), Vector3.Min(piece.max, within.max));
+                if (piece.size.x >= 0f && piece.size.y >= 0f && piece.size.z >= 0f) Pieces.Add(piece);
+            }
+            return this;
+        }
+
         int PartOf(int vertex)
         {
             for (int i = 0; i < _captures.Count; i++) if (vertex >= _captures[i].VertStart && vertex < _captures[i].VertEnd) return i;

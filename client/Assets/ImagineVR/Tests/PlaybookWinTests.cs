@@ -84,7 +84,13 @@ namespace ImagineVR.Tests
                 Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
                 _world.Apply(s);
             }
-            for (int i = 0; i < 900 && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f)); i++) yield return null;
+            // The ground is made on another thread, in real time. Frames here go by as fast as they can, each
+            // a full one to the game: held back, or a busy machine lets the clock of the game run out meanwhile.
+            for (float asked = Time.realtimeSinceStartup; Time.realtimeSinceStartup - asked < 20f && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f));)
+            {
+                System.Threading.Thread.Sleep((int)(Frame * 1000f) + 1);
+                yield return null;
+            }
             yield return Seconds(3f);
         }
 
@@ -262,6 +268,21 @@ namespace ImagineVR.Tests
             Assert.IsNotNull(GivenBall(), "and another is given");
         }
 
+        [UnityTest]
+        public IEnumerator ABowlingBallSpinningWhereItStoppedIsCountedAsSoonAsOneThatIsNot()
+        {
+            yield return Build("bowling");
+            Prop ball = GivenBall();
+            Assert.IsNotNull(ball);
+            ball.Drop();
+            // on the wood of the lane, which hardly slows a spin
+            ball.Body.position = ball.transform.position = new Vector3(0f, 0.19f, 8f);
+            ball.Body.linearVelocity = new Vector3(0f, 0f, 0.4f);
+            ball.Body.angularVelocity = new Vector3(0f, 6f, 0f);
+            yield return Until(() => Number("throws") > 0, 28f);
+            Assert.AreEqual(1, Number("throws"));
+        }
+
         // ------------------------------------------------------------------ mini golf
 
         Prop GolfBall()
@@ -297,6 +318,43 @@ namespace ImagineVR.Tests
                 Assert.AreEqual((go + 1) / 3, Number("wins"), "after putt " + go);
                 Assert.AreEqual(0, Number("strokes"));
             }
+        }
+
+        /// <summary>
+        /// The course as it is played: from the tee, under the windmill and into the cup, and where a putt
+        /// stops short the next is from there. Harder the further it is, and always straight at the cup.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator MiniGolfIsPlayedFromTheTeeUnderTheWindmillToAWin()
+        {
+            yield return Build("mini_golf");
+            var cup = new Vector3(0f, 0f, 12.4f);
+            var played = new System.Text.StringBuilder();
+            for (int go = 1; go <= 3; go++)
+            {
+                Prop ball = null;
+                yield return Until(() => (ball = GolfBall()) != null && ball.transform.position.z < 2f, 6f);
+                Assert.IsNotNull(ball, "no ball at the tee: " + played);
+                played.Append("\nhole ").Append(go).Append(" from ").Append(ball.transform.position.ToString("0.00"));
+                int strokes = 0, hole = Number("hole");
+                for (; strokes < 6 && Number("hole") == hole; strokes++)
+                {
+                    Vector3 to = cup - ball.transform.position;
+                    to.y = 0f;
+                    _world.Rules.Fire("strike", Rules.Of(ball));
+                    ball.Unpark();
+                    ball.Body.linearVelocity = to.normalized * Mathf.Clamp(1f + to.magnitude * 0.55f, 1.2f, 8f);
+                    // until it is in, or has as good as stopped
+                    yield return Seconds(0.5f);
+                    yield return Until(() => Number("hole") != hole || ball == null || ball.Body.linearVelocity.magnitude < 0.05f, 12f);
+                    played.Append("; ").Append(Number("hole") != hole ? "in" : ball != null ? ball.transform.position.ToString("0.00") : "gone");
+                }
+                SessionLog.Write("played", "course", played.ToString());
+                Assert.AreNotEqual(hole, Number("hole"), "never in the cup: " + played);
+                Assert.AreEqual(go / 3, Number("wins"), "after hole " + go);
+                yield return Seconds(1f);
+            }
+            Debug.Log("mini golf: " + played);
         }
 
         // ------------------------------------------------------------------ the escape room

@@ -64,16 +64,26 @@ for and does not price them.
 | Setting | Default | |
 |---|---|---|
 | `IMAGINE_TURN_SECONDS` | 70 | when a turn has to be over |
-| `IMAGINE_TURN_TOKENS` | 30,000 + 9,000 for each of `IMAGINE_CRAFTS` | the most tokens all calls of a turn may write; 0 for no limit |
+| `IMAGINE_TURN_TOKENS` | 32,000 + 9,000 for each of `IMAGINE_CRAFTS` | the most tokens all calls of a turn may write; 0 for no limit |
 | `IMAGINE_TURN_COST` | 0 (no limit) | the most a turn may cost in US dollars; needs `IMAGINE_PRICES` |
 | `IMAGINE_PROMPT_LETTERS` | 80,000 | the most one call is told, instructions included; 0 for no limit |
 | `IMAGINE_PRICES` | none | `{"model": [in, out]}` or `[in, out, cached in]`, US dollars for a million tokens |
 
 What a call could write at most is set aside before it starts. The answer itself (and its one retry) is always asked for.
 When there is no room for everything the finer models go first, then the dressing, then the game, then what the library
-lacks; the user is told that some of it was left out. The default for tokens is what a turn takes when every call
+lacks; the user is told that some of it was left out. Putting right a game that cannot be played (below) has what the others
+left. The default for tokens is what a turn takes when every call
 writes all it may, so it only stops retries from adding up. With `IMAGINE_TURN_COST` set, a call to a model with no known price is not
 made unless it is the answer itself.
+
+### A game that cannot be played
+
+When everything is written, `imagine/playable.py` looks at the whole game for what can never happen: a rule that waits for
+a counter to pass its own `max`, a target or a zone that is not there and that nothing brings, conditions that contradict
+each other, a stage nothing leads to. What can be put right one way only is; for the rest the model is asked once
+(`repair` in the log line). Each change is tried on a copy of the world first and is sent only if it leaves fewer such
+faults and no new one. If one is left, or there was no time or room to ask, the closing words say what does not work, and the
+log says it with the rule's id. Nothing built is taken away, and a place without a way to win is not a fault.
 
 ### A world too big to show whole
 

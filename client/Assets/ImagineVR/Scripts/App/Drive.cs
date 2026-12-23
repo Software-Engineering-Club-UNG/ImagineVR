@@ -39,7 +39,7 @@ namespace ImagineVR
         public float Top, Accel = 7f, Grip = 0.85f;
         public string Gear = "D";
 
-        readonly float _wheelbase, _width, _length;
+        float _wheelbase, _width, _length;
         float _vy, _climb, _pitch, _roll, _suspension, _suspensionV;
         readonly bool _onWater;
 
@@ -70,13 +70,19 @@ namespace ImagineVR
             return "simple";
         }
 
-        public DriveModel(string kind, AssetDef def, float speedScale)
+        /// <summary>How big it is: all that a drive takes from the shape of what is driven.</summary>
+        public void Fit(AssetDef def)
         {
-            Kind = kind;
             Bounds b = def.Bounds;
             _length = Mathf.Max(b.size.z, 0.6f);
             _width = Mathf.Max(b.size.x, 0.4f);
             _wheelbase = Mathf.Clamp(_length * 0.62f, 0.8f, 8f);
+        }
+
+        public DriveModel(string kind, AssetDef def, float speedScale)
+        {
+            Kind = kind;
+            Fit(def);
             _onWater = def.OnWater;
             // a fast thing needs room: on small ground it is held back so the world's edge is not reached in seconds
             float room = World.Radius >= 1000f ? 1.6f : World.Radius >= 380f ? 1.25f : 1f;

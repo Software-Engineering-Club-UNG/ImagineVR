@@ -23,8 +23,10 @@ from .language import STREAM_OPS
 log = logging.getLogger("imagine.budget")
 
 LETTERS = 4         # to a token, roughly: only for what nobody counted
-# what goes without last when there is not enough for everything: what they asked for by name, something to do, the dressing, finer models
-ORDER = ("missing", "play", "detail", "craft")
+# what goes without last when there is not enough for everything: what they asked for by name, something to do, the dressing, finer models.
+# Then a game that cannot be played being put right (playable.py): few need it, so nothing is held back for it. It comes when
+# the others are over and has what they left; when that is not enough, the user is told what does not work.
+ORDER = ("missing", "play", "detail", "craft", "repair")
 _NOT_AN_EDIT = frozenset(STREAM_OPS) | {"speak", "narrate", "saves"}
 
 

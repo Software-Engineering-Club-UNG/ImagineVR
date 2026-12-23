@@ -16,9 +16,12 @@ namespace ImagineVR
     {
         public const int MaxParts = 120;
 
+        /// <summary>The name a `make` defines.</summary>
+        public static string NameOf(Statement s) => s.Str("name") ?? s.Str("id") ?? "thing";
+
         public static AssetDef Make(Statement s)
         {
-            string name = s.Str("name") ?? s.Str("id") ?? "thing";
+            string name = NameOf(s);
             string kind = s.Str("kind", "thing");
             var parts = new List<Dictionary<string, object>>();
             if (s.Fields.TryGetValue("parts", out object raw) && raw is List<object> list)
@@ -201,6 +204,8 @@ namespace ImagineVR
             Vector3 anchor = !centred ? Vector3.zero : p.Str("anchor") == "top" ? Vector3.down * s.y * 0.5f : p.Str("anchor") == "bottom" ? Vector3.up * s.y * 0.5f : Vector3.zero;
             string role = p.Str("role", "");
             Dictionary<string, object> anim = p.Obj("anim");
+            // what never stops turning is drawn apart and is no part of the body
+            bool body = true;
             bool moves = anim != null || role == "wheel" || role == "spinner" || role == "steer" || role == "flap" || role == "door";
             for (int k = 0; k < copies; k++)
             {
@@ -220,11 +225,14 @@ namespace ImagineVR
                         open.Bob = a.Num("bob", 0f);
                         open.When = a.Str("when", "always");
                         if (mirrored) { open.Spin = new Vector3(open.Spin.x, -open.Spin.y, -open.Spin.z); open.Swing = new Vector3(open.Swing.x, -open.Swing.y, -open.Swing.z); }
+                        body = !open.Restless;
                     }
                 }
                 else if (role == "lamp" || role == "seat" || role == "gun" || role == "thruster") mb.Mark(role, Vector3.zero);
-                int first = mb.VertexCount;
+                int first = mb.VertexCount, pieces = mb.Pieces.Count;
                 Shape(mb, p, part, shape, s);
+                if (!body) mb.Pieces.RemoveRange(pieces, mb.Pieces.Count - pieces);
+                else if (mb.Pieces.Count == pieces && !Hollow(mb, p, part, shape, s)) mb.Piece(first);
                 if (p.Flag("climb") || shape == "asset" && Library.Asset(p.Str("asset", ""))?.Climb == true) mb.Hold(first);
                 if (moves) mb.EndPart();
                 mb.Pop();
@@ -267,6 +275,99 @@ namespace ImagineVR
             else if (t is List<object> l && l.Count == 2 && l[0] is double a && l[1] is double b) { x = (float)a; z = (float)b; }
             x = Mathf.Clamp(x, 0f, 3f);
             z = Mathf.Clamp(z, 0f, 3f);
+        }
+
+        /// <summary>A shape with a way through it is several pieces. False for one that has none: it is one.</summary>
+        static bool Hollow(MeshBuilder mb, Statement p, Dictionary<string, object> part, string shape, Vector3 s)
+        {
+            const int round = 12;
+            // a ring lying flat, between two distances from its middle (of a circle one across, stretched to size)
+            void Ring(float inner, float outer, float y0, float y1)
+            {
+                for (int i = 0; i < round; i++)
+                {
+                    float a0 = Mathf.PI * 2f * i / round, a1 = Mathf.PI * 2f * (i + 1) / round;
+                    var b = new Bounds(new Vector3(Mathf.Cos(a0) * inner, y0, Mathf.Sin(a0) * inner), Vector3.zero);
+                    b.Encapsulate(new Vector3(Mathf.Cos(a1) * inner, y1, Mathf.Sin(a1) * inner));
+                    b.Encapsulate(new Vector3(Mathf.Cos(a0) * outer, y0, Mathf.Sin(a0) * outer));
+                    b.Encapsulate(new Vector3(Mathf.Cos(a1) * outer, y0, Mathf.Sin(a1) * outer));
+                    mb.Piece(new Bounds(Vector3.Scale(b.center, s), Vector3.Scale(b.size, s)));
+                }
+            }
+            switch (shape)
+            {
+                case "torus":
+                {
+                    float tube = Mathf.Clamp(p.Num("radius", 0.15f), 0.02f, 0.45f);
+                    float half = tube * Mathf.Sin(Mathf.PI / 3f);      // it is drawn six-sided, with a flat above and below
+                    Ring(0.5f - tube * 2f, 0.5f, -half, half);
+                    return true;
+                }
+                case "lathe":
+                {
+                    // a pipe, a well, a kerb round a pond: turned from an outline that keeps clear of the middle
+                    float inner = float.MaxValue, outer = 0f, y0 = float.MaxValue, y1 = float.MinValue;
+                    foreach (Vector2 v in Pairs(part, "profile")) { inner = Mathf.Min(inner, v.x); outer = Mathf.Max(outer, v.x); y0 = Mathf.Min(y0, v.y); y1 = Mathf.Max(y1, v.y); }
+                    if (inner < outer * 0.4f) return false;
+                    Ring(inner, outer, y0, y1);
+                    return true;
+                }
+                case "tube":
+                {
+                    List<Vector3> points = Points(part, "points");
+                    float r = Mathf.Max(p.Num("radius", 0.05f), 0.002f);
+                    for (int i = 0; i + 1 < points.Count; i++)
+                    {
+                        Vector3 way = points[i + 1] - points[i];
+                        mb.Push(Vector3.zero, Vector3.zero, s).Push((points[i] + points[i + 1]) * 0.5f, way.sqrMagnitude > 1e-9f ? Quaternion.FromToRotation(Vector3.up, way).eulerAngles : Vector3.zero);
+                        mb.Piece(new Bounds(Vector3.zero, new Vector3(r * 2f, way.magnitude + r * 2f, r * 2f)));
+                        mb.Pop().Pop();
+                    }
+                    return true;
+                }
+                case "slab":
+                {
+                    // an outline that turns inward (a gateway cut in a wall) is taken in upright strips
+                    List<Vector2> o = Pairs(part, "outline");
+                    bool left = false, right = false;
+                    for (int i = 0; i < o.Count; i++)
+                    {
+                        Vector2 a = o[(i + 1) % o.Count] - o[i], b = o[(i + 2) % o.Count] - o[(i + 1) % o.Count];
+                        float turn = a.x * b.y - a.y * b.x;
+                        left |= turn > 1e-6f;
+                        right |= turn < -1e-6f;
+                    }
+                    if (!left || !right) return false;
+                    float thick = Mathf.Max(p.Num("thickness", 0.05f), 0.002f), lo = float.MaxValue, hi = float.MinValue;
+                    var cuts = new List<float>();
+                    foreach (Vector2 v in o) { cuts.Add(v.x); lo = Mathf.Min(lo, v.x); hi = Mathf.Max(hi, v.x); }
+                    for (int i = 1; i < round; i++) cuts.Add(Mathf.Lerp(lo, hi, i / (float)round));
+                    cuts.Sort();
+                    var edges = new List<Vector2>();        // the lowest and highest each edge comes to in a strip
+                    for (int c = 0; c + 1 < cuts.Count; c++)
+                    {
+                        float x0 = cuts[c], x1 = cuts[c + 1], mid = (x0 + x1) * 0.5f;
+                        if (x1 - x0 < (hi - lo) * 0.001f) continue;
+                        edges.Clear();
+                        for (int i = 0; i < o.Count; i++)
+                        {
+                            Vector2 a = o[i], b = o[(i + 1) % o.Count];
+                            if ((a.x > mid) == (b.x > mid)) continue;
+                            float ya = Mathf.Lerp(a.y, b.y, (x0 - a.x) / (b.x - a.x)), yb = Mathf.Lerp(a.y, b.y, (x1 - a.x) / (b.x - a.x));
+                            edges.Add(new Vector2(Mathf.Min(ya, yb), Mathf.Max(ya, yb)));
+                        }
+                        edges.Sort((a, b) => (a.x + a.y).CompareTo(b.x + b.y));
+                        for (int i = 0; i + 1 < edges.Count; i += 2)
+                        {
+                            var b = new Bounds();
+                            b.SetMinMax(new Vector3(-thick * 0.5f, edges[i].x, x0), new Vector3(thick * 0.5f, edges[i + 1].y, x1));     // drawn across Z (MeshBuilder.Slab)
+                            mb.Piece(new Bounds(Vector3.Scale(b.center, s), Vector3.Scale(b.size, s)));
+                        }
+                    }
+                    return true;
+                }
+            }
+            return false;
         }
 
         static void Shape(MeshBuilder mb, Statement p, Dictionary<string, object> part, string shape, Vector3 s)
@@ -315,12 +416,15 @@ namespace ImagineVR
                 {
                     // two piers and a half ring over them: a doorway, a bridge, a gate
                     float pier = s.x * 0.18f;
-                    mb.BevelBox(new Vector3(-s.x * 0.5f + pier * 0.5f, -s.y * 0.15f, 0f), new Vector3(pier, s.y * 0.7f, s.z), 0.01f);
-                    mb.BevelBox(new Vector3(s.x * 0.5f - pier * 0.5f, -s.y * 0.15f, 0f), new Vector3(pier, s.y * 0.7f, s.z), 0.01f);
+                    int from = mb.VertexCount;
+                    mb.BevelBox(new Vector3(-s.x * 0.5f + pier * 0.5f, -s.y * 0.15f, 0f), new Vector3(pier, s.y * 0.7f, s.z), 0.01f).Piece(from);
+                    from = mb.VertexCount;
+                    mb.BevelBox(new Vector3(s.x * 0.5f - pier * 0.5f, -s.y * 0.15f, 0f), new Vector3(pier, s.y * 0.7f, s.z), 0.01f).Piece(from);
                     float inner = s.x * 0.5f - pier, outer = s.x * 0.5f;
                     const int seg = 10;
                     for (int i = 0; i < seg; i++)
                     {
+                        from = mb.VertexCount;
                         float a0 = Mathf.PI * i / seg, a1 = Mathf.PI * (i + 1) / seg;
                         Vector3 c = new Vector3(0f, s.y * 0.2f, 0f);
                         Vector3 i0 = c + new Vector3(Mathf.Cos(a0) * inner, Mathf.Sin(a0) * inner * 0.6f, 0f), i1 = c + new Vector3(Mathf.Cos(a1) * inner, Mathf.Sin(a1) * inner * 0.6f, 0f);
@@ -328,6 +432,7 @@ namespace ImagineVR
                         Vector3 f = Vector3.forward * s.z * 0.5f;
                         mb.Quad(i0 + f, o0 + f, o1 + f, i1 + f, Vector3.forward).Quad(i0 - f, o0 - f, o1 - f, i1 - f, Vector3.back);
                         mb.Quad(o0 - f, o1 - f, o1 + f, o0 + f, (o0 + o1) * 0.5f - c).Quad(i0 - f, i1 - f, i1 + f, i0 + f, c - (i0 + i1) * 0.5f);
+                        mb.Piece(from);
                     }
                     break;
                 }

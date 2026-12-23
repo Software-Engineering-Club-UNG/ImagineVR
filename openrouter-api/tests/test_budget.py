@@ -314,7 +314,10 @@ def test_by_default_everything_a_turn_does_today_still_fits(monkeypatch, caplog)
         out, asked, spent = play(monkeypatch, caplog, {
             "director": [*PLACE[:-1], *makes, SQUID, PLACE[-1], *told(used(10_000, 7000))],
             "missing": [[1, MADE, *told(used(10_000, 7000))], [1, {**MADE, "name": "quibble"}, *told(used(10_000, 7000))]],
-            "craft": [2, ROUGH, *told(used(3000, 9000))], "play": [3, SAY, *told(used(9000, 4500))],
+            "craft": [2, ROUGH, *told(used(3000, 9000))],
+            # its game waits for something that is not there, which it takes one more call to put right
+            "play": [3, {"op": "when", "event": "grab", "target": "crown", "do": [{"act": "win"}]}, SAY, *told(used(9000, 4500))],
+            "repair": [{"op": "spawn", "id": "crown", "asset": "crown", "at": [0, 1, 4]}, *told(used(9000, 2000))],
             "detail": [3, {**BOB, "id": "d_bob", "asset": "quibble"}, *told(used(8000, 4500))]})
-        assert len(asked) == 5 + crafts and asked.count("missing") == 2 and spent["skipped"] == []
+        assert len(asked) == 6 + crafts and asked.count("missing") == 2 and asked[-1] == "repair" and spent["skipped"] == []
         assert spent["out"] == config.TURN_TOKENS and out[-1]["outcome"] == "world_changed", "and the limit is no more than that"
