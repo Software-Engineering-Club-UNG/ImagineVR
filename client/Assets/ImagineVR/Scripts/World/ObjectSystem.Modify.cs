@@ -29,7 +29,7 @@ namespace ImagineVR
         /// The ids of everything a name means: that id and its "id.part" pieces; failing that, as
         /// rules read names (`pins` for pins_1..pins_4, or every one of an asset).
         /// </summary>
-        List<string> Targets(string id)
+        internal List<string> Targets(string id)
         {
             var exact = new List<string>();
             var loose = new List<string>();

@@ -236,7 +236,7 @@ async def restore(request: Request, x_app_token: str | None = Header(default=Non
             raise HTTPException(status_code=413, detail="saved place too large")
     session = state.sessions.get(x_session_id)
     async with session.lock:
-        saves.restore(session, bytes(body))
+        saves.restore(session, bytes(body), state.catalog)
     return Response(status_code=204)
 
 

@@ -18,7 +18,6 @@ class Session:
         self.lock = asyncio.Lock()  # one turn at a time
         self.last_active = time.monotonic()
         self._turn_times: deque[float] = deque(maxlen=config.TURNS_PER_MINUTE)
-        self.talk: dict[str, deque[tuple[str, str]]] = {}   # with each character: (what the user said, what they answered)
         self._event_times: deque[float] = deque(maxlen=config.EVENTS_PER_MINUTE)
 
     def touch(self) -> None:
@@ -45,6 +44,11 @@ class Session:
         self._event_times.append(now)
         return True
 
+    @property
+    def talk(self) -> dict[str, deque[tuple[str, str]]]:
+        """What has been said with each character. The world keeps it, and lets it go with the character."""
+        return self.world.talk
+
     def spoken_with(self, who: str) -> deque[tuple[str, str]]:
         if who not in self.talk:
             if len(self.talk) > 24:
@@ -55,7 +59,6 @@ class Session:
     def reset(self) -> None:
         self.world = WorldState()
         self.history.clear()
-        self.talk.clear()
 
 
 class SessionStore:
