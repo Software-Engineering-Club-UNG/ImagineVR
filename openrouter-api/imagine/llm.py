@@ -20,6 +20,10 @@ class LLMError(Exception):
     pass
 
 
+class LLMTimeout(LLMError):
+    """It was reached, and then said nothing for too long."""
+
+
 def error_detail(body: str) -> str:
     """Useful provider diagnostics without logging credentials or control characters."""
     try:
@@ -115,7 +119,7 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
                 except StopAsyncIteration:
                     break
                 except asyncio.TimeoutError:
-                    raise LLMError("OpenRouter went quiet " + ("partway through" if started else "before answering")) from None
+                    raise LLMTimeout("OpenRouter went quiet " + ("partway through" if started else "before answering")) from None
                 if not raw.startswith("data:"):
                     continue
                 data = raw[5:].strip()
@@ -152,5 +156,7 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
                 raise LLMError("OpenRouter stream ended without successful completion")
             if buffer.strip():
                 yield buffer
+    except httpx.ReadTimeout as exc:
+        raise LLMTimeout("OpenRouter went quiet on the line") from exc
     except httpx.HTTPError as exc:
         raise LLMError(f"network error talking to OpenRouter: {exc.__class__.__name__}") from exc

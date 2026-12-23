@@ -392,6 +392,13 @@ namespace ImagineVR
 
         public void SetHint(string hint) { _hintText = hint ?? ""; }
 
+        /// <summary>Why nothing can be built just now, shown where it would say Ready. Null when it can.</summary>
+        public string Blocked;
+
+        /// <summary>Who the request waiting its turn is for, shown beside what is going on. Null when nothing waits.</summary>
+        public string Waiting;
+        const int WaitingLength = 12;   // the folded strip is narrow
+
         /// <summary>The name of the button that folds the terminal, as the user knows it ("Y", "C").</summary>
         public void SetFoldKey(string key) { _foldKey = key; }
 
@@ -426,7 +433,7 @@ namespace ImagineVR
         /// <summary>Microphone level 0..1 while listening.</summary>
         public void SetMic(float level) { _mic = Mathf.Clamp01(level); }
 
-        (TerminalState, float, int, int, int, bool, string, string, string, string) _shown;
+        (TerminalState, float, int, int, int, bool, string, string, string, string, string, string) _shown;
 
         void UpdateStatus()
         {
@@ -434,7 +441,7 @@ namespace ImagineVR
             // the words are only put together again when one of the things in them has changed
             bool busy = _state == TerminalState.Thinking || _state == TerminalState.Building;
             var now = (_state, _stateSince, busy ? (int)(Time.time * 12f) : 0, busy ? Mathf.FloorToInt(elapsed) : 0,
-                _state == TerminalState.Listening ? Time.frameCount / 3 : 0, Collapsed, _override, _foldKey, _hintText, _detail);
+                _state == TerminalState.Listening ? Time.frameCount / 3 : 0, Collapsed, _override, _foldKey, _hintText, _detail, Waiting, Blocked);
             if (now.Equals(_shown)) return;
             _shown = now;
             string spin = _spinner[(int)(Time.time * 12f) % _spinner.Length];
@@ -464,12 +471,15 @@ namespace ImagineVR
                     text = Tag(Red, Cross) + " " + Tag(Red, _detail.Length > 0 ? Plain(_detail) : "Something went wrong");
                     break;
                 default:
-                    text = Tag(Green, Dot) + " " + Tag(Dim, "Ready");
+                    text = Blocked != null ? Tag(Red, Cross) + " " + Tag(Red, Blocked) : Tag(Green, Dot) + " " + Tag(Dim, "Ready");
                     break;
             }
+            if (Waiting != null && _state != TerminalState.Listening)
+                text += Tag(Dim, "  next: " + Plain(Waiting.Length > WaitingLength ? Waiting.Substring(0, WaitingLength) : Waiting));
             _status.text = _override ?? text;
             // the right of the status line always says how to fold or unfold, in few words
-            if (_override != null) _hint.text = "";
+            if (_override != null || Waiting != null && Collapsed) _hint.text = "";
+            else if (Waiting != null) _hint.text = Tag(Faint, _foldKey + " tucks away");   // the idea would run into it
             else if (Collapsed) _hint.text = _state == TerminalState.Listening ? "" : Tag(Dim, _foldKey) + Tag(Faint, " opens");
             else _hint.text = Tag(Faint, _hintText + (_hintText.Length > 0 ? "  ·  " : "") + _foldKey + " tucks away");
         }
