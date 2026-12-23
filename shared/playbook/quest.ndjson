@@ -7,7 +7,7 @@
 {"op":"spawn","id":"fire","asset":"campfire","at":[-1.5,0,4],"light":"#FF9040"}
 {"op":"spawn","id":"well","asset":"well","at":[7,0,9],"solid":true}
 {"op":"spawn","id":"gate_key","asset":"key","at":[7,1.1,9],"physics":true,"scale":2,"light":"#FFE080"}
-{"op":"spawn","id":"wall","asset":"castle_wall","at":[-12,0,30],"repeat":5,"step":[8,0,0],"solid":true}
+{"op":"spawn","id":"wall","asset":"castle_wall","at":[-9,0,30],"rot_y":17,"scale":[2,1,1],"repeat":2,"step":[26,0,0],"solid":true}
 {"op":"spawn","id":"gate","asset":"castle_gate","at":[4,0,30],"solid":true,"label":"Locked"}
 {"op":"spawn","id":"tower","asset":"castle_tower","at":[4,0,62],"scale":1.6,"solid":true}
 {"op":"give","asset":"broadsword"}
@@ -17,7 +17,7 @@
 {"op":"stage","id":"open_gate","goal":"Carry the key to the gate","next":"dragon","enter":[{"act":"speak","id":"oswin","text":"To the gate, before he wakes!"}]}
 {"op":"zone","id":"gateway","at":[4,1.5,28],"radius":3.5}
 {"op":"when","id":"unlock","event":"enter","zone":"gateway","stage":"open_gate","if":"holding(key)","do":[{"act":"sound","name":"unlock"},{"act":"remove","target":"gate"},{"act":"take","asset":"key"},{"act":"stage","go":"next"}]}
-{"op":"stage","id":"dragon","goal":"Defeat Vharn","enter":[{"act":"narrate","text":"The gate groans open. Vast wings unfold."},{"act":"spawn","asset":"dragon","id":"vharn","at":[4,0,48],"scale":1.5,"behavior":"attack","health":25,"damage":20,"speed":1.2},{"act":"music","mood":"epic"},{"act":"sound","name":"roar"}]}
+{"op":"stage","id":"dragon","goal":"Defeat Vharn","enter":[{"act":"narrate","text":"The gate groans open. Vast wings unfold."},{"act":"spawn","asset":"dragon","id":"vharn","at":[4,0,48],"scale":1.5,"behavior":"attack","health":25,"damage":20,"speed":1.2,"team":"red"},{"act":"music","mood":"epic"},{"act":"sound","name":"roar"}]}
 {"op":"when","id":"slain","event":"die","target":"vharn","do":[{"act":"burst","kind":"fire"},{"act":"slowmo","seconds":2},{"act":"direct","note":"Vharn is slain: bring out Princess Ilse and end the tale"}]}
 {"op":"when","id":"fell","event":"die","target":"player","do":[{"act":"fade","seconds":2},{"act":"heal","who":"player","amount":100},{"act":"teleport","who":"player","to":[0,0,0]},{"act":"speak","id":"oswin","text":"Up, knight. Try again."}]}
 {"op":"scatter","id":"pines","asset":"pine_tree","count":60,"area":"around","radius":[14,150],"clusters":9}

@@ -15,12 +15,13 @@ namespace ImagineVR
         public bool Grounded;
         public bool OnWater;
         public bool AbsoluteTint;
+        public int Number;           // which one it is, however its group changes (Rules.NextNumber)
 
         public Placement(Mesh mesh, Vector3 position, float yaw, float scale, Color tint, bool grounded = true)
         {
             Mesh = mesh; Position = position; Rotation = Quaternion.Euler(0f, yaw, 0f);
             Scale = new Vector3(scale, scale, scale); Tint = tint; Grounded = grounded; OnWater = false;
-            AbsoluteTint = false;
+            AbsoluteTint = false; Number = 0;
         }
     }
 
@@ -62,7 +63,13 @@ namespace ImagineVR
         /// <summary>How many items and triangles are really in the renderers: what the session log reports.</summary>
         public int Drawn, Triangles;
 
-        public void Add(Placement p) { Items.Add(p); Dirty = true; }
+        public void Add(Placement p) { p.Number = Rules.NextNumber(); Items.Add(p); Dirty = true; }
+        /// <summary>Where the item of that number is now, or -1 when it has been taken.</summary>
+        public int IndexOf(int number)
+        {
+            for (int i = 0; i < Items.Count; i++) if (Items[i].Number == number) return i;
+            return -1;
+        }
     }
 
     /// <summary>Spawns, scatters, modifies, removes and draws everything that is not ground, sky or a physics prop.</summary>
@@ -926,7 +933,7 @@ namespace ImagineVR
                 // no two of a kind are quite the same height: a skyline, a wood, a crowd
                 if (def.Stretch > 0f) p.Scale = new Vector3(scale, scale * (1f + def.Stretch * ((float)rng.NextDouble() * 2f - 1f)), scale);
                 if (s.Flag("solid") && !sky) Solidify(g, def, pos, p.Rotation, p.Scale * g.Scale);
-                g.Items.Add(p);
+                g.Add(p);
             }
             g.Dirty = true;
         }

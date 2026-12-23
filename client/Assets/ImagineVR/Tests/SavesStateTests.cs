@@ -144,6 +144,50 @@ namespace ImagineVR.Tests
             Near(new Vector3(-4f, 0f, 2f), hurt.transform.position, 0.3f, "the moved sheep");
         }
 
+        // The coin trail of surprise.ndjson, as the server sends it, flown along from end to end with a save on the way.
+        [UnityTest]
+        public IEnumerator EveryCoinOfTheTrailIsCollectedOnceAndTheCollectedOnesStayCollected()
+        {
+            foreach (string line in Repaired.Lines("surprise")) Play(line);
+            while (_world.Terrain.Generating) yield return null;
+            yield return Seconds(1f);
+            List<Vector3> Left() => new[] { "coins_a", "coins_b" }.SelectMany(id => _world.Objects.Get(id)?.Items ?? new List<Placement>()).Select(p => p.Position).ToList();
+            int Lit() => LightSource.All.Count(l => l != null && l.name.StartsWith("Look_coins"));
+            void Has(int collected, string when)
+            {
+                Assert.AreEqual(collected, _world.Play.Number("coins"), 0.01, "counted, " + when);
+                Assert.AreEqual(16 - collected, Left().Count, "left, " + when);
+                Assert.AreEqual(16 - collected, Lit(), "and their lights, " + when);
+            }
+            IEnumerator Fly(Vector3 to)
+            {
+                to.y = 8f;
+                while ((_head.transform.position - to).sqrMagnitude > 0.01f)
+                {
+                    _head.transform.position = Vector3.MoveTowards(_head.transform.position, to, 25f * Frame);
+                    yield return null;
+                }
+            }
+            List<Vector3> trail = Left();
+            Has(0, "before setting off");
+            for (int i = 0; i < 16; i++)
+            {
+                yield return Fly(trail[i]);
+                yield return Seconds(i == 0 ? 1f : 0.1f);      // stood by the first a while: it is looked at many times over
+                Has(i + 1, "at coin " + i);
+                CollectionAssert.AreEqual(trail.Skip(i + 1), Left(), "the one that was reached is the one that went");
+                if (i != 5) continue;
+                yield return SaveClearLoad();
+                yield return Seconds(0.5f);
+                Has(6, "after loading");
+                for (int j = 0; j < 10; j++) Near(trail[6 + j], Left()[j], 0.1f, "coin " + (6 + j));
+                yield return Fly(trail[2]);
+                Has(6, "back where some were");
+            }
+            yield return Fly(trail[8]);
+            Has(16, "going back over it");
+        }
+
         [UnityTest]
         public IEnumerator TheGameIsWhereItWasAndNothingFiresForComingBack()
         {
@@ -154,6 +198,7 @@ namespace ImagineVR.Tests
             Play("{\"op\":\"stage\",\"id\":\"one\",\"next\":\"two\",\"enter\":[{\"act\":\"add\",\"var\":\"fired\"}]}");
             Play("{\"op\":\"stage\",\"id\":\"two\",\"enter\":[{\"act\":\"add\",\"var\":\"fired\"}]}");
             Play("{\"op\":\"when\",\"id\":\"go\",\"event\":\"start\",\"do\":[{\"act\":\"add\",\"var\":\"fired\"}]}");
+            Play("{\"op\":\"when\",\"id\":\"won\",\"event\":\"start\",\"if\":\"score > 3\",\"do\":[{\"act\":\"add\",\"var\":\"fired\"}]}");      // not yet, and not for being loaded later
             Play("{\"op\":\"when\",\"id\":\"rich\",\"event\":\"becomes\",\"test\":\"score > 3\",\"do\":[{\"act\":\"add\",\"var\":\"fired\"}]}");
             Play("{\"op\":\"spawn\",\"id\":\"ball\",\"asset\":\"ball\",\"at\":[0,0,5],\"physics\":true}");
             Play("{\"op\":\"zone\",\"id\":\"pit\",\"at\":[4,0,5],\"radius\":1.5}");

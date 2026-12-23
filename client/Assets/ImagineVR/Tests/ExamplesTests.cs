@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -8,6 +10,21 @@ using Object = UnityEngine.Object;
 
 namespace ImagineVR.Tests
 {
+    /// <summary>What the headset is really sent for an example: the server's repaired lines, kept in AdventuresRepaired.txt (test_adventures.py holds them to it).</summary>
+    static class Repaired
+    {
+        public static List<string> Lines(string example)
+        {
+            var lines = new List<string>();
+            bool mine = false;
+            foreach (string line in File.ReadAllLines(Path.Combine(Application.dataPath, "ImagineVR", "Tests", "AdventuresRepaired.txt")))
+                if (line.StartsWith("#", StringComparison.Ordinal)) mine = line == "# " + example;
+                else if (mine && line.Length > 0) lines.Add(line);
+            Assert.IsNotEmpty(lines, example);
+            return lines;
+        }
+    }
+
     /// <summary>The worked examples in shared/playbook with goals of their own: each can be played through to its win.</summary>
     public class ExamplesTests
     {
@@ -49,21 +66,46 @@ namespace ImagineVR.Tests
             Object.DestroyImmediate(_head);
             Object.DestroyImmediate(_pointer);
             foreach (Creature c in Object.FindObjectsByType<Creature>(FindObjectsSortMode.None)) Object.DestroyImmediate(c.gameObject);
+            if (_app != null) { typeof(ImagineApp).GetProperty("Instance").SetValue(null, null); Object.DestroyImmediate(_app); }
+        }
+
+        GameObject _app;
+
+        /// <summary>What is in the hands is asked of the app (`holding`): one that is there but never starts.</summary>
+        void HandsAreTheRigs()
+        {
+            _app = new GameObject("TestApp");
+            _app.SetActive(false);
+            ImagineApp app = _app.AddComponent<ImagineApp>();
+            typeof(ImagineApp).GetProperty("Rig").SetValue(app, _rig);
+            typeof(ImagineApp).GetProperty("Instance").SetValue(null, app);
+            _rig.LeftGrabber.enabled = _rig.RightGrabber.enabled = false;
         }
 
         static IEnumerator Seconds(float seconds) { for (float t = 0f; t < seconds; t += Frame) yield return null; }
 
-        IEnumerator Build(string example)
+        IEnumerator Build(string example, int seed = 0)
         {
             string path = Path.Combine(Application.dataPath, "..", "..", "shared", "playbook", example + ".ndjson");
-            string[] lines = File.ReadAllLines(path);
-            for (int i = 1; i < lines.Length; i++)      // the first is the header
+            var lines = new List<string>(File.ReadAllLines(path));
+            lines.RemoveAt(0);      // the header
+            yield return Build(lines, seed);
+        }
+
+        IEnumerator Build(List<string> lines, int seed)
+        {
+            foreach (string line in lines)
             {
-                if (lines[i].Trim().Length == 0) continue;
-                Assert.IsTrue(Statement.TryParse(lines[i], out Statement s), lines[i]);
+                if (line.Trim().Length == 0) continue;
+                Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
+                if (seed > 0 && s.Op == "terrain") s.Fields["seed"] = (double)seed;
                 _world.Apply(s);
             }
+            // The ground is made on another thread, in real time. By the tests' own clock that is seconds, and what is
+            // loose (the quest's key) has fallen out of the world before there is ground to stand it back on.
+            Time.captureDeltaTime = 0f;
             for (int i = 0; i < 900 && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f)); i++) yield return null;
+            Time.captureDeltaTime = Frame;
             yield return Seconds(3f);
         }
 
@@ -209,6 +251,74 @@ namespace ImagineVR.Tests
             _world.Apply(late);
             yield return Seconds(4f);
             Assert.AreEqual(1.0, _world.Play.Number("losses"), 0.01);
+        }
+
+        // The gate is what goes, not the key held nearer; the wall stands clear of it; and they walk through on their own feet.
+        [UnityTest]
+        public IEnumerator TheQuestsGateOpensToItsKeyAndCanBeWalkedThrough([Values(false, true)] bool repaired, [Values(2, 4)] int seed)
+        {
+            HandsAreTheRigs();
+            int opened = 0;
+            _world.Play.Spoke += (id, text, voice) => { if (text.StartsWith("The gate")) opened++; };
+            // the hills are different every time: here the gate stands in a dip, or 4 m up
+            if (repaired) yield return Build(Repaired.Lines("quest"), seed); else yield return Build("quest", seed);
+            Prop key = Only("gate_key");
+
+            IEnumerator Walk(float from, float seconds)
+            {
+                _vehicle.PlaceAt(new Vector3(4f, _world.SurfaceHeight(4f, from), from), 0f);
+                for (int i = 0; i < 900 && !_world.Terrain.Covers(4f, from); i++) yield return null;
+                yield return Seconds(0.5f);
+                _vehicle.Autopilot = Vector2.up;
+                Vector3 last = _rigObject.transform.position;
+                for (float t = 0f; t < seconds; t += Frame)
+                {
+                    if (key != null && key.Held) key.transform.position = _rig.RightHand.position;
+                    yield return null;
+                    Vector3 step = _rigObject.transform.position - last;
+                    Assert.Less(new Vector2(step.x, step.z).magnitude, 0.1f, "walked, and never put anywhere or shoved: at " + last.ToString("F2"));
+                    last = _rigObject.transform.position;
+                }
+                _vehicle.Autopilot = Vector2.zero;
+            }
+
+            yield return Walk(22f, 5f);
+            Vector3 stopped = _rigObject.transform.position;
+            Assert.Less(stopped.z, 29f, "locked");
+            Assert.AreEqual(1.0, _world.Play.World("inside", new System.Collections.Generic.List<string> { "gateway" }), "precondition: at the gate, not " + stopped.ToString("F2"));
+            Assert.AreEqual("find_key", _world.Play.Stage);
+
+            void Take() => typeof(Grabber).GetMethod("Grab", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_rig.RightGrabber, new object[] { key, "test" });
+            Take();
+            Assert.AreEqual("open_gate", _world.Play.Stage);
+            _rig.RightGrabber.ForceRelease();
+            yield return Walk(22f, 5f);
+            Assert.Less(_rigObject.transform.position.z, 29f, "still locked: the key was left behind");
+            Assert.AreEqual("open_gate", _world.Play.Stage);
+            Take();
+            _vehicle.PlaceAt(new Vector3(4f, 0f, 15f), 0f);
+            yield return Seconds(0.2f);
+            Assert.AreEqual(0, opened);
+            // the dragon is met beyond the gate: here it is only seen to come, once, and well clear of who opened it
+            int dragons = 0;
+            float off = 0f;
+            _world.Play.Spoke += (id, text, voice) => { if (text.StartsWith("The gate")) _vehicle.StartCoroutine(Sent()); };
+            IEnumerator Sent()
+            {
+                yield return null;
+                foreach (Creature c in Creature.All.ToArray()) if (c != null && c.GroupId == "vharn") { dragons++; off = Vector3.Distance(c.transform.position, _rig.Head.position); Object.Destroy(c.gameObject); }
+            }
+            yield return Walk(22f, 5f);
+            Assert.AreEqual("dragon", _world.Play.Stage);
+            Assert.AreEqual(1, opened, "once");
+            Assert.AreEqual(1, dragons);
+            Assert.Greater(off, 15f);
+            Assert.IsTrue(key == null, "the key is used up");
+            Assert.IsNull(_rig.RightGrabber.Held);
+            Assert.AreEqual(0, Count("gate"), "nothing of the gate is left, nor of its key");
+            Assert.AreEqual(2, _world.Objects.Get("wall").Items.Count, "the wall still stands");
+            Assert.Greater(_rigObject.transform.position.z, 34f, "through the opening");
+            Assert.AreEqual(4f, _rigObject.transform.position.x, 0.5f, "straight, and not round the end of the wall");
         }
     }
 }

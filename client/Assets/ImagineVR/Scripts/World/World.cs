@@ -115,6 +115,7 @@ namespace ImagineVR
         void OnGroundChanged()
         {
             Objects.Resettle();
+            Play.Zones.Resettle();
         }
 
         public void Note(string text) { SessionLog.Write("note", "text", text); Noted?.Invoke(text); }

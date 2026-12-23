@@ -22,6 +22,7 @@ namespace ImagineVR
         public static readonly List<Creature> All = new List<Creature>();
         public AssetDef Def => _def;
         public string GroupId;
+        public readonly int Number = Rules.NextNumber();
         public float Height => _height;
         /// <summary>On its feet: not fallen, and not away waiting to come back.</summary>
         public bool Up => _state == State.Arriving || _state == State.Walking;

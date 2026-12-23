@@ -24,11 +24,13 @@ namespace ImagineVR
             public float Seconds, Radius, Next, Cooldown, LastFired = -999f;
             public int Times, Fired;
             public bool Once, Spent, Inside, WasTrue, Disabled;
+            public Subject Reached;     // `near`: what they last came near, and the number of the last thing made by then
+            public int Since;
             public Pose Frame = Pose.identity;
             public List<Dictionary<string, object>> Do;
         }
 
-        struct Pending { public float At; public Dictionary<string, object> Action; public Subject Subject; public Pose Frame; }
+        struct Pending { public float At; public int Order; public Dictionary<string, object> Action; public Subject Subject; public Pose Frame; }
 
         /// <summary>What an event happened to. Any of these may be missing.</summary>
         public struct Subject
@@ -37,6 +39,8 @@ namespace ImagineVR
             public Prop Prop;
             public Hittable Hit;
             public string Asset, Group;
+            /// <summary>Which of its group it is (Placement.Number), for scenery the user came near. 0: the group as a whole.</summary>
+            public int Item;
             public Vector3 Position;
             /// <summary>How hard it was hit: damage for `health`. 0 means one hit.</summary>
             public float Amount;
@@ -46,18 +50,22 @@ namespace ImagineVR
 
         readonly World _world;
         readonly List<Rule> _rules = new List<Rule>();
-        readonly List<Pending> _pending = new List<Pending>();
+        readonly List<Pending> _pending = new List<Pending>();      // by when it is due, and as it was put off where that is the same
         int _spawned;
         // rules and stages can set themselves off (a stage that goes to itself, a `hurt` rule that hurts):
         // only so deep and so many at once, the rest waits for the next frame, and only so much can wait
         const int MaxDepth = 6, MaxAtOnce = 200, MaxPending = 256;
-        int _depth, _acted, _actedFrame;
+        int _depth, _acted, _actedFrame, _putOff, _cleared;
         float _testAt;
         bool _changed;
 
         /// <summary>The old running score: the counter `score`, kept for headsets and rules from before counters.</summary>
         public int Score => Mathf.RoundToInt((float)_world.Play.Number("score"));
         public int Count => _rules.Count;
+
+        static int _made;
+        /// <summary>Things are numbered as they are made: a number is one thing for good, and says which of two is the older.</summary>
+        public static int NextNumber() => ++_made;
 
         public Rules(World world) { _world = world; }
 
@@ -80,7 +88,8 @@ namespace ImagineVR
             _rules.Add(rule);
             SessionLog.Write("rule", "id", id, "event", rule.Event, "target", rule.Target, "zone", rule.Zone, "actions", rule.Do.Count,
                 "test", rule.Test != null ? rule.Test.Source : null, "valid", rule.Test == null || rule.Test.Valid);
-            if (rule.Event == "start") { if (!_world.Restoring) Run(rule, Nearest(rule.Target)); rule.Spent = true; }
+            // once, now, if its condition and stage allow; not when a save puts it back
+            if (rule.Event == "start") { if (Ready(rule)) Run(rule, Nearest(rule.Target)); rule.Spent = true; }
             // something a rule is about can be struck, pressed and counted even when it is plain scenery
             if (rule.Event == "hit" || rule.Event == "press" || rule.Event == "die" || rule.Event == "hurt") _world.Play.MakeHittable(rule.Target);
         }
@@ -91,6 +100,7 @@ namespace ImagineVR
         {
             _rules.Clear();
             _pending.Clear();
+            _cleared++;
             if (!keepScore) _world.Play.Set("score", 0.0);
         }
 
@@ -212,7 +222,8 @@ namespace ImagineVR
                 Statement a = Statement.Wrap(rule.Do[i]);
                 allowed[i] = !a.Has("if") || Expr.Of(a.Str("if")).Truth(_world.Play);
             }
-            for (int i = 0; i < rule.Do.Count; i++)
+            int cleared = _cleared;
+            for (int i = 0; i < rule.Do.Count && cleared == _cleared; i++)      // (what it did may have cleared the place it was a rule of)
             {
                 if (!allowed[i]) continue;
                 took |= Schedule(rule.Do[i], subject, rule.Frame);
@@ -224,8 +235,10 @@ namespace ImagineVR
         public void RunActions(List<Dictionary<string, object>> actions, Pose frame)
         {
             Subject here = OfPlayer();
+            int cleared = _cleared;
             foreach (Dictionary<string, object> action in actions)
             {
+                if (cleared != _cleared) return;
                 Statement a = Statement.Wrap(action);
                 if (a.Has("if") && !Expr.Of(a.Str("if")).Truth(_world.Play)) continue;
                 Schedule(action, here, frame);
@@ -237,32 +250,51 @@ namespace ImagineVR
             Statement a = Statement.Wrap(action);
             string act = a.Str("act", "");
             bool took = act == "remove" || act == "respawn" || act == "explode" || act == "launch";
-            float delay = a.Num("delay", 0f);
-            if (_actedFrame != Time.frameCount) { _actedFrame = Time.frameCount; _acted = 0; }
-            if (delay > 0.01f || _depth >= MaxDepth || _acted >= MaxAtOnce)
+            float delay = Mathf.Max(a.Num("delay", 0f), 0f);
+            if (delay > 0.01f || _depth >= MaxDepth || !Room())
             {
-                if (_pending.Count < MaxPending) _pending.Add(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
+                PutOff(new Pending { At = Time.time + delay, Action = action, Subject = subject, Frame = frame });
                 if (act == "respawn" && !a.Has("target") && subject.Creature != null) subject.Creature.Awaited = true;
             }
-            else
-            {
-                _acted++;
-                _depth++;
-                try { Act(a, subject, frame); }
-                finally { _depth--; }
-            }
+            else Do(a, subject, frame);
             return took && !a.Has("target");
+        }
+
+        /// <summary>Is there any more to be done this frame? What was put off and what was not are counted together.</summary>
+        bool Room()
+        {
+            if (_actedFrame != Time.frameCount) { _actedFrame = Time.frameCount; _acted = 0; }
+            return _acted < MaxAtOnce;
+        }
+
+        void Do(Statement a, in Subject subject, Pose frame)
+        {
+            _acted++;
+            _depth++;
+            try { Act(a, subject, frame); }
+            finally { _depth--; }
+        }
+
+        void PutOff(Pending p)
+        {
+            if (_pending.Count >= MaxPending) return;
+            p.Order = _putOff++;
+            int i = _pending.Count;
+            while (i > 0 && _pending[i - 1].At > p.At) i--;
+            _pending.Insert(i, p);
         }
 
         public void Tick(float dt)
         {
-            // (an action may clear the list, or add to the end of it)
-            for (int i = _pending.Count - 1; i >= 0; i--)
+            // What is due, soonest first. An action may clear the list, or put more off: what is put off
+            // from here on waits for the next frame, even if it is due at once, or a stage that goes to
+            // itself would use up every frame.
+            int from = _putOff;
+            while (_pending.Count > 0 && _pending[0].At <= Time.time && _pending[0].Order < from && Room())
             {
-                if (i >= _pending.Count || Time.time < _pending[i].At) continue;
-                Pending p = _pending[i];
-                _pending.RemoveAt(i);
-                Act(Statement.Wrap(p.Action), p.Subject, p.Frame);
+                Pending p = _pending[0];
+                _pending.RemoveAt(0);
+                Do(Statement.Wrap(p.Action), p.Subject, p.Frame);
             }
             if (_rules.Count == 0) return;
             Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
@@ -281,14 +313,22 @@ namespace ImagineVR
                 }
                 else if (rule.Event == "near" && Time.frameCount % 6 == i % 6)
                 {
-                    Subject nearest = Nearest(rule.Target, out bool found);
+                    Subject nearest = Nearest(rule.Target, true, out bool found);
                     Vector3 to = nearest.Position - user;
                     to.y = 0f;
                     bool inside = found && to.magnitude < rule.Radius;
-                    if (inside && !rule.Inside && Ready(rule))
+                    // what they came near is gone (picked up, broken): the next one in reach is come near in its turn,
+                    // if it was there already. One that took its place is not, or a rule that swaps a thing would never stop.
+                    if (inside && rule.Inside && Gone(rule.Reached) && NumberOf(nearest) > 0 && NumberOf(nearest) <= rule.Since) rule.Inside = false;
+                    if (inside && !rule.Inside)
                     {
-                        Run(rule, nearest);
-                        if (rule.Once) rule.Spent = true;
+                        rule.Reached = nearest;
+                        rule.Since = _made;
+                        if (Ready(rule))
+                        {
+                            Run(rule, nearest);
+                            if (rule.Once) rule.Spent = true;
+                        }
                     }
                     rule.Inside = inside;
                 }
@@ -307,23 +347,71 @@ namespace ImagineVR
             }
         }
 
+        static int NumberOf(in Subject s) => s.Item > 0 ? s.Item : s.Creature != null ? s.Creature.Number : s.Prop != null ? s.Prop.Number : s.Hit != null ? s.Hit.Number : 0;
+
+        /// <summary>Was it a thing, and is it no longer there? (A zone and the user are not things.)</summary>
+        bool Gone(in Subject s)
+        {
+            if (s.Item > 0) { Group g = _world.Objects.Get(s.Group); return g == null || g.IndexOf(s.Item) < 0; }
+            return s.Object == null && (!(s.Creature is null) || !(s.Prop is null) || !(s.Hit is null));
+        }
+
         public Subject Nearest(string target) => Nearest(target, out _);
 
-        /// <summary>The matching thing nearest the user; with none, a spot a few metres in front of them.</summary>
-        public Subject Nearest(string target, out bool found)
+        /// <summary>
+        /// The one thing a name means: what has it for its id, before anything else it could name, or
+        /// a `gate` would be the `gate_key` in their hand. Failing that the nearest it does name, or
+        /// the zone of that name; and with none, a spot a few metres in front of the user.
+        /// </summary>
+        public Subject Nearest(string target, out bool found) => Nearest(target, false, out found);
+
+        /// <summary>`any`: not the one thing meant but whichever of all it names is nearest, and which of its group that is: what the user came near.</summary>
+        Subject Nearest(string target, bool any, out bool found)
         {
             Transform head = _world.Head;
             Vector3 user = head != null ? head.position : Vector3.zero;
+            Subject best = NearestThing(target, out found, any);
+            if (target == "player") return best;
+            float bestD = !found ? float.MaxValue : !any && best.Group == target ? -1f : Across(best.Position, user);
+            if (target != "any" && !string.IsNullOrEmpty(target) && _world.Play.ZoneCentre(target, out Vector3 zoneAt) && Across(zoneAt, user) < bestD)
+            {
+                found = true;
+                return new Subject { Asset = target, Group = target, Position = zoneAt };
+            }
+            if (!found)
+            {
+                Vector3 ahead = head != null ? head.forward : Vector3.forward;
+                ahead.y = 0f;
+                ahead = ahead.sqrMagnitude > 0.01f ? ahead.normalized : Vector3.forward;
+                Vector3 spot = user + ahead * 7f;
+                spot.y = _world.Terrain.HeightAt(spot.x, spot.z) + 1f;
+                best = new Subject { Position = spot };
+            }
+            return best;
+        }
+
+        /// <summary>How far apart over the ground, squared.</summary>
+        static float Across(Vector3 a, Vector3 b) { a -= b; a.y = 0f; return a.sqrMagnitude; }
+
+        /// <summary>
+        /// The same of things only, or the user: never a zone. It is what a zone is fixed to, and a
+        /// zone's place must not be looked for in the places of zones: one fixed to itself, or two to
+        /// each other, would never stop looking.
+        /// </summary>
+        public Subject NearestThing(string target, out bool found, bool any = false)
+        {
+            Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
             Subject best = default;
             float bestD = float.MaxValue;
-            found = false;
+            bool own = false;
             if (target == "player") { found = true; return OfPlayer(); }
             void Offer(in Subject s)
             {
-                if (!Names(target, s)) return;
-                Vector3 to = s.Position - user;
-                to.y = 0f;
-                if (to.sqrMagnitude < bestD) { bestD = to.sqrMagnitude; best = s; }
+                bool its = !any && s.Group == target;
+                if (!its && (own || !Names(target, s))) return;
+                if (its && !own) { own = true; bestD = float.MaxValue; }
+                float d = Across(s.Position, user);
+                if (d < bestD) { bestD = d; best = s; }
             }
             if (target != "any" && !string.IsNullOrEmpty(target))
             {
@@ -334,20 +422,10 @@ namespace ImagineVR
                     foreach (Placement p in g.Items)
                     {
                         var at = new Vector3(p.Position.x, _world.Terrain.HeightAt(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
-                        Offer(new Subject { Asset = g.Asset, Group = g.Id, Position = at });
+                        Offer(new Subject { Asset = g.Asset, Group = g.Id, Position = at, Item = any ? p.Number : 0 });
                     }
-                if (_world.Play.ZoneCentre(target, out Vector3 zoneAt)) Offer(new Subject { Asset = target, Group = target, Position = zoneAt });
             }
             found = bestD < float.MaxValue;
-            if (!found)
-            {
-                Vector3 ahead = head != null ? head.forward : Vector3.forward;
-                ahead.y = 0f;
-                ahead = ahead.sqrMagnitude > 0.01f ? ahead.normalized : Vector3.forward;
-                Vector3 spot = user + ahead * 7f;
-                spot.y = _world.Terrain.HeightAt(spot.x, spot.z) + 1f;
-                best = new Subject { Position = spot };
-            }
             return best;
         }
 
@@ -396,6 +474,13 @@ namespace ImagineVR
                     if (subject.Creature != null) Object.Destroy(subject.Creature.gameObject);
                     else if (subject.Prop != null) _world.Props.Destroy(subject.Prop);
                     else if (subject.Hit != null) subject.Hit.Remove();
+                    else if (subject.Item > 0)
+                    {
+                        // one coin of a row: that one, if nothing has taken it yet, and never its neighbour
+                        Group row = _world.Objects.Get(subject.Group);
+                        int index = row != null ? row.IndexOf(subject.Item) : -1;
+                        if (index >= 0) _world.Objects.Take(row, index);
+                    }
                     else if (subject.Group != null && !subject.Player) _world.Objects.Remove(subject.Group, 0.4f);
                     break;
                 case "respawn":

@@ -16,15 +16,16 @@ namespace ImagineVR
             public string Id, On, Show;
             public bool Sphere;
             public Vector3 At, Offset, Size;
-            public float Radius, Yaw;
+            public float Radius, Yaw, Above;      // Above: how far its centre is over the ground
             public Color Color;
             public float Damage, Heal, Push, Kill;
             public Vector3 PushDir;
             public readonly HashSet<int> Inside = new HashSet<int>();
             public bool PlayerInside;
-            public float NextEffect;
+            public float NextHealth, Pushed;      // when it next hurts or heals, and when it last pushed: neither waits on the other
             public GameObject Marker;
             public Transform Anchor;      // what an `on` zone is fixed to, once found
+            public bool Placed;           // it has a place: false for as long as what it is fixed to is not there
             public Vector3 Centre;        // where it was found to be this frame
 
             // how it changes movement (see Fields.cs)
@@ -56,7 +57,7 @@ namespace ImagineVR
             {
                 Id = id, On = s.Str("on"), Show = s.Str("show", "none"), Sphere = s.Str("shape", "box") == "sphere",
                 Size = s.Vec("size", Vector3.one), Radius = s.Num("radius", 1.5f), Color = s.TryColor("color", out Color c) ? c : new Color(1f, 0.85f, 0.3f),
-                Offset = s.Vec("offset", Vector3.zero),
+                Offset = s.Vec("offset", Vector3.zero), NextHealth = Time.time, Pushed = Time.time,
             };
             if (!s.Has("size") && !s.Has("shape")) z.Sphere = true;
             Pose frame = s.Frame();
@@ -64,6 +65,7 @@ namespace ImagineVR
             if (z.On == null)
             {
                 z.At = Statement.InWorld(frame, s.Vec("at", new Vector3(0f, 0f, 4f)));
+                z.Above = z.At.y;
                 z.At.y += _world.SurfaceHeight(z.At.x, z.At.z);
             }
             Dictionary<string, object> effect = s.Obj("effect");
@@ -83,7 +85,7 @@ namespace ImagineVR
             z.Order = ++_defined;
             z.Centre = CentreOf(z);
             if (z.Acts) { _acting++; WakeLoose(); }
-            if (z.Show != "none") z.Marker = Marker(z);
+            if (z.Show != "none") { z.Marker = Marker(z); Mark(z); }
             SessionLog.Write("zone", "id", id, "on", z.On, "at", z.At, "sphere", z.Sphere, "radius", z.Radius, "size", z.Size);
         }
 
@@ -103,29 +105,50 @@ namespace ImagineVR
             _acting = 0;
         }
 
+        /// <summary>
+        /// There is new ground: a zone written while it was still being made (as all of a loaded place is) was
+        /// put at the height of the old, and a gate on a hill had its zone under the hill. Digging moves none.
+        /// </summary>
+        public void Resettle()
+        {
+            foreach (Zone z in _zones.Values) if (z.On == null) z.At.y = z.Above + _world.SurfaceHeight(z.At.x, z.At.z);
+        }
+
+        /// <summary>Where a zone is while what it is fixed to is not to be found: nowhere, and nothing is inside it.</summary>
+        static readonly Vector3 Nowhere = new Vector3(0f, -9999f, 0f);
+
         Vector3 CentreOf(Zone z)
         {
+            z.Placed = true;
             if (z.On == null) return z.At;
             if (z.Anchor == null || Time.frameCount % 30 == 0)
             {
-                Rules.Subject s = _world.Rules.Nearest(z.On, out bool found);
-                if (!found) return new Vector3(0f, -9999f, 0f);
-                if (s.Object != null) z.Anchor = s.Object.transform;
-                else return s.Position + z.Offset;
+                Rules.Subject s = _world.Rules.NearestThing(z.On, out bool found);
+                if (found) z.Anchor = s.Object != null ? s.Object.transform : null;      // (knocked down, it is not found, but is still there)
+                else if (z.Anchor == null) { z.Placed = false; return Nowhere; }
+                if (z.Anchor == null) return s.Position + z.Offset;
             }
-            return z.Anchor != null ? z.Anchor.position + z.Anchor.rotation * z.Offset : new Vector3(0f, -9999f, 0f);
+            return z.Anchor.position + z.Anchor.rotation * z.Offset;
         }
 
+        /// <summary>Where a zone is. False for one that is not there, or is fixed to something that is not.</summary>
         public bool Centre(string id, out Vector3 at)
         {
             at = default;
             if (id == null || !_zones.TryGetValue(id, out Zone z)) return false;
             at = CentreOf(z);
-            return true;
+            return z.Placed;
+        }
+
+        static void Mark(Zone z)
+        {
+            z.Marker.transform.position = z.Centre;
+            if (z.Marker.activeSelf != z.Placed) z.Marker.SetActive(z.Placed);
         }
 
         bool Contains(Zone z, Vector3 centre, Vector3 p)
         {
+            if (!z.Placed) return false;
             Vector3 d = p - centre;
             if (z.Sphere) return d.magnitude <= z.Radius;
             d = Quaternion.Euler(0f, -z.Yaw, 0f) * d;
@@ -153,8 +176,10 @@ namespace ImagineVR
             foreach (Zone z in _now)
             {
                 if (!Stands(z)) continue;
+                bool stood = z.Centre != Nowhere;
                 Vector3 centre = z.Centre = CentreOf(z);
-                if (z.Marker != null) z.Marker.transform.position = centre;
+                if (z.Acts && stood != z.Placed) WakeLoose();      // what it is fixed to has just turned up, or gone
+                if (z.Marker != null) Mark(z);
                 // the user: their head on foot; what they ride carries them in
                 Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
                 bool userIn = Contains(z, centre, user) || (_world.Vehicle != null && _world.Vehicle.Riding && Contains(z, centre, _world.Vehicle.transform.position));
@@ -183,7 +208,7 @@ namespace ImagineVR
                     Check(z, centre, c.gameObject.GetInstanceID(), Contains(z, centre, c.transform.position + Vector3.up * (c.Height * 0.5f)), Rules.Of(c));
                 }
                 z.Inside.RemoveWhere(_unseen ?? (_unseen = id => !_seen.Contains(id)));      // what was destroyed inside has left
-                if (Time.time >= z.NextEffect && (z.Damage > 0f || z.Heal > 0f || z.Kill > 0f || z.Push > 0f)) effects = true;
+                if (Hurts(z) || Blows(z)) effects = true;
             }
             if (effects) Effects(dt);
         }
@@ -202,6 +227,11 @@ namespace ImagineVR
 
         bool Stands(Zone z) => _zones.TryGetValue(z.Id, out Zone there) && there == z;
 
+        // `damage` and `heal` are so much a second, given once a second. A push is so much faster every
+        // second, given in steps too small to see.
+        static bool Hurts(Zone z) => Time.time >= z.NextHealth && (z.Damage > 0f || z.Heal > 0f || z.Kill > 0f);
+        static bool Blows(Zone z) => z.Push > 0f && Time.time - z.Pushed > 0.099f;
+
         void Effects(float dt)
         {
             _now.Clear();
@@ -209,20 +239,27 @@ namespace ImagineVR
             foreach (Zone z in _now)
             {
                 if (!Stands(z)) continue;
-                if (Time.time < z.NextEffect) continue;
-                if (z.Damage <= 0f && z.Heal <= 0f && z.Kill <= 0f && z.Push <= 0f) continue;
-                z.NextEffect = Time.time + (z.Push > 0f ? 0.1f : 1f);
+                bool hurts = Hurts(z);
+                if (Blows(z))
+                {
+                    // by how long it has been, so that it blows as hard at any frame rate
+                    Vector3 push = z.PushDir * Mathf.Min(Time.time - z.Pushed, 0.25f);
+                    z.Pushed = Time.time;
+                    foreach (Prop p in _world.Props.All)
+                    {
+                        if (p == null || p.Body == null || p.Held || p.Body.isKinematic || !z.Inside.Contains(p.gameObject.GetInstanceID())) continue;
+                        p.Body.AddForce(push, ForceMode.VelocityChange);
+                    }
+                }
+                if (!hurts) continue;
+                // a second on from when it was due, not from now: checks that come a little late do not add up
+                z.NextHealth = Mathf.Max(z.NextHealth + 1f, Time.time + 0.5f);
                 Vector3 centre = CentreOf(z);
                 if (z.PlayerInside)
                 {
                     if (z.Kill > 0f) _play.HurtPlayer(100000f, centre);
                     else if (z.Damage > 0f) _play.HurtPlayer(z.Damage, centre);
                     if (z.Heal > 0f) _play.HurtPlayer(-z.Heal, centre);
-                }
-                foreach (Prop p in _world.Props.All)
-                {
-                    if (p == null || p.Body == null || p.Held || p.Body.isKinematic || !z.Inside.Contains(p.gameObject.GetInstanceID())) continue;
-                    if (z.Push > 0f) p.Body.AddForce(z.PushDir * 0.1f, ForceMode.VelocityChange);
                 }
                 if (z.Damage > 0f || z.Kill > 0f)
                     foreach (Creature c in new List<Creature>(Creature.All))
