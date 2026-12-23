@@ -105,8 +105,7 @@ def test_a_new_place_and_one_that_was_started_over_are_nothing_to_restore(server
 def test_a_voice_asked_for_after_a_restart_does_not_make_the_place_known(server, monkeypatch):
     """A rule speaks whenever it likes, and may be the first thing a server hears of once it is up again."""
     monkeypatch.setattr(tts, "enabled", lambda: True)
-    monkeypatch.setattr(tts, "made", lambda *_: False)
-    monkeypatch.setattr(tts, "start", lambda *_: "clip")
+    monkeypatch.setattr(tts, "start", lambda _line, _voice, admit: "clip" if admit() else None)
     build(server)
     server.restart()
     speak = lambda: server.client.post("/v1/speak", headers=HEADSET, json={"text": "Halt!"})      # noqa: E731

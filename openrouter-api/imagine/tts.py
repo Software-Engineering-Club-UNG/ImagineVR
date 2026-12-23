@@ -21,6 +21,7 @@ import logging
 import time
 import uuid
 import wave
+from typing import Callable
 
 import httpx
 
@@ -162,28 +163,39 @@ async def _synthesise(text: str, voice: str | None = None) -> bytes:
     return await _elevenlabs(text, voice)
 
 
-def start(text: str, voice: str | None = None) -> str:
-    """Begin synthesising and return the clip id. Its ending says what kind of sound file it will be."""
+def start(text: str, voice: str | None = None, admit: Callable[[], bool] | None = None) -> str | None:
+    """
+    Begin synthesising and return the clip id. Its ending says what kind of sound file it will be.
+
+    A line that already has a clip, kept or still being made, is given that one. `admit` is asked before
+    anything new is made, and only then: on a no, nothing is begun and there is no id. Whether the line
+    is new is decided here, once, so that what is let through for nothing is never made again.
+    """
     _sweep()
-    again = made(text, voice)
-    if again:
-        _clips[again] = (time.monotonic(), _clips[again][1])
-        return again
-    clip_id = uuid.uuid4().hex + (".wav" if mode() == "local" else ".mp3")
-    _clips[clip_id] = (time.monotonic(), asyncio.create_task(_synthesise(text, voice)))
-    _said[(mode(), voice, text)] = clip_id
+    line = (mode(), voice, text)
+    clip_id = _said.get(line)
+    entry = _clips.get(clip_id)
+    if entry is not None and not _came_to_nothing(entry[1]):
+        task = entry[1]
+    else:
+        if admit is not None and not admit():
+            return None
+        clip_id = uuid.uuid4().hex + (".wav" if mode() == "local" else ".mp3")
+        task = asyncio.create_task(_synthesise(text, voice))
+        task.add_done_callback(_over)
+        _said[line] = clip_id
+    _clips[clip_id] = (time.monotonic(), task)
     return clip_id
 
 
-def made(text: str, voice: str | None = None) -> str | None:
-    """The clip this line already has, unless it has been let go or its making failed."""
-    clip_id = _said.get((mode(), voice, text))
-    if clip_id not in _clips:
-        return None
-    task = _clips[clip_id][1]
-    if task.done() and (task.cancelled() or task.exception() is not None):
-        return None
-    return clip_id
+def _came_to_nothing(task: asyncio.Task) -> bool:
+    return task.done() and (task.cancelled() or task.exception() is not None)
+
+
+def _over(task: asyncio.Task) -> None:
+    """Says once why a line could not be spoken, whether or not anyone ever asks to hear it."""
+    if not task.cancelled() and task.exception() is not None:
+        log.error("speech synthesis failed", exc_info=task.exception())
 
 
 def media_type(clip_id: str) -> str:
@@ -194,17 +206,16 @@ async def fetch(clip_id: str) -> bytes | None:
     entry = _clips.get(clip_id)
     if entry is None:
         return None
-    try:
-        # shared by everyone waiting for this line: one of them hanging up must not cancel it for the rest
-        return await asyncio.shield(entry[1])
-    except Exception:  # noqa: BLE001 - a failed clip is just silence
-        log.exception("speech synthesis failed")
-        return None
+    task = entry[1]
+    # shared by everyone waiting for this line: one of them hanging up leaves it be for the rest
+    await asyncio.wait({task})
+    return None if _came_to_nothing(task) else task.result()      # a failed clip is just silence
 
 
 def _sweep() -> None:
     cutoff = time.monotonic() - _KEEP_SECONDS
-    for clip_id in [c for c, (made, _task) in _clips.items() if made < cutoff]:
+    # one still being made stays however long it takes, or the next to say the line would have it made twice over
+    for clip_id in [c for c, (made, task) in _clips.items() if made < cutoff and task.done()]:
         _clips.pop(clip_id, None)
     for line in [k for k, clip_id in _said.items() if clip_id not in _clips]:
         _said.pop(line, None)
