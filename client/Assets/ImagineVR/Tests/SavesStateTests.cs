@@ -154,6 +154,7 @@ namespace ImagineVR.Tests
             Play("{\"op\":\"stage\",\"id\":\"one\",\"next\":\"two\",\"enter\":[{\"act\":\"add\",\"var\":\"fired\"}]}");
             Play("{\"op\":\"stage\",\"id\":\"two\",\"enter\":[{\"act\":\"add\",\"var\":\"fired\"}]}");
             Play("{\"op\":\"when\",\"id\":\"go\",\"event\":\"start\",\"do\":[{\"act\":\"add\",\"var\":\"fired\"}]}");
+            Play("{\"op\":\"when\",\"id\":\"won\",\"event\":\"start\",\"if\":\"score > 3\",\"do\":[{\"act\":\"add\",\"var\":\"fired\"}]}");      // not yet, and not for being loaded later
             Play("{\"op\":\"when\",\"id\":\"rich\",\"event\":\"becomes\",\"test\":\"score > 3\",\"do\":[{\"act\":\"add\",\"var\":\"fired\"}]}");
             Play("{\"op\":\"spawn\",\"id\":\"ball\",\"asset\":\"ball\",\"at\":[0,0,5],\"physics\":true}");
             Play("{\"op\":\"zone\",\"id\":\"pit\",\"at\":[4,0,5],\"radius\":1.5}");

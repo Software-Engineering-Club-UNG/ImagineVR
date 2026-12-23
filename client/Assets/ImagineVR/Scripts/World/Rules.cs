@@ -80,7 +80,8 @@ namespace ImagineVR
             _rules.Add(rule);
             SessionLog.Write("rule", "id", id, "event", rule.Event, "target", rule.Target, "zone", rule.Zone, "actions", rule.Do.Count,
                 "test", rule.Test != null ? rule.Test.Source : null, "valid", rule.Test == null || rule.Test.Valid);
-            if (rule.Event == "start") { if (!_world.Restoring) Run(rule, Nearest(rule.Target)); rule.Spent = true; }
+            // once, now, if its condition and stage allow; not when a save puts it back
+            if (rule.Event == "start") { if (Ready(rule)) Run(rule, Nearest(rule.Target)); rule.Spent = true; }
             // something a rule is about can be struck, pressed and counted even when it is plain scenery
             if (rule.Event == "hit" || rule.Event == "press" || rule.Event == "die" || rule.Event == "hurt") _world.Play.MakeHittable(rule.Target);
         }
