@@ -132,6 +132,9 @@ namespace ImagineVR
                     }
                     // made by a rule or a stage, which will not run again: it brings its own statement
                     if (g != null && g.Source != null && !built.Contains(id)) fields["src"] = g.Source.Fields;
+                    // so does what a rule put in place of what a statement had made
+                    Statement now = g != null ? g.Source : _world.Play.Source(id);
+                    if (now != null && built.Contains(id) && !Ledger.Makes(id, now)) fields["src"] = now.Fields;
                 }
                 Line(lines, "thing", fields);
             }
@@ -234,15 +237,20 @@ namespace ImagineVR
             }
 
             Dictionary<string, object> source = s.Obj("src");
-            if (source != null && _world.Objects.Get(id) == null && !Any(id))
+            if (source != null && (_world.Objects.Get(id) == null && !Any(id) || Ledger.Things().Contains(id)))
             {
                 Statement again = Statement.Wrap(new Dictionary<string, object>(source));
                 string op = again.Str("op");
                 if (op == "spawn" || op == "scatter") { again.Fields["id"] = id; _world.Apply(again.WithOp(op)); }
             }
-            Loose(id, Rows(s, "p"));
-            Living(id, Rows(s, "c"));
             Group g = _world.Objects.Get(id);
+            // A save from when an id could be two things at once may list the one that was replaced
+            // beside the other: the statements have made the one that is meant. (Scenery that a joint
+            // made loose is both, and says what is left of it in `s`.)
+            bool still = g != null && g.Items.Count + g.Extras.Count > 0 && !s.Has("s");
+            if (!still || Any(id)) Loose(id, Rows(s, "p"));
+            if (g != null || !Any(id)) Living(id, Rows(s, "c"));
+            g = _world.Objects.Get(id);
             if (g != null && s.Has("s"))
             {
                 List<List<object>> left = Rows(s, "s");

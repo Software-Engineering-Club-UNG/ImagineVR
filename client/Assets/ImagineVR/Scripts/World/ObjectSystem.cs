@@ -129,6 +129,18 @@ namespace ImagineVR
             return id;
         }
 
+        /// <summary>
+        /// One id is one thing, or one asked-for group of copies, whatever it is made of: scenery,
+        /// loose things, something given to hold. Whatever has the id now goes before the next is put
+        /// there, by every way of making one. Scenery fades where it stood, with no body left to it.
+        /// Only this very id: its "id.part" pieces are things of their own, as the server has it.
+        /// </summary>
+        public void Supersede(string id)
+        {
+            if (_groups.TryGetValue(id, out Group old)) Retire(old, 0.4f);
+            _world.Props.Supersede(id);
+        }
+
         public Group Begin(string id, string kind, Statement source, float seconds)
         {
             if (string.IsNullOrEmpty(id))
@@ -136,7 +148,7 @@ namespace ImagineVR
                 id = NextId(kind);
                 if (source != null) source.AutoId = id;
             }
-            if (_groups.TryGetValue(id, out Group old)) Retire(old, 0.4f);
+            Supersede(id);
             var g = new Group { Id = id, Kind = kind, Source = source, AppearSeconds = Mathf.Max(0.2f, seconds) };
             _groups[id] = g;
             _order.Add(g);

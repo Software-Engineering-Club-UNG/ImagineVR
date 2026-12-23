@@ -368,7 +368,7 @@ namespace ImagineVR
         public void SpawnPhysics(Statement s, AssetDef def, List<Pose> copies, Vector3 scale)
         {
             string id = s.Str("id") ?? (s.AutoId = NextId("spawn"));
-            Remove(id);
+            _world.Objects.Supersede(id);
             Color tint = s.TryColor("tint", out Color c) ? c : Color.white;
             foreach (Pose copy in copies)
             {
@@ -406,7 +406,7 @@ namespace ImagineVR
         public void ScatterPhysics(Statement s, AssetDef def, int count)
         {
             string id = s.Str("id") ?? (s.AutoId = NextId("scatter"));
-            Remove(id);
+            _world.Objects.Supersede(id);
             count = Mathf.Min(count, 30);
             var rng = new System.Random(s.Has("seed") ? s.Int("seed") : id.GetHashCode());
             float rMin = 1.2f, rMax = 4f;
@@ -471,7 +471,8 @@ namespace ImagineVR
             if (standIn) def = Library.Asset("cube");
             def = Finishes.Dress(def, s);
             string id = s.Str("id") ?? (s.AutoId = NextId("give"));
-            Remove(id);
+            _world.Objects.Supersede(id);
+            _world.Play.Outdate(id);
 
             // things that are not made to be held arrive as a hand-sized model
             float scale = 1f;
@@ -575,11 +576,16 @@ namespace ImagineVR
             if (lift > 0f && !p.Held && !p.Floating) p.Body.position = p.transform.position = p.transform.position + Vector3.up * lift;
         }
 
-        public void Remove(string id)
+        public void Remove(string id) => Remove(id, Matching(id));
+
+        /// <summary>Makes way for what is to have this id now (see ObjectSystem.Supersede, which is what to call).</summary>
+        internal void Supersede(string id) => Remove(id, _props.FindAll(p => p != null && p.GroupId == id));
+
+        void Remove(string id, List<Prop> gone)
         {
             _world.Objects.Forget(id);
             Debris.Sweep(id);
-            foreach (Prop p in Matching(id))
+            foreach (Prop p in gone)
             {
                 if (p.Holder != null) p.Holder.ForceRelease();
                 Fx.Burst(p.transform.position, p.Tint, Color.white, 10, 0.8f, 0.03f, 0.5f, 0f, true);
