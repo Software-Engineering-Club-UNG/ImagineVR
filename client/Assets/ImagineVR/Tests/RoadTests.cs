@@ -425,6 +425,29 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator WhatIsSentOverABridgeStaysOnItEveryTime([Values("[[1,0,8],[1,0,82]]", "[[1,0,8],[1,3,45],[1,0,82]]")] string path)
+        {
+            yield return Bridge();
+            Play("{\"op\":\"spawn\",\"id\":\"van\",\"asset\":\"car\",\"path\":" + path + ",\"speed\":20}");
+            Vector3[] v = RoadMesh("span").vertices;
+            int[] t = RoadMesh("span").triangles;
+            Transform van = _root.GetComponentInChildren<Mover>().transform;
+            float highest = 0f, was = van.position.z;
+            int over = 0;
+            for (int i = 0; i < 900; i++)
+            {
+                yield return null;
+                Vector3 at = van.position;
+                if (at.z > 45f != was > 45f) over++;
+                was = at.z;
+                highest = Mathf.Max(highest, at.y);
+                if (i % 5 == 0) Assert.AreEqual(Drawn(v, t, at.x, at.z, at.y), at.y, 0.15f, "at " + at + ", over it " + over + " times");
+            }
+            Assert.Greater(over, 2, "it went on, to and fro or again from the start");
+            Assert.Greater(highest, 3f);
+        }
+
+        [UnityTest]
         public IEnumerator ARoadOnTheGroundFollowsItAndGripsAsARoad()
         {
             Embody();

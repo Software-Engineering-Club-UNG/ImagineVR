@@ -380,7 +380,8 @@ namespace ImagineVR
             var along = new List<float>();
             foreach (Road road in _roads.Values)
                 foreach (Ribbon ribbon in road.Ribbons)
-                    if (ribbon.Follow(_world.Terrain, path, loop, way, along)) return new Route(way, loop, ribbon, along);
+                    // (two points are no loop, on a road or off it: a straight way back would leave the road)
+                    if (ribbon.Follow(_world.Terrain, path, loop, way, along)) return new Route(way, loop, ribbon, along, path.Count > 2);
             return new Route(path, loop);
         }
 

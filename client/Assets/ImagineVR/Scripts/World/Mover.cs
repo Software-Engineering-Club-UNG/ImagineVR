@@ -18,13 +18,14 @@ namespace ImagineVR
         public bool Laid => _road != null;
         public float Length { get; private set; }
 
-        public Route(List<Vector3> points, bool loop, Ribbon road = null, List<float> along = null)
+        /// <summary>`back`: a loop goes from its last point to its first; without, it is at once at its first again.</summary>
+        public Route(List<Vector3> points, bool loop, Ribbon road = null, List<float> along = null, bool back = true)
         {
             _points = new List<Vector3>(points);
             Loop = loop;
             _road = road;
             _along = road != null ? new List<float>(along) : null;
-            if (loop && _points.Count > 2) { _points.Add(_points[0]); _along?.Add(_along[0]); }
+            if (loop && back && _points.Count > 2) { _points.Add(_points[0]); _along?.Add(_along[0]); }
             float d = 0f;
             for (int i = 0; i < _points.Count; i++)
             {
