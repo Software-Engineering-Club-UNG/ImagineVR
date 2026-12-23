@@ -58,7 +58,7 @@ namespace ImagineVR
             _dueAt = Time.time + Random.Range(25f, 45f);
             _quietWorld = _world;
             _quietUntil = Time.time + Gap;
-            _world.Play.Speak(_who.GroupId, _lines[_next++ % _lines.Count], _voice);
+            _world.Play.CallOut(_who.GroupId, _lines[_next++ % _lines.Count], _voice);
         }
     }
 }

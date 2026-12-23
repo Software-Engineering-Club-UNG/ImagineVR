@@ -1,7 +1,5 @@
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Networking;
 
 namespace ImagineVR
 {
@@ -115,40 +113,6 @@ namespace ImagineVR
         }
         Turn _event;   // the one story turn waiting or playing
 
-        /// <summary>A character speaks: their voice comes from where they stand, or, for the narrator, from close by.</summary>
-        public void SpeakAs(Transform speaker, string url)
-        {
-            if (string.IsNullOrEmpty(url)) return;
-            StartCoroutine(SpeakFrom(url, speaker));
-        }
-
-        IEnumerator SpeakFrom(string url, Transform speaker)
-        {
-            AudioType type = url.EndsWith(".wav") ? AudioType.WAV : AudioType.MPEG;
-            using (UnityWebRequest request = UnityWebRequestMultimedia.GetAudioClip(url, type))
-            {
-                request.timeout = 20;
-                yield return request.SendWebRequest();
-                if (request.result != UnityWebRequest.Result.Success) yield break;
-                AudioClip clip = DownloadHandlerAudioClip.GetContent(request);
-                if (clip == null) yield break;
-                Vector3 at = speaker != null ? speaker.position + Vector3.up * 1.5f : World.Head != null ? World.Head.position + World.Head.forward * 0.6f : Vector3.zero;
-                var go = new GameObject("Speech");
-                go.transform.position = at;
-                if (speaker != null) go.transform.SetParent(speaker, true);
-                AudioSource source = go.AddComponent<AudioSource>();
-                source.clip = clip;
-                source.spatialBlend = speaker != null ? 1f : 0.3f;
-                source.minDistance = 2f;
-                source.maxDistance = 30f;
-                source.rolloffMode = AudioRolloffMode.Linear;
-                source.Play();
-                _speeches.RemoveAll(speech => speech == null);
-                _speeches.Add(go);
-                Destroy(go, clip.length + 0.5f);
-            }
-        }
-
         /// <summary>Plays statements from a script instead of the server: demos, tests, the replay tool.</summary>
         public Turn SubmitScript(string ndjson, string label = null)
         {
@@ -176,6 +140,7 @@ namespace ImagineVR
 
         void Update()
         {
+            HearNext();
             if (Saves != null && Saves.Loading) return;   // a saved place is going back up: what follows waits for it
             if (_current == null)
             {
@@ -248,7 +213,7 @@ namespace ImagineVR
                 case "say":
                     Showing?.Invoke();
                     Terminal.Say(s.Str("text", ""));
-                    if (s.Has("audio")) StartCoroutine(Speak(s.Str("audio")));
+                    if (s.Has("audio")) Speak(s.Str("audio"));
                     return;
             }
             if (!world) return;   // unknown operation from a newer server: skip it
@@ -265,6 +230,7 @@ namespace ImagineVR
             Showing?.Invoke();
             Terminal.Tool(s);
             if (Saves != null && s.Op != "speak" && s.Op != "narrate") Saves.Mark();     // what is only said changes nothing
+            if (s.Op == "clear") Unsay();
             World.Apply(s);
             if (Saves != null) Saves.Record(s);
             _worldStatements++;
@@ -304,20 +270,5 @@ namespace ImagineVR
 
         /// <summary>Lets the dark-room reveal play again after a reset.</summary>
         public void ResetFirstLight() { _firstLight = true; }
-
-        IEnumerator Speak(string url)
-        {
-            using (UnityWebRequest request = UnityWebRequestMultimedia.GetAudioClip(url, url.EndsWith(".wav") ? AudioType.WAV : AudioType.MPEG))
-            {
-                request.timeout = 15;
-                yield return request.SendWebRequest();
-                if (request.result != UnityWebRequest.Result.Success) yield break;   // a missing voice is just silence
-                AudioClip clip = DownloadHandlerAudioClip.GetContent(request);
-                if (clip == null) yield break;
-                _voice.transform.position = Terminal.transform.position;
-                _voice.clip = clip;
-                _voice.Play();
-            }
-        }
     }
 }

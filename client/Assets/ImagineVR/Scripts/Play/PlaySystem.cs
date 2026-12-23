@@ -50,6 +50,8 @@ namespace ImagineVR
         public event Action<string> Directed;
         /// <summary>A character (`id`, null for the narrator) says a line: (id, text, voice). Wired to speech by the app.</summary>
         public event Action<string, string, string> Spoke;
+        /// <summary>The line `Spoke` is raised for is only called out in passing (Chatter), and is no part of a story.</summary>
+        public bool InPassing { get; private set; }
 
         public string Stage { get; private set; }
         /// <summary>The dashboard of what they drive or fly, set by the Vehicle a few times a second. Empty on foot.</summary>
@@ -402,6 +404,14 @@ namespace ImagineVR
             SessionLog.Write("speak", "id", id, "text", text);
             if (Hud != null) Hud.Speech(id, text, Speaker(id));
             Spoke?.Invoke(id, text, string.IsNullOrEmpty(audio) ? voice : "url:" + audio);
+        }
+
+        /// <summary>Someone calls something out as the user goes by: heard whenever its voice comes, whatever else is being said.</summary>
+        public void CallOut(string id, string text, string voice)
+        {
+            InPassing = true;
+            try { Speak(id, text, voice); }
+            finally { InPassing = false; }
         }
 
         /// <summary>Who is speaking, for a bubble over them and their voice to come from. Null for the narrator, or someone not there.</summary>

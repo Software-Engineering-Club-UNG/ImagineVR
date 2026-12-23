@@ -63,9 +63,9 @@ namespace ImagineVR
 
         void Hush()
         {
-            Hushed++;
-            StopAllCoroutines();
+            Hushed++;       // (which is how a voice on its way finds that it is not wanted)
             _voice.Stop();
+            Unsay();
             foreach (GameObject speech in _speeches) if (speech != null) Destroy(speech);
             _speeches.Clear();
         }

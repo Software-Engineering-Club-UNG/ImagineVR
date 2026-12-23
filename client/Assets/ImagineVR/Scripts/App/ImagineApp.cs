@@ -135,6 +135,7 @@ namespace ImagineVR
             World.Noted += Terminal.Note;
             World.Happened += OnWorldEvent;
             World.Emptied += Conductor.ResetFirstLight;
+            World.Emptied += Conductor.Unsay;
             Conductor.TurnEnded += _ => NextIdea();
             Conductor.Showing += OnShowing;
             Conductor.TurnEnded += OnTurnEnded;
@@ -225,15 +226,31 @@ namespace ImagineVR
             return best;
         }
 
-        /// <summary>A line said by a character or the narrator: its voice from the server, at the speaker.</summary>
+        /// <summary>
+        /// A line said by a character or the narrator: its voice from the server, at the speaker. A story's has its
+        /// place among the others before anything is asked for, so that they are heard in the order they were said.
+        /// </summary>
         void OnSpoke(string id, string text, string voice)
         {
             Transform speaker = World.Play.Speaker(id);
-            if (voice != null && voice.StartsWith("url:")) { Conductor.SpeakAs(speaker, voice.Substring(4)); return; }
-            if (Quiet) return;
-            string session = Client.SessionId;
+            string url = voice != null && voice.StartsWith("url:") ? voice.Substring(4) : null;
+            if (url == null && Quiet) return;
+            if (!World.Play.InPassing)
+            {
+                Conductor.Line line = Conductor.Say(speaker, text);
+                if (line == null) return;
+                if (url != null) Conductor.Voiced(line, url);
+                else StartCoroutine(Client.Voice(text, voice, found => Conductor.Voiced(line, found)));
+                return;
+            }
+            if (url != null) { Conductor.SpeakAs(speaker, url); return; }
             int hushed = Conductor.Hushed;
-            StartCoroutine(Client.Voice(text, voice, url => { if (session != Client.SessionId || hushed != Conductor.Hushed) return; if (url != null) Conductor.SpeakAs(speaker, url); else if (speaker != null) Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f)); }));
+            StartCoroutine(Client.Voice(text, voice, found =>
+            {
+                if (hushed != Conductor.Hushed || speaker == null) return;
+                if (found != null) Conductor.SpeakAs(speaker, found);
+                else Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f));
+            }));
         }
 
         /// <summary>The headset's own account of the user, which the model is told to trust over its memory of what it gave them.</summary>
