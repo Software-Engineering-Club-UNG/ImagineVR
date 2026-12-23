@@ -2,11 +2,18 @@
 
 First the check by itself, on worlds the checker has let through; then whole turns, with a script for the model as in
 test_writers.py. `faulty/` holds two worked examples as they once were: both ended when a counter passed its own `max`.
+
+One of them is played to its end in Unity (GameCheckTests.cs), from GameChecked.txt: what the checker makes of it, and what a
+whole turn sends. Unity cannot run the server, so that file is held here to what it does today. To write it again:
+python tests/test_game_check.py
 """
 
 import json
 import random
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))      # run by hand, the package is not on it
 
 import pytest
 
@@ -19,6 +26,7 @@ from test_fuzz import KEYS, NASTY, corpus
 from test_writers import only, run
 
 FAULTY = Path(__file__).with_name("faulty")
+KEPT = ROOT / "client" / "Assets" / "ImagineVR" / "Tests" / "GameChecked.txt"
 EXAMPLES = sorted((ROOT / "shared" / "playbook").glob("*.ndjson"))
 
 
@@ -412,6 +420,19 @@ def test_the_log_names_the_rule(monkeypatch, caplog):
     assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"][-1].startswith('left as it is: rule "end"')
 
 
+def for_unity(monkeypatch) -> str:
+    lines = example(FAULTY / "mini_golf.ndjson")
+    monkeypatch.setattr(config, "DEPTH", 0)
+    out, _, _ = run(monkeypatch, {"director": lines})
+    checker = Checker(CATALOG, WorldState(), structures=True, wide=True, play=True, gen=True)
+    sections = {"as written": [checker.check(raw) for raw in lines], "as sent": [s for s in out if s["op"] not in ("status", "note", "done")]}
+    return "".join(f"# {name}\n" + "".join(json.dumps(s, separators=(",", ":")) + "\n" for s in part if s["op"] != "think") for name, part in sections.items())
+
+
+def test_unity_plays_what_the_server_sends(monkeypatch):
+    assert KEPT.read_text(encoding="utf-8") == for_unity(monkeypatch), "run: python tests/test_game_check.py"
+
+
 # ---------------------------------------------------------------------------- whatever it is given
 
 def test_no_game_trips_it(monkeypatch):
@@ -444,3 +465,8 @@ def test_a_saved_place_that_makes_no_sense_is_not_called_broken(caplog):
     watch = game([GATE])
     watch.world.rules["odd"] = {"op": "when", "id": "odd"}
     assert watch.faults() == [] and watch.mend() == [] and watch.told(None) is None
+
+
+if __name__ == "__main__":
+    with pytest.MonkeyPatch.context() as patch:
+        KEPT.write_text(for_unity(patch), encoding="utf-8")
