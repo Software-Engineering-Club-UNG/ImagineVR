@@ -13,9 +13,9 @@ import itertools
 import math
 from collections import deque
 
-from . import air, exact, feedback, joints, targets, v3
+from . import air, exact, feedback, joints, names, targets, v3
 from .catalog import Catalog
-from .fix import color, flag, name_of, num, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
+from .fix import color, flag, name_of, num, own_name, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
 from .waiting import spoken_of
 
 STREAM_OPS = ("transcript", "status", "note", "think", "say", "error", "done")
@@ -23,6 +23,12 @@ STREAM_OPS = ("transcript", "status", "note", "think", "say", "error", "done")
 SHAPES = ("cube", "sphere", "blob", "cylinder", "cone", "capsule", "pyramid", "wedge", "dome",
           "torus", "disc", "lathe", "slab", "tube")
 KINDS = ("thing", "tool", "animal", "person", "vehicle", "flyer")
+# and what they are called instead: a dragon of the kind "creature" was a thing, and stood there like one
+KIND_ALIASES = {**dict.fromkeys("creature monster beast pet bird fish insect dragon dinosaur".split(), "animal"),
+                **dict.fromkeys("human humanoid character npc people villager".split(), "person"),
+                **dict.fromkeys("car truck boat ship bike motorcycle train".split(), "vehicle"),
+                **dict.fromkeys("plane airplane aircraft helicopter spaceship spacecraft drone".split(), "flyer"),
+                **dict.fromkeys("weapon gun".split(), "tool")}
 AREAS = ("around", "front", "behind", "left", "right", "ring", "edges", "everywhere", "sky")
 PLACES = ("front", "left", "right", "behind", "center", "above")
 BEHAVIORS = ("wander", "chase", "flee", "still")
@@ -251,6 +257,7 @@ class WorldState:
         self.came: dict[str, feedback.Came] = {}    # -> what became of that, if not simply what it says
         self.undone: list[tuple] = []               # changes of the turn before this one that came to nothing
         self.unsent: tuple | None = None            # what `source` says of a statement until it is sent, if that is known at all
+        self.sure = 0                               # the request with which the headset last said all of it: of what was sent before that it is known
         self._auto = 0
 
     @property
@@ -280,6 +287,13 @@ class WorldState:
     def targets(self, name: str) -> list[str]:
         """The ids of every thing a `modify` of this name changes."""
         return targets.targets(name, self.things, self.catalog, self.made)
+
+    def uses(self, asset: str) -> bool:
+        """Whether anything here is one of these, or would bring one."""
+        used: set[str] = set()
+        for stmt in (*self.globals.values(), *self.things.values(), *self.extras.values(), *self.rules.values()):
+            names.renamed(stmt, str, str, str, lambda name: used.add(name) or name)
+        return asset in used
 
     def apply(self, stmt: dict) -> None:
         op, name = stmt["op"], stmt.get("id") or stmt.get("name")
@@ -329,9 +343,9 @@ class WorldState:
         if op == "clear":
             keep = set(stmt.get("keep", []))
             if stmt.get("everything"):
-                unsent = self.unsent
+                unsent, sure = self.unsent, self.sure
                 self.__init__(self.catalog)
-                self.unsent = unsent
+                self.unsent, self.sure = unsent, sure
                 return
             self.globals = {k: v for k, v in self.globals.items() if k in keep or k == "player"}
             self.things = {k: v for k, v in self.things.items() if v["op"] == "give"}
@@ -517,6 +531,8 @@ class Checker(v3.V3):
         self.missing: list[str] = []      # asset names used that neither the catalog nor a `make` provides
         self.made_now: set[str] = set()
         self.called = lambda name: name   # what the world calls a thing that whoever is writing calls this (names.py)
+        self.theirs = lambda asset: False  # whether an asset is another's, who writes at the same time
+        self.making = ""                  # the asset that is being read just now
 
     @property
     def limit(self) -> float:
@@ -530,14 +546,33 @@ class Checker(v3.V3):
 
     # ---- assets
 
-    def knows(self, asset: str) -> bool:
+    def _made(self, asset: str) -> bool:
         # (one the headset failed to make is remembered and not had: named again, it is made again)
-        made = asset in self.world.made and not (f"made:{asset}" in self.world.came and self.world.came[f"made:{asset}"].missing)
-        return made or asset in self.made_now or self.catalog.has("asset", asset)
+        return asset in self.made_now or asset in self.world.made and not (f"made:{asset}" in self.world.came and self.world.came[f"made:{asset}"].missing)
 
-    def asset(self, value, strict: bool) -> str | None:
+    def knows(self, asset: str) -> bool:
+        return self._made(asset) or self.catalog.has("asset", asset)
+
+    def makes(self, raw: dict) -> str:
+        """What the asset a `make` defines is called. The library gives up none of its names (`Library.Register`), so one that is taken gets one of its own."""
+        name = name_of(raw.get("name") or raw.get("id") or raw.get("asset"), "thing")
+        return own_name(name) if self.catalog.has("asset", name) else name
+
+    def meant(self, name: str, scale=None) -> str:
+        """
+        Of a name in the library, the asset that was made under it: from the moment it is made, and in later turns for as long
+        as something here is one. A plain shape pulled out to a floor or a wall is still that shape, whatever was named after it.
+        """
+        own = own_name(name)
+        if not self._made(own) or not self.catalog.has("asset", name) or own == self.making or self.theirs(own):
+            return name
+        if name in PLAIN and isinstance(scale, list) and len(set(map(str, scale))) > 1:
+            return name
+        return own if own in self.made_now or self.world.uses(own) else name
+
+    def asset(self, value, strict: bool, scale=None) -> str | None:
         """The asset a statement names. With `strict`, an unknown one returns None and is remembered as missing."""
-        name = name_of(value)
+        name = self.meant(name_of(value), scale)
         if not name:
             return None
         if self.knows(name):
@@ -737,12 +772,12 @@ class Checker(v3.V3):
         return {k: v for k, v in part.items() if v is not None}
 
     def _make(self, raw):
-        name = name_of(raw.get("name") or raw.get("id") or raw.get("asset"), "thing")
+        self.making = name = self.makes(raw)
         most = v3.MAX_PARTS if self.play else MAX_PARTS
         parts = [p for p in (self._part(r) for r in (raw.get("parts") if isinstance(raw.get("parts"), list) else [])[:most]) if p]
         if not parts:
             parts = [{"shape": "cube", "scale": [0.5, 0.5, 0.5], "color": "#C8C8D0"}]
-        out = {"name": name, "kind": pick(raw.get("kind"), KINDS, "thing"), "parts": parts}
+        out = {"name": name, "kind": KIND_ALIASES.get(name_of(raw.get("kind")), pick(raw.get("kind"), KINDS, "thing")), "parts": parts}
         fires = raw.get("fires")
         if fires is not None and fires is not False:
             fires = fires if isinstance(fires, dict) else {}
@@ -764,6 +799,7 @@ class Checker(v3.V3):
             out["grip"] = vec(raw.get("grip"), 3, -5, 5)
         if self.play:
             self._make_v3(raw, out)
+        self.making = ""
         self.made_now.add(name)
         if name in self.missing:
             self.missing.remove(name)
@@ -822,7 +858,7 @@ class Checker(v3.V3):
             self._common_v3(raw, out)
 
     def _spawn(self, raw, strict):
-        asset = self.asset(raw.get("asset") or "cube", strict)
+        asset = self.asset(raw.get("asset") or "cube", strict, raw.get("scale"))
         if asset is None:
             return None
         out = {"id": name_of(raw.get("id")) or self.world.next_id(asset + "_"), "asset": asset}
@@ -899,7 +935,8 @@ class Checker(v3.V3):
         asset = self.asset(raw.get("asset") or "cube", strict)
         if asset is None:
             return None
-        return {"id": name_of(raw.get("id")) or asset, "asset": asset, "tint": color(raw.get("tint", raw.get("color")))}
+        said = name_of(raw.get("asset"))        # what it is spoken of as from here on, also when what was made is called otherwise
+        return {"id": name_of(raw.get("id")) or (said if own_name(said) == asset else asset), "asset": asset, "tint": color(raw.get("tint", raw.get("color")))}
 
     def _ride(self, raw, strict):
         if str(raw.get("asset", "")).strip().lower() in ("none", "", "off"):

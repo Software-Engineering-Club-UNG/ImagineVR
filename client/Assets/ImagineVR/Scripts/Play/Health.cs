@@ -254,6 +254,17 @@ namespace ImagineVR
             if (shot && source != null) Destroy(source.gameObject);
         }
 
+        /// <summary>Struck with what is in the hand, which physics says nothing of: neither of the two is moved by it (see Grabber.Strike).</summary>
+        public void Blow(float speed)
+        {
+            if (World.Instance == null || Time.time - _last < 0.1f) return;
+            _last = Time.time;
+            Rules.Subject s = Rules.Of(this);
+            s.Amount = Mathf.Max(1f, speed * 0.4f);
+            World.Instance.Rules.Fire("hit", s);
+            if (!_gone) World.Instance.Rules.Fire("strike", s);
+        }
+
         /// <summary>A shot that lands without flying there (see Hitscan.cs).</summary>
         public void Shot(float damage)
         {

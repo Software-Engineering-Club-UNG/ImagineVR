@@ -23,9 +23,12 @@ from .area import Area
 from .fix import name_of
 from .language import Checker, canonical
 from .names import Writer
+from .parts import Build
 from .playable import Playable
 from .quality import Quality
+from .rest import Rest
 from .router import asks_for_a_game
+from .usable import goes_on
 from .waiting import PLACES, Waiting
 from .which import Bound
 
@@ -64,6 +67,8 @@ class Turn:
     depth: int = field(default_factory=lambda: config.DEPTH)        # how many calls it may set to work: see config.py
     bound: Bound | None = None              # of several things they could have meant, the one that may go
     area: Area | None = None                # the one part of the place that this is to change
+    rest: Rest | None = None                # what is still missing, when it is to bring that and nothing else
+    build: Build | None = None              # what can be gone on with if this is cut short
     lead: tuple = ()                        # the call the turn stands or falls by
     edits: dict = field(default_factory=dict)       # what had been said of each thing before this turn
     here: frozenset = frozenset()           # all that stood here before it, by the names feedback.py has for things
@@ -165,7 +170,9 @@ class Statements:
             raw = refine.over(self.crafts[source[1]], raw)
             if raw is None:
                 return None
-        elif op == "make" and self.turn.worth.finer and source == self.turn.lead and (stands := self.session.world.models.get(name_of(raw.get("name")))):
+        elif op == "make" and self.turn.rest and self.turn.rest.makes_anew(self.checker.makes(raw)):
+            return None     # that is there, and is only to be used
+        elif op == "make" and self.turn.worth.finer and source == self.turn.lead and (stands := self.session.world.models.get(self.checker.makes(raw))):
             if not raw.get("parts") and not (raw.get("refine") and self._has_modellers(who)):
                 return None     # nothing about it would be another
             raw = refine.finer(stands, raw)
@@ -180,6 +187,7 @@ class Statements:
         who, checker = source[0], self.checker
         writer = self.writers.get(who)
         checker.called = writer.called if writer else str
+        checker.theirs = writer.is_anothers if writer else lambda asset: False
         stmt = checker.repair(raw, strict)
         if stmt is None:
             if checker.problem:
@@ -200,10 +208,20 @@ class Statements:
         if not policy.may_play(who, stmt, self.session.world) or self.turn.worth.finer and not policy.only_adds(stmt, self.session.world, self.turn.here, self.turn.worth.takes):
             log.info("%s is not the %s call's to do: %s", op, who, private.content(stmt))
             return None, []
+        if who == "play":
+            stmt = goes_on(stmt, self.session.world)
+            if stmt is None:
+                log.info("%s would begin again or count twice what they may be at: %s", op, private.content(raw))
+                return None, []
         if self.turn.bound:
             stmt = self.turn.bound.allowed(stmt, self.session.world)
             if stmt is None:
                 log.info("%s would take away what they did not choose: %s", op, private.content(raw))
+                return None, []
+        if self.turn.rest:
+            stmt = self.turn.rest.allowed(stmt, self.session.world)
+            if stmt is None:
+                log.info("%s is not of what is missing: %s", op, private.content(raw))
                 return None, []
         return stmt, [{"op": "note", "text": checker.remark}] if checker.remark else []
 
@@ -215,8 +233,11 @@ class Statements:
             return self._prefs(stmt)
         if op == "clear":
             turn.cleared = True
+            self.session.wanted.cleared()
             self.waiting.cleared(bool(stmt.get("everything")))
         self.checker.commit(stmt)
+        if turn.build and op not in ("say", "think"):
+            turn.build.wrote.add(feedback.key_of(stmt) or op)
         if op == "style":
             self.style = raw
             if not turn.caps.style:
@@ -272,6 +293,8 @@ class Statements:
             return []
         if turn.area and turn.area.told() and not turn.changed:
             return []       # nor was this done; what was left as it is they are told at the end
+        if turn.rest and not turn.changed:
+            return []       # "here they are": nothing came of it, and that they are told at the end, too
         if held := self.playable.held(turn.fallback_say, stmt):
             turn.fallback_say = held
             return []

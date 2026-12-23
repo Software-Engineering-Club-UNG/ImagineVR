@@ -78,6 +78,7 @@ namespace ImagineVR
         public void Install(Statement s)
         {
             string id = s.Str("id") ?? "rule" + _rules.Count;
+            Rule was = s.Flag("keep") ? _rules.Find(r => r.Id == id) : null;       // only put right by the server: it may have gone off already
             Remove(id);
             string ev = s.Str("event", "hit");
             var rule = new Rule
@@ -89,15 +90,16 @@ namespace ImagineVR
                 Test = s.Has("test") ? Expr.Of(s.Str("test")) : null, If = s.Has("if") ? Expr.Of(s.Str("if")) : null,
             };
             rule.Next = Time.time + rule.Seconds;
+            if (was != null) { rule.Spent = was.Spent; rule.Fired = was.Fired; rule.LastFired = was.LastFired; rule.Disabled = was.Disabled; }
             // a test already true when the rule arrives fires only once it has been false: "when all pins are down" must not fire on an empty lane
             if (rule.Test != null) rule.WasTrue = rule.Test.Truth(_world.Play);
             _rules.Add(rule);
             SessionLog.Write("rule", "id", id, "event", rule.Event, "target", rule.Target, "zone", rule.Zone, "actions", rule.Do.Count,
                 "test", rule.Test != null ? rule.Test.Source : null, "valid", rule.Test == null || rule.Test.Valid);
             // once, now, if its condition and stage allow; not when a save puts it back
-            if (rule.Event == "start") { rule.Spent = true; if (Ready(rule)) Run(rule, Nearest(rule.Target)); }
+            if (rule.Event == "start" && was == null) { rule.Spent = true; if (Ready(rule)) Run(rule, Nearest(rule.Target)); }
             // something a rule is about can be struck, pressed and counted even when it is plain scenery
-            if (rule.Event == "hit" || rule.Event == "press" || rule.Event == "die" || rule.Event == "hurt") _world.Play.MakeHittable(rule.Target);
+            if (rule.Event == "hit" || rule.Event == "strike" || rule.Event == "press" || rule.Event == "die" || rule.Event == "hurt") _world.Play.MakeHittable(rule.Target);
         }
 
         public bool Remove(string id) => _rules.RemoveAll(r => r.Id == id) > 0;

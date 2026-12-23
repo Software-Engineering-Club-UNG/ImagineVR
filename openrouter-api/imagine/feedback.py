@@ -28,7 +28,7 @@ UNSENT = (float("inf"), 0)      # remembered, and not handed over: later than wh
 AS_TOLD = (0, 0)                # by the headset's own account of the place (saves.restore), not by a line of ours
 _KINDS = {"spawn": "thing", "scatter": "thing", "give": "thing", "make": "made", "sfx": "sound",
           **{op: op for op in ("road", "zone", "fx", "joint", "var", "stage", "when")}}
-_SINGLE = frozenset(("sky", "terrain", "weather", "ambience", "physics", "fog", "light", "player", "ride", "hud", "music", "structure"))
+SINGLE = frozenset(("sky", "terrain", "weather", "ambience", "physics", "fog", "light", "player", "ride", "hud", "music", "structure"))
 
 ADVICE = ("(What is marked NOT THERE was asked for and does not stand: if it is wanted, write it again under the same id, changed if "
           "that is what went wrong. What is there as something else does stand: change it by its id, and do not build a second one. All "
@@ -59,7 +59,7 @@ class Report(NamedTuple):
 def key_of(stmt: dict) -> str | None:
     """What a statement puts there, by the names WorldState.entries() has for it; None for one that only changes or says something."""
     op = stmt["op"]
-    if op in _SINGLE:
+    if op in SINGLE:
         return op
     name = stmt.get("id") or stmt.get("name")
     return f"{_KINDS[op]}:{name}" if op in _KINDS and name else None
@@ -102,6 +102,7 @@ def take(session, report: Report | None) -> None:
     world.source = {key: by for key, by in world.source.items() if key in here}
     world.came = {key: came for key, came in world.came.items() if key in here} if report.more else {}
     world.undone = []
+    world.sure = world.sure if report.more else report.turn
     for key, by in world.source.items():
         if by is not None and by > report.played:
             world.source[key] = UNSENT      # and it stays so when later lines have been played
@@ -118,7 +119,7 @@ def take(session, report: Report | None) -> None:
             at = tuple(vec(at, 3, -1e4, 1e4) or ()) if kind == "thing" else ()
             stand = said.get("stand")
             world.came[key] = Came(did, why, _text(said.get("used"), 40), at, stand if type(stand) is int and stand >= 0 else None, num(said.get("rot"), -360, 360))
-        elif kind not in _KINDS.values() and kind not in _SINGLE:
+        elif kind not in _KINDS.values() and kind not in SINGLE:
             # a change, and not a thing: of the last turn's it is said once, and nothing found by an id that is here means that it went
             thing = f"thing:{name}"
             if did == "skipped" and thing in here and world.source.get(thing) is not None and world.source[thing] <= by:
@@ -146,7 +147,7 @@ def sent(world, stmt: dict, by: tuple[int, int]) -> None:
 
 def mark(key: str, came: Came) -> str:
     """What is said of it, after its line."""
-    if came.missing and key in _SINGLE and key != "structure":
+    if came.missing and key in SINGLE and key != "structure":
         return f" (the headset did not do this as it is written: {came.why or 'it never got there'})"
     if came.did == "lost":
         return " (NOT THERE: it never reached the headset)"

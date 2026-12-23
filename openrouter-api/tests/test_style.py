@@ -63,7 +63,7 @@ def test_all_who_build_an_observatory_are_told_one_palette(monkeypatch):
             assert f'"{role}":"{shade}"' in who[name]["content"], (name, role)
         assert style.HOW in who[name]["content"] and "the emergency lever is red" in who[name]["content"], name
     assert not any('{"op":"style"' in who[name]["system"] for name in ("orrery", "detail", "play")), "it is not theirs to set"
-    assert painted(out, "orrery") == painted(out, "dome") == set(BRASS["palette"].values())
+    assert painted(out, "orrery") == painted(out, "own_dome") == set(BRASS["palette"].values())
     assert [s for s in out if s["op"] == "style"] == [BRASS], "and the headset has it, to keep with the place"
 
 

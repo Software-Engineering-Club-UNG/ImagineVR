@@ -3716,7 +3716,7 @@
    },
    {
     "op": "error",
-    "message": "I lost my connection to the AI partway through. What's built so far stays; try again.",
+    "message": "I lost my connection to the AI partway through. What's built so far stays. Say \"continue\" and I will go on with it.",
     "retryable": true
    },
    {

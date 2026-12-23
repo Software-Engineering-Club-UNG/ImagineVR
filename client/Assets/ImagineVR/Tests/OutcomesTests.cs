@@ -246,6 +246,20 @@ namespace ImagineVR.Tests
             Assert.IsFalse(Said().ContainsKey("thing:grass"));
         }
 
+        [TestCase(10, 9, true)]
+        [TestCase(10, 10, false)]
+        [TestCase(40, 38, false)]      // a wood is a wood
+        [TestCase(40, 30, true)]
+        public void OfAFewEachOneThatIsNotThereIsMissed(int count, int stand, bool said)
+        {
+            Statement s = Statement.Make("scatter", "id", "lights", "asset", "lantern", "count", (double)count);
+            object outer = _world.Outcomes.Begin(s);
+            _world.Outcomes.Placed(s, "lantern", Library.Asset("lantern"), false, Vector3.zero, null, stand);
+            _world.Outcomes.End(outer);
+            Assert.AreEqual(said, Said().ContainsKey("thing:lights"));
+            if (said) Assert.AreEqual(stand, Convert.ToInt32(Said()["thing:lights"]["stand"]));
+        }
+
         [Test]
         public void ANewLookForWhatStandsIsNoSecondThing()
         {

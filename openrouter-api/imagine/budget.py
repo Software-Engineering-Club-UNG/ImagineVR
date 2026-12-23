@@ -233,7 +233,7 @@ class Ledger:
         known = [r.cost for r in self.requests if r.cost is not None]
         return {
             "turn": self.id, "outcome": self.outcome,
-            "seconds": {what: self.at(self.marks.get(what)) for what in ("waited", "transcribed", "first_status", "first_edit", "done")},
+            "seconds": {what: self.at(self.marks.get(what)) for what in ("waited", "transcribed", "first_status", "first_edit", "usable", "done")},
             "requests": len(self.requests), "retries": sum(r.attempt > 1 for r in self.requests),
             "in": sum(r.read for r in self.requests), "out": sum(r.wrote for r in self.requests),
             "estimated": sum(r.estimated for r in self.requests),

@@ -35,7 +35,8 @@ class Fact(NamedTuple):
 
 def _root(word: str) -> str:
     """The same for "house" and "houses", which `_stem` alone does not make of them."""
-    return _stem(word).removesuffix("e")
+    root = _stem(word).removesuffix("e")
+    return "ride" if root == "rid" != word else root         # who wants to ride wants to get rid of nothing
 
 
 def _roots(text: str) -> frozenset[str]:
@@ -51,7 +52,8 @@ _BREAKS = """a an the this that these those my your our his her their its it the
     in on at by near under over around round to into onto of off for from behind beside besides between above below inside outside next like as
     is are was were be been being so then than please instead now too also has have having had should must can could will would do does don't dont
     when where while who which if because until except all both each every any some more fewer less another anywhere everywhere here there today
-    tonight ever either yet again allowed whatsoever nearby just only exactly make let give add put keep leave"""
+    tonight ever either yet again allowed whatsoever nearby just only exactly make let give add put keep leave against through across along during
+    towards toward within"""
 _WORD = r"[^\W_]+(?:['’-][^\W_]+)*"
 _BREAK = rf"(?!(?:{'|'.join(_BREAKS.split())}|\d+|{_ONES.replace(' ', '|')}){_END})"
 _PHRASE = rf"{_BREAK}{_WORD}(?:\s+{_BREAK}{_WORD}){{0,6}}"
@@ -236,8 +238,8 @@ class Brief:
     def __init__(self, text: str, world, asked: tuple[Fact, ...] = (), small: bool = False, given: Prefs = Prefs()):
         self.world = world
         self.small = small      # a change to one thing, by one writer who has it before them: that costs what it always did
-        self.facts, loose = read(text)
-        self.before = still(asked, text, self.facts, loose)
+        self.facts, self.loose = read(text)
+        self.before = still(asked, text, self.facts, self.loose)
         self.prefs = given.once(text, _said(self.facts, "never"))       # theirs in every place, and so in none's memory: see prefs.py
 
     def wanted(self, text: str) -> str:

@@ -884,6 +884,12 @@ def _nearest(name: str, among: Iterable[str]) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
+def ending(closing: dict | None, words: str) -> dict:
+    """The last words of a turn, and then these."""
+    words = words[:SPOKEN]
+    return {**(closing or {"op": "say"}), "text": (_fitting(closing, SPOKEN - len(words) - 1) + " " + words).strip()}
+
+
 def _fitting(closing: dict | None, room: int) -> str:
     """As many whole sentences of it as there is room for, after a space."""
     out = ""

@@ -61,8 +61,8 @@ three times slower per spoken turn on CPU).
 
 A request to build a place sets up to eight model calls to work. When it is over the log has one line for all of
 them, `turn of <session> used {...}`: each request with its tokens, its cost and when it began, wrote its first line and
-ended, the totals, the retries, and the seconds to the first status, to the first change sent to the headset and to
-`done`. `skipped` is who there was no room for, and `late` who there was no time to ask, or to ask again. Tokens are the
+ended, the totals, the retries, and the seconds to the first status, to the first change sent to the headset, to when they
+could do what they asked to do (`usable`, where they did) and to `done`. `skipped` is who there was no room for, and `late` who there was no time to ask, or to ask again. Tokens are the
 provider's count, or an estimate marked `estimated` where it gave none (a call that was cut off).
 `cost` is US dollars: what the provider said, else the tokens at your prices. `null` means that nobody knows, and `unpriced`
 says how many requests are missing from the sum. Pictures and voices are made outside the turn: it counts how many it asked
@@ -126,6 +126,40 @@ passed, or they have spoken of something else, they are asked again. In the turn
 model writes, and an answer that is none takes away neither. It is asked only of one single thing that is to go or to be replaced, by a
 name that several have. "The red tower", "the tower on the left", "both towers" and "tower 2" say which, and go on as they came, as does
 whatever lives, moves or lies loose: nobody here knows where that is by now.
+
+### What they want to do comes first
+
+Where a request says what they want to do (play a drum kit, pull a lever, a target game), its writers are told to begin with that, and the
+dressing is not handed over until it is whole, as long as somebody who may write what is wanting is still at work
+(`imagine/usable.py`). Of a place to be in nothing of this is said, and nobody is told to make a game of it. Once all that it takes has
+been sent, a headset that sends `ready-v1` is told what that is:
+`{"op":"ready","needs":["when:opens","thing:lever"],"text":"You can use the lever already, while the rest is being built."}`. It tells the
+player when all of `needs` stands there, and says nothing if some of it never does. Who comes later sets no counter back and counts nothing
+twice, and a rule or a counter that is only put right carries `"keep":true`: how far it had got stays. The headset's session log has the
+seconds from the asking: `usable`, and for each turn `played` (`first`, `built`, `usable`, `seconds`, and what was `wanting`).
+
+### Whether it is all there
+
+When a build is written, and again with every later request, what they asked for outright is held against what stands
+(`imagine/delivered.py`): how many of what, who is to be there, what they want to drive or talk to, what there is to be none of, what
+was to stay. There are three answers. It is there when the headset has said so. It is missing when the headset said that it failed, fell
+short or never came, or when nothing here could be it by any name: a boat that can only be looked at is none that they can drive. All
+else is not known, which is all that an older headset ever leaves. What is missing they are told once, in the last words of the turn in
+which that is known. No model is asked, the check that the game can be won (`imagine/playable.py`) is another matter, and nothing is said
+of what is a matter of taste. What was there once and went, they took away: it is not missed again. The log has all three with their ids
+(`of what they asked for`).
+
+Of what can be put right by adding something they are told how to have it: "add what is missing". Only when they say so (or "yes", straight
+after) is one writer asked for that and nothing else (`imagine/rest.py`). What is missing is worked out anew from the place as it is by then,
+and every statement is held to it: as many more as are missing, under new ids, and no change to anything that stands, wherever they have put
+it. No pass follows, and with no room left in the turn's allowance nobody is asked. If it does not help they are told why, and that is the
+end of it. Putting a game right that cannot be won is done in the turn itself and is another matter.
+
+A build that was stopped, or ran out of time, stays as it is until they say "continue". What they had asked for as a list, "a village, an
+orchard and a market", is written one part after another, and from what stood when it was cut short it is known which parts are done
+(`imagine/parts.py`): they are told once what is still to come. One writer then goes on with that, in a request with an allowance of its own.
+No line of it may touch what stands, build a part that is done, model again what has been modelled, or bring back what they took away. Another
+place, a load or a reset leaves nothing to go on with.
 
 ### A quick sketch, or more detail
 

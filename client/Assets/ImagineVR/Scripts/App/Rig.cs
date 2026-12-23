@@ -666,6 +666,45 @@ namespace ImagineVR
             Vector3 target = Vector3.Lerp(_held.Body.position, TargetPosition, Mathf.Lerp(0.25f, 1f, _fly));
             _held.Body.MovePosition(target);
             _held.Body.MoveRotation(Quaternion.Slerp(_held.Body.rotation, TargetRotation, Mathf.Lerp(0.3f, 1f, _fly)));
+            Strike();
+        }
+
+        const float Blow = 1.2f, Leap = 60f;      // m/s of its end: slower it only touches, and faster than any swing they were put somewhere else
+        Prop _swung;
+        Vector3 _endWas;        // as the user stands, and not in the world
+        Hittable _touched;
+
+        /// <summary>
+        /// What is held against what stands fixed: once each time it comes to it, and not while it lies there. It is their arm that
+        /// strikes: what they only carry past as they walk or are driven, or as a turn on the spot swings all of them round, does not.
+        /// </summary>
+        void Strike()
+        {
+            Transform whole = _rig.transform;
+            Vector3 grip = TargetPosition, end = grip + TargetRotation * Vector3.up * _held.Length, was = whole.TransformPoint(_endWas);
+            float round = 0.04f;
+            if (!_held.Def.Tool)
+            {
+                Bounds b = _held.Shape.bounds;
+                grip = end = b.center;
+                round = Mathf.Clamp(Mathf.Min(b.extents.x, b.extents.y, b.extents.z), 0.03f, 0.3f);
+            }
+            bool begun = _swung == _held && _fly >= 1f;
+            _swung = _held;
+            _endWas = whole.InverseTransformPoint(end);
+            if (!begun || Hittable.All.Count == 0) { _touched = null; return; }
+            float far = Vector3.Distance(was, end), speed = far / Time.fixedDeltaTime;
+            Hittable now = null;
+            int n = Physics.OverlapCapsuleNonAlloc(grip, end, round, Hits, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n && now == null; i++) now = Hits[i].GetComponentInParent<Hittable>();
+            // what is thin may lie between where its end was and where it is
+            if (now == null && far > round && Physics.SphereCast(was, round, end - was, out RaycastHit hit, far, ~0, QueryTriggerInteraction.Ignore)) now = hit.collider.GetComponentInParent<Hittable>();
+            if (now != null && now != _touched && speed > Blow && speed < Leap)
+            {
+                now.Blow(speed);
+                _rig.Haptic(_right, Mathf.Clamp01(0.3f + speed / 25f), 0.05f);
+            }
+            _touched = now;
         }
 
         void LateUpdate()

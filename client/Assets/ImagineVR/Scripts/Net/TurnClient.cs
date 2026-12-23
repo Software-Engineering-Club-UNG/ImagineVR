@@ -84,9 +84,10 @@ namespace ImagineVR
         /// picture shaders run, generated pictures (gen-v1). Voices need only play-v1. Its saves can be renamed, and
         /// deleted ones fetched back (saves-v2); what stands can be changed by exact amounts (edits-v1).
         /// It keeps with a place the colours and finishes it is built in (style-v1): that is for the server's writers, and changes nothing here.
-        /// And it keeps what the user prefers in every place (prefs-v1).
+        /// And it keeps what the user prefers in every place (prefs-v1), and says when what they want to do can be done, as soon as all it
+        /// takes stands (ready-v1).
         /// </summary>
-        public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,gen-v1" : "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1";
+        public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,ready-v1,gen-v1" : "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,ready-v1";
 
         /// <summary>A turn failed in a way the last check may not know of: the server is worth asking about again.</summary>
         public bool Doubt;
@@ -448,7 +449,13 @@ namespace ImagineVR
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(statements)) { contentType = "application/x-ndjson" };
                 request.downloadHandler = new DownloadHandlerBuffer();
                 Headers(request, session);
-                if (_goesOn) request.SetRequestHeader("X-Continues-Session", SessionId);
+                if (_goesOn)
+                {
+                    request.SetRequestHeader("X-Continues-Session", SessionId);
+                    // how far into the turn it had got: what is not among the statements and is further on than that never came, and the rest has gone again
+                    string outcomes = Outcomes?.Invoke(_count + 1, SessionId, MostSaid);
+                    if (!string.IsNullOrEmpty(outcomes)) request.SetRequestHeader("X-Outcomes", outcomes);
+                }
                 request.timeout = RestoreTimeout;
                 UnityWebRequestAsyncOperation op = request.SendWebRequest();
                 while (!op.isDone && attempt == _telling) yield return null;

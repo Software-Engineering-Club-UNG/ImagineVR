@@ -17,6 +17,8 @@ namespace ImagineVR
     {
         /// <summary>Remembered at most, and letters sent at most: the latest troubles, then the latest of the rest.</summary>
         public const int Most = 48, MostLetters = 2000;
+        /// <summary>Up to this many of something may be a number the user asked for: then the server hears of each that is not there.</summary>
+        const int Counted = 20;
 
         sealed class Outcome
         {
@@ -74,6 +76,14 @@ namespace ImagineVR
 
         public void Clear() { _kept.Clear(); _by.Clear(); }
 
+        /// <summary>The first of these, by the names the server has for them, that is not there: nothing has put it there yet, or what was to did nothing. Null when all are.</summary>
+        public string Wanting(IEnumerable<string> keys)
+        {
+            foreach (string key in keys)
+                if (!_by.ContainsKey(key) || _kept.Exists(o => o.Key == key && (o.Did == "failed" || o.Did == "skipped"))) return key;
+            return null;
+        }
+
         /// <summary>The statement did nothing, and why, in a few words the AI can act on.</summary>
         public void Skipped(Statement s, string why) { if (_now != null && _now.Of == s) { _now.Did = "skipped"; _now.Why = why; } }
 
@@ -88,7 +98,8 @@ namespace ImagineVR
             if (_now == null || _now.Of != s) return;
             if (used == null || problem != null) { Skipped(s, problem ?? "nothing to place"); return; }
             if (standIn || Library.Asset(asked.Trim().ToLowerInvariant().Replace(' ', '_').Replace('-', '_')) == null) { _now.Did = "instead"; _now.Used = used.Id; }
-            if (stand >= 0 && stand < s.Int("count", 12) * 0.9f) _now.Stand = stand;     // one or two that found no room are not missed
+            int count = s.Int("count", 12);
+            if (stand >= 0 && stand < (count <= Counted ? count : count * 0.9f)) _now.Stand = stand;     // of a wood, one or two that found no room are not missed
             if (moved != null || Elsewhere(s, position)) _now.At = moved ?? position;
             if (_now.Did == null && (_now.At != null || _now.Stand >= 0)) _now.Did = "placed";
         }

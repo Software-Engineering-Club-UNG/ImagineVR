@@ -176,6 +176,10 @@ class Writer:
     def asset(self, name: str) -> str:
         return self.assets.get(name, name)
 
+    def is_anothers(self, asset: str) -> bool:
+        """Whether somebody who writes at the same time defined it, and this one did not: then what it calls by that name is something else."""
+        return self.names.made.get(asset) not in (None, self) and asset not in self.assets
+
     def _mine(self, name: str) -> bool:
         return self.names.words.setdefault(first_word(name), self) is self
 

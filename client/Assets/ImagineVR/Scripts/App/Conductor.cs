@@ -34,7 +34,7 @@ namespace ImagineVR
         {
             if (_current != null) _current.Closed = true;
             foreach (Turn turn in _turns) turn.Closed = true;
-            _turns.Clear(); _current = null; _nextAt = 0;
+            _turns.Clear(); _current = null; _nextAt = 0; _ready = null;
             _event = null;   // a story that was waiting went with its turn: the next place may ask at once
             ShowWaiting();
         }
@@ -158,6 +158,7 @@ namespace ImagineVR
                 _problem = false;
                 _worldStatements = 0;
                 _begunAt = Time.time;
+                BeginTiming();
                 if (Saves != null) Saves.BeginTurn(_current.Said);
                 if (Terminal.State != TerminalState.Listening) Terminal.SetState(TerminalState.Thinking);
             }
@@ -175,6 +176,7 @@ namespace ImagineVR
         void Play(Statement s, bool world)
         {
             if (s.Op != "status") SessionLog.Write("play", "op", s.Op, "statement", Preferences.ForLog(_current, s, MiniJson.Serialize(s.Fields)));
+            if (s.Op != "status" && s.Op != "transcript" && s.Op != "done") Timed(world);
             switch (s.Op)
             {
                 case "transcript":
@@ -206,7 +208,11 @@ namespace ImagineVR
                     Sfx.Play("error", Terminal.transform.position, 0.6f);
                     if (Rig != null) Rig.Haptic(true, 0.6f, 0.15f);
                     return;
+                case "ready":
+                    Await(s);
+                    return;
                 case "done":
+                    LogTimes();
                     if (_current == _event) _event = null;   // before the turn is ended: its rules may ask again
                     World.EndTurn();
                     if (Saves != null) Saves.TurnEnded();
@@ -249,6 +255,7 @@ namespace ImagineVR
             World.Apply(s);
             if (Saves != null) Saves.Record(s);
             _worldStatements++;
+            Announce();
             _nextAt = Time.time + (firstLight ? 1.1f : Pace);
 
             if (firstLight)
