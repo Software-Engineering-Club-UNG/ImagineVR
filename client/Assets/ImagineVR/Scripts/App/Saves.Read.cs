@@ -108,6 +108,9 @@ namespace ImagineVR
         /// <summary>Is a place kept, all of it, that they were in before?</summary>
         bool AnyWhole => There(PathOf(LastFile)) || There(PathOf(AutoFile));
 
+        /// <summary>Is there anything to go back to that is not a save by name?</summary>
+        bool AnyLast(bool whole) => AnyWhole || !whole && (There(PathOf(LastFile + Part)) || There(PathOf(AutoFile + Part)));
+
         /// <summary>What the user is told of a save that is not what was last written, or not all of it; null when it is.</summary>
         static string Amiss(Reading reading, string label)
         {
@@ -151,6 +154,17 @@ namespace ImagineVR
             }
             File.Move(from, to);
             _whole[to] = Stamp(to);
+        }
+
+        void Instead(string from, string to)
+        {
+            _whole.Remove(to);
+            try { File.Replace(from, to, null); }
+            catch (Exception e) when (e is IOException || e is PlatformNotSupportedException)
+            {
+                File.Delete(to);
+                File.Move(from, to);
+            }
         }
 
         /// <summary>

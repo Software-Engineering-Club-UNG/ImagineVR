@@ -76,9 +76,10 @@ namespace ImagineVR
 
         /// <summary>
         /// What this headset plays: the third version of the language (play-v1) and, where the two
-        /// picture shaders run, generated pictures (gen-v1). Voices need only play-v1.
+        /// picture shaders run, generated pictures (gen-v1). Voices need only play-v1. Its saves can be renamed, and
+        /// deleted ones fetched back (saves-v2).
         /// </summary>
-        public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,gen-v1" : "structures-v1,structures-v2,play-v1";
+        public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,saves-v2,gen-v1" : "structures-v1,structures-v2,play-v1,saves-v2";
 
         /// <summary>A turn failed in a way the last check may not know of: the server is worth asking about again.</summary>
         public bool Doubt;

@@ -40,7 +40,7 @@ _PLAIN = (
     ("help", r"(help|help me)$|(what|how) (can|do|should) (i|you|we)\b|how does (this|that|it) work|what (is|was) (this|that)\b"),
     ("save", r"(save|load|reload|restore|delete|erase|forget) (this|that|it|my|our)\b(?!.* from\b)"
              r"|(save|load|reload|restore|delete|erase|forget) (the )?(world|place|scene|game|level)$"
-             r"|(bring back|go back to|take me back to) (my|our|the (last|saved))\b"),
+             r"|(bring back|go back to|take me back to) (my|our|the (last|saved|deleted))\b|(rename|undelete)\b"),
     ("edit", r"(remove|hide|stop|get rid of|take away)\b"
              r"|(let|get) me (get )?out( of (the|this|that|my) \w+)?$|get out\b"
              r"|turn (on|off|up|down)\b"

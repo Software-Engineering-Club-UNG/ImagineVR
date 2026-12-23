@@ -14,8 +14,15 @@ from .fix import pick, read_json, text_of
 log = logging.getLogger("imagine.saves")
 
 ACTS = ("save", "load", "list", "delete")
+SHELF = ("rename", "deleted", "undelete", "purge")      # what only a headset that sends `saves-v2` can do
+CAPABILITY = "saves-v2"
 _ALIASES = {"open": "load", "restore": "load", "show": "list", "forget": "delete", "erase": "delete", "remove": "delete",
-            "store": "save", "keep": "save"}
+            "store": "save", "keep": "save", "call": "rename", "bin": "deleted", "trash": "deleted", "list_deleted": "deleted",
+            "recover": "undelete", "bring_back": "undelete", "destroy": "purge", "empty": "purge"}
+# what a load means when it is not a save by its name, and the name an older headset knows that by
+_LAST = {"last": "last", "whole": "last whole"}
+_WHICH = {"last_whole": "whole", "previous": "last", "session": "last", "name": "named", "save": "named", "saved": "named"}
+ASKED = "the headset asked which world"     # how the headset says that it did (Saves.Shelf.cs)
 MAX_BYTES = 600_000     # a little over what the headset will keep in one file
 MAX_STATEMENTS = 800
 # what may stand in a saved place: nothing said, nothing that happens only once
@@ -24,11 +31,29 @@ KEPT = frozenset(("sky", "light", "fog", "terrain", "weather", "ambience", "phys
                   "sfx", "music", "story", "joint", "sculpt"))
 
 
-def check(raw: dict) -> dict:
-    """`{"op":"saves","act":"save|load|list|delete","name":"..."}`. With nothing said about what to do, it lists."""
-    said = str(raw.get("act") or raw.get("do") or raw.get("action") or raw.get("op") or "").strip().lower()
-    act = pick(_ALIASES.get(said, said), ACTS, "list")
-    return {"act": act, "name": text_of(raw.get("name") or raw.get("id"), 40)}
+def check(raw: dict, shelf: bool = False) -> dict:
+    """
+    `{"op":"saves","act":"save|load|list|delete","name":"..."}`, and what is in SHELF for a headset that has one. With
+    nothing said about what to do, it lists.
+
+    `which` says whether a load is of where they were ("last", "whole") or of a save by name ("named"). It goes out with
+    the name that has always stood for it, for a headset that looks at nothing else.
+    """
+    said = str(raw.get("act") or raw.get("do") or raw.get("action") or raw.get("op") or "").strip().lower().replace(" ", "_")
+    act = pick(_ALIASES.get(said, said), ACTS + SHELF, "list")
+    out = {"act": act, "name": text_of(raw.get("name") or raw.get("id"), 40)}
+    if act in SHELF and not shelf:
+        return {"act": "list"}
+    if act == "load":
+        which = str(raw.get("which") or "").strip().lower().replace(" ", "_")
+        which = _WHICH.get(which, which)
+        if which in _LAST:
+            out |= {"name": _LAST[which], "which": which}
+        elif which == "named" and out["name"]:
+            out["which"] = which
+    elif act in ("rename", "undelete"):
+        out["to"] = text_of(raw.get("to") or raw.get("new_name") or raw.get("as"), 40)
+    return out
 
 
 def restore(session, body: bytes, catalog=None, before=None) -> int:

@@ -389,6 +389,7 @@ namespace ImagineVR
                 if (There(PathOf(AutoFile + Part))) SetAside(PathOf(AutoFile + Part), PathOf(LastFile + Part));
             });
             Look();
+            LookInBin();
             Refresh();
         }
 
@@ -462,17 +463,19 @@ namespace ImagineVR
         /// <summary>A `saves` statement.</summary>
         public void Handle(Statement s)
         {
-            string name = (s.Str("name") ?? "").Trim();
-            if (name.Length > 40) name = name.Substring(0, 40).Trim();
-            string key = Key(name);
-            string act = s.Str("act", "list");
+            string name = Named(s, "name"), to = Named(s, "to"), key = Key(name);
+            string act = s.Str("act", "list"), which = s.Str("which");
             // for a save no name says the same, and knows of one still being written
-            if (key == "it" || key == "this" || key == "this world" || key == "this place") name = act == "save" ? "" : Current ?? "";
+            if (key == "it" || key == "this" || key == "this world" || key == "this place") { name = act == "save" ? "" : Current ?? ""; which = ByName; }
             switch (act)
             {
                 case "save": Save(name); break;
-                case "load": Load(name); break;
+                case "load": Load(name, which); break;
                 case "delete": Delete(name); break;
+                case "rename": Rename(name, to); break;
+                case "deleted": ListDeleted(); break;
+                case "undelete": Undelete(name, to); break;
+                case "purge": Purge(name); break;
                 default:
                     List<string> names = Names();
                     _world.Note(names.Count == 0 ? "nothing saved yet" : "saved (" + names.Count + "): " + string.Join(", ", names));
@@ -480,7 +483,13 @@ namespace ImagineVR
             }
         }
 
-        // ------------------------------------------------------------------ the four things
+        static string Named(Statement s, string field)
+        {
+            string name = (s.Str(field) ?? "").Trim();
+            return name.Length > 40 ? name.Substring(0, 40).Trim() : name;
+        }
+
+        // ------------------------------------------------------------------ saving and loading (the rest is in Saves.Shelf.cs)
 
         /// <summary>Has this place written down under a name. True says that it is being written, and no more: what becomes of it is told, and `Current` set, once it is there (see Saves.Write.cs).</summary>
         public bool Save(string name)
@@ -505,35 +514,45 @@ namespace ImagineVR
             return true;
         }
 
-        public bool Delete(string name)
-        {
-            // only the exact name: a near miss must not cost a world
-            Flush();        // one still being written must not come back after it
-            string path = Find(name, false, out string found);
-            if (path == null) { _world.Note(Key(name).Length == 0 ? "say which one to delete" : "nothing is saved as \"" + name + "\""); return false; }
-            bool gone = Guard("delete", () => Erase(path));
-            if (gone && Key(Current) == Key(found)) Current = null;
-            Look();
-            Refresh();
-            _world.Note(gone ? "deleted \"" + found + "\"" : "could not delete \"" + found + "\"");
-            return gone;
-        }
-
-        public bool Load(string name)
+        /// <summary>
+        /// Puts up a saved place. `which` says what is meant: `Last`, `LastWhole`, or `ByName` for a save whatever it is
+        /// called. A server that does not say so only has the name for it, and "last" may then be a save as well as where
+        /// they were: if there are both, it is asked and not guessed.
+        /// </summary>
+        public bool Load(string name, string which = null)
         {
             if (Loading) return false;
             Flush();
             string key = Key(name);
-            bool whole = key == "last whole" || key == "last whole world" || key == "last whole place";
-            bool last = whole || key == "last" || key == "last world" || key == "last place" || key == "autosave";
-            string path = Find(name, !last, out string found);      // a save called "world" is not what "last world" means
-            if (path != null) last = false;
+            bool said = which == Last || which == LastWhole || which == ByName;
+            bool whole = said ? which == LastWhole : WholeWords.Contains(key);
+            bool last = said ? which != ByName : whole || LastWords.Contains(key);
+            string path = null, found = null;
+            var like = new List<string>();
+            if (!last) path = Find(name, true, out found, out like);        // a save called "world" is not what "last world" means
+            else if (!said)
+            {
+                KeyValuePair<string, string> save = All().Find(each => (whole ? WholeWords : LastWords).Contains(Key(each.Value)));
+                if (save.Key != null && AnyLast(whole))
+                {
+                    AskWhich("\"" + name + "\" can mean two things: say \"go back to where I was\", or \"load the save called " + save.Value + "\"",
+                        "load, where they were last time or the save called", new List<string> { save.Value });
+                    return false;
+                }
+                if (save.Key != null) { path = save.Key; found = save.Value; last = false; }
+            }
+            if (like.Count > 1)
+            {
+                AskWhich("more than one save is called something like \"" + name + "\": " + Quoted(like) + ". Say which one to load", "load", like);
+                return false;
+            }
             Reading read = path != null ? Read(path) : last ? ReadLast(whole) : null;
             path = read?.Path;
             if (read == null || read.Place == 0)
             {
-                _world.Note(read == null || !There(path)
-                    ? "nothing is saved as \"" + name + "\"" : "that save is too damaged to read");
+                _world.Note(read != null && There(path) ? "that save is too damaged to read"
+                    : last ? "nothing is kept of where you were last time" + (whole && AnyLast(false) ? " but a part of it" : "")
+                    : "nothing is saved as \"" + name + "\"" + (InBin(name, true, out _) != null && key.Length > 0 ? ". One of that name was deleted: say \"bring back the deleted " + name + "\"" : ""));
                 return false;
             }
             string label = last ? "where you were" : "\"" + found + "\"";
@@ -738,7 +757,7 @@ namespace ImagineVR
             });
         }
 
-        static string NameIn(string path)
+        static string NameIn(string path, string slug = null)
         {
             foreach (string file in new[] { path, path + Before })
             {
@@ -755,7 +774,7 @@ namespace ImagineVR
                 }
                 catch (Exception e) { SessionLog.Write("saves", "what", "header", "error", e.Message); }
             }
-            string slug = Path.GetFileNameWithoutExtension(path);
+            slug = slug ?? Path.GetFileNameWithoutExtension(path);
             return slug.Substring(Math.Min(Prefix.Length, slug.Length)).Replace('-', ' ');
         }
 
@@ -767,27 +786,29 @@ namespace ImagineVR
         }
 
         /// <summary>The save of this name. When `near`, a name that holds it or is held by it will do if only one does.</summary>
-        string Find(string name, bool near, out string found)
+        string Find(string name, bool near, out string found) => Find(name, near, out found, out _);
+
+        static bool Near(string key, string other) => (" " + other + " ").Contains(" " + key + " ") || (" " + key + " ").Contains(" " + other + " ");
+
+        /// <summary>`like` are the names near to it, when it is none of them.</summary>
+        string Find(string name, bool near, out string found, out List<string> like)
         {
             found = null;
+            like = new List<string>();
             string key = Key(name);
             if (key.Length == 0) return null;
             string path = null;
-            int close = 0;
             foreach (KeyValuePair<string, string> save in All(true))
             {
                 string other = Key(save.Value);
-                if (other == key) { found = save.Value; return save.Key; }
-                if (near && key != "last" && ((" " + other + " ").Contains(" " + key + " ") || (" " + key + " ").Contains(" " + other + " ")))
-                {
-                    close++;
-                    path = save.Key;
-                    found = save.Value;
-                }
+                if (other == key) { found = save.Value; like.Clear(); return save.Key; }
+                if (!Near(key, other)) continue;
+                path = save.Key;
+                like.Add(save.Value);
             }
-            if (close == 1) return path;
-            found = null;
-            return null;
+            if (!near || like.Count != 1) return null;
+            found = like[0];
+            return path;
         }
 
         string Unused(string stem)
@@ -815,12 +836,12 @@ namespace ImagineVR
             var plain = new List<string>();
             foreach (KeyValuePair<string, string> save in _saved)
             {
-                string name = save.Value;
-                bool ascii = true;
-                foreach (char c in name) if (c < 32 || c >= 127) ascii = false;   // it travels in an HTTP header
-                if (ascii && plain.Count < 12) plain.Add(name);
+                if (Plain(save.Value) && plain.Count < 12) plain.Add(save.Value);
             }
+            var deleted = new List<string>();
+            foreach (Binned one in _bin) if (Plain(one.Name) && deleted.Count < MostListed) deleted.Add(one.Name);
             Summary = plain.Count > 0 ? "saved worlds: " + string.Join(", ", plain) : null;
+            if (deleted.Count > 0) Summary = (Summary != null ? Summary + "; " : "") + "deleted worlds that can be brought back: " + string.Join(", ", deleted);
         }
 
         static bool Guard(string what, Action action)

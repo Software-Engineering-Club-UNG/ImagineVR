@@ -481,7 +481,7 @@ class Checker(v3.V3):
     """Turns what the model wrote into what the headset plays. One per turn."""
 
     def __init__(self, catalog: Catalog, world: WorldState, frame: list[float] | None = None, structures: bool = False,
-                 wide: bool | None = None, play: bool = False, gen: bool = False, only: tuple[str, ...] | None = None):
+                 wide: bool | None = None, play: bool = False, gen: bool = False, only: tuple[str, ...] | None = None, shelf: bool = False):
         self.catalog = catalog
         self.world = world
         world.catalog = catalog
@@ -490,6 +490,7 @@ class Checker(v3.V3):
         self.wide = structures if wide is None else wide   # the client builds the second version of interiors
         self.play = play                                   # the client plays the third version of the language (v3.py)
         self.gen = gen and play                            # ...and can fetch what is generated for it by URL
+        self.shelf = shelf and play                        # its saves can be renamed, and deleted ones fetched back
         self.only = only                                   # when set, the only statements this turn may write
         self.problem: str | None = None
         self.missing: list[str] = []      # asset names used that neither the catalog nor a `make` provides

@@ -542,7 +542,7 @@ class V3:
         return out if any(out.values()) else None
 
     def _saves(self, raw: dict) -> dict:
-        return saves.check(raw)
+        return saves.check(raw, self.shelf)
 
     # ---- rules
 

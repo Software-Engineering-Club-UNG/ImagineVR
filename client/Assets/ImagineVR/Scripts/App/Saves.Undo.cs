@@ -50,6 +50,7 @@ namespace ImagineVR
             Asked = asked;
             _marked = false;
             _turning = true;
+            if (!string.IsNullOrEmpty(asked)) Asking = null;     // that was the answer, and it was sent with it. What a story does by itself is none
         }
 
         /// <summary>The turn is about to change the place. The first time in a turn, how it is now is noted.</summary>
