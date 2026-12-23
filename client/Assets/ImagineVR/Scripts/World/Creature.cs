@@ -280,21 +280,15 @@ namespace ImagineVR
             MeshRenderer mr = visual.AddComponent<MeshRenderer>();
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
-            mr.sharedMaterials = mesh.subMeshCount > 1
-                ? new[] { world.Objects.LitFor(mesh), world.Objects.GlowMaterial }
-                : new[] { world.Objects.LitFor(mesh) };
+            mr.sharedMaterials = world.Objects.MaterialsFor(mesh);
             var props = new MaterialPropertyBlock();
             props.SetColor("_Tint", tint);
             props.SetFloat("_Appear", 1f);
             mr.SetPropertyBlock(props);
 
             Bounds b = def.Bounds;
-            float height = Mathf.Max(0.3f, b.max.y * scale);
             CapsuleCollider capsule = go.AddComponent<CapsuleCollider>();
             capsule.direction = 1;
-            capsule.radius = Mathf.Clamp(Mathf.Max(b.extents.x, b.extents.z) * scale * 0.8f, 0.25f, height * 0.5f);
-            capsule.height = height;
-            capsule.center = new Vector3(0f, height * 0.5f, 0f);
             go.AddComponent<Rigidbody>().isKinematic = true;
 
             Creature c = go.AddComponent<Creature>();
@@ -305,25 +299,19 @@ namespace ImagineVR
             c._visual = visual.transform;
             c._renderer = mr;
             c._collider = capsule;
-            c._height = height;
-            c._radius = capsule.radius;
             c._size = scale;
+            c.Fill(b);
             c._mode = behavior == "wander" ? Mode.Wander : behavior == "flee" ? Mode.Flee : Mode.Chase;
             c._rises = def.Behavior == "zombie";
             // big things stride, small things scurry: roughly a body length every two seconds
-            c._speed = Random.Range(0.55f, 0.95f) * Mathf.Clamp(height / 1.75f, 0.6f, 2.5f);
+            c._speed = Random.Range(0.55f, 0.95f) * Mathf.Clamp(c._height / 1.75f, 0.6f, 2.5f);
             c._stop = capsule.radius + Random.Range(2f, 2.9f);   // beyond arm's length, and beyond the terminal
             c.SetBehavior(behavior);
             c._phase = Random.value * 10f;
             c._lift = def.Airborne ? Mathf.Clamp(position.y, 1.5f, 6f) : 0f;
             c._props = props;
             c._shadow = Shadows.Cast(go.transform, new Bounds(Vector3.zero, new Vector3(b.size.x, 0f, b.size.z) * scale));
-            // People and animals have legs to walk on; four of them when the body is longer than it is
-            // wide. Anything else that has been brought to life (a car, a ghost, a ball) just glides.
-            bool legged = !def.Airborne && (def.Category == "people" || def.Category == "animals");
-            c._fourLegs = legged && def.Category == "animals" && b.extents.z > b.extents.x * 1.25f ? 1f : 0f;
-            c._legs = legged ? b.max.y * (c._fourLegs > 0f ? 0.42f : 0.47f) : 0f;
-            c._stride = c._legs * 0.2f;
+            c.Limbs(b);
             c.Quicken(b);
 
             Vector2 flat = new Vector2(position.x, position.z);

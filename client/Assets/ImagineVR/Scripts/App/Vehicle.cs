@@ -233,58 +233,17 @@ namespace ImagineVR
             _tint = tint;
             _magazine = new Magazine();
             _offSince = -1f;
-            Bounds b = def.Bounds;
-            float top = b.max.y;
-            // sit inside a vehicle, just under its roof; sit on top of an animal; stand in a balloon's basket
-            bool enclosed = def.Category == "vehicles";
+            _seatAsked = seatOverride;
             // measured from where their eyes really are: the desktop camera is at 1.6 m, but someone
             // sitting down in a headset is half a metre lower and used to end up inside the animal
-            float eyes = Mathf.Clamp(_rig.Head.localPosition.y, 0.7f, 2f);
-            _seat = top > 6f ? 0.3f : (enclosed ? top - 0.25f : top + 0.45f) - eyes;
-            _top = (def.FliesRidden ? 16f : enclosed ? 11f : 7f) * speed;
+            _eyes = Mathf.Clamp(_rig.Head.localPosition.y, 0.7f, 2f);
+            _top = (def.FliesRidden ? 16f : def.Category == "vehicles" ? 11f : 7f) * speed;
             _speed = 0f;
             _model = NewModel(drive, def, speed);
-            // where the driver sits: the seat it says, else behind the wheel (left of centre in a car), else on top
-            Vector3 seatAt = new Vector3(b.center.x, top - 0.25f, b.center.z - b.extents.z * (enclosed ? 0.12f : 0.2f));
-            bool seated = seatOverride.HasValue || def.HasSeat;
-            if (seated) seatAt = seatOverride ?? def.Seat;
-            else if (_model != null && (_model.Kind == "car" || _model.Kind == "tank") && b.size.x > 1.3f && top < 4f) { seatAt.x = b.center.x - b.extents.x * 0.32f; seatAt.y = Mathf.Min(top - 0.2f, 1.1f); seatAt.z = b.center.z - b.extents.z * 0.1f; seated = true; }
-            // something invented says little or nothing about where a head goes: see that they can look out of it
-            bool made = def.Made && enclosed;
-            if (made)
-            {
-                bool spoken = seated && !def.Marks.Exists(m => m.Key == "seat" && (m.Value + Vector3.up * 0.75f - seatAt).sqrMagnitude < 0.0001f);
-                seatAt = Seats.Clear(def, seatAt, spoken);
-                seated = true;
-            }
-            if (seated) _seat = seatAt.y - eyes;
-
             _visual = new GameObject("Vehicle_" + def.Id);
             _visual.transform.SetParent(_rig.transform, false);
-            // the user sits a little behind the middle, with the nose out in front
-            _visual.transform.localPosition = seated ? new Vector3(-seatAt.x, -_seat, -seatAt.z) : new Vector3(-b.center.x, -_seat, -b.center.z + b.extents.z * (enclosed ? 0.12f : 0.2f));
-            // the body, and whatever moves on it: wheels that roll and steer, rotors, a steering wheel to hold
-            _parts = Articulated.Attach(_visual, def, tint);
-            _guns = Gunnery.For(_rig, _world, def, _parts);
-            MeshRenderer mr = _visual.GetComponent<MeshRenderer>();
-            var props = new MaterialPropertyBlock();
-            props.SetColor("_Tint", tint);
-            props.SetFloat("_Appear", 1f);
-            _body = mr;
-            if (made && !Seats.SomethingToHold(def, seatAt)) Seats.AddBar(_visual.transform, seatAt, mr.sharedMaterials[0]);
-            _bodyProps = props;
-            _wheel = null;
-            _wheelPart = null;
-            for (int i = 0; i < def.Parts.Count; i++)
-                if (def.Parts[i].Role == "steer") { _wheelPart = def.Parts[i]; _wheel = _visual.transform.Find("Part_steer" + i); break; }
-            SessionLog.Write("drive", "asset", def.Id, "model", _model != null ? _model.Kind : "simple", "seat", seatAt, "seated", seated, "parts", def.Parts.Count);
-            _visualHome = _visual.transform.localPosition;
+            Surround();
             _roll = _tilt = _turnRate = _gait = 0f;
-            // an animal being ridden walks on its own legs, as one roaming free does
-            bool legged = !def.FliesRidden && def.Category == "animals";
-            _fourLegs = legged && b.extents.z > b.extents.x * 1.25f ? 1f : 0f;
-            _legs = legged ? top * (_fourLegs > 0f ? 0.42f : 0.47f) : 0f;
-            Shadows.Cast(_visual.transform, b);
             Sfx.Play("whoosh", _rig.transform.position, 0.6f);
             Mounted?.Invoke(def.FliesRidden);
             if (_terminal != null) _terminal.Recenter(false);

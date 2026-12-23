@@ -290,9 +290,7 @@ namespace ImagineVR
             MeshRenderer mr = visual.AddComponent<MeshRenderer>();
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
-            mr.sharedMaterials = mesh.subMeshCount > 1
-                ? new[] { _world.Objects.LitFor(mesh), _world.Objects.GlowMaterial }
-                : new[] { _world.Objects.LitFor(mesh) };
+            mr.sharedMaterials = _world.Objects.MaterialsFor(mesh);
 
             Bounds b = def.Bounds;
             switch (def.Shape)
@@ -313,8 +311,7 @@ namespace ImagineVR
                     break;
                 default:
                     BoxCollider bc = go.AddComponent<BoxCollider>();
-                    bc.center = b.center;
-                    bc.size = Vector3.Max(b.size, Vector3.one * 0.02f);
+                    Box(bc, b);
                     bc.sharedMaterial = Bouncy(def.Bounce);
                     break;
             }
@@ -322,13 +319,16 @@ namespace ImagineVR
             if (_world.Vehicle != null) _world.Vehicle.PassThrough(go.GetComponent<Collider>());   // loose things never shove the user about
 
             Rigidbody body = go.AddComponent<Rigidbody>();
-            float volumeScale = Mathf.Max(0.05f, scale.x * scale.y * scale.z);
-            body.mass = Mathf.Clamp(def.Mass * Mathf.Pow(volumeScale, 0.7f), 0.02f, 400f);
+            body.mass = MassOf(def, scale);
             body.linearDamping = def.Drag;
             body.angularDamping = 0.4f;
             body.interpolation = RigidbodyInterpolation.Interpolate;
-            body.collisionDetectionMode = b.extents.magnitude * scale.x < 0.25f
-                ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.Discrete;
+            // round things may turn as fast as they roll: held to the usual limit a golf ball skidded, and stopped, at a walking pace
+            if (def.Shape == ColliderShape.Sphere) body.maxAngularVelocity = Mathf.Max(body.maxAngularVelocity, 30f / Mathf.Max(b.extents.y * scale.y, 0.01f));
+            // Swept (ContinuousDynamic), a small thing is only stopped at the face of what it hits when it goes
+            // further in one step than both are thick. Against anything deeper it was found inside, and pushed out
+            // by the nearest side: a ball rolled at a post went down through the floor and out behind it.
+            body.collisionDetectionMode = Small(b, scale) ? groupId == "shot" ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.ContinuousSpeculative : CollisionDetectionMode.Discrete;
 
             if (groupId != "shot") Shadows.Cast(go.transform, b, mr);
             Prop prop = go.AddComponent<Prop>();
@@ -344,6 +344,50 @@ namespace ImagineVR
             _props.Add(prop);
             Trim();
             return prop;
+        }
+
+        static void Box(BoxCollider box, Bounds b)
+        {
+            box.center = b.center;
+            box.size = Vector3.Max(b.size, Vector3.one * 0.02f);
+        }
+
+        static bool Small(Bounds b, Vector3 scale) => b.extents.magnitude * scale.x < 0.25f;
+
+        static float MassOf(AssetDef def, Vector3 scale) => Mathf.Clamp(def.Mass * Mathf.Pow(Mathf.Max(0.05f, scale.x * scale.y * scale.z), 0.7f), 0.02f, 400f);
+
+        /// <summary>
+        /// Something was made again (see ObjectSystem.Refit): every loose or held one of it is that now.
+        /// It keeps its body and its collider, and with them its joints, what holds it and what it passes
+        /// through. Returns how many there were.
+        /// </summary>
+        public int Refit(AssetDef was, AssetDef now)
+        {
+            int count = 0;
+            foreach (Prop p in _props)
+            {
+                if (p == null || p.Def != was) continue;
+                count++;
+                Vector3 scale = p.transform.localScale;
+                Mesh mesh = now.Mesh;
+                Bounds b = now.Bounds;
+                p.Def = now;
+                p.Visual.GetComponent<MeshFilter>().sharedMesh = mesh;
+                p.Visual.GetComponent<MeshRenderer>().sharedMaterials = _world.Objects.MaterialsFor(mesh);
+                if (Mathf.Abs(p.Body.mass - MassOf(was, scale)) < p.Body.mass * 0.02f) p.Body.mass = MassOf(now, scale);      // one it was told stays
+                p.Body.collisionDetectionMode = Small(b, scale) ? CollisionDetectionMode.ContinuousSpeculative : CollisionDetectionMode.Discrete;
+                p.Length = Mathf.Max(0.1f, b.max.y * scale.y);
+                float low = p.Shape.bounds.min.y;
+                if (p.Shape is BoxCollider box) Box(box, b);      // what is made is never a ball or a capsule
+                Physics.SyncTransforms();
+                p.Unpark();
+                // lying on something, it is not left inside it
+                float under = low - p.Shape.bounds.min.y;
+                if (under > 0f && !p.Held && !p.Floating && p.Joined == 0) p.Body.position = p.transform.position = p.transform.position + Vector3.up * under;
+                if (!p.Body.isKinematic) p.Body.WakeUp();
+                ThingSettings.Relook(_world, _world.Play.Source(p.GroupId), p.gameObject, b.size.y * scale.y);
+            }
+            return count;
         }
 
         /// <summary>Keeps the number of loose physics props under the limit by retiring the oldest.</summary>
@@ -369,7 +413,7 @@ namespace ImagineVR
         public void SpawnPhysics(Statement s, AssetDef def, List<Pose> copies, Vector3 scale)
         {
             string id = s.Str("id") ?? (s.AutoId = NextId("spawn"));
-            Remove(id);
+            _world.Objects.Supersede(id);
             Color tint = s.TryColor("tint", out Color c) ? c : Color.white;
             foreach (Pose copy in copies)
             {
@@ -407,7 +451,7 @@ namespace ImagineVR
         public void ScatterPhysics(Statement s, AssetDef def, int count)
         {
             string id = s.Str("id") ?? (s.AutoId = NextId("scatter"));
-            Remove(id);
+            _world.Objects.Supersede(id);
             count = Mathf.Min(count, 30);
             var rng = new System.Random(s.Has("seed") ? s.Int("seed") : id.GetHashCode());
             float rMin = 1.2f, rMax = 4f;
@@ -430,7 +474,7 @@ namespace ImagineVR
             if (room != null)
             {
                 _world.Structures.TrackFurnishing(id);
-                foreach (Pose spot in ObjectSystem.InRoom(room, roomPose, s, def, count, s.Str("arrange", "loose"), s.Has("gap") ? s.Num("gap") : -1f, (sMin + sMax) * 0.5f, rng))
+                foreach (Pose spot in _world.Objects.InRoom(room, roomPose, s, def, count, sMin, sMax, rng))
                 {
                     float scale = Mathf.Lerp(sMin, sMax, (float)rng.NextDouble());
                     float floor = _world.SurfaceHeight(spot.position.x, spot.position.z);
@@ -472,7 +516,8 @@ namespace ImagineVR
             if (standIn) def = Library.Asset("cube");
             def = Finishes.Dress(def, s);
             string id = s.Str("id") ?? (s.AutoId = NextId("give"));
-            Remove(id);
+            _world.Objects.Supersede(id);
+            _world.Play.Outdate(id);
 
             // things that are not made to be held arrive as a hand-sized model
             float scale = 1f;
@@ -576,11 +621,16 @@ namespace ImagineVR
             if (lift > 0f && !p.Held && !p.Floating) p.Body.position = p.transform.position = p.transform.position + Vector3.up * lift;
         }
 
-        public void Remove(string id)
+        public void Remove(string id) => Remove(id, Matching(id));
+
+        /// <summary>Makes way for what is to have this id now (see ObjectSystem.Supersede, which is what to call).</summary>
+        internal void Supersede(string id) => Remove(id, _props.FindAll(p => p != null && p.GroupId == id));
+
+        void Remove(string id, List<Prop> gone)
         {
             _world.Objects.Forget(id);
             Debris.Sweep(id);
-            foreach (Prop p in Matching(id))
+            foreach (Prop p in gone)
             {
                 if (p.Holder != null) p.Holder.ForceRelease();
                 Fx.Burst(p.transform.position, p.Tint, Color.white, 10, 0.8f, 0.03f, 0.5f, 0f, true);

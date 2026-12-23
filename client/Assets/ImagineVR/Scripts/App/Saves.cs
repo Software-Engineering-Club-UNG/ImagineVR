@@ -194,6 +194,22 @@ namespace ImagineVR
             return ids;
         }
 
+        /// <summary>Would these statements make this thing as it now is? Not when a rule has since put something else under its id.</summary>
+        public bool Makes(string id, Statement now)
+        {
+            int i = Find("thing:" + id);
+            if (i < 0) return false;
+            if (_entries[i].Op != now.Op) return false;
+            // what a `modify` cannot have changed
+            foreach (string key in new[] { "asset", "physics", "at", "repeat", "path" })
+            {
+                _entries[i].Fields.TryGetValue(key, out object said);
+                now.Fields.TryGetValue(key, out object made);
+                if (MiniJson.Serialize(said) != MiniJson.Serialize(made)) return false;
+            }
+            return true;
+        }
+
         static bool Named(Entry e, string id)
         {
             int colon = e.Key.IndexOf(':');

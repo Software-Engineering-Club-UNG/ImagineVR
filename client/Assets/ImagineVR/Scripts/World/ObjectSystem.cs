@@ -26,6 +26,26 @@ namespace ImagineVR
     }
 
     /// <summary>
+    /// What is stood beside the combined scenery for one placement of it: its body, the holder of its
+    /// label and its light, the pieces of it that turn. It remembers how high above the ground the
+    /// placement is, so that both find the same new place when the ground changes (ObjectSystem.Settle).
+    /// </summary>
+    public sealed class Footing : MonoBehaviour
+    {
+        public float Above;
+        public bool OnWater;
+        public int Boxes;       // how many its body is made of
+
+        /// <summary>Is this the one for that placement? In a stack they differ only in height.</summary>
+        public static bool For(GameObject extra, in Placement p)
+        {
+            if (extra == null || !extra.TryGetComponent(out Footing f)) return false;
+            Vector3 at = extra.transform.position;
+            return new Vector2(at.x - p.Position.x, at.z - p.Position.z).sqrMagnitude < 0.01f && Mathf.Abs(f.Above - p.Position.y) < 0.05f;
+        }
+    }
+
+    /// <summary>
     /// Everything one statement created: a spawned object or a whole scatter. Its still items are
     /// combined into a few ordinary meshes on ordinary renderers (see ObjectSystem.Rebuild).
     /// </summary>
@@ -94,6 +114,8 @@ namespace ImagineVR
         public Material GlowMaterial => _glow;
         /// <summary>What draws this mesh: the plain material, unless something on it has a finish or a pattern.</summary>
         public Material LitFor(Mesh mesh) => Finishes.On(mesh) ? _litPlus : _lit;
+        /// <summary>For a mesh drawn on its own: one for what is solid, and one for what glows if anything on it does.</summary>
+        public Material[] MaterialsFor(Mesh mesh) => mesh.subMeshCount > 1 ? new[] { LitFor(mesh), _glow } : new[] { LitFor(mesh) };
         public int Count => _order.Count;
 
         public ObjectSystem(World world)
@@ -136,6 +158,18 @@ namespace ImagineVR
             return id;
         }
 
+        /// <summary>
+        /// One id is one thing, or one asked-for group of copies, whatever it is made of: scenery,
+        /// loose things, something given to hold. Whatever has the id now goes before the next is put
+        /// there, by every way of making one. Scenery fades where it stood, with no body left to it.
+        /// Only this very id: its "id.part" pieces are things of their own, as the server has it.
+        /// </summary>
+        public void Supersede(string id)
+        {
+            if (_groups.TryGetValue(id, out Group old)) Retire(old, 0.4f);
+            _world.Props.Supersede(id);
+        }
+
         public Group Begin(string id, string kind, Statement source, float seconds)
         {
             if (string.IsNullOrEmpty(id))
@@ -143,7 +177,7 @@ namespace ImagineVR
                 id = NextId(kind);
                 if (source != null) source.AutoId = id;
             }
-            if (_groups.TryGetValue(id, out Group old)) Retire(old, 0.4f);
+            Supersede(id);
             var g = new Group { Id = id, Kind = kind, Source = source, AppearSeconds = Mathf.Max(0.2f, seconds) };
             _groups[id] = g;
             _order.Add(g);
@@ -231,6 +265,8 @@ namespace ImagineVR
         }
 
         public const int MaxSolids = 240;
+        /// <summary>The most boxes all those bodies are made of: once they are used up, what could be gone through is one box again.</summary>
+        public const int MaxBoxes = 480;
 
         /// <summary>
         /// Gives one placement a body, so the user cannot walk or drive through it and thrown things
@@ -239,20 +275,77 @@ namespace ImagineVR
         public void Solidify(Group g, AssetDef def, Vector3 position, Quaternion rotation, Vector3 scale)
         {
             if (!Application.isPlaying) return;
-            int solids = 0;
-            foreach (Group other in _order) foreach (GameObject extra in other.Extras) if (extra != null && extra.name == "Solid") solids++;
+            Bodies(out int solids, out int boxes);
             if (solids >= MaxSolids) return;
-            Bounds b = def.Bounds;
-            var go = new GameObject("Solid");
-            go.transform.SetParent(_world.transform, false);
-            go.transform.SetPositionAndRotation(new Vector3(position.x, _world.SurfaceHeight(position.x, position.z) + position.y, position.z), rotation);
+            GameObject go = Stand("Solid", position, rotation, def.OnWater);
             go.transform.localScale = scale;
-            BoxCollider box = go.AddComponent<BoxCollider>();
-            box.center = b.center;
-            box.size = Vector3.Max(b.size, Vector3.one * 0.05f);
-            box.sharedMaterial = PropSystem.Bouncy(0.2f);
+            Embody(go, def, MaxBoxes - boxes, PropSystem.Bouncy(0.2f));
             go.AddComponent<MadeOf>().Def = def;
             g.Extras.Add(go);
+        }
+
+        /// <summary>How many bodies scenery has been given, and the boxes they are made of.</summary>
+        void Bodies(out int solids, out int boxes)
+        {
+            solids = boxes = 0;
+            foreach (Group g in _order)
+                foreach (GameObject extra in g.Extras)
+                    if (extra != null && extra.name == "Solid") { solids++; if (extra.TryGetComponent(out Footing f)) boxes += f.Boxes; }
+        }
+
+        /// <summary>
+        /// Gives a standing thing its body: one box round all of it, or, when there is a way through it,
+        /// a box round each thing it is built of (while the world has boxes to spare for that). One that
+        /// has a body keeps those of its boxes there is a use for, and what they feel like.
+        /// </summary>
+        static void Embody(GameObject go, AssetDef def, int spare, PhysicsMaterial feel)
+        {
+            List<Bounds> shapes = def.Shapes;
+            bool open = shapes != null && shapes.Count <= spare;
+            int count = open ? shapes.Count : 1;
+            BoxCollider[] had = go.GetComponents<BoxCollider>();
+            if (had.Length > 0) feel = had[0].sharedMaterial;
+            for (int i = count; i < had.Length; i++) UnityEngine.Object.DestroyImmediate(had[i]);      // (at once: it may be made again in this same frame)
+            for (int i = 0; i < count; i++)
+            {
+                Bounds b = open ? shapes[i] : def.Bounds;
+                BoxCollider box = i < had.Length ? had[i] : go.AddComponent<BoxCollider>();
+                box.center = b.center;
+                box.size = open ? b.size : Vector3.Max(b.size, Vector3.one * 0.05f);
+                box.sharedMaterial = feel;
+            }
+            if (go.TryGetComponent(out Footing f)) f.Boxes = count;
+        }
+
+        /// <summary>Where something at this place really is: its height is above the ground, the floor or (for what floats) the water there.</summary>
+        public Vector3 Foot(Vector3 at, bool onWater)
+        {
+            float ground = _world.SurfaceHeight(at.x, at.z), water = _world.Terrain.WaterY;
+            if (onWater && !float.IsNaN(water) && ground < water) ground = water;
+            return new Vector3(at.x, ground + at.y, at.z);
+        }
+
+        /// <summary>An empty object to stand beside the scenery at a placement, and to stay with it when the ground changes.</summary>
+        public GameObject Stand(string name, Vector3 at, Quaternion rotation, bool onWater)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(_world.transform, false);
+            go.transform.SetPositionAndRotation(Foot(at, onWater), rotation);
+            Footing f = go.AddComponent<Footing>();
+            f.Above = at.y;
+            f.OnWater = onWater;
+            return go;
+        }
+
+        /// <summary>Everything stood beside a group's scenery goes where the scenery is drawn.</summary>
+        void Settle(Group g)
+        {
+            foreach (GameObject extra in g.Extras)
+            {
+                if (extra == null || !extra.TryGetComponent(out Footing f)) continue;
+                Vector3 at = extra.transform.position, to = Foot(new Vector3(at.x, f.Above, at.z), f.OnWater);
+                if (Mathf.Abs(to.y - at.y) > 0.0001f) extra.transform.position = to;
+            }
         }
 
         static float Fit(AssetDef def)
@@ -442,7 +535,7 @@ namespace ImagineVR
                     if (!p.Grounded) continue;
                     float size = Mathf.Max(p.Scale.x, p.Scale.y, p.Scale.z) * g.Scale;
                     float radius = Mathf.Max(b.extents.magnitude * size * 0.6f, 0.5f);
-                    Vector3 centre = new Vector3(p.Position.x, _world.SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y + b.center.y * size, p.Position.z);
+                    Vector3 centre = Foot(p.Position, p.OnWater) + Vector3.up * (b.center.y * size);
                     float along = Vector3.Dot(centre - origin, direction);
                     if (along < -radius || along > reach + radius) continue;
                     float off = (origin + direction * Mathf.Max(along, 0f) - centre).magnitude;
@@ -470,7 +563,7 @@ namespace ImagineVR
                 if (extra == null || extra.name != "Solid" && !extra.name.StartsWith("Look_", System.StringComparison.Ordinal) && !extra.name.StartsWith("Turning_", System.StringComparison.Ordinal)) continue;
                 if (Flat(extra.transform.position - p.Position).sqrMagnitude > 0.01f) continue;
                 // of a stack, only the one taken: its neighbours above and below keep their bodies
-                if (Mathf.Abs(extra.transform.position.y - _world.SurfaceHeight(p.Position.x, p.Position.z) - p.Position.y) > 0.05f && Stacked(g, p.Position)) continue;
+                if (!Footing.For(extra, p) && Stacked(g, p.Position)) continue;
                 UnityEngine.Object.Destroy(extra);
                 g.Extras.RemoveAt(i);
             }
@@ -578,8 +671,12 @@ namespace ImagineVR
         /// count pair up: chairs shifted a little by `at` sit behind their desks.
         /// Positions come back in the world, with y as height above the room's floor.
         /// </summary>
-        public static List<Pose> InRoom(StructureSystem.Room room, Pose pose, Statement s, AssetDef def, int count, string arrange, float gap, float scale, System.Random rng)
+        public List<Pose> InRoom(StructureSystem.Room room, Pose pose, Statement s, AssetDef def, int count, float sMin, float sMax, System.Random rng)
         {
+            string arrange = s.Str("arrange", "loose");
+            float gap = s.Has("gap") ? Mathf.Clamp(s.Num("gap"), 0f, 40f) : -1f;
+            // side by side along a wall there is no slack for the bigger ones
+            float scale = arrange == "walls" ? Mathf.Max(sMin, sMax) : (sMin + sMax) * 0.5f;
             var spots = new List<Pose>();
             Bounds b = def.Bounds;
             float half = Mathf.Max(b.extents.x, b.extents.z) * scale, wide = b.size.x * scale, deep = b.size.z * scale;
@@ -619,33 +716,56 @@ namespace ImagineVR
             if (arrange == "walls")
             {
                 // every stretch of wall something can stand against: not the corners, not a doorway
-                var runs = new List<(string side, float lo, float hi)>();
-                float total = 0f;
-                foreach (string side in new[] { "west", "north", "east", "south" })
+                var runs = new List<(string side, float lo, float hi, int holds)>();
+                float total = 0f, apiece = Mathf.Max(wide + (gap >= 0f ? gap : 0.06f), 0.01f), reach = deep + 0.14f;
+                void Run(string side, float lo, float hi)
                 {
-                    float width = (side == "north" || side == "south" ? room.Size.x : room.Size.z) - 0.6f - deep * 2f;
-                    if (width < wide) continue;
-                    if (room.OpenSides.Contains(side))
-                    {
-                        float part = width / 2f - 1f;
-                        if (part >= wide) { runs.Add((side, -width / 2f, -1f)); runs.Add((side, 1f, width / 2f)); total += part * 2f; }
-                    }
-                    else { runs.Add((side, -width / 2f, width / 2f)); total += width; }
+                    if (hi - lo < wide) return;
+                    // the gap is only between them: one needs no more wall than its own width
+                    runs.Add((side, lo, hi, 1 + Mathf.FloorToInt((hi - lo - wide + 0.001f) / apiece)));
+                    total += hi - lo;
                 }
-                if (runs.Count == 0) return spots;
-                float pitch = Mathf.Max(total / count, wide + (gap >= 0f ? gap : 0.06f));
-                foreach (var run in runs)
+                // the wall ahead as they come in is filled first
+                foreach (string side in new[] { "north", "west", "east", "south" })
                 {
-                    int fit = Mathf.FloorToInt((run.hi - run.lo + 0.001f) / pitch);
-                    float spare = (run.hi - run.lo) - fit * pitch;
-                    for (int k = 0; k < fit && spots.Count < count; k++)
+                    bool ends = side == "north" || side == "south";
+                    float width = (ends ? room.Size.x : room.Size.z) - 0.6f - deep * 2f, across = ends ? room.Size.z : room.Size.x;
+                    string opposite = side == "north" ? "south" : side == "south" ? "north" : side == "west" ? "east" : "west";
+                    // too deep for the room, or for what already lines the wall across from this one
+                    if (reach > across - 0.14f || (reach * 2f > across && runs.Exists(o => o.side == opposite))) continue;
+                    // a doorway in this wall, or one across the room that they would reach
+                    if (room.OpenSides.Contains(side) || (room.OpenSides.Contains(opposite) && reach > across - 1f)) { Run(side, -width / 2f, -1f); Run(side, 1f, width / 2f); }
+                    else Run(side, -width / 2f, width / 2f);
+                }
+                // The count is shared out before anything is spaced: each goes where there is most wall
+                // for one more. (Spaced first, one or two were less than one to every wall: an empty room.)
+                var share = new int[runs.Count];
+                int stood = 0;
+                for (; stood < count; stood++)
+                {
+                    int most = -1;
+                    float roomiest = 0f;
+                    for (int k = 0; k < share.Length; k++)
                     {
-                        float along = run.lo + spare / 2f + (k + 0.5f) * pitch;
-                        float off = (run.side == "north" || run.side == "south" ? room.Size.z : room.Size.x) / 2f - deep / 2f - 0.14f;
-                        Vector3 at = Quaternion.Euler(0f, Yaw(run.side), 0f) * new Vector3(along, 0f, off);
+                        float each = (runs[k].hi - runs[k].lo) / (share[k] + 1);
+                        if (share[k] < runs[k].holds && each > roomiest + 0.001f) { most = k; roomiest = each; }
+                    }
+                    if (most < 0) break;
+                    share[most]++;
+                }
+                for (int k = 0; k < share.Length; k++)
+                {
+                    var run = runs[k];
+                    // the same distance apart on every wall, closer only where a wall has more than its even share
+                    float pitch = Mathf.Max(Mathf.Min((run.hi - run.lo) / Mathf.Max(share[k], 1), total / count), apiece);
+                    float off = (run.side == "north" || run.side == "south" ? room.Size.z : room.Size.x) / 2f - reach + deep / 2f;
+                    for (int i = 0; i < share[k]; i++)
+                    {
+                        Vector3 at = Quaternion.Euler(0f, Yaw(run.side), 0f) * new Vector3((run.lo + run.hi) / 2f + (i - (share[k] - 1) / 2f) * pitch, 0f, off);
                         Put(at.x, at.z, Yaw(run.side) + 180f);   // its back to the wall
                     }
                 }
+                if (stood < count) _world.Note("the walls have room for " + stood + " of the " + count + " (" + s.Str("asset", def.Id) + ")");
                 return spots;
             }
 
@@ -854,7 +974,7 @@ namespace ImagineVR
 
             // Arranged: every place is worked out first, in a room or in rows over open ground.
             List<Pose> spots = null;
-            if (room != null) spots = InRoom(room, roomPose, s, def, count, arrange, gap, (sMin + sMax) * 0.5f, rng);
+            if (room != null) spots = InRoom(room, roomPose, s, def, count, sMin, sMax, rng);
             else if (rows) spots = InRows(frame, def, count, gap, (sMin + sMax) * 0.5f, area, s.TryRange("radius", out _, out _) ? rMin : 0f, s.TryRange("radius", out _, out _) ? rMax : 108f, rng);
             int wanted = count;
             if (spots != null) count = spots.Count;
@@ -1000,7 +1120,7 @@ namespace ImagineVR
         /// <summary>The ground changed: everything standing on it settles onto the new heights.</summary>
         public void Resettle()
         {
-            foreach (Group g in _order) g.Dirty = true;
+            foreach (Group g in _order) { Settle(g); g.Dirty = true; }
         }
 
         // ------------------------------------------------------------------ drawing
@@ -1096,6 +1216,7 @@ namespace ImagineVR
         void Rebuild(Group g)
         {
             g.Dirty = false;
+            Settle(g);      // drawn and solid in the same place, whatever has happened since either was put there
             Discard(g);
             if (g.Items.Count == 0) return;
             if (g.Root == null)
@@ -1117,12 +1238,7 @@ namespace ImagineVR
                 Vector3 pos = p.Position;
                 // what grows on the ground by itself does not grow up through the floor of an interior
                 if (wild && !float.IsNaN(_world.Structures.FloorAt(pos))) continue;
-                if (p.Grounded)
-                {
-                    float ground = _world.SurfaceHeight(pos.x, pos.z);
-                    if (p.OnWater && !float.IsNaN(waterY) && ground < waterY) ground = waterY;
-                    pos.y += ground;
-                }
+                if (p.Grounded) pos = Foot(pos, p.OnWater);
                 Vector3 scale = p.Scale * g.Scale;
                 Matrix4x4 matrix = Matrix4x4.TRS(pos, p.Rotation, scale);
                 // split by quarter so the part of a group behind the user is culled as a whole

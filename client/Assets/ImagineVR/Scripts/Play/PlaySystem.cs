@@ -375,6 +375,9 @@ namespace ImagineVR
         /// <summary>The spawn or scatter that made a thing, where it is remembered.</summary>
         public Statement Source(string id) => id != null && _sources.TryGetValue(id, out Statement s) ? s : null;
 
+        /// <summary>Something that no spawn or scatter made has this id now: a `reset` does not bring back what had it before.</summary>
+        public void Outdate(string id) => _sources.Remove(id);
+
         /// <summary>Lays on a thing what has been changed about it since.</summary>
         public void Redress(string id, Statement changes) => ThingSettings.Apply(_world, changes, id, _hittable.Contains(id) || HittableByRule(id));
 

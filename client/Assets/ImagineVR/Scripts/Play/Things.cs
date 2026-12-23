@@ -85,17 +85,7 @@ namespace ImagineVR
             }
             Climbable.Apply(world, s, g, def);
             if (g.Items.Count == 0) return;
-            // pieces that turn on their own (a windmill's sails) are drawn apart from the combined scenery, turning
-            if (def != null && def.Animated && g.Items.Count <= 24 && !g.Extras.Exists(e => e != null && e.name.StartsWith("Turning_", System.StringComparison.Ordinal)))
-                foreach (Placement p in g.Items)
-                {
-                    var spinner = new GameObject("Turning_" + g.Id);
-                    spinner.transform.SetParent(world.transform, false);
-                    spinner.transform.SetPositionAndRotation(new Vector3(p.Position.x, world.SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y, p.Position.z), p.Rotation);
-                    spinner.transform.localScale = p.Scale;
-                    Articulated.Attach(spinner, def, g.Tint, false);
-                    g.Extras.Add(spinner);
-                }
+            Turning(world, g, def);
             if (solid || wantsHealth || hittable || surface != null || s.Has("bounce") || s.Has("friction")) Hittables(world, g);
             foreach (GameObject extra in g.Extras)
             {
@@ -108,18 +98,24 @@ namespace ImagineVR
             if (def != null && (s.Has("label") || s.Has("sign") || s.Has("light")))
                 foreach (Placement p in g.Items)
                 {
-                    var at = new Vector3(p.Position.x, world.SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
-                    GameObject holder = g.Extras.Find(e => e != null && e.name == "Look_" + g.Id && (e.transform.position - at).sqrMagnitude < 0.01f);
-                    if (holder == null)
-                    {
-                        holder = new GameObject("Look_" + g.Id);
-                        holder.transform.SetParent(world.transform, false);
-                        holder.transform.SetPositionAndRotation(at, p.Rotation);
-                        g.Extras.Add(holder);
-                    }
+                    GameObject holder = g.Extras.Find(e => e != null && e.name == "Look_" + g.Id && Footing.For(e, p));
+                    if (holder == null) g.Extras.Add(holder = world.Objects.Stand("Look_" + g.Id, p.Position, p.Rotation, p.OnWater));
                     Look(world, s, holder, def.Bounds.size.y * p.Scale.y, def.Bounds, p.Scale);
                     if (g.Items.Count > 12) break;      // a label on every tree of a forest helps nobody
                 }
+        }
+
+        /// <summary>Pieces that turn on their own (a windmill's sails) are drawn apart from the combined scenery, turning.</summary>
+        public static void Turning(World world, Group g, AssetDef def)
+        {
+            if (def == null || !def.Animated || g.Items.Count > 24 || g.Extras.Exists(e => e != null && e.name.StartsWith("Turning_", System.StringComparison.Ordinal))) return;
+            foreach (Placement p in g.Items)
+            {
+                GameObject spinner = world.Objects.Stand("Turning_" + g.Id, p.Position, p.Rotation, p.OnWater);
+                spinner.transform.localScale = p.Scale;
+                Articulated.Attach(spinner, def, g.Tint, false);
+                g.Extras.Add(spinner);
+            }
         }
 
         /// <summary>What it breaks as: glass, wood, stone, metal, crate, or `any` for a plain `true`. Null for what does not break.</summary>
@@ -151,7 +147,7 @@ namespace ImagineVR
             {
                 bool has = false;
                 foreach (GameObject extra in g.Extras)
-                    if (extra != null && extra.name == "Solid" && new Vector2(extra.transform.position.x - p.Position.x, extra.transform.position.z - p.Position.z).sqrMagnitude < 0.01f) { has = true; break; }
+                    if (extra != null && extra.name == "Solid" && Footing.For(extra, p)) { has = true; break; }
                 if (!has) world.Objects.Solidify(g, def, p.Position, p.Rotation, p.Scale * g.Scale);
             }
             foreach (GameObject extra in g.Extras)
@@ -162,6 +158,17 @@ namespace ImagineVR
                 h.Asset = g.Asset;
             }
         }
+
+        /// <summary>What is written on a thing, and its light, put where they go on the shape it has now. `s` is what the thing was made by, or null.</summary>
+        public static void Relook(World world, Statement s, GameObject host, float height, Bounds? bounds = null, Vector3? scale = null)
+        {
+            var words = Statement.Make("modify");
+            if (s != null) foreach (string key in new[] { "label", "sign" }) if (s.Has(key)) words.Fields[key] = s.Fields[key];
+            Look(world, words, host, height, bounds, scale);
+            if (host.TryGetComponent(out LightSource light)) light.Offset = Over(height);
+        }
+
+        static Vector3 Over(float height) => Vector3.up * Mathf.Max(height * 0.8f, 0.3f);
 
         /// <summary>A label over it, a sign on its front, a light: the look a statement may give anything.</summary>
         static void Look(World world, Statement s, GameObject host, float height, Bounds? bounds = null, Vector3? scale = null)
@@ -194,7 +201,7 @@ namespace ImagineVR
                 l.Color = light.TryColor(lightObj != null ? "color" : "light", out Color c) ? c : new Color(1f, 0.85f, 0.63f);
                 l.Range = lightObj != null ? light.Num("range", 8f) : 8f;
                 l.Intensity = lightObj != null ? light.Num("intensity", 1f) : 1f;
-                l.Offset = Vector3.up * Mathf.Max(height * 0.8f, 0.3f);
+                l.Offset = Over(height);
             }
         }
 
@@ -244,10 +251,27 @@ namespace ImagineVR
 
         public static float Friction(string surface, float fallback) => surface != null && Grip.TryGetValue(surface, out float f) ? f : fallback;
 
-        /// <summary>The name of what is under a point: a tagged surface, a painted region of ground, or the ground's own material.</summary>
-        public static string At(World world, Vector3 point, float reach = 0.6f)
+        static readonly RaycastHit[] Below = new RaycastHit[8];
+
+        /// <summary>The first thing straight down that is not `self`: looked for from over a golf ball, that is the ball.</summary>
+        static bool Under(Vector3 from, float reach, Transform self, out RaycastHit hit)
         {
-            if (Physics.Raycast(point + Vector3.up * 0.05f, Vector3.down, out RaycastHit hit, reach, ~0, QueryTriggerInteraction.Ignore))
+            hit = default;
+            int n = Physics.RaycastNonAlloc(from, Vector3.down, Below, reach, ~0, QueryTriggerInteraction.Ignore);
+            bool found = false;
+            for (int i = 0; i < n; i++)
+            {
+                if (self != null && Below[i].transform.IsChildOf(self) || found && Below[i].distance >= hit.distance) continue;
+                hit = Below[i];
+                found = true;
+            }
+            return found;
+        }
+
+        /// <summary>The name of what is under a point: a tagged surface, a painted region of ground, or the ground's own material.</summary>
+        public static string At(World world, Vector3 point, float reach = 0.6f, Transform self = null)
+        {
+            if (Under(point + Vector3.up * 0.05f, reach, self, out RaycastHit hit))
             {
                 SurfaceTag tag = hit.collider.GetComponentInParent<SurfaceTag>();
                 if (tag != null) return tag.Name;
@@ -276,7 +300,7 @@ namespace ImagineVR
                 // in the air (thrown, hanging, swinging) nothing drags it but the air
                 if (!Touching(world, p)) { p.Body.linearDamping = p.Def.Drag; p.Body.angularDamping = 0.4f; continue; }
                 float r = p.Def.Bounds.extents.magnitude * p.transform.localScale.x;
-                string name = At(world, p.transform.position, r + 0.2f);
+                string name = At(world, p.transform.position, r + 0.2f, p.transform);
                 if (name != null && Drag.TryGetValue(name, out float d)) { p.Body.linearDamping = d; p.Body.angularDamping = Mathf.Max(0.05f, d * 0.5f); }
                 else p.Body.linearDamping = p.Def.Drag;
             }

@@ -16,10 +16,13 @@ namespace ImagineVR
             foreach (Group g in world.Objects.Groups)
                 foreach (GameObject extra in g.Extras)
                 {
-                    if (extra == null || extra.name != "Solid" || !extra.TryGetComponent(out BoxCollider box)) continue;
-                    Bounds b = box.bounds;
-                    var foot = Rect.MinMaxRect(b.min.x, b.min.z, b.max.x, b.max.z);
-                    if (foot.Overlaps(near)) into.Add(foot);
+                    if (extra == null || extra.name != "Solid") continue;
+                    foreach (BoxCollider box in extra.GetComponents<BoxCollider>())
+                    {
+                        Bounds b = box.bounds;
+                        var foot = Rect.MinMaxRect(b.min.x, b.min.z, b.max.x, b.max.z);
+                        if (foot.Overlaps(near)) into.Add(foot);
+                    }
                 }
         }
 

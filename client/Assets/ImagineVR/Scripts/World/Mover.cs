@@ -54,6 +54,8 @@ namespace ImagineVR
         bool _flies;
         Vector3 _half, _middle;     // its size and middle as it stands
         Articulated _parts;
+        AssetDef _def;
+        ShadowCaster _shadow;
         static readonly Collider[] Ahead = new Collider[12];
 
         /// <summary>How fast it goes when nothing is in its way, in metres a second.</summary>
@@ -65,18 +67,42 @@ namespace ImagineVR
             go.transform.SetParent(world.transform, false);
             go.transform.localScale = scale;
             Mover m = go.AddComponent<Mover>();
-            // wheels roll, propellers spin, rotors turn: whatever moves on it moves
-            m._parts = Articulated.Attach(go, def, tint);
-            Shadows.Cast(go.transform, def.Bounds);
+            m._shadow = Shadows.Cast(go.transform, def.Bounds);
+            m.Fit(def, tint);
             m._world = world;
             m._route = route;
             m._speed = m._now = speed;
             m._flies = def.FliesRidden;
-            m._half = Vector3.Scale(def.Bounds.extents, scale);
-            m._middle = Vector3.Scale(def.Bounds.center, scale);
             m._distance = Mathf.Clamp01(start) * route.Length;
             m.Place(1f, 0f);
             return go;
+        }
+
+        void Fit(AssetDef def, Color tint)
+        {
+            _def = def;
+            // wheels roll, propellers spin, rotors turn: whatever moves on it moves
+            _parts = Articulated.Attach(gameObject, def, tint);
+            Bounds b = def.Bounds;
+            _half = Vector3.Scale(b.extents, transform.localScale);
+            _middle = Vector3.Scale(b.center, transform.localScale);
+            _shadow.Half = new Vector2(b.extents.x, b.extents.z);
+        }
+
+        /// <summary>What it is was made again (see ObjectSystem.Refit): it goes on along its route as that. False when it is something else.</summary>
+        public bool Refit(AssetDef was, AssetDef now)
+        {
+            if (_def != was) return false;
+            var props = new MaterialPropertyBlock();
+            GetComponent<MeshRenderer>().GetPropertyBlock(props);
+            Fit(now, props.GetColor("_Tint"));
+            if (TryGetComponent(out BoxCollider box))
+            {
+                box.center = now.Bounds.center;
+                box.size = Vector3.Max(now.Bounds.size, Vector3.one * 0.1f);
+            }
+            if (TryGetComponent(out Gunner gunner)) gunner.Refit(now, _parts);
+            return true;
         }
 
         void Update()
