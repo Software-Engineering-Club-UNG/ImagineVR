@@ -298,7 +298,7 @@ def variants() -> dict[str, tuple[list[str], list[str]]]:
         # as the example was before #74: it waits for a fourth hole on a counter that stops at three
         "mini_golf: its goal past what it counts to": (faulty, []),
         # broken in a way that nothing written shows: the net is not where the hoop is. Unity has to find that out
-        "hoops: the net beside the hoop": (changed("hoops", '"at":[0,2.85,5.75]', '"at":[2,2.85,5.75]'), []),
+        "hoops: the net beside the hoop": (changed("hoops", '"at":[0,2.85,5.92]', '"at":[2,2.85,5.92]'), []),
     }
 
 

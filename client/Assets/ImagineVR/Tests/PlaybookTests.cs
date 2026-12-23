@@ -449,7 +449,7 @@ namespace ImagineVR.Tests
             yield return Through(Beside, Sent.Of(Beside));
             Assert.IsNotNull(_failed, "nobody noticed");
             StringAssert.StartsWith(Outcome + ": ", _failed);
-            StringAssert.Contains("thrown through the ring", _failed);
+            StringAssert.IsMatch("[1-9] went through the ring", _failed, "or it was only badly thrown");
             string kept = File.ReadAllText(Path.Combine(Left, "hoops,_the_net_beside_the_hoop.txt"));
             StringAssert.StartsWith("FAILED " + Outcome, kept);
             StringAssert.Contains("\"id\":\"net\"", kept, "with the stream it failed on");

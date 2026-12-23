@@ -5,7 +5,7 @@
 {"op":"spawn","id":"court","asset":"cube","at":[0,0,5],"scale":[10,0.02,12],"tint":"#B8562E","solid":true,"surface":"rubber"}
 {"op":"spawn","id":"key_line","asset":"cube","at":[0,0.021,4.2],"scale":[3.6,0.02,0.06],"tint":"#F2F2F2"}
 {"op":"spawn","id":"hoop","asset":"basketball_hoop","at":[0,0,6.2],"solid":true}
-{"op":"zone","id":"net","at":[0,2.85,5.75],"size":[0.5,0.3,0.5]}
+{"op":"zone","id":"net","at":[0,2.85,5.92],"size":[0.4,0.3,0.4]}
 {"op":"spawn","id":"balls","asset":"basketball","at":[-1.2,1,0.8],"physics":true,"repeat":5,"step":[0.3,0,0],"bounce":0.8}
 {"op":"spawn","id":"rack","asset":"table","at":[-0.6,0,0.8],"solid":true}
 {"op":"scatter","id":"fence","asset":"fence","count":14,"area":"ring","radius":[9,10]}

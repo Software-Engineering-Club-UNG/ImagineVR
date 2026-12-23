@@ -79,11 +79,15 @@ namespace ImagineVR.Tests
     sealed class Pace
     {
         readonly Queue<Vector3> _was = new Queue<Vector3>();
+        readonly float _leap;
         Vector3 _last;
+
+        /// <summary>`leap`: further than this from one frame to the next, and it is another thing than before.</summary>
+        public Pace(float leap = 1.5f) { _leap = leap; }
 
         public Vector3 Of(Vector3 now)
         {
-            if (_was.Count > 0 && (now - _last).magnitude > 1.5f) _was.Clear();      // another one than before
+            if (_was.Count > 0 && (now - _last).magnitude > _leap) _was.Clear();
             _last = now;
             _was.Enqueue(now);
             if (_was.Count > 25) _was.Dequeue();
@@ -164,8 +168,16 @@ namespace ImagineVR.Tests
             }
         }
 
-        /// <summary>Is there ground on its way? A house, or space, has none and is not waited for.</summary>
-        protected bool Unsettled => _world.Terrain.Generating || _world.Terrain.HasGround && !_world.Terrain.Covers(0f, 0f);
+        /// <summary>Is there ground on its way under the user? A house, or space, has none and is not waited for; nor is it by who flies high over it.</summary>
+        protected bool Unsettled
+        {
+            get
+            {
+                Vector3 at = _rigObject.transform.position;
+                bool aloft = _vehicle.Model != null && _vehicle.Model.Altitude > 20f;
+                return _world.Terrain.Generating || !aloft && _world.Terrain.HasGround && !_world.Terrain.Covers(at.x, at.z);
+            }
+        }
 
         /// <summary>Statements put straight into the world, as the headset gets them, and a moment for them to settle.</summary>
         protected IEnumerator Build(List<string> lines, int seed = 0)

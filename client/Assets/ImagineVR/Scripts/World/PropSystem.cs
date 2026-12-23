@@ -34,6 +34,8 @@ namespace ImagineVR
         public string Side = "";        // the team of the creature that fired this shot: it strikes only their enemies
         /// <summary>Come to rest on ground too far from the user to be solid: held still until it is again.</summary>
         public bool Parked { get; private set; }
+        public Vector3 LookedAt;        // where it was, how fast it went, and when, as the zones last looked (Zones.cs)
+        public float LookedSpeed, LookedTime = -1f;
         public int Joined;              // how many joints hold it (Joints.cs): it is then never parked, retired or sent back
         public float Still;             // seconds it has lain still out there
 
