@@ -409,6 +409,21 @@ namespace ImagineVR
             Vector3 local = root.transform.InverseTransformPoint(p);
             return zones.Find(r => !r.Corridor && r.Contains(local));
         }
+        /// <summary>The room or the way between two that this point is over or in, whatever its height, with where its middle is in the world.</summary>
+        public bool ZoneAt(Vector3 p, out Room room, out Pose pose)
+        {
+            Vector3 local = Active ? root.transform.InverseTransformPoint(p) : p;
+            room = Active ? zones.Find(r => r.Contains(local)) : null;
+            pose = room != null ? new Pose(root.transform.TransformPoint(room.Center), root.transform.rotation) : Pose.identity;
+            return room != null;
+        }
+        /// <summary>Does a door swing into this room at the middle of that side of it? Its own swing out of it, a neighbour's may come in.</summary>
+        public bool SwingsInto(Vector3 doorway, Vector3 inwards)
+        {
+            foreach (StructureDoor door in doors.Values)
+                if (door != null && (door.Way(out Vector3 swings) - doorway).sqrMagnitude < 0.1f && Vector3.Dot(swings, inwards) > 0.5f) return true;
+            return false;
+        }
         public Vector3 RoomPosition(string id, Vector3 local) => TryRoomPose(id, out Pose pose) ? Statement.InWorld(pose, local) : local;
         public bool Contains(Vector3 p)
         {

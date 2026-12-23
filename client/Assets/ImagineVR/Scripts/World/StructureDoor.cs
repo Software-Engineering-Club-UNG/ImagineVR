@@ -41,6 +41,13 @@ namespace ImagineVR
             angle = open ? 90 : 0;
             transform.localRotation = Quaternion.Euler(0, baseYaw - angle, 0);
         }
+        /// <summary>The middle of the doorway it closes, and the way it swings: out of the room it belongs to.</summary>
+        public Vector3 Way(out Vector3 swings)
+        {
+            Quaternion shut = transform.parent.rotation * Quaternion.Euler(0, baseYaw, 0);
+            swings = shut * Vector3.forward;
+            return transform.position + shut * new Vector3(0.6f, 0, 0);
+        }
         public void Highlight() { highlightedAt = Time.time; }
         public bool Advance(float dt)
         {

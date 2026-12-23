@@ -62,6 +62,8 @@ namespace ImagineVR
             return exact.Count > 0 ? exact : loose;
         }
 
+        static void Fell(Statement s, string id, Statement source) => (s.Refilled ??= new Dictionary<string, object>())[id] = source.Fields.TryGetValue(TookKey, out object how) ? how : null;
+
         void ModifyOne(string id, Statement s)
         {
             Group g = Get(id);
@@ -89,7 +91,7 @@ namespace ImagineVR
             {
                 source.Fields["count"] = s.Fields["count"];
                 _world.Props.Remove(id);
-                if (s.Int("count") > 0) _world.Apply(source);
+                if (s.Int("count") > 0) { _world.Apply(source); Fell(s, id, source); }
                 return;
             }
 
@@ -102,6 +104,7 @@ namespace ImagineVR
                 if (count == 0) { Retire(g, s.T(0.8f)); return; }
                 source.Fields["count"] = (double)count;
                 Populate(g, source, def, count);
+                Fell(s, id, source);
                 Strip(g);
                 refilled = true;
                 creatures.Clear();

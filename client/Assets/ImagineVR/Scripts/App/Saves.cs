@@ -166,6 +166,7 @@ namespace ImagineVR
                         return;
                     }
                     Change(id, fields, s.Changed);
+                    if (s.Refilled != null) foreach (KeyValuePair<string, object> each in s.Refilled) Took(each.Key, each.Value);
                     return;
                 }
                 case "remove":
@@ -180,6 +181,17 @@ namespace ImagineVR
                     return;
                 }
             }
+        }
+
+        /// <summary>A scatter was filled anew by a `modify`: what its own statement says of how it fell is what became of it last.</summary>
+        void Took(string id, object how)
+        {
+            int i = Find("thing:" + id);
+            if (i < 0 || !_entries[i].Fields.ContainsKey(ObjectSystem.TookKey) && how == null) return;
+            Entry e = _entries[i];
+            e.Fields = new Dictionary<string, object>(e.Fields);
+            if (how != null) e.Fields[ObjectSystem.TookKey] = how; else e.Fields.Remove(ObjectSystem.TookKey);
+            _entries[i] = e;
         }
 
         /// <summary>
@@ -386,12 +398,15 @@ namespace ImagineVR
             return lines;
         }
 
-        /// <summary>A statement as the server is given it: without the name the world had to find for it, which means nothing there.</summary>
+        /// <summary>A statement as the server is given it: without what the world wrote into it for itself (the name it had to find, how a scatter fell), which means nothing there.</summary>
         public static string ForServer(Dictionary<string, object> fields)
         {
-            if (fields.ContainsKey("_id")) { fields = new Dictionary<string, object>(fields); fields.Remove("_id"); }
+            foreach (string own in Own)
+                if (fields.ContainsKey(own)) { fields = new Dictionary<string, object>(fields); fields.Remove(own); }
             return MiniJson.Serialize(fields);
         }
+
+        static readonly string[] Own = { "_id", ObjectSystem.TookKey };
 
         static int Rank(string op)
         {
@@ -694,7 +709,7 @@ namespace ImagineVR
                 if (s.Op == "modify" && renamed.TryGetValue(s.Str("id", ""), out string now)) s.Fields["id"] = now;
                 string was = s.Str("_id");
                 s.Fields.Remove("_id");
-                _world.Apply(s);
+                _world.ApplyAgain(s);
                 if (was != null && s.AutoId != null) renamed[was] = s.AutoId;
                 Ledger.Record(s);
                 yield return null;   // one a frame, so that nothing hitches

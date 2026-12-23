@@ -20,6 +20,8 @@ namespace ImagineVR
         /// that is stretched to [w,h,d] and was resized, how big that left it. Null for one that is not (see Ledger.Change).
         /// </summary>
         public Dictionary<string, List<object>> Changed;
+        /// <summary>The scatters a `modify` had filled anew, by id, and what their own statements now say of how they fell (see ObjectSystem.Populate).</summary>
+        public Dictionary<string, object> Refilled;
         /// <summary>The line it was of the reply to which request, when it came from the server; 0 when it did not, and -1 for a rule's (see Outcomes).</summary>
         public int Turn, Line;
 

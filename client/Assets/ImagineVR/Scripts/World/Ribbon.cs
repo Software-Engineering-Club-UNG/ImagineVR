@@ -160,7 +160,8 @@ namespace ImagineVR
 
         static float Flat(Vector3 v) { v.y = 0f; return v.magnitude; }
 
-        int Spans => Loop ? Mid.Length : Mid.Length - 1;
+        /// <summary>How many pieces it is made of: from each cross-section to the next.</summary>
+        public int Spans => Loop ? Mid.Length : Mid.Length - 1;
 
         /// <summary>The height of its running surface this far along it, counted in cross-sections.</summary>
         public float Top(float u)
@@ -247,6 +248,55 @@ namespace ImagineVR
             float sx = s.x + ex * t, sz = s.z + ez * t;
             across = ((ax - dx * t) * sx + (az - dz * t) * sz) / Mathf.Max(sx * sx + sz * sz, 0.0001f);
             return Mathf.Abs(across) <= Edge;
+        }
+
+        /// <summary>The lowest and the highest its surface is along one piece.</summary>
+        public void Heights(int piece, out float low, out float high)
+        {
+            float a = Mid[piece].y, b = Mid[(piece + 1) % Mid.Length].y;
+            low = Mathf.Min(a, b);
+            high = Mathf.Max(a, b) + _rise + _kerb;
+        }
+
+        /// <summary>
+        /// Does an upright block reach over one piece of the roadway, or of all there is of a raised one? It is `half` wide to each
+        /// side of its `middle`, `right` being the way its width runs. (Every point of a piece is as near to the middle line as its
+        /// edges are, however sharp the bend: so that is all there is to ask.)
+        /// </summary>
+        public bool Near(int piece, Vector3 middle, Vector3 right, Vector2 half, float reach)
+        {
+            Vector3 p = Mid[piece] - middle, q = Mid[(piece + 1) % Mid.Length] - middle;
+            float keep = (Raised ? Edge : Half) + 0.1f;
+            // from where the block stands, square to it
+            var a = new Vector2(p.x * right.x + p.z * right.z, p.z * right.x - p.x * right.z);
+            var b = new Vector2(q.x * right.x + q.z * right.z, q.z * right.x - q.x * right.z);
+            if (Off(Vector2.zero, a, b) > keep + reach) return false;
+            // nearest at an end of the line, or at a corner of the block; unless the one goes through the other
+            if (Off(a, half) < keep || Off(b, half) < keep || Through(a, b, half)) return true;
+            for (int k = 0; k < 4; k++) if (Off(new Vector2(k < 2 ? half.x : -half.x, k % 2 == 0 ? half.y : -half.y), a, b) < keep) return true;
+            return false;
+        }
+
+        static float Off(Vector2 point, Vector2 half) => new Vector2(Mathf.Max(Mathf.Abs(point.x) - half.x, 0f), Mathf.Max(Mathf.Abs(point.y) - half.y, 0f)).magnitude;
+
+        static float Off(Vector2 point, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            return (point - a - ab * Mathf.Clamp01(Vector2.Dot(point - a, ab) / Mathf.Max(ab.sqrMagnitude, 0.0001f))).magnitude;
+        }
+
+        static bool Through(Vector2 a, Vector2 b, Vector2 half)
+        {
+            float from = 0f, to = 1f;
+            for (int k = 0; k < 2; k++)
+            {
+                float run = b[k] - a[k];
+                if (Mathf.Abs(run) < 1e-6f) { if (Mathf.Abs(a[k]) > half[k]) return false; continue; }
+                float t0 = (-half[k] - a[k]) / run, t1 = (half[k] - a[k]) / run;
+                from = Mathf.Max(from, Mathf.Min(t0, t1));
+                to = Mathf.Min(to, Mathf.Max(t0, t1));
+            }
+            return from <= to;
         }
 
         // ------------------------------------------------------------------ going along it

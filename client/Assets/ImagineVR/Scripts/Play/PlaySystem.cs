@@ -479,7 +479,7 @@ namespace ImagineVR
                 Statement source = _sources[id];
                 _world.Props.Remove(id);
                 _world.Objects.Remove(id, 0.15f);
-                _world.Apply(Statement.Wrap(new Dictionary<string, object>(source.Fields)).WithOp(source.Op));
+                _world.ApplyAgain(Statement.Wrap(new Dictionary<string, object>(source.Fields)).WithOp(source.Op));
             }
             _world.Joints.Reset(target, ids);
             if (ids.Count > 0) SessionLog.Write("reset", "target", target, "groups", ids.Count);

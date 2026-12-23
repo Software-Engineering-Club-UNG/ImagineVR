@@ -451,12 +451,14 @@ namespace ImagineVR
             }
         }
 
-        public void ScatterPhysics(Statement s, AssetDef def, int count)
+        /// <returns>How many there are.</returns>
+        public int ScatterPhysics(Statement s, AssetDef def, int count)
         {
             string id = s.Str("id") ?? (s.AutoId = NextId("scatter"));
             _world.Objects.Supersede(id);
             count = Mathf.Min(count, 30);
-            var rng = new System.Random(s.Has("seed") ? s.Int("seed") : id.GetHashCode());
+            int seed = s.Has("seed") ? s.Int("seed") : id.GetHashCode();
+            var rng = new System.Random(seed);
             float rMin = 1.2f, rMax = 4f;
             if (s.TryRange("radius", out float a, out float b)) { rMin = Mathf.Max(0.6f, a); rMax = Mathf.Max(b, rMin + 0.2f); }
             float sMin = 1f, sMax = 1f;
@@ -477,37 +479,73 @@ namespace ImagineVR
             if (room != null)
             {
                 _world.Structures.TrackFurnishing(id);
-                foreach (Pose spot in _world.Objects.InRoom(room, roomPose, s, def, count, sMin, sMax, rng))
+                List<Pose> spots = _world.Objects.InRoom(room, roomPose, s, def, count, sMin, sMax, rng);
+                foreach (Pose spot in spots)
                 {
                     float scale = Mathf.Lerp(sMin, sMax, (float)rng.NextDouble());
                     float floor = _world.SurfaceHeight(spot.position.x, spot.position.z);
                     Create(def, id, new Vector3(spot.position.x, floor + spot.position.y + 0.05f, spot.position.z), spot.rotation, Vector3.one * scale, hasTint ? tint : Color.white);
                 }
-                return;
+                return spots.Count;
             }
 
             // dropped in from a little way up, each on ground of its own: a pile of things that
             // started inside one another bursts apart when the physics wakes up
             var taken = new List<Vector3>();
+            var fall = new ObjectSystem.Fall(s, _world.Again);
+            // (nor where the user stands now; however it is turned)
+            bool Shuts(Vector3 at, float scale)
+            {
+                bool shuts = ObjectSystem.Largest(def, Vector3.one * scale) >= ObjectSystem.Kicked
+                    && _world.Objects.InUser(def, new Vector3(at.x, _world.SurfaceHeight(at.x, at.z), at.z), Quaternion.identity, Vector3.one * scale, body * scale * 0.42f);
+                fall.Gave |= shuts;
+                return shuts;
+            }
+            var aside = new List<Vector3>();        // what was offered another place (see ObjectSystem.Populate)
+            int stand = 0;
+            bool Apart(List<Vector3> from, Vector3 at, float claim)
+            {
+                foreach (Vector3 other in from)
+                    if (new Vector2(other.x - at.x, other.y - at.z).magnitude < (other.z + claim) * 1.05f) return false;
+                return true;
+            }
             for (int i = 0; i < count; i++)
             {
                 float scale = Mathf.Lerp(sMin, sMax, (float)rng.NextDouble());
                 float claim = body * scale;
                 Vector3 spot = Vector3.zero;
-                for (int attempt = 0; attempt < 16; attempt++)
+                bool found = false, known = fall.Next(out int needed, out int more);
+                int offers = 0;
+                void Try(int attempt, System.Random by)
                 {
-                    float angle = (arcCenter + ((float)rng.NextDouble() * 2f - 1f) * arcHalf) * Mathf.Deg2Rad;
-                    float radius = Mathf.Lerp(rMin, rMax + attempt * 0.15f, (float)rng.NextDouble());
+                    float angle = (arcCenter + ((float)by.NextDouble() * 2f - 1f) * arcHalf) * Mathf.Deg2Rad;
+                    float radius = Mathf.Lerp(rMin, rMax + attempt * 0.15f, (float)by.NextDouble());
                     spot = Statement.InWorld(frame, new Vector3(Mathf.Sin(angle) * radius, 0f, Mathf.Cos(angle) * radius));
-                    bool clear = true;
-                    foreach (Vector3 other in taken)
-                        if (new Vector2(other.x - spot.x, other.y - spot.z).magnitude < (other.z + claim) * 1.05f) { clear = false; break; }
-                    if (clear) break;
+                    found = Apart(taken, spot, claim);
                 }
+                for (int attempt = 0; known ? attempt < needed : attempt < 16 && !found; attempt++) { offers++; Try(attempt, rng); }
                 taken.Add(new Vector3(spot.x, spot.z, claim));
+                if (known ? more > 0 : Shuts(spot, scale) || !Apart(aside, spot, claim))
+                {
+                    System.Random others = ObjectSystem.Fall.More(seed, i);
+                    int most = known ? more : ObjectSystem.Spare;
+                    bool shuts = true;
+                    for (more = 0; more < most && shuts; more++)
+                    {
+                        Try(more, others);
+                        shuts = known || !found || !Apart(aside, spot, claim) || Shuts(spot, scale);
+                    }
+                    aside.Add(new Vector3(spot.x, spot.z, claim));
+                    if (shuts && !known) more = ObjectSystem.Fall.Shut;
+                }
+                fall.Add(offers, more);
+                if (more < 0) { rng.NextDouble(); rng.NextDouble(); continue; }      // (what it would have drawn, for the sake of the next)
+                stand++;
                 float y = _world.SurfaceHeight(spot.x, spot.z) + 0.3f + (float)rng.NextDouble() * 0.3f;
                 Create(def, id, new Vector3(spot.x, y, spot.z), Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f), Vector3.one * scale, hasTint ? tint : Color.white);
             }
+            fall.Write();
+            return stand;
         }
 
         /// <summary>Puts something within reach, floating, for the user to take.</summary>

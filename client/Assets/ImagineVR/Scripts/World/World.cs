@@ -87,8 +87,9 @@ namespace ImagineVR
         /// <summary>
         /// Records, for the session log, where something asked for actually ended up and what stood
         /// in for it: the first thing to read when "it said it made one but I can't see it".
+        /// `moved` is where it is, by the measure of its own statement, when it had to give way.
         /// </summary>
-        public void Placed(Statement s, string asked, AssetDef used, bool standIn, Vector3 position, string problem, int still = -1, int alive = -1)
+        public void Placed(Statement s, string asked, AssetDef used, bool standIn, Vector3 position, string problem, int still = -1, int alive = -1, Vector3? moved = null)
         {
             float distance = 0f, bearing = 0f;
             if (Head != null)
@@ -102,8 +103,8 @@ namespace ImagineVR
             SessionLog.Write("placed", "op", s.Op, "id", s.Str("id"), "asked", asked, "used", used != null ? used.Id : null,
                 "stand_in", standIn, "at", position, "metres_from_user", Math.Round(distance, 2), "degrees_from_gaze", Math.Round(bearing, 1),
                 "in_view", Mathf.Abs(bearing) < 45f && distance < 60f, "problem", problem,
-                "still", still < 0 ? (object)null : still, "alive", alive < 0 ? (object)null : alive, "made", used != null && used.Made);
-            Outcomes.Placed(s, asked, used, standIn, position, problem, still > 0 ? still : alive);
+                "still", still < 0 ? (object)null : still, "alive", alive < 0 ? (object)null : alive, "made", used != null && used.Made, "moved", moved.HasValue);
+            Outcomes.Placed(s, asked, used, standIn, position, problem, still > 0 ? still : alive, moved);
         }
 
         /// <summary>True until the first sky statement brings light into the dark room.</summary>
@@ -160,6 +161,20 @@ namespace ImagineVR
                 Debug.LogException(e);
             }
             finally { Outcomes.End(outer); }
+        }
+
+        /// <summary>
+        /// What built this place is being played to it again: a load, an undo, a `reset`. Each thing goes where it went then,
+        /// and nothing gives way: neither to what has been put there since nor to the user, wherever they stand by now.
+        /// </summary>
+        public bool Again { get; private set; }
+
+        public void ApplyAgain(Statement s)
+        {
+            bool was = Again;
+            Again = true;
+            try { Apply(s); }
+            finally { Again = was; }
         }
 
         /// <summary>The same for what a rule does, which is no statement of the server's.</summary>

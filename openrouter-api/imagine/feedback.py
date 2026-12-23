@@ -40,7 +40,7 @@ class Came(NamedTuple):
     did: str                    # "failed", "skipped", "lost" (never got there), "gone" (it is not there now), "instead" or "placed"
     why: str = ""
     used: str = ""              # the asset that stands in for the one that was asked for
-    at: tuple = ()              # where it stands, in the world's own metres, if that is not where it was put
+    at: tuple = ()              # where it stands, in the world's own metres (in a room, the room's), if that is not where it was put
     stand: int | None = None    # how many of a scatter there are, if fewer than it says
 
     @property
@@ -153,11 +153,13 @@ def mark(key: str, came: Came) -> str:
 
 
 def moved(stmt: dict, came: Came | None, to_user) -> dict:
-    """The statement with the thing where it stands, for the few whose place only the headset could work out."""
-    if came is None or not came.at or stmt["op"] != "spawn" or stmt.get("room") or "at" in stmt:
+    """The statement with the thing where it stands, for the few whose place only the headset could work out, and those that it
+    put beside the user when they stood where it was to be. In a room that is measured from the middle of the room, as `at` is."""
+    if came is None or not came.at or stmt["op"] != "spawn":
         return stmt
     out = {k: v for k, v in stmt.items() if k not in ("place", "distance", "height")}
-    return {**out, "at": [round(v, 2) + 0.0 for v in to_user(stmt.get("frame"), list(came.at))]}
+    at = list(came.at) if stmt.get("room") else to_user(stmt.get("frame"), list(came.at))
+    return {**out, "at": [round(v, 2) + 0.0 for v in at]}
 
 
 def notes(world) -> list[str]:
