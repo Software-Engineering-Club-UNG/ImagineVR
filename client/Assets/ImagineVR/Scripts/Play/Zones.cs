@@ -25,6 +25,7 @@ namespace ImagineVR
             public float NextEffect;
             public GameObject Marker;
             public Transform Anchor;      // what an `on` zone is fixed to, once found
+            public bool Placed;           // it has a place: false for as long as what it is fixed to is not there
             public Vector3 Centre;        // where it was found to be this frame
 
             // how it changes movement (see Fields.cs)
@@ -83,7 +84,7 @@ namespace ImagineVR
             z.Order = ++_defined;
             z.Centre = CentreOf(z);
             if (z.Acts) { _acting++; WakeLoose(); }
-            if (z.Show != "none") z.Marker = Marker(z);
+            if (z.Show != "none") { z.Marker = Marker(z); Mark(z); }
             SessionLog.Write("zone", "id", id, "on", z.On, "at", z.At, "sphere", z.Sphere, "radius", z.Radius, "size", z.Size);
         }
 
@@ -103,29 +104,41 @@ namespace ImagineVR
             _acting = 0;
         }
 
+        /// <summary>Where a zone is while what it is fixed to is not to be found: nowhere, and nothing is inside it.</summary>
+        static readonly Vector3 Nowhere = new Vector3(0f, -9999f, 0f);
+
         Vector3 CentreOf(Zone z)
         {
+            z.Placed = true;
             if (z.On == null) return z.At;
             if (z.Anchor == null || Time.frameCount % 30 == 0)
             {
-                Rules.Subject s = _world.Rules.Nearest(z.On, out bool found);
-                if (!found) return new Vector3(0f, -9999f, 0f);
-                if (s.Object != null) z.Anchor = s.Object.transform;
-                else return s.Position + z.Offset;
+                Rules.Subject s = _world.Rules.NearestThing(z.On, out bool found);
+                if (found) z.Anchor = s.Object != null ? s.Object.transform : null;      // (knocked down, it is not found, but is still there)
+                else if (z.Anchor == null) { z.Placed = false; return Nowhere; }
+                if (z.Anchor == null) return s.Position + z.Offset;
             }
-            return z.Anchor != null ? z.Anchor.position + z.Anchor.rotation * z.Offset : new Vector3(0f, -9999f, 0f);
+            return z.Anchor.position + z.Anchor.rotation * z.Offset;
         }
 
+        /// <summary>Where a zone is. False for one that is not there, or is fixed to something that is not.</summary>
         public bool Centre(string id, out Vector3 at)
         {
             at = default;
             if (id == null || !_zones.TryGetValue(id, out Zone z)) return false;
             at = CentreOf(z);
-            return true;
+            return z.Placed;
+        }
+
+        static void Mark(Zone z)
+        {
+            z.Marker.transform.position = z.Centre;
+            if (z.Marker.activeSelf != z.Placed) z.Marker.SetActive(z.Placed);
         }
 
         bool Contains(Zone z, Vector3 centre, Vector3 p)
         {
+            if (!z.Placed) return false;
             Vector3 d = p - centre;
             if (z.Sphere) return d.magnitude <= z.Radius;
             d = Quaternion.Euler(0f, -z.Yaw, 0f) * d;
@@ -153,8 +166,10 @@ namespace ImagineVR
             foreach (Zone z in _now)
             {
                 if (!Stands(z)) continue;
+                bool stood = z.Centre != Nowhere;
                 Vector3 centre = z.Centre = CentreOf(z);
-                if (z.Marker != null) z.Marker.transform.position = centre;
+                if (z.Acts && stood != z.Placed) WakeLoose();      // what it is fixed to has just turned up, or gone
+                if (z.Marker != null) Mark(z);
                 // the user: their head on foot; what they ride carries them in
                 Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
                 bool userIn = Contains(z, centre, user) || (_world.Vehicle != null && _world.Vehicle.Riding && Contains(z, centre, _world.Vehicle.transform.position));

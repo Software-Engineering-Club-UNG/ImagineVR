@@ -309,21 +309,50 @@ namespace ImagineVR
 
         public Subject Nearest(string target) => Nearest(target, out _);
 
-        /// <summary>The matching thing nearest the user; with none, a spot a few metres in front of them.</summary>
+        /// <summary>The matching thing nearest the user, or zone; with none, a spot a few metres in front of them.</summary>
         public Subject Nearest(string target, out bool found)
         {
             Transform head = _world.Head;
             Vector3 user = head != null ? head.position : Vector3.zero;
+            Subject best = NearestThing(target, out found);
+            if (target == "player") return best;
+            float bestD = found ? Across(best.Position, user) : float.MaxValue;
+            if (target != "any" && !string.IsNullOrEmpty(target) && _world.Play.ZoneCentre(target, out Vector3 zoneAt) && Across(zoneAt, user) < bestD)
+            {
+                found = true;
+                return new Subject { Asset = target, Group = target, Position = zoneAt };
+            }
+            if (!found)
+            {
+                Vector3 ahead = head != null ? head.forward : Vector3.forward;
+                ahead.y = 0f;
+                ahead = ahead.sqrMagnitude > 0.01f ? ahead.normalized : Vector3.forward;
+                Vector3 spot = user + ahead * 7f;
+                spot.y = _world.Terrain.HeightAt(spot.x, spot.z) + 1f;
+                best = new Subject { Position = spot };
+            }
+            return best;
+        }
+
+        /// <summary>How far apart over the ground, squared.</summary>
+        static float Across(Vector3 a, Vector3 b) { a -= b; a.y = 0f; return a.sqrMagnitude; }
+
+        /// <summary>
+        /// The matching thing nearest the user, or the user: never a zone. It is what a zone is fixed
+        /// to, and a zone's place must not be looked for in the places of zones: one fixed to itself,
+        /// or two to each other, would never stop looking.
+        /// </summary>
+        public Subject NearestThing(string target, out bool found)
+        {
+            Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
             Subject best = default;
             float bestD = float.MaxValue;
-            found = false;
             if (target == "player") { found = true; return OfPlayer(); }
             void Offer(in Subject s)
             {
                 if (!Names(target, s)) return;
-                Vector3 to = s.Position - user;
-                to.y = 0f;
-                if (to.sqrMagnitude < bestD) { bestD = to.sqrMagnitude; best = s; }
+                float d = Across(s.Position, user);
+                if (d < bestD) { bestD = d; best = s; }
             }
             if (target != "any" && !string.IsNullOrEmpty(target))
             {
@@ -336,18 +365,8 @@ namespace ImagineVR
                         var at = new Vector3(p.Position.x, _world.Terrain.HeightAt(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
                         Offer(new Subject { Asset = g.Asset, Group = g.Id, Position = at });
                     }
-                if (_world.Play.ZoneCentre(target, out Vector3 zoneAt)) Offer(new Subject { Asset = target, Group = target, Position = zoneAt });
             }
             found = bestD < float.MaxValue;
-            if (!found)
-            {
-                Vector3 ahead = head != null ? head.forward : Vector3.forward;
-                ahead.y = 0f;
-                ahead = ahead.sqrMagnitude > 0.01f ? ahead.normalized : Vector3.forward;
-                Vector3 spot = user + ahead * 7f;
-                spot.y = _world.Terrain.HeightAt(spot.x, spot.z) + 1f;
-                best = new Subject { Position = spot };
-            }
             return best;
         }
 

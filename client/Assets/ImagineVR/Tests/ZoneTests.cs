@@ -1,0 +1,207 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
+
+namespace ImagineVR.Tests
+{
+    /// <summary>Zones fixed to things: one that hangs on nothing, or on itself, does nothing; one whose thing turns up works from then on.</summary>
+    public class ZoneTests
+    {
+        GameObject _root, _head;
+        World _world;
+        float _frame;
+
+        [SetUp]
+        public void SetUp()
+        {
+            Time.captureDeltaTime = _frame = 1f / 72f;
+            _head = new GameObject("TestHead");
+            _head.transform.position = new Vector3(0f, 1.6f, 0f);
+            _root = new GameObject("TestWorld");
+            _world = _root.AddComponent<World>();
+            _world.Init(_head.transform, null);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            Time.captureDeltaTime = 0f;
+            _world.Props.SetGravity(1f);
+            Library.ForgetMade();
+            Object.DestroyImmediate(_root);
+            Object.DestroyImmediate(_head);
+        }
+
+        void Play(string json)
+        {
+            Assert.IsTrue(Statement.TryParse(json, out Statement s), json);
+            _world.Apply(s);
+        }
+
+        IEnumerator Seconds(float seconds) { for (float t = 0f; t < seconds; t += _frame) yield return null; }
+
+        double Ask(string function, params string[] args) => _world.Play.World(function, new List<string>(args));
+
+        Prop Only(string id)
+        {
+            foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == id) return p;
+            Assert.Fail("no prop " + id);
+            return null;
+        }
+
+        // ------------------------------------------------------------------ what a zone hangs on
+
+        /// <summary>
+        /// Finding a zone's place must have no way back to finding a zone's place. Read from the compiled
+        /// methods and not tried out: a stack that overflows takes Unity, and every test after it, down.
+        /// The tests that build a circle of zones ask this first.
+        /// </summary>
+        static void NoWayBack()
+        {
+            MethodInfo from = typeof(Zones).GetMethod("CentreOf", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(from, "the method that finds a zone's place has another name now: tell this test");
+            var cameFrom = new Dictionary<MethodBase, MethodBase>();
+            var open = new Queue<MethodBase>();
+            open.Enqueue(from);
+            while (open.Count > 0)
+            {
+                MethodBase at = open.Dequeue();
+                foreach (MethodBase called in Calls(at))
+                {
+                    if (called == from)
+                    {
+                        string path = at.Name + " > " + from.Name;
+                        for (MethodBase m = at; m != from; ) { m = cameFrom[m]; path = m.Name + " > " + path; }
+                        Assert.Fail("a zone fixed to a zone would never stop looking for its place: " + path);
+                    }
+                    if (cameFrom.ContainsKey(called)) continue;
+                    cameFrom[called] = at;
+                    open.Enqueue(called);
+                }
+            }
+            Assert.Greater(cameFrom.Count, 3, "the trace read nothing");
+        }
+
+        /// <summary>What a method of the play layer calls of the play layer.</summary>
+        static List<MethodBase> Calls(MethodBase method)
+        {
+            var calls = new List<MethodBase>();
+            byte[] il = method.GetMethodBody()?.GetILAsByteArray();
+            if (il == null) return calls;
+            for (int i = 0; i < il.Length;)
+            {
+                OpCode code = il[i] == 0xFE ? Codes[0xFE00 | il[i + 1]] : Codes[il[i]];
+                i += code.Size;
+                switch (code.OperandType)
+                {
+                    case OperandType.InlineNone: break;
+                    case OperandType.ShortInlineBrTarget: case OperandType.ShortInlineI: case OperandType.ShortInlineVar: i += 1; break;
+                    case OperandType.InlineVar: i += 2; break;
+                    case OperandType.InlineI8: case OperandType.InlineR: i += 8; break;
+                    case OperandType.InlineSwitch: i += 4 + 4 * BitConverter.ToInt32(il, i); break;
+                    case OperandType.InlineMethod:
+                        MethodBase called = null;
+                        try { called = method.Module.ResolveMethod(BitConverter.ToInt32(il, i)); } catch (ArgumentException) { }
+                        Type owner = called != null ? called.DeclaringType : null;
+                        while (owner != null && owner.DeclaringType != null) owner = owner.DeclaringType;
+                        if (owner == typeof(Zones) || owner == typeof(Rules) || owner == typeof(PlaySystem)) calls.Add(called);
+                        i += 4;
+                        break;
+                    default: i += 4; break;
+                }
+            }
+            return calls;
+        }
+
+        static readonly Dictionary<int, OpCode> Codes = ReadCodes();
+
+        static Dictionary<int, OpCode> ReadCodes()
+        {
+            var codes = new Dictionary<int, OpCode>();
+            foreach (FieldInfo field in typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
+                if (field.GetValue(null) is OpCode code) codes[code.Value & 0xFFFF] = code;
+            return codes;
+        }
+
+        [Test]
+        public void FindingAZonesPlaceNeverComesBackToItself() => NoWayBack();
+
+        [UnityTest]
+        public IEnumerator ZonesFixedToThemselvesOrToEachOtherDoNothingAndTheRestIsBuilt()
+        {
+            NoWayBack();
+            _head.transform.position = new Vector3(0f, 0.5f, 0f);      // in the middle of the world, where a zone with no place must not be
+            Play("{\"op\":\"player\",\"health\":100}");
+            Play("{\"op\":\"var\",\"name\":\"in\",\"value\":0}");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"enter\",\"zone\":\"qa\",\"do\":[{\"act\":\"add\",\"var\":\"in\"}]}");
+            Play("{\"op\":\"zone\",\"id\":\"qa\",\"shape\":\"sphere\",\"on\":\"qa\",\"radius\":30.0,\"show\":\"beam\",\"effect\":{\"damage\":5.0,\"push\":[3.0,0.0,0.0]}}");      // as the server repairs it
+            Play("{\"op\":\"zone\",\"id\":\"qb\",\"on\":\"qc\",\"radius\":30,\"effect\":{\"damage\":5,\"gravity\":0}}");
+            Play("{\"op\":\"zone\",\"id\":\"qc\",\"on\":\"qb\",\"radius\":30,\"effect\":{\"kill\":true}}");
+            Play("{\"op\":\"spawn\",\"id\":\"post\",\"asset\":\"cube\",\"at\":[0,0,5]}");
+            yield return Seconds(2.5f);
+            Assert.AreEqual(3, _world.Play.Zones.Count);
+            Assert.IsNotNull(_world.Objects.Get("post"), "what comes after a bad zone is still built");
+            Assert.AreEqual(100f, _world.Play.PlayerHealth, "nothing is hurt by a zone that is nowhere");
+            Assert.AreEqual(0.0, _world.Play.Number("in"));
+            Assert.AreEqual(0.0, Ask("inside", "qa"));
+            Field field = _world.Play.Zones.At(Vector3.zero, Vector3.up);
+            Assert.IsFalse(field.HasGravity);
+            Assert.AreEqual(Vector3.zero, field.Push);
+            Assert.IsFalse(_world.Play.ZoneCentre("qa", out _), "it has no place to give: nobody is sent there");
+            Assert.IsNull(GameObject.Find("Zone_qa"), "nor is anything shown");
+        }
+
+        [UnityTest]
+        public IEnumerator AZoneFollowsTheThingThatSharesItsName()
+        {
+            NoWayBack();
+            Play("{\"op\":\"spawn\",\"id\":\"cup\",\"asset\":\"cube\",\"at\":[6,1,0],\"scale\":0.3,\"physics\":true}");
+            Prop cup = Only("cup");
+            cup.Body.isKinematic = true;
+            Play("{\"op\":\"zone\",\"id\":\"cup\",\"on\":\"cup\",\"radius\":1,\"offset\":[0,0.5,0]}");
+            foreach (var at in new[] { new Vector3(6f, 1f, 0f), new Vector3(-4f, 2f, 7f) })
+            {
+                cup.Body.position = cup.transform.position = at;
+                yield return Seconds(0.1f);
+                Assert.IsTrue(_world.Play.ZoneCentre("cup", out Vector3 centre));
+                Assert.Less(Vector3.Distance(at + Vector3.up * 0.5f, centre), 0.05f, "it goes where its thing goes");
+                Assert.AreEqual(0.0, Ask("inside", "cup"));
+                _head.transform.position = at;
+                yield return Seconds(0.1f);
+                Assert.AreEqual(1.0, Ask("inside", "cup"));
+                _head.transform.position = new Vector3(0f, 1.6f, 0f);
+                yield return Seconds(0.1f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AZoneWorksFromWhenItsThingTurnsUp()
+        {
+            Play("{\"op\":\"player\",\"health\":100}");
+            Play("{\"op\":\"var\",\"name\":\"in\",\"value\":0}");
+            Play("{\"op\":\"zone\",\"id\":\"heat\",\"on\":\"stove\",\"radius\":2,\"show\":\"beam\",\"effect\":{\"damage\":5}}");
+            Play("{\"op\":\"when\",\"id\":\"r\",\"event\":\"enter\",\"zone\":\"heat\",\"do\":[{\"act\":\"add\",\"var\":\"in\"}]}");
+            yield return Seconds(1.5f);
+            Assert.AreEqual(100f, _world.Play.PlayerHealth);
+            Assert.IsFalse(_world.Play.ZoneCentre("heat", out _));
+            Play("{\"op\":\"spawn\",\"id\":\"stove\",\"asset\":\"cube\",\"at\":[0,0,1]}");
+            yield return Seconds(1.5f);
+            Assert.IsTrue(_world.Play.ZoneCentre("heat", out Vector3 centre));
+            Assert.Less(Vector3.Distance(centre, new Vector3(0f, 0f, 1f)), 0.1f);
+            Assert.AreEqual(1.0, _world.Play.Number("in"));
+            Assert.Less(_world.Play.PlayerHealth, 100f, "and its effect with it");
+            Assert.IsNotNull(GameObject.Find("Zone_heat"));
+            Play("{\"op\":\"remove\",\"id\":\"stove\"}");
+            yield return Seconds(1.2f);
+            float left = _world.Play.PlayerHealth;
+            yield return Seconds(1.5f);
+            Assert.AreEqual(left, _world.Play.PlayerHealth, "the thing gone, it does nothing again");
+        }
+    }
+}
