@@ -384,6 +384,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                       only=TALK_OPS if kind == "talk" else None)
     playable = Playable(checker, play_state, watching=caps.play)
 
+    unmet = ""                              # what they were told of the first thing asked for that could not be done
     cleared = False                         # what the headset said of the user was said in a place that is gone
     edits = dict(session.world.edits)       # what had been said of each thing before this turn
 
@@ -462,7 +463,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         What the headset is sent for one line. A line passes, in this order: what it means, whether the turn still has
         a use for it, whether whoever wrote it may, its repair, whether that may be played; only then does the world change.
         """
-        nonlocal changed, building, laid_out, cleared, placed, modelled, last_say, fallback_say, loading
+        nonlocal changed, building, laid_out, cleared, placed, modelled, last_say, fallback_say, loading, unmet
         op = canonical(raw.get("op"), caps.play)
         who = source[0]
         if op is None or loading and op not in policy.AFTER_A_LOAD:
@@ -489,6 +490,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         if stmt is None:
             if checker.problem:
                 problem, checker.problem = checker.problem, None
+                if source != lead:
+                    return []       # only of what the user asked for do they need to know that it did not work
+                unmet = unmet or problem
                 return [{"op": "note", "text": problem}]
             asset = name_of(raw.get("asset")) if strict and op in PLACES else ""
             if asset and not checker.knows(asset):
@@ -524,6 +528,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                 return []
             if who == "play":
                 last_say = stmt
+                return []
+            if unmet and not changed:
+                said.append(unmet)      # "painted it red": it was not, and the note has said so
                 return []
             if held := playable.held(fallback_say, stmt):
                 fallback_say = held

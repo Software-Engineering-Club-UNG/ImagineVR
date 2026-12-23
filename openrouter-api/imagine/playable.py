@@ -740,6 +740,7 @@ class Playable:
         self.checker.called = str       # it was shown the world as it is, not by the names a pass had for its things
         for raw in written:
             stmt = self.checker.repair(raw, strict=False)
+            self.checker.problem = None
             if stmt is None or len(out) >= MOST or not policy.may_write("repair", stmt["op"], self.world) or not policy.may_play("repair", stmt, self.world):
                 log.info("not a repair's to do: %.200s", raw)
                 continue
