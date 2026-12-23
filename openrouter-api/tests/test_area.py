@@ -263,7 +263,18 @@ def test_what_is_under_a_room_that_is_high_in_the_air_is_not_in_it(monkeypatch):
 
 # ---------------------------------------------------------------------------- which part
 
-@pytest.mark.parametrize("text", ["redecorate only the bathroom", "tidy up only the attic", "add chairs only in the cellar"])
+@pytest.mark.parametrize("text", ["change only the sky", "only change the lighting", "change only the colour of the roof"])
+def test_what_is_no_part_of_a_place_is_no_limit(text):
+    assert area.read(text, place().world, IN, CATALOG) is None
+
+
+def test_a_place_with_no_parts_is_changed_as_before():
+    session = Session("t")
+    session.world.apply({"op": "spawn", "id": "rose", "asset": "flower", "at": [1, 0, 5]})
+    assert area.read("only change the garden", session.world, "", CATALOG) is None
+
+
+@pytest.mark.parametrize("text", ["redecorate only the bathroom", "tidy up only the attic", "add chairs only in the cellar", "only change the attic", "change only the guest bedroom"])
 def test_a_part_that_is_not_known_changes_nothing(monkeypatch, text):
     session = place()
     before = outside(session.world), dict(session.world.things)

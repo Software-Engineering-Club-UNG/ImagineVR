@@ -48,6 +48,9 @@ _PUT_IN = re.compile(rf"{_PUT}\b(?P<in>{_IN})\s+{_X}{_MORE}{_OVER}", re.I)
 _REST = r"(?:(?:every|any|no)thing\s+else|(?:all\s+)?the\s+rest|all\s+else)"
 _AND_NO_MORE = re.compile(rf"\b(?:leave|keep)\s+{_REST}\b|\b(?:without|not|don['’]?t|do\s+not|never)\s+(?:chang|touch|mov|alter|affect)(?:e|ing)?\s+{_REST}\b|\band\s+nothing\s+else\b|\bnowhere\s+else\b|\bnothing\s+(?:else|outside)\b", re.I)
 _ALSO = re.compile(rf"(?:\b(?:and|then|also)\b|[,.;])\s*(?:also\s+)?(?:{_CHANGE}|add|build|bring|close|create|delete|do|get|give|let|lock|move|open|place|put|remove|replace|set|spawn|start|stop|take|teleport|turn|unlock)\b", re.I)
+# these are always a part of somewhere, so that "only change the attic" is about one that is not there
+_ALWAYS = frozenset(map(brief._root, """room attic loft basement cellar kitchen bathroom toilet bedroom hall hallway corridor lobby lounge library study office
+    nursery pantry larder closet garage conservatory balcony terrace patio courtyard garden backyard yard""".split()))
 # somewhere, but no part of any place: "only in the dark"
 _NOWHERE = frozenset(map(brief._root, """dark night day daytime morning evening afternoon noon midnight dawn dusk sunset sunrise winter summer spring autumn fall rain snow storm fog sun shade light
     air sky water wind distance background foreground middle center centre corner back front beginning end start game story world place scene future past meantime
@@ -481,9 +484,9 @@ def read(text: str, world, user_state: str = "", catalog=None) -> Area | str | N
             return None
         if not isinstance(found, Area):
             nouns = {brief._root(word) for word in words(phrase)}
-            if not (inside or furnish) or nouns & _NOWHERE or inside and _things_area(world, frozenset(map(brief._root, words(phrase)[1:])), False, catalog):
+            if not (inside or furnish or limited and nouns & _ALWAYS) or nouns & _NOWHERE or inside and _things_area(world, frozenset(map(brief._root, words(phrase)[1:])), False, catalog):
                 return None         # "change only the sky", "only in the dark", "birds only in the trees"
-            if inside and not (world.structure or world.zones()):
+            if (inside or not furnish) and not (world.structure or world.zones()):
                 return None
             known = [_the(name) for name in [*(room["id"] for room in (world.structure or {}).get("rooms", [])), *sorted(world.zones())]][:6]
             return (f"I don't know which part of this place {phrase.lower()} is, so I changed nothing. " + (f"I know {', '.join(known)}. " if known else "") + "Name a part I know, or ask again without the limit.")
