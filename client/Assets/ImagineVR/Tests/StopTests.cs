@@ -55,6 +55,7 @@ namespace ImagineVR.Tests
             _saves = _app.AddComponent<Saves>();
             _saves.Init(_world, _client, _folder);
             _conductor.Saves = _saves;
+            _client.Outcomes = _world.Outcomes.Header;
             _ended.Clear();
             _conductor.TurnEnded += _ended.Add;
         }
@@ -192,6 +193,8 @@ namespace ImagineVR.Tests
             Restores[0].Answer(204);
             yield return Until(() => Turns.Count == 2, "the next request");
             Assert.AreEqual(Session(Restores[0]), Session(Turns[1]));
+            // it says how far it got into the reply it stopped, and speaks of nothing in it: what never came is not missing
+            StringAssert.IsMatch("^\\{\"turn\":2,\"played\":\\[" + (built.Count > 0 ? "1,[1-9]" : "0,0") + "\\],\"of\":\\[\\]\\}$", Turns[1].Header("X-Outcomes"));
             Turns[1].Answer(200, "{\"op\":\"modify\",\"id\":\"street\",\"tint\":\"#FF0000\"}\n" + Done);
             yield return Until(() => Turns.Count == 3, "the story");
             StringAssert.Contains("the bell rang again", Turns[2].Body);

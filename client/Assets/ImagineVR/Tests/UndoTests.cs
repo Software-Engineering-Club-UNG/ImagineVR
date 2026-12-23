@@ -68,6 +68,7 @@ namespace ImagineVR.Tests
             _saves = _app.AddComponent<Saves>();
             _saves.Init(_world, _client, _folder);
             _conductor.Saves = _saves;
+            _client.Outcomes = _world.Outcomes.Header;
             _halt = _app.AddComponent<Halt>();
             _halt.Init(_rig, _terminal, _conductor, _saves);
             _world.Noted += _terminal.Note;     // as the app does
@@ -285,8 +286,9 @@ namespace ImagineVR.Tests
             yield return Turned("a rock", Rock("a"));
             _conductor.SubmitText("another");
             yield return Until(() => Turns.Count == 1, "the turn");
-            Turns[0].Answer(200, Rock("b", 3f) + "\n" + Done);
+            Turns[0].Answer(200, Rock("b", 3f) + "\n{\"op\":\"spawn\",\"id\":\"odd\",\"asset\":\"no_such_thing\",\"at\":[5,0,8]}\n" + Done);
             yield return Until(() => !_conductor.Busy, "it to be played");
+            StringAssert.Contains("thing:odd", _world.Outcomes.Header(2, _client.SessionId), "precondition: something stands in for it");
             string session = _client.SessionId;
             if (offline) _client.Settings.ServerUrl = "http://127.0.0.1:1";
 
@@ -317,6 +319,7 @@ namespace ImagineVR.Tests
             yield return Until(() => Turns.Count == 2, "the question");
             Assert.AreEqual(last.Header("X-Session-Id"), Turns[1].Header("X-Session-Id"));
             Assert.AreNotEqual(session, Turns[1].Header("X-Session-Id"));
+            StringAssert.Contains("\"of\":[]", Turns[1].Header("X-Outcomes"), "nor is what became of it told");
         }
 
         [UnityTest]

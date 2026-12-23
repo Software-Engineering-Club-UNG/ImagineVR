@@ -28,7 +28,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import config, gen, llm, policy, refine, stt, tts, v3
+from . import config, feedback, gen, llm, policy, refine, stt, tts, v3
 from .budget import Ledger, Request
 from .catalog import Catalog
 from .deadline import Deadline
@@ -670,19 +670,23 @@ def reset_stt_slots():
     _stt_slots = asyncio.Semaphore(1)
 
 
-async def run_turn(session: Session, catalog: Catalog, system_prompt, **kwargs) -> AsyncIterator[dict]:
+async def run_turn(session: Session, catalog: Catalog, system_prompt, outcomes: str = "", **kwargs) -> AsyncIterator[dict]:
     """A turn from first to last, and then one line in the log with what it asked of models and how long it took over what."""
     ledger = Ledger(asyncio.get_running_loop().time)
+    report, line = feedback.read(outcomes), 0
     try:
-        async with aclosing(_ended_turn(session, catalog, system_prompt, ledger, **kwargs)) as statements:
+        async with aclosing(_ended_turn(session, catalog, system_prompt, ledger, report, **kwargs)) as statements:
             async for stmt in statements:
                 ledger.sent(stmt)
+                line += 1           # each statement is a line of the reply, and the headset counts them too
+                if report:
+                    feedback.sent(session.world, stmt, (report.turn, line))
                 yield stmt
     finally:
         log.info("turn of %.8s used %s", session.id, json.dumps(ledger.summary(), separators=(",", ":")))
 
 
-async def _ended_turn(session: Session, catalog: Catalog, system_prompt, ledger: Ledger, **kwargs) -> AsyncIterator[dict]:
+async def _ended_turn(session: Session, catalog: Catalog, system_prompt, ledger: Ledger, report: feedback.Report | None, **kwargs) -> AsyncIterator[dict]:
     """Whatever becomes of a turn, it is over in time and ends with one `done`, which says how it went."""
     deadline = Deadline(config.TURN_SECONDS)
     end = {"op": "done", "outcome": "failed"}
@@ -695,6 +699,8 @@ async def _ended_turn(session: Session, catalog: Catalog, system_prompt, ledger:
     try:
         ledger.mark("waited")
         session.touch()
+        feedback.take(session, report)
+        session.world.unsent = feedback.UNSENT if report else None
         async with aclosing(_run_turn(session, catalog, system_prompt, deadline, ledger, end, **kwargs)) as statements:
             async for stmt in statements:
                 yield stmt

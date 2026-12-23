@@ -123,6 +123,32 @@ def test_the_place_told_after_a_stop_is_what_the_next_turn_is_about(monkeypatch,
     assert main.state.sessions.find("nobody") is None
 
 
+@pytest.mark.parametrize("stopped", [True, False])
+def test_what_was_never_played_of_a_stopped_turn_is_gone_and_not_missing(monkeypatch, server, stopped):
+    asked = []
+
+    async def model(system, content, model=None):
+        asked.append(content)
+        for line in ([SKY, STREET, {"op": "spawn", "id": "ghost", "asset": "house"}] if len(asked) == 1 else [{"op": "say", "text": "Here."}]):
+            yield json.dumps(line)
+
+    monkeypatch.setattr(llm, "stream_lines", model)
+    who, headers = "unplayed-%s" % stopped, {"X-Client-Capabilities": NEW, "X-Outcomes": '{"turn":1,"played":[0,0],"of":[]}'}
+    with httpx.Client(base_url=server, timeout=10) as headset:
+        said = headset.post("/v1/turn", json={"text": "a town"}, headers={**headers, "X-Session-Id": who}).text
+        lines = [line for line in said.splitlines() if line.strip()]
+        street = 1 + next(i for i, line in enumerate(lines) if '"street"' in line)
+        if stopped:
+            told = "\n".join(json.dumps(line) for line in (SKY, STREET))
+            assert headset.post("/v1/session/restore", content=told, headers={"X-Session-Id": who + "-on", "X-Continues-Session": who}).status_code == 204
+            who += "-on"
+        # what the headset says of the reply it stopped at the street, or that was cut off there
+        headers["X-Outcomes"] = '{"turn":2,"played":[1,%d],"of":[]}' % street
+        assert headset.post("/v1/turn", json={"text": "what is here?"}, headers={**headers, "X-Session-Id": who}).status_code == 200
+    assert '"id":"street"' in asked[1]
+    assert ("NOT THERE" in asked[1]) == ('"id":"ghost"' in asked[1]) == (not stopped)
+
+
 def stt_wav() -> bytes:
     import io
     import wave

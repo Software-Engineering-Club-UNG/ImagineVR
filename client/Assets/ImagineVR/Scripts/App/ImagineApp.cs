@@ -91,6 +91,7 @@ namespace ImagineVR
             Client.Pose = UserPose;
             Client.UserState = UserState;
             Client.PlayState = World.Play.Header;
+            Client.Outcomes = World.Outcomes.Header;
             Client.TalkTo = Addressed;
             Client.World = World;
             Client.RestoredChanged += OnRestored;

@@ -165,6 +165,7 @@ namespace ImagineVR
                 if (candidate != null && candidate != root) UnityEngine.Object.Destroy(candidate);
                 foreach (Mesh mesh in newMeshes) if (!meshes.Contains(mesh)) UnityEngine.Object.Destroy(mesh);
                 world.Note("Interior was not built: " + ex.Message + " The previous place is unchanged.");
+                world.Outcomes.Failed(ex.Message + " What was here before still is");
                 return false;
             }
         }
@@ -425,7 +426,7 @@ namespace ImagineVR
         public void Door(Statement s)
         {
             string id = s.Str("id", ""), state = s.Str("state", "toggle");
-            if (!doors.TryGetValue(id, out StructureDoor door)) { world.Note("That door does not exist in this interior."); return; }
+            if (!doors.TryGetValue(id, out StructureDoor door)) { world.Note("That door does not exist in this interior."); world.Outcomes.Skipped(s, "there is no such door"); return; }
             if (state == "lock") { locked.Add(id); door.Set("close"); return; }
             if (state == "unlock") { locked.Remove(id); Sfx.Play("unlock", door.transform.position, 0.8f); return; }
             door.Set(state);

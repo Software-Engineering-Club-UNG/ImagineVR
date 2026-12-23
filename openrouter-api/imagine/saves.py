@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 
+from . import feedback
 from .fix import pick, read_json, text_of
 
 log = logging.getLogger("imagine.saves")
@@ -58,6 +59,7 @@ def restore(session, body: bytes, catalog=None, before=None) -> int:
             log.info("saved line left out: %.200s", line)
             continue
         taken += 1
+    world.source = dict.fromkeys(world.source, feedback.AS_TOLD)
     session.world = world
     session.history.clear()     # what was last said was about the place that was left
     if before is not None:

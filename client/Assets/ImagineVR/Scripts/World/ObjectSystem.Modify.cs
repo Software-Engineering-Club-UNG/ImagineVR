@@ -22,7 +22,9 @@ namespace ImagineVR
 
         public void Modify(Statement s)
         {
-            foreach (string id in Targets(s.Str("id"))) ModifyOne(id, s);
+            List<string> meant = Targets(s.Str("id"));
+            if (meant.Count == 0) _world.Outcomes.Skipped(s, "nothing by that name is here");
+            foreach (string id in meant) ModifyOne(id, s);
         }
 
         /// <summary>
