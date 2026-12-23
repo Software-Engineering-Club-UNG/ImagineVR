@@ -493,5 +493,66 @@ namespace ImagineVR.Tests
             Prop ball = Only("low");
             Assert.Greater(ball.transform.position.y - _world.SurfaceHeight(-6f, 6f), 0.15f);
         }
+
+        // ------------------------------------------------------------------ how many
+
+        IEnumerator Lanterns()
+        {
+            yield return Land(false);
+            Play("{'op':'scatter','id':'lanterns','asset':'barrel','count':3,'area':'front','t':0.2}");
+            Play("{'op':'var','name':'gone','value':0}");
+            yield return Seconds(0.5f);
+            Assert.AreEqual(3, Count("lanterns"), "by id, undecorated");
+        }
+
+        void Three(string why)
+        {
+            Assert.AreEqual(3, Count("lanterns"), why + ", by id");
+            Assert.AreEqual(3, Count("barrel"), why + ", by what they are");
+        }
+
+        [UnityTest]
+        public IEnumerator DecorationDoesNotChangeHowManyThereAreOrEmptyThem([Values("'light':'#ffaa00'", "'label':'Lantern'", "'sign':'Lantern'", "'solid':true", "'health':3")] string decoration)
+        {
+            yield return Lanterns();
+            Play("{'op':'when','id':'empty','event':'becomes','test':'count(lanterns) == 0','do':[{'act':'add','var':'gone'}]}");
+            yield return Seconds(0.5f);
+            Play("{'op':'modify','id':'lanterns'," + decoration + "}");
+            yield return Seconds(0.5f);
+            Three("with " + decoration);
+            Assert.AreEqual(0, Number("gone"), "nothing has gone");
+            _world.Objects.Take(_world.Objects.Get("lanterns"), 0);
+            yield return Seconds(0.3f);
+            Assert.AreEqual(2, Count("lanterns"), "one taken");
+            _world.Play.Reset("lanterns");
+            yield return Seconds(1.5f);
+            Three("stood up again");
+            _world.Objects.Remove("lanterns", 0.2f);
+            yield return Seconds(0.6f);
+            Assert.AreEqual(0, Count("lanterns"));
+            Assert.AreEqual(1, Number("gone"), "emptied once, for good");
+        }
+
+        [UnityTest]
+        public IEnumerator WhatTurnsOrTravelsCountsOnceAlsoOnceItCanBeHit([Values("sails", "path")] string what)
+        {
+            yield return Land(false);
+            if (what == "sails")
+            {
+                Play("{'op':'make','name':'whirligig','parts':[{'shape':'cube','size':[0.4,2,0.4],'position':[0,1,0]},{'shape':'cube','size':[2,0.2,0.1],'position':[0,2,0.3],'anim':{'spin':[0,0,90]}}]}");
+                Play("{'op':'spawn','id':'mills','asset':'whirligig','at':[0,0,20]}");
+                Assert.IsTrue(Library.FindAsset("whirligig").Animated, "something on it turns");
+            }
+            else Play("{'op':'spawn','id':'mills','asset':'car','at':[0,0,20],'path':[[0,0,20],[10,0,20]]}");
+            yield return Seconds(0.5f);
+            string kind = what == "sails" ? "whirligig" : "car";
+            Assert.AreEqual(1, Count("mills"), "by id");
+            Assert.AreEqual(1, Count(kind), "by what it is");
+            Play("{'op':'when','id':'a','event':'hit','target':'mills','do':[{'act':'add','var':'blows'}]}");
+            yield return Seconds(0.5f);
+            Assert.IsNotEmpty(Hittable.All);
+            Assert.AreEqual(1, Count("mills"), "and it can be hit");
+            Assert.AreEqual(1, Count(kind));
+        }
     }
 }

@@ -562,12 +562,21 @@ namespace ImagineVR
                 if (standing && down || tipped && !down) continue;
                 n++;
             }
-            if (!standing && !tipped)
+            if (alive)
+            {
                 foreach (Hittable h in Hittable.All)
-                    if (h != null && Rules.Names(name, Rules.Of(h)) && (!alive || h.GetComponent<Health>() != null && !Health.IsDead(h.gameObject))) n++;
-            if (!alive && !standing && !tipped)
+                    if (h != null && Rules.Names(name, Rules.Of(h)) && h.GetComponent<Health>() != null && !Health.IsDead(h.gameObject)) n++;
+            }
+            else if (!standing && !tipped)
+                // scenery: what stands there and what travels. Whatever is beside those (their bodies, labels, lights,
+                // turning pieces) is part of one of them, and living things are counted above.
                 foreach (Group g in _world.Objects.Groups)
-                    if (g.Items.Count > 0 && g.Extras.Count == 0 && Rules.Names(name, new Rules.Subject { Group = g.Id, Asset = g.Asset })) n += g.Items.Count;
+                {
+                    if (!Rules.Names(name, new Rules.Subject { Group = g.Id, Asset = g.Asset })) continue;
+                    n += g.Items.Count;
+                    foreach (GameObject extra in g.Extras)
+                        if (extra != null && extra.TryGetComponent(out Mover _)) n++;
+                }
             return n;
         }
 
