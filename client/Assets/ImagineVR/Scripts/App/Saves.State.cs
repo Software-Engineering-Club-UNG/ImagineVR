@@ -14,7 +14,7 @@ namespace ImagineVR
     public sealed partial class Saves
     {
         const string StateOp = "state", Parked = "parked_";
-        const int Given = 1, Floating = 2, Held = 4;
+        const int Given = 1, Floating = 2, Held = 4, InLeft = 8;
         const float Settle = 0.6f;
 
         // ------------------------------------------------------------------ writing
@@ -22,7 +22,15 @@ namespace ImagineVR
         /// <summary>A fault here costs what has happened, never the save; `hurt` when there was one.</summary>
         List<string> State(out bool hurt)
         {
-            var lines = new List<string>();
+            var words = new List<string>();
+            foreach (Dictionary<string, object> line in Lines(out hurt)) words.Add(MiniJson.Serialize(line));
+            return words;
+        }
+
+        /// <summary>The state lines, not yet in words. They hold nothing that the world goes on to change.</summary>
+        List<Dictionary<string, object>> Lines(out bool hurt)
+        {
+            var lines = new List<Dictionary<string, object>>();
             hurt = !Guard("state", () =>
             {
                 Dictionary<string, object> game = _world.Play.Progress();
@@ -47,11 +55,11 @@ namespace ImagineVR
             return lines;
         }
 
-        static void Line(List<string> lines, string kind, Dictionary<string, object> fields)
+        static void Line(List<Dictionary<string, object>> lines, string kind, Dictionary<string, object> fields)
         {
             fields["op"] = StateOp;
             fields["k"] = kind;
-            lines.Add(MiniJson.Serialize(fields));
+            lines.Add(fields);
         }
 
         static List<object> Numbers(params float[] values)
@@ -62,10 +70,11 @@ namespace ImagineVR
         }
 
         /// <summary>One line a thing, by its id: every loose piece and creature of it there is, and what is left of its scenery.</summary>
-        void Things(List<string> lines)
+        void Things(List<Dictionary<string, object>> lines)
         {
             var ids = new List<string>();
             var built = new HashSet<string>(Ledger.Things());
+            Dictionary<string, int> index = Ledger.Index();
             var seen = new HashSet<string>();
             void Add(string id) { if (!string.IsNullOrEmpty(id) && id != "shot" && !id.StartsWith(World.Cover, StringComparison.Ordinal) && seen.Add(id)) ids.Add(id); }
             foreach (string id in built) Add(id);
@@ -80,7 +89,7 @@ namespace ImagineVR
                 Vector3 at = t.position, size = t.localScale;
                 Quaternion q = t.rotation;
                 List<object> one = Numbers(at.x, at.y, at.z, q.x, q.y, q.z, q.w, size.x, size.y, size.z,
-                    (p.Given ? Given : 0) | (p.Floating ? Floating : 0) | (p.Held ? Held : 0));
+                    (p.Given ? Given : 0) | (p.Floating ? Floating : 0) | (p.Held ? p.Holder.Right ? Held : Held | InLeft : 0));
                 Health h = p.GetComponent<Health>();
                 one.Add(h != null ? (object)(double)h.Hp : null);
                 one.Add(h != null ? (object)(double)h.Max : null);
@@ -137,10 +146,10 @@ namespace ImagineVR
                         }
                     }
                     // made by a rule or a stage, which will not run again: it brings its own statement
-                    if (g != null && g.Source != null && !built.Contains(id)) fields["src"] = g.Source.Fields;
+                    if (g != null && g.Source != null && !built.Contains(id)) fields["src"] = new Dictionary<string, object>(g.Source.Fields);
                     // so does what a rule put in place of what a statement had made
                     Statement now = g != null ? g.Source : _world.Play.Source(id);
-                    if (now != null && built.Contains(id) && !Ledger.Makes(id, now)) fields["src"] = now.Fields;
+                    if (now != null && built.Contains(id) && !Ledger.Makes(id, now, index)) fields["src"] = new Dictionary<string, object>(now.Fields);
                 }
                 Line(lines, "thing", fields);
             }
@@ -150,7 +159,7 @@ namespace ImagineVR
         /// Scenery and travellers that have taken damage: x, z, what is left, whose; then what tells it
         /// from its neighbours, its height above the ground and, of a row that travels, which one it is.
         /// </summary>
-        void Hurt(List<string> lines)
+        void Hurt(List<Dictionary<string, object>> lines)
         {
             var hurt = new List<object>();
             foreach (Hittable h in Hittable.All)
@@ -200,6 +209,7 @@ namespace ImagineVR
             });
             Physics.SyncTransforms();
             for (float wait = Settle; wait > 0f; wait -= Time.deltaTime) yield return null;
+            HandBack();
             _world.Play.Forget();
             _world.Restoring = false;
         }
@@ -332,6 +342,7 @@ namespace ImagineVR
                 if ((flags & Held) != 0)
                 {
                     _world.Props.Offer(p);      // what was in a hand waits within reach
+                    _inHand?.Add(new KeyValuePair<Prop, bool>(p, (flags & InLeft) == 0));
                     continue;
                 }
                 if ((flags & Floating) != 0) { p.FloatAt(at); p.transform.rotation = turn; continue; }

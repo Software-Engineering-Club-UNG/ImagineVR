@@ -20,6 +20,8 @@ namespace ImagineVR
     ///   next colour / demo B (right)                   B
     ///   recentre terminal  X (left)                    R
     ///   reset everything   hold X for two seconds      hold R (or F12 at once)
+    ///   stop building      menu (left)                 Esc
+    ///   undo last change   hold menu                   hold Esc (or U at once)
     ///   tuck terminal away Y (left)                    C
     ///   walk / strafe      left thumbstick             W A S D
     ///   turn 45 degrees    right thumbstick
@@ -51,7 +53,7 @@ namespace ImagineVR
         internal void OnGrabbed(Prop prop, bool right) { Grabbed?.Invoke(prop, right); }
         internal void OnReleased(Prop prop, bool right) { Released?.Invoke(prop, right); }
 
-        InputAction _talk, _alt, _menu, _fold, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
+        InputAction _talk, _alt, _menu, _fold, _halt, _undo, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
         InputAction _posL, _rotL, _posR, _rotR, _aimL, _aimR, _look, _lookHold;
         TrackedPoseDriver _headDriver;
         float _yaw, _pitch;
@@ -68,6 +70,10 @@ namespace ImagineVR
         public bool MenuPressed => !Blocked && _menu.WasPressedThisFrame();
         public bool MenuHeld => !Blocked && _menu.IsPressed();
         public bool FoldPressed => !Blocked && _fold.WasPressedThisFrame();
+        /// <summary>The menu button of the left controller, which the headset leaves to the app (see Halt).</summary>
+        public bool HaltPressed => !Blocked && _halt.WasPressedThisFrame();
+        public bool HaltHeld => !Blocked && _halt.IsPressed();
+        public bool UndoPressed => !Blocked && _undo.WasPressedThisFrame();
         public Vector2 Stick => _stickR.ReadValue<Vector2>();
         public Vector2 MoveStick => Blocked ? Vector2.zero : _stickL.ReadValue<Vector2>();
         public Vector2 TurnStick => Blocked ? Vector2.zero : _stickR.ReadValue<Vector2>();
@@ -113,6 +119,8 @@ namespace ImagineVR
             _alt = Button("Alt", "<XRController>{RightHand}/secondaryButton", "<Keyboard>/b");
             _menu = Button("Menu", "<XRController>{LeftHand}/primaryButton", "<Keyboard>/r");
             _fold = Button("Fold", "<XRController>{LeftHand}/secondaryButton", "<Keyboard>/c");
+            _halt = Button("Halt", "<XRController>{LeftHand}/menu", "<Keyboard>/escape");
+            _undo = Button("Undo", "<Keyboard>/u", null);
             _gripR = Axis("GripR", "<XRController>{RightHand}/grip", "<Keyboard>/e");
             _gripL = Axis("GripL", "<XRController>{LeftHand}/grip", "<Keyboard>/q");
             _triggerR = Axis("TriggerR", "<XRController>{RightHand}/trigger", "<Mouse>/leftButton");
@@ -232,6 +240,8 @@ namespace ImagineVR
             if (MenuPressed) SessionLog.Write("press", "button", "menu");
             if (FoldPressed) SessionLog.Write("press", "button", "fold");
             if (StickClicked) SessionLog.Write("press", "button", "stick");
+            if (HaltPressed) SessionLog.Write("press", "button", "halt");
+            if (UndoPressed) SessionLog.Write("press", "button", "undo");
         }
 
         static readonly List<XRInputSubsystem> Subsystems = new List<XRInputSubsystem>();
@@ -347,6 +357,7 @@ namespace ImagineVR
         public const float ThrowSpeed = 1.2f;
 
         public Prop Held => _held;
+        public bool Right => _right;
         public Vector3 Velocity => _velocity;
 
         // The hand's last few speeds. A throw is let go of a moment after the arm is at its fastest,
@@ -569,6 +580,19 @@ namespace ImagineVR
             if (World.Instance != null) World.Instance.Rules.Fire("drop", Rules.Of(prop));
             _rig.ShowHand(_right, true);
             Sfx.Play("release", transform.position, 0.4f);
+        }
+
+        /// <summary>Where what is held sits in the hand.</summary>
+        public Pose Hold => new Pose(_gripOffset, _gripRotation);
+
+        /// <summary>What this hand held is there again, and it has it back, as it held it, if the user is still holding on. No squeeze is asked for: they never let go.</summary>
+        public bool TakeBack(Prop prop, Pose hold)
+        {
+            if (_held != null || prop == null || _rig.Grip(_right) <= 0.55f) return false;
+            Grab(prop, "back");
+            _gripOffset = hold.position;
+            _gripRotation = hold.rotation;
+            return true;
         }
 
         public void ForceRelease()
