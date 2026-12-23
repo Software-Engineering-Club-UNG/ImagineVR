@@ -341,8 +341,9 @@ namespace ImagineVR
     /// then one statement a line, so a damaged file loses lines and not the place. Loading replays
     /// them a frame at a time and hands the same lines to the server.
     ///
-    /// The place as it stands is also written after every turn. After a restart it is offered
-    /// ("last"), never loaded by itself.
+    /// The place as it stands is also written after every turn, while it is played in (see
+    /// Saves.Progress.cs) and when the app is left. After a restart it is offered ("last"), never
+    /// loaded by itself.
     ///
     /// After the statements come `state` lines: what has happened since (see Saves.State.cs). The
     /// file is written off the main thread, beside the old one and then put in its place.
@@ -398,11 +399,20 @@ namespace ImagineVR
             if (_world != null) { _world.Emptied -= OnEmptied; _world.Restoring = false; }
         }
 
-        void Update() { Conclude(); }
-
-        void OnApplicationPause(bool paused)
+        void Update()
         {
-            if (!paused) return;
+            Conclude();
+            KeepProgress();
+        }
+
+        void OnApplicationPause(bool paused) { if (paused) Leave(); }
+
+        // everything is still there: what is in the world is taken down only after everyone has been told of this
+        void OnApplicationQuit() { Leave(); }
+
+        /// <summary>The app is being left, perhaps for good: the place is written down as it is now, and is on the disk when this returns.</summary>
+        void Leave()
+        {
             _dirty = true;      // what was done by hand since the last turn is worth keeping too
             Autosave();
             Flush();
@@ -444,6 +454,7 @@ namespace ImagineVR
 
         public void TurnEnded()
         {
+            _turning = false;
             Ledger.EndTurn();
             Autosave();
         }
@@ -606,6 +617,7 @@ namespace ImagineVR
             Loading = false;
             _loading = null;
             _replaying = null;
+            _turning = false;       // a turn stopped while this went on has not said that it ended
             _dirty = true;
             Autosave();
         }
@@ -628,9 +640,16 @@ namespace ImagineVR
         void Autosave()
         {
             if (!_dirty || Loading || _folder == null || !Ledger.HasPlace) return;
-            Words words = InWords(Current ?? "last");
-            Keep(AutoFile, words);
+            KeepAuto(InWords(Current ?? "last"));
+        }
+
+        void KeepAuto(Words words)
+        {
+            _keeping = Keep(AutoFile, words);
+            _kept = new Words { Mark = words.Mark, At = words.At };      // and not all that is in it
             _dirty = false;
+            _since = 0f;
+            _looking = null;        // what was being looked over is older than this
             if (words.TooBig != null && !_toldTooBig)
                 _world.Note("this place is too big to keep whole: " + words.TooBig + ". After a restart only part of it would come back. Take something away to keep all of it");
             _toldTooBig = words.TooBig != null;     // once, until it fits again

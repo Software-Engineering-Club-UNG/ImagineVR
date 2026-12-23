@@ -49,6 +49,7 @@ namespace ImagineVR
         {
             Asked = asked;
             _marked = false;
+            _turning = true;
         }
 
         /// <summary>The turn is about to change the place. The first time in a turn, how it is now is noted.</summary>

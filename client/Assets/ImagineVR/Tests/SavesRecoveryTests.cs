@@ -1,81 +1,14 @@
 using System.Collections;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
-using Object = UnityEngine.Object;
 
 namespace ImagineVR.Tests
 {
     /// <summary>Of a save's two files the one that is whole is loaded, and it is there until there is another.</summary>
-    public class SavesRecoveryTests
+    public class SavesRecoveryTests : SavesOnDisk
     {
-        GameObject _head, _root;
-        World _world;
-        Saves _saves;
-        string _folder;
-        readonly List<string> _notes = new List<string>();
-
-        [SetUp]
-        public void SetUp()
-        {
-            Time.captureDeltaTime = 1f / 72f;
-            _folder = Path.Combine(Application.temporaryCachePath, "recovery-test-" + System.Guid.NewGuid().ToString("N"));
-            _head = new GameObject("TestHead");
-            _root = new GameObject("TestWorld");
-            _world = _root.AddComponent<World>();
-            _world.Init(_head.transform, null);
-            _notes.Clear();
-            _world.Noted += _notes.Add;
-            Start();
-        }
-
-        void Start()
-        {
-            _saves = _root.AddComponent<Saves>();
-            _saves.Init(_world, null, _folder);
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            Time.captureDeltaTime = 0f;
-            _world.Props.SetGravity(1f);
-            Library.ForgetMade();
-            Object.DestroyImmediate(_root);
-            Object.DestroyImmediate(_head);
-            if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
-        }
-
-        // ------------------------------------------------------------------ helpers
-
-        void Play(string line)
-        {
-            Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
-            _world.Apply(s);
-            _saves.Record(s);
-        }
-
-        /// <summary>A place that is told from every other by one thing in it.</summary>
-        void Build(string only)
-        {
-            Play("{\"op\":\"sky\",\"preset\":\"clear_noon\",\"t\":0.2}");
-            Play("{\"op\":\"terrain\",\"type\":\"flat\",\"material\":\"grass\",\"t\":0.2}");
-            Play("{\"op\":\"spawn\",\"id\":\"tower\",\"asset\":\"rock\",\"at\":[0,0,8]}");
-            Add(only);
-        }
-
-        void Add(string id) => Play("{\"op\":\"spawn\",\"id\":\"" + id + "\",\"asset\":\"rock\",\"at\":[4,0,8]}");
-        void Remove(string id) => Play("{\"op\":\"remove\",\"id\":\"" + id + "\"}");
-        bool Here(string id) => _world.Objects.Get(id) != null;
-        string PathOf(string file) => Path.Combine(_folder, file + ".ndjson");
-        int Said(string what) => _notes.Count(n => n.Contains(what));
-        string Notes => string.Join("\n", _notes);
-
-        void Save(string name) { Assert.IsTrue(_saves.Save(name)); _saves.Flush(); }
-
         /// <summary>The castle with a hut in it, and then with a well in the hut's place.</summary>
         void TwoGenerations()
         {
@@ -84,33 +17,6 @@ namespace ImagineVR.Tests
             Remove("hut");
             Add("well");
             Save("castle");
-        }
-
-        /// <summary>Cuts a file off in the middle of the line after this many statements.</summary>
-        static void Truncate(string path, int statements)
-        {
-            string[] lines = File.ReadAllText(path).Split('\n');
-            Assert.Greater(lines.Length, statements + 2, path);
-            File.WriteAllText(path, string.Join("\n", lines.Take(statements + 1)) + "\n" + lines[statements + 1].Substring(0, 9));
-        }
-
-        static void Garble(string path) => File.WriteAllText(path, "\0\0\0 not a save");
-
-        void Restart()
-        {
-            Object.DestroyImmediate(_saves);
-            _world.ResetEverything(0.2f);
-            _notes.Clear();
-            Start();
-        }
-
-        IEnumerator Load(string name)
-        {
-            _notes.Clear();
-            Assert.IsTrue(_saves.Load(name), Notes);
-            for (int i = 0; i < 3000 && _saves.Loading; i++) yield return null;
-            Assert.IsFalse(_saves.Loading);
-            _saves.Flush();
         }
 
         // ------------------------------------------------------------------ #173

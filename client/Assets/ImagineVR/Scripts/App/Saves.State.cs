@@ -19,15 +19,7 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ writing
 
-        /// <summary>A fault here costs what has happened, never the save; `hurt` when there was one.</summary>
-        List<string> State(out bool hurt)
-        {
-            var words = new List<string>();
-            foreach (Dictionary<string, object> line in Lines(out hurt)) words.Add(MiniJson.Serialize(line));
-            return words;
-        }
-
-        /// <summary>The state lines, not yet in words. They hold nothing that the world goes on to change.</summary>
+        /// <summary>The state lines, not yet in words. They hold nothing that the world goes on to change. A fault here costs what has happened, never the save; `hurt` when there was one.</summary>
         List<Dictionary<string, object>> Lines(out bool hurt)
         {
             var lines = new List<Dictionary<string, object>>();
