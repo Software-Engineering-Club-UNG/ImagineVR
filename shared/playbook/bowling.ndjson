@@ -1,5 +1,5 @@
 {"playbook":"ten-pin bowling","ask":"take me bowling","tags":["bowl","bowling","pins","lane","alley","strike","skittles","ninepin","candlepin"]}
-{"op":"think","text":"One glossy lane straight ahead, ten heavy pins, gutters, a pit behind them, a scoreboard overhead."}
+{"op":"think","text":"A glossy lane ahead, ten heavy pins, gutters, a pit, a scoreboard."}
 {"op":"sky","preset":"night_city"}
 {"op":"terrain","type":"flat","material":"concrete"}
 {"op":"spawn","id":"lane","asset":"cube","at":[0,0,10.5],"scale":[1.1,0.05,19],"tint":"#D8A868","solid":true,"surface":"wood","finish":"gloss","pattern":"planks","pattern_scale":0.12}
