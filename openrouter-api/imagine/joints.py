@@ -85,6 +85,14 @@ def joint(checker, raw: dict) -> dict | None:
     return out
 
 
+def axis_of(stmt: dict) -> list | None:
+    """The way a hinge turns about or a slider runs, said or not, unless it is straight up: that is the same from anywhere."""
+    if stmt.get("kind") not in ("hinge", "slider"):
+        return None
+    axis = stmt.get("axis") or ("x" if stmt["kind"] == "hinge" else "y")
+    return axis if isinstance(axis, list) else {"x": [1.0, 0.0, 0.0], "z": [0.0, 0.0, 1.0]}.get(axis)
+
+
 def ends(stmt: dict) -> tuple:
     """The things a joint holds: it goes when either of them is removed."""
     return (stmt.get("a"), stmt.get("to"))

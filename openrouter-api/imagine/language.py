@@ -68,52 +68,105 @@ def _to_user(frame: list[float] | None, p: list[float]) -> list[float]:
     return [dx * c - dz * s, p[1], dx * s + dz * c]
 
 
-def _moved_actions(actions, move):
-    """Actions that name a place (`teleport to`, `spawn at`, `checkpoint at`), with that place moved."""
-    out = []
-    for action in actions:
-        action = dict(action)
-        for key in ("to", "at"):
-            if isinstance(action.get(key), list) and len(action[key]) == 3:
-                action[key] = move(action[key])
-        out.append(action)
-    return out
+def _heading(degrees: float) -> float:
+    """A turn as the model would write it: over -180, up to 180."""
+    turn = round(degrees, 1) % 360
+    return round(turn - 360 if turn > 180 else turn, 1)
+
+
+# the assets that are plain shapes: they lie square to the user, and everything else turns to face them
+PLAIN = frozenset((*SHAPES, "plank"))
+_QUARTERS = ("front", "right", "behind", "left")
+
+
+def _stands(stmt: dict) -> list[float]:
+    """Where a spawn that names a `place` is put (Spawn in ObjectSystem.cs), but for the room a very big thing is given."""
+    d = stmt.get("distance", 4.0)
+    x, y, z = {"left": (-d, 0.0, 0.0), "right": (d, 0.0, 0.0), "behind": (0.0, 0.0, -d), "center": (0.0, 0.0, 0.0),
+               "above": (0.0, max(d, 3.0), 0.0)}.get(stmt.get("place"), (0.0, 0.0, d))
+    return [x, y + stmt.get("height", 0.0), z]
+
+
+def _faces(stmt: dict, at: list[float]) -> float:
+    """The turn a spawn standing there has before its own `rot_y` is added."""
+    return 0.0 if stmt.get("asset") in PLAIN else math.degrees(math.atan2(-float(at[0]), -float(at[2])))
+
+
+def _is_point(value) -> bool:
+    return isinstance(value, list) and len(value) == 3
 
 
 def reframe(stmt: dict, frame: list[float] | None) -> dict:
-    """The same statement as seen from where the user stands now: the model only ever sees user-relative positions."""
+    """The same statement as seen from where the user stands now: the model only ever sees user-relative positions.
+
+    A place is moved and turned, a direction is only turned, and what a statement left unsaid (a road
+    with no `at` runs through where they stood; a thing faces them) is said once they are elsewhere.
+    Written back by the model from here, each would stand where it stands and point where it points.
+    """
     old = stmt.get("frame")
-    if old == frame:
-        return {k: v for k, v in stmt.items() if k != "frame"}
     out = {k: v for k, v in stmt.items() if k != "frame"}
+    if old == frame or out.get("room"):     # room-local: where the user stands is nothing to it
+        return out
+    op = out.get("op")
+    turn = (old[2] if old else 0.0) - (frame[2] if frame else 0.0)
 
     def move(p):
-        return [round(v, 1) for v in _to_user(frame, _to_world(old, p))]
+        return [round(v, 2) + 0.0 for v in _to_user(frame, _to_world(old, p))]
 
-    if isinstance(out.get("at"), list) and len(out["at"]) == 3:
+    def swing(v):
+        return [round(c, 3) + 0.0 for c in _to_world([0.0, 0.0, turn], v)]
+
+    def head(d: dict, by: float = turn, key: str = "rot_y") -> dict:
+        now = _heading(d.get(key, 0.0) + by)
+        return {**d, key: now} if now or key in d else d
+
+    def actions(listed):
+        """Actions that name a place (`teleport to`, `spawn at`, `checkpoint at`) or a way to face, seen from here."""
+        done = [{**a, **{k: move(a[k]) for k in ("to", "at") if _is_point(a.get(k))}} for a in listed]
+        return [head(a, key="face") if "face" in a else a for a in done]
+
+    if op == "spawn":
+        was = out["at"] if _is_point(out.get("at")) else _stands(out)
+        out = {k: v for k, v in out.items() if k not in ("place", "distance", "height")}
+        out["at"] = move(was)
+        if "path" not in out:       # what travels faces along its path
+            # those in a ring are turned to its middle, wherever that is seen from
+            out = head(out, _faces(out, was) - _faces(out, out["at"]) + (0.0 if out.get("ring") else turn))
+        if _is_point(out.get("step")):
+            out["step"] = swing(out["step"])
+    elif op == "road" and "points" not in out:
+        out = head({**out, "at": move(out.get("at") or [0.0, 0.0, 0.0])})
+    elif _is_point(out.get("at")):
         out["at"] = move(out["at"])
-        out.pop("place", None)
-    if out.get("op") in ("structure", "road") and ("rot_y" in out or out.get("op") == "structure"):
-        out["rot_y"] = round(out.get("rot_y", 0) + (old[2] if old else 0) - (frame[2] if frame else 0), 1)
-    if out.get("room"):
-        return {k: v for k, v in stmt.items() if k != "frame"}  # room-local, not user-relative
+    pushes = op == "zone" and isinstance(out.get("effect"), dict) and "push" in out["effect"]
+    # (a zone fixed to a thing is only told where the user stood when it pushes: see Checker._placed)
+    if op == "structure" or op == "zone" and "size" in out and out.get("shape") != "sphere" and ("on" not in out or pushes):
+        out = head(out)
     for key in ("along", "path", "points"):
         if key in out:
             out[key] = [move(p) for p in out[key]]
     if isinstance(out.get("regions"), list):
-        out["regions"] = [{**r, "at": move(r["at"])} for r in out["regions"]]
+        out["regions"] = [head(r) if "size" in r else r for r in ({**r, "at": move(r["at"])} for r in out["regions"])]
     if isinstance(out.get("board"), dict) and "at" in out["board"]:
-        out["board"] = {**out["board"], "at": move(out["board"]["at"])}
-    if out.get("op") == "joint":
+        out["board"] = head({**out["board"], "at": move(out["board"]["at"])})
+    if pushes:
+        out["effect"] = {**out["effect"], "push": swing(out["effect"]["push"])}
+    if op == "weather" and "wind_dir" in out:
+        out = head(out, key="wind_dir")
+    if op == "joint":
         if isinstance(out.get("to"), list):
             out["to"] = move(out["to"])
-        if isinstance(out.get("axis"), list):
-            turn = [0, 0, (old[2] if old else 0) - (frame[2] if frame else 0)]
-            out["axis"] = [round(v, 2) for v in _to_world(turn, out["axis"])]
+        axis = joints.axis_of(out)
+        if axis and turn % 360:
+            out["axis"] = swing(axis)
     for key in ("do", "enter"):
         if isinstance(out.get(key), list):
-            out[key] = _moved_actions(out[key], move)
-    if out.get("op") == "scatter" and "along" not in out and (old or frame):
+            out[key] = actions(out[key])
+    if op == "scatter" and "along" not in out:
+        # the side of them it was put on (loose things go in front unless told) is by now another side
+        side = out.get("area") or ("front" if out.get("physics") else None)
+        if side in _QUARTERS and round(turn / 90) % 4:
+            out["area"] = _QUARTERS[(_QUARTERS.index(side) + round(turn / 90)) % 4]
         centre = move([0.0, 0.0, 0.0])
         if abs(centre[0]) + abs(centre[2]) > 3:
             out["around"] = centre   # where its middle is now, since they have walked on
@@ -121,6 +174,13 @@ def reframe(stmt: dict, frame: list[float] | None) -> dict:
 
 
 # ---------------------------------------------------------------------------- the world as the server knows it
+
+def _placed_by(merged: dict, stmt: dict, key: str) -> dict:
+    """What only one field of a merged statement needs: where the user stood when that field was said, not since."""
+    if key in stmt and "frame" not in stmt:
+        merged.pop("frame", None)
+    return merged
+
 
 class WorldState:
     """What has been built, kept as the statements that built it. This is all the model is shown."""
@@ -172,7 +232,7 @@ class WorldState:
             merged = {**self.globals.get(op, {}), **stmt} if not stmt.get("preset" if op == "sky" else "type") else stmt
             if op == "terrain" and "size" not in merged and self.globals.get(op, {}).get("size"):
                 merged = {**merged, "size": self.globals[op]["size"]}     # a new kind of ground keeps the size it had
-            self.globals[op] = {k: v for k, v in merged.items() if k not in ("t", "image_url")}
+            self.globals[op] = _placed_by({k: v for k, v in merged.items() if k not in ("t", "image_url")}, stmt, "regions")
         elif op == "weather":
             air.remember(self.globals, stmt)
         elif op in ("ambience", "physics", "fog", "light"):
@@ -193,7 +253,7 @@ class WorldState:
             if "id" in stmt:
                 self.extras[f"stage:{stmt['id']}"] = stmt
         elif op == "hud":
-            kept = {k: v for k, v in {**self.globals.get("hud", {}), **stmt}.items() if k not in ("banner", "seconds", "frame")}
+            kept = _placed_by({k: v for k, v in {**self.globals.get("hud", {}), **stmt}.items() if k not in ("banner", "seconds")}, stmt, "board")
             if stmt.get("hide"):
                 self.globals.pop("hud", None)
             elif len(kept) > 1:
@@ -365,6 +425,8 @@ class Checker(v3.V3):
             stmt["frame"] = self.frame
         elif self.frame and self.play and self._placed(op, stmt):
             stmt["frame"] = self.frame
+        if self.frame and "wind_dir" in stmt:       # written as the user faces; the headset has no frame for a wind
+            stmt["wind_dir"] = _heading(stmt["wind_dir"] + self.frame[2])
         self.world.apply(stmt)
         if op == "clear":
             # Either kind of clear brings the user back to the middle of the world, facing along it (`Vehicle.Home`,
@@ -376,11 +438,11 @@ class Checker(v3.V3):
     def _placed(op: str, stmt: dict) -> bool:
         """Does this statement of the third version say where something is? Then it needs to say where the user stood."""
         if op in ("road", "zone", "fx"):
-            return "on" not in stmt
+            return "on" not in stmt or "push" in stmt.get("effect", {})     # what is fixed to a thing may still push a way
         if op == "joint":     # an axis is written as the user faces too, even with no point given
             return True
         if op in ("when", "stage"):
-            return any(isinstance(a.get(k), list) for a in stmt.get("do", []) + stmt.get("enter", []) for k in ("to", "at"))
+            return any("face" in a or isinstance(a.get("to"), list) or isinstance(a.get("at"), list) for a in stmt.get("do", []) + stmt.get("enter", []))
         return op == "sculpt" or (op == "terrain" and "regions" in stmt) or (op == "player" and "at" in stmt) or (op == "hud" and "board" in stmt)
 
     # ---- talk

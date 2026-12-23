@@ -10,7 +10,8 @@ namespace ImagineVR.Tests
 {
     /// <summary>
     /// shared/frame-cases.json: the very lines the server sends (test_frames.py), played, and where
-    /// everything then stands. A clear brings the user home, and what follows is placed from there.
+    /// everything then stands. A clear brings the user home and what follows is placed from there; and
+    /// a place the model is shown from elsewhere, and writes back, is the same place.
     /// </summary>
     public sealed class FrameTests
     {
@@ -103,6 +104,65 @@ namespace ImagineVR.Tests
                 Vector3 seen = _rig.Head.InverseTransformPoint(_world.Objects.Get("box").Items[0].Position);
                 Near(new Vector3(0f, 0f, 4f), new Vector3(seen.x, 0f, seen.z), 0.1f, why + ": from the user");
             }
+        }
+
+        /// <summary>Points and directions, by what they are of.</summary>
+        Dictionary<string, List<Vector3>> Measured()
+        {
+            var found = new Dictionary<string, List<Vector3>>();
+            foreach (Group g in _world.Objects.Groups)
+            {
+                var of = found[g.Id] = new List<Vector3>();
+                foreach (Placement p in g.Items) { of.Add(p.Position); of.Add(p.Rotation * Vector3.forward); }
+            }
+            foreach (Transform t in _root.GetComponentsInChildren<Transform>())
+                if (t.name.StartsWith("Board_")) found[t.name] = new List<Vector3> { t.position, t.forward };
+            var stretches = new List<Vector4>();
+            _world.Roads.Near(0f, 0f, 1000f, stretches, new List<float>());
+            var road = found["roads"] = new List<Vector3>();
+            foreach (Vector4 v in stretches) { road.Add(new Vector3(v.x, 0f, v.y)); road.Add(new Vector3(v.z, 0f, v.w)); }
+            if (_world.Play.ZoneCentre("belt", out Vector3 middle))
+            {
+                var zone = found["belt"] = new List<Vector3> { middle };
+                // its push, and where it reaches: longer one way than the other
+                foreach (Vector3 off in new[] { Vector3.zero, Vector3.right * 3f, Vector3.forward * 3f }) zone.Add(_world.Play.Zones.At(middle + off, middle + off).Push);
+            }
+            return found;
+        }
+
+        [UnityTest]
+        public IEnumerator APlaceWrittenBackFromElsewhereIsTheSamePlace()
+        {
+            foreach (object item in Cases("places"))
+            {
+                var c = (Dictionary<string, object>)item;
+                string why = (string)c["why"];
+                yield return Begin(c["sent"]);
+                Dictionary<string, List<Vector3>> was = Measured();
+                Assert.Greater(was.Count, 1, why);
+                foreach (object seen in (List<object>)c["views"])
+                {
+                    var view = (Dictionary<string, object>)seen;
+                    string from = why + ", from " + MiniJson.Serialize(view["pose"]);
+                    yield return Begin(view["sent"]);
+                    Dictionary<string, List<Vector3>> now = Measured();
+                    CollectionAssert.AreEquivalent(was.Keys, now.Keys, from);
+                    foreach (string what in was.Keys)
+                    {
+                        Assert.AreEqual(was[what].Count, now[what].Count, from + ": " + what);
+                        for (int i = 0; i < was[what].Count; i++) Near(was[what][i], now[what][i], 0.12f, from + ": " + what + " " + i);
+                    }
+                }
+            }
+        }
+
+        IEnumerator Begin(object lines)
+        {
+            Play("{\"op\":\"clear\",\"everything\":true}");
+            Play("{\"op\":\"terrain\",\"type\":\"flat\",\"material\":\"grass\",\"size\":\"wide\",\"t\":0.2}");
+            yield return Settle();
+            Play(lines);
+            yield return Settle();
         }
     }
 }
