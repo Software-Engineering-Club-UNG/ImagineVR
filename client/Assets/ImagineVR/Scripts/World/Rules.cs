@@ -680,7 +680,7 @@ namespace ImagineVR
                     break;
                 }
                 case "direct": play.Direct(Expr.Fill(a.Str("note", ""), play)); break;
-                case "fx": Emitters.Timed(a.Str("kind", "sparks"), at, a.Num("seconds", 6f), a.Num("size", 1f), a.TryColor("color", out Color xc) ? xc : (Color?)null); break;
+                case "fx": Emitters.Timed(_world, a.Str("kind", "sparks"), at, a.Num("seconds", 6f), a.Num("size", 1f), a.TryColor("color", out Color xc) ? xc : (Color?)null); break;
                 case "ride":
                 {
                     var ride = new Dictionary<string, object>(a.Fields) { ["op"] = "ride" };

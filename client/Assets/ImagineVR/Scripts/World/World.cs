@@ -115,6 +115,7 @@ namespace ImagineVR
             Head = head;
             Font = font;
             Library.EnsureLoaded();
+            Lights.Of(this);
             Sky = new SkySystem();
             Pictures = gameObject.Ensure<Pictures>();
             Sky.SetWorldRadius(Radius);
@@ -383,7 +384,7 @@ namespace ImagineVR
             Joints.Clear();
             Rules.Clear();
             Play.Clear();
-            Emitters.Clear();
+            Emitters.Clear(this);
             if (Roads != null) Roads.Clear();
             if (Music != null && !keep.Contains("ambience")) Music.Stop(t);
             Objects.Clear(t);
@@ -428,7 +429,7 @@ namespace ImagineVR
             Joints.Clear();
             Rules.Clear();
             Play.Clear();
-            Emitters.Clear();
+            Emitters.Clear(this);
             if (Roads != null) Roads.Clear();
             if (Music != null) Music.Stop(seconds);
             Objects.Clear(seconds);
@@ -492,7 +493,6 @@ namespace ImagineVR
             Joints.Tick();
             if (Roads != null) Roads.Tick(dt);
             if (Music != null) Music.Tick(dt);
-            Lights.Publish(this);
         }
 
         /// <summary>The road system and the music, when the third version is played. Null in a world drawn without them.</summary>
@@ -533,6 +533,8 @@ namespace ImagineVR
 
         void OnDestroy()
         {
+            Lights.Leave(this);
+            Music?.Dispose();
             Structures?.Dispose();
             Terrain?.Dispose();
             if (Instance == this) Instance = null;

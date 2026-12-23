@@ -58,7 +58,7 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>How long so many goes take, in microseconds each, and what they leave for the collector, in bytes each. The first few are not counted.</summary>
-        static string Cost(Action what, int times)
+        internal static string Cost(Action what, int times)
         {
             for (int i = 0; i < 20; i++) what();
             var watch = Stopwatch.StartNew();

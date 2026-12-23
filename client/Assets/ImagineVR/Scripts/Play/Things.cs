@@ -315,6 +315,9 @@ namespace ImagineVR
         public Color? Tint;
         public Transform Follow;
         public Vector3 Offset;
+        /// <summary>The world it is in, which it goes with; and the name it has there, if it has one.</summary>
+        internal World World;
+        internal string Id;
         ParticleSystem _ps;
         float _due;
 
@@ -338,6 +341,8 @@ namespace ImagineVR
             int guard = 0;
             while (_due <= 0f && guard++ < 6) { _due += every; Puff(); }
         }
+
+        void OnDestroy() { Emitters.Ended(this); }
 
         void Puff()
         {
@@ -371,6 +376,10 @@ namespace ImagineVR
     public static class Emitters
     {
         static readonly Dictionary<string, Emitter> ById = new Dictionary<string, Emitter>();
+        static readonly List<Emitter> Passing = new List<Emitter>();     // the ones that end by themselves, and have no name
+
+        /// <summary>How many there are that have not been ended.</summary>
+        public static int Count => ById.Count + Passing.Count;
 
         /// <summary>The `fx` statement: one that keeps going until it is removed or the place is cleared.</summary>
         public static void Apply(World world, Statement s)
@@ -396,21 +405,33 @@ namespace ImagineVR
                 at.y += world.SurfaceHeight(at.x, at.z);
                 go.transform.position = at;
             }
+            e.World = world;
+            e.Id = id;
             e.Begin();
             ById[id] = e;
         }
 
         /// <summary>A burst that goes on for a while: smoke from a wreck, a fire left burning.</summary>
-        public static void Timed(string kind, Vector3 at, float seconds, float size, Color? color)
+        public static void Timed(World world, string kind, Vector3 at, float seconds, float size, Color? color)
         {
             var go = new GameObject("Fx_" + kind);
+            go.transform.SetParent(world.transform, false);      // when the world goes, so does it
             go.transform.position = at;
             Emitter e = go.AddComponent<Emitter>();
             e.Kind = kind;
             e.Size = Mathf.Clamp(size, 0.1f, 40f);
             e.Tint = color;
             e.Until = Time.time + Mathf.Clamp(seconds, 0.5f, 120f);
+            e.World = world;
             e.Begin();
+            Passing.Add(e);
+        }
+
+        /// <summary>One is no longer there, however it went. (There may be another by its name already.)</summary>
+        internal static void Ended(Emitter e)
+        {
+            if (e.Id == null) Passing.Remove(e);
+            else if (ById.TryGetValue(e.Id, out Emitter now) && ReferenceEquals(now, e)) ById.Remove(e.Id);
         }
 
         public static void Remove(string id)
@@ -418,10 +439,17 @@ namespace ImagineVR
             if (ById.TryGetValue(id, out Emitter e)) { if (e != null) Object.Destroy(e.gameObject); ById.Remove(id); }
         }
 
-        public static void Clear()
+        /// <summary>Everything that goes on in this world, with a name or without. What is begun after this, even at once, is let be.</summary>
+        public static void Clear(World world)
         {
-            foreach (Emitter e in ById.Values) if (e != null) Object.Destroy(e.gameObject);
-            ById.Clear();
+            var going = new List<Emitter>(Passing);
+            going.AddRange(ById.Values);
+            foreach (Emitter e in going)
+            {
+                if (e != null && e.World != world) continue;
+                Ended(e);
+                if (e != null) Object.Destroy(e.gameObject);
+            }
         }
     }
 }
