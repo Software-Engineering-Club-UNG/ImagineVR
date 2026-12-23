@@ -18,6 +18,6 @@
 {"op":"var","name":"found","value":0,"label":"Digs on the spot","max":3}
 {"op":"hud","objective":"Dig where the sailor's clue points"}
 {"op":"when","id":"dig","event":"use","target":"shovel","cooldown":0.8,"do":[{"act":"sculpt","mode":"dig","radius":1.2,"depth":0.4},{"act":"burst","kind":"dust","color":"#D9C08A"},{"act":"sound","name":"thud"},{"act":"add","var":"found","if":"dist(shovel, spot) < 3"},{"act":"banner","text":"Something hard down there!","if":"dist(shovel, spot) < 3"},{"act":"banner","text":"Warmer...","if":"dist(shovel, spot) >= 3 and dist(shovel, spot) < 8"},{"act":"banner","text":"Cold. Nothing here.","if":"dist(shovel, spot) >= 8"}]}
-{"op":"when","id":"unearthed","event":"becomes","test":"found >= 3","once":true,"do":[{"act":"spawn","asset":"treasure_chest","at":[4,0,12]},{"act":"fx","kind":"sparkles","seconds":30},{"act":"win","text":"The captain's gold!"}]}
+{"op":"when","id":"unearthed","event":"becomes","test":"found >= 3","once":true,"do":[{"act":"spawn","asset":"treasure_chest","at":[4,0,12]},{"act":"fx","kind":"sparks","seconds":30},{"act":"win","text":"The captain's gold!"}]}
 {"op":"ambience","loop":"ocean_waves"}
 {"op":"say","text":"Grip the shovel and pull the trigger to dig. Ask Finch where to look, or follow the sign."}

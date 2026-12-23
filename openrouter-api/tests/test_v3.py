@@ -229,6 +229,11 @@ def test_what_a_rule_may_do():
 
 # ---------------------------------------------------------------------------- where things are
 
+def test_a_rule_may_put_the_user_back_in_the_air():
+    rule = play().check({"op": "when", "event": "die", "target": "player", "do": [{"act": "ride", "asset": "fighter_jet", "drive": "plane", "altitude": 220, "speed": 1.4, "delay": 3}]})
+    assert rule["do"] == [{"act": "ride", "delay": 3.0, "asset": "fighter_jet", "drive": "plane", "altitude": 220.0, "speed": 1.4}]
+
+
 def test_places_in_the_new_statements_follow_the_user():
     world = WorldState()
     c = Checker(CATALOG, world, [10.0, 0.0, 90.0], play=True)      # the user stands at x=10, facing +X

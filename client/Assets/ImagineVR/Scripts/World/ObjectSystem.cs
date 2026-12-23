@@ -510,10 +510,10 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ getting in and on things
 
-        /// <summary>Something made to carry someone: a vehicle, an animal, anything that flies when ridden.</summary>
+        /// <summary>Something made to carry someone: a vehicle, an animal, anything that flies when ridden. A planet floats too, but is there to be looked at.</summary>
         public static bool Rideable(AssetDef def)
         {
-            return def != null && !def.Primitive && (def.Category == "vehicles" || def.Category == "animals" || def.FliesRidden);
+            return def != null && !def.Primitive && !Library.IsBody(def.Id) && (def.Category == "vehicles" || def.Category == "animals" || def.FliesRidden);
         }
 
         /// <summary>

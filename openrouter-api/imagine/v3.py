@@ -699,6 +699,8 @@ class V3:
                         return None
                     out["asset"] = found
                     out["drive"] = pick(raw.get("drive"), DRIVES)
+                    out["speed"] = num(raw.get("speed"), 0.2, 4)
+                    out["altitude"] = num(raw.get("altitude"), 0, 800)
         if raw.get("if") is not None:
             out["if"] = expr.tidy(raw.get("if"))
         return {k: v for k, v in out.items() if v is not None}

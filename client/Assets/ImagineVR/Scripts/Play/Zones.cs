@@ -156,6 +156,37 @@ namespace ImagineVR
             return Mathf.Abs(d.x) <= h.x && Mathf.Abs(d.y) <= h.y && Mathf.Abs(d.z) <= h.z;
         }
 
+        /// <summary>
+        /// Has it gone through since the zones last looked? They look every third frame, and a ball that drops
+        /// through a net is in it for less than that. What was put somewhere else did not go there: it is
+        /// further off than its speed takes it.
+        /// </summary>
+        bool Passed(Zone z, Vector3 centre, Prop p)
+        {
+            if (!z.Placed || p.Body == null || p.Body.isKinematic) return false;
+            float since = Time.time - p.LookedTime;
+            if (p.LookedTime < 0f || since <= 0f || since > 0.2f) return false;
+            Vector3 now = p.transform.position, way = now - p.LookedAt;
+            float gone = way.magnitude;
+            if (gone < 0.02f || gone > Mathf.Max(p.LookedSpeed, p.Body.linearVelocity.magnitude) * since * 1.5f + 0.1f) return false;
+            if (z.Sphere) return (p.LookedAt + way * Mathf.Clamp01(Vector3.Dot(centre - p.LookedAt, way) / (gone * gone)) - centre).magnitude <= z.Radius;
+            Quaternion square = Quaternion.Euler(0f, -z.Yaw, 0f);
+            Vector3 from = square * (p.LookedAt - centre), along = square * way, half = z.Size * 0.5f;
+            float first = 0f, last = 1f;        // the part of the way that is between each pair of its sides
+            for (int k = 0; k < 3; k++)
+            {
+                if (Mathf.Abs(along[k]) < 1e-5f)
+                {
+                    if (Mathf.Abs(from[k]) > half[k]) return false;
+                    continue;
+                }
+                float a = (-half[k] - from[k]) / along[k], b = (half[k] - from[k]) / along[k];
+                first = Mathf.Max(first, Mathf.Min(a, b));
+                last = Mathf.Min(last, Mathf.Max(a, b));
+            }
+            return first <= last;
+        }
+
         /// <summary>For `inside(zone, thing)`.</summary>
         public bool Inside(string zone, string who)
         {
@@ -198,7 +229,9 @@ namespace ImagineVR
                 foreach (Prop p in _loose)
                 {
                     if (p == null || p.GroupId == "shot") continue;
-                    Check(z, centre, p.gameObject.GetInstanceID(), Contains(z, centre, p.transform.position), Rules.Of(p));
+                    int id = p.gameObject.GetInstanceID();
+                    // one that has gone right through is in it until the next look, which finds it has left
+                    Check(z, centre, id, Contains(z, centre, p.transform.position) || !z.Inside.Contains(id) && Passed(z, centre, p), Rules.Of(p));
                 }
                 _living.Clear();
                 _living.AddRange(Creature.All);
@@ -210,6 +243,14 @@ namespace ImagineVR
                 z.Inside.RemoveWhere(_unseen ?? (_unseen = id => !_seen.Contains(id)));      // what was destroyed inside has left
                 if (Hurts(z) || Blows(z)) effects = true;
             }
+            if (frame % 3 == 0)
+                foreach (Prop p in _world.Props.All)
+                {
+                    if (p == null || p.Body == null) continue;
+                    p.LookedAt = p.transform.position;
+                    p.LookedSpeed = p.Body.linearVelocity.magnitude;
+                    p.LookedTime = Time.time;
+                }
             if (effects) Effects(dt);
         }
 

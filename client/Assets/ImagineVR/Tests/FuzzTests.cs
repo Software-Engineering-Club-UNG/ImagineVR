@@ -172,6 +172,33 @@ namespace ImagineVR.Tests
             Verdict();
         }
 
+        /// <summary>Points that are no numbers are left out, and what is left is still a thing of a size.</summary>
+        [Test]
+        public void AShapeWithAPointThatIsNoNumberIsMadeOfTheOthers()
+        {
+            List<object> P(params double[] n) { var l = new List<object>(); foreach (double d in n) l.Add(d); return l; }
+            double no = double.NaN, ever = double.PositiveInfinity;
+            var parts = new List<object>
+            {
+                new Dictionary<string, object> { ["shape"] = "lathe", ["profile"] = new List<object> { P(0.2, 0), P(1, no), P(0.4, 0.5), P(ever, 1), P(0.1, 1) } },
+                new Dictionary<string, object> { ["shape"] = "tube", ["points"] = new List<object> { P(0, 0, 0), P(no, 1, 1), P(1, 1, 1), P(1, ever, 2) } },
+                new Dictionary<string, object> { ["shape"] = "slab", ["outline"] = new List<object> { P(0, 0), P(1, 0), P(no, no), P(1, 1) } },
+                new Dictionary<string, object> { ["shape"] = "cone", ["taper"] = P(no, ever) },
+            };
+            foreach (object part in parts)
+            {
+                var s = Statement.Make("make");
+                s.Fields = new Dictionary<string, object> { ["op"] = "make", ["name"] = "odd_vase", ["parts"] = new List<object> { part } };
+                _world.Apply(s);
+                Bounds size = Library.Asset("odd_vase").Bounds;
+                string what = (string)((Dictionary<string, object>)part)["shape"];
+                Assert.IsTrue(Finite(size.center) && Finite(size.size), what + ": " + size);
+                Assert.Greater(size.size.magnitude, 0.1f, what);
+                Assert.Less(size.size.magnitude, 10f, what);
+            }
+            Verdict();
+        }
+
         static readonly object[] Nasty =
         {
             null, true, false, 0.0, -1.0, 1.0, 1e30, -1e30, 1e308, double.NaN, double.PositiveInfinity, double.NegativeInfinity, 1e-30,

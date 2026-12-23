@@ -51,6 +51,16 @@ namespace ImagineVR.Tests
             Assert.AreEqual(wanted, Dressed("{\"op\":\"spawn\",\"asset\":\"" + asset + "\",\"label\":\"" + label + "\",\"id\":\"" + id + "\"}").Id);
         }
 
+        /// <summary>A planet in a museum is pointed at and pressed, again and again. It floats, but nobody is to find themselves astride it.</summary>
+        [Test]
+        public void AWorldIsNotSomethingToGetOn()
+        {
+            foreach (string id in new[] { "earth", "gas_giant", "ringed_planet", "moon", "sun", "planet" })
+                Assert.IsFalse(ObjectSystem.Rideable(Library.Asset(id)), id);
+            foreach (string id in new[] { "horse", "taxi", "hot_air_balloon", "dragon" })
+                Assert.IsTrue(ObjectSystem.Rideable(Library.Asset(id)), id);
+        }
+
         [UnityTest]
         public IEnumerator AnOldScriptsPlanetStandsAsTheOneItNames()
         {

@@ -10,62 +10,16 @@ using Object = UnityEngine.Object;
 
 namespace ImagineVR.Tests
 {
-    /// <summary>What the headset is really sent for an example: the server's repaired lines, kept in AdventuresRepaired.txt (test_adventures.py holds them to it).</summary>
-    static class Repaired
+    /// <summary>More of some of the worked examples than their one way through, which is in PlaybookTests: a second go, a way to lose, a gate on any hills.</summary>
+    public class ExamplesTests : PlayedWorld
     {
-        public static List<string> Lines(string example)
-        {
-            var lines = new List<string>();
-            bool mine = false;
-            foreach (string line in File.ReadAllLines(Path.Combine(Application.dataPath, "ImagineVR", "Tests", "AdventuresRepaired.txt")))
-                if (line.StartsWith("#", StringComparison.Ordinal)) mine = line == "# " + example;
-                else if (mine && line.Length > 0) lines.Add(line);
-            Assert.IsNotEmpty(lines, example);
-            return lines;
-        }
-    }
-
-    /// <summary>The worked examples in shared/playbook with goals of their own: each can be played through to its win.</summary>
-    public class ExamplesTests
-    {
-        const float Frame = 1f / 72f;
-        GameObject _root, _head, _rigObject, _pointer;
-        World _world;
-        Rig _rig;
-        Vehicle _vehicle;
-
         [SetUp]
-        public void SetUp()
-        {
-            Time.captureDeltaTime = Frame;
-            _head = new GameObject("TestHead");
-            _root = new GameObject("TestWorld");
-            _world = _root.AddComponent<World>();
-            _world.Init(_head.transform, null);
-            _rigObject = new GameObject("Rig");
-            _rig = _rigObject.AddComponent<Rig>();
-            _rig.Build();
-            _world.Head = _rig.Head;
-            _vehicle = _rigObject.AddComponent<Vehicle>();
-            Terminal terminal = new GameObject("TestTerminal").AddComponent<Terminal>();
-            terminal.transform.SetParent(_rigObject.transform, false);
-            terminal.Build(null, _rig.Head);
-            _vehicle.Init(_rig, _world, terminal);
-            _world.Vehicle = _vehicle;
-            _pointer = new GameObject("Pointer");
-        }
+        public void SetUp() => Bare();
 
         [TearDown]
         public void TearDown()
         {
-            Time.captureDeltaTime = 0f;
-            _world.Props.SetGravity(1f);
-            Library.ForgetMade();
-            Object.DestroyImmediate(_rigObject);
-            Object.DestroyImmediate(_root);
-            Object.DestroyImmediate(_head);
-            Object.DestroyImmediate(_pointer);
-            foreach (Creature c in Object.FindObjectsByType<Creature>(FindObjectsSortMode.None)) Object.DestroyImmediate(c.gameObject);
+            Sweep();
             if (_app != null) { typeof(ImagineApp).GetProperty("Instance").SetValue(null, null); Object.DestroyImmediate(_app); }
         }
 
@@ -82,8 +36,6 @@ namespace ImagineVR.Tests
             _rig.LeftGrabber.enabled = _rig.RightGrabber.enabled = false;
         }
 
-        static IEnumerator Seconds(float seconds) { for (float t = 0f; t < seconds; t += Frame) yield return null; }
-
         IEnumerator Build(string example, int seed = 0)
         {
             string path = Path.Combine(Application.dataPath, "..", "..", "shared", "playbook", example + ".ndjson");
@@ -92,67 +44,16 @@ namespace ImagineVR.Tests
             yield return Build(lines, seed);
         }
 
-        IEnumerator Build(List<string> lines, int seed)
-        {
-            foreach (string line in lines)
-            {
-                if (line.Trim().Length == 0) continue;
-                Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
-                if (seed > 0 && s.Op == "terrain") s.Fields["seed"] = (double)seed;
-                _world.Apply(s);
-            }
-            // The ground is made on another thread, in real time. By the tests' own clock that is seconds, and what is
-            // loose (the quest's key) has fallen out of the world before there is ground to stand it back on.
-            Time.captureDeltaTime = 0f;
-            for (int i = 0; i < 900 && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f)); i++) yield return null;
-            Time.captureDeltaTime = Frame;
-            yield return Seconds(3f);
-        }
-
-        IEnumerator Win(float within)
-        {
-            for (float t = 0f; t < within && _world.Play.Number("wins") < 1; t += Frame) yield return null;
-            Assert.AreEqual(1.0, _world.Play.Number("wins"), 0.01, "the goal was not reached");
-        }
-
-        Prop Only(string id)
-        {
-            foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == id) return p;
-            Assert.Fail("no prop " + id);
-            return null;
-        }
-
-        int Living(string group)
-        {
-            int n = 0;
-            foreach (Creature c in Creature.All) if (c != null && c.GroupId == group && c.Up && !Health.IsDead(c.gameObject)) n++;
-            return n;
-        }
-
-        int Count(string name) => (int)_world.Play.World("count", new System.Collections.Generic.List<string> { name });
-        int Tipped(string name) => (int)_world.Play.World("tipped", new System.Collections.Generic.List<string> { name });
-
-        /// <summary>An empty hand pointed from the user's side at a thing, and the trigger pulled.</summary>
-        void Press(string id)
-        {
-            Vector3 at = _world.Rules.Nearest(id, out bool found).Position;
-            Assert.IsTrue(found, id);
-            Hittable hit = Array.Find(Hittable.All.ToArray(), h => h.Group == id);
-            if (hit != null) at = hit.GetComponent<Collider>().bounds.center;
-            _pointer.transform.position = at + new Vector3(0f, 0.6f, -1.2f);
-            _pointer.transform.LookAt(at);
-            Assert.IsTrue(_world.TryPress(_pointer.transform), "nothing answered at " + id);
-        }
-
         [UnityTest]
         public IEnumerator ThePlaygroundsWreckingBallKnocksTheBlocksDownAndSetsUpAgain()
         {
             yield return Build("playground");
             Assert.AreEqual(0, Tipped("blocks"), "the latch holds the ball until it is let go");
-            Assert.AreEqual(0.0, _world.Play.Number("wins"), 0.01);
+            Assert.AreEqual(0, Number("wins"));
             Assert.Greater(Only("seat").transform.position.y, 0.4f, "the swing hangs");
             Press("lever");
-            yield return Win(8f);
+            yield return Until(() => Number("wins") > 0, 8f);
+            Assert.AreEqual(1, Number("wins"), "the goal was not reached");
             yield return Seconds(4f);
             Press("again");
             yield return Seconds(5f);
@@ -162,85 +63,40 @@ namespace ImagineVR.Tests
             Press("lever");
             for (float s = 0f; s < 8f && Tipped("blocks") < 3; s += Frame) yield return null;
             Assert.GreaterOrEqual(Tipped("blocks"), 3, "a second go works as the first did");
+            yield return Seconds(3f);
+            Assert.AreEqual(2, Number("wins"), "won once each time");
         }
 
+        /// <summary>Whoever is killed at the wheel wakes on foot, and so without what the game is played in, unless the example gives it back.</summary>
         [UnityTest]
-        public IEnumerator TheSiegeIsWonByBreakingTheGateAndLettingTheKnightsIn()
+        public IEnumerator KnockedOutTheyAreSoonBackInWhatTheyFightIn([Values("dogfight", "tanks")] string example)
         {
-            yield return Build("siege");
-            Assert.AreEqual(4, Living("foes"), "nobody fights through a shut gate");
-            Assert.AreEqual("breach", _world.Play.Stage);
-            AssetDef catapult = Library.FindAsset("war_catapult");
-            var from = new Vector3(0f, 1.2f, 2f);
-            float angle = 0.5f * Mathf.Asin(-Physics.gravity.y * 20f / (catapult.ShotSpeed * catapult.ShotSpeed));
-            for (int shot = 0; shot < 8 && _world.Play.Stage == "breach"; shot++)
-            {
-                _world.Props.Fire(from, new Vector3(0f, Mathf.Sin(angle), Mathf.Cos(angle)), Color.white, catapult);
-                yield return Seconds(2.5f);
-            }
-            Assert.AreEqual("charge", _world.Play.Stage, "the gate did not fall");
-            yield return Win(40f);
+            yield return Build(Sent.Lines(example));
+            string asset = _vehicle.Asset;
+            Assert.IsNotNull(asset, "precondition");
+            bool flying = _vehicle.Model.Altitude > 50f;
+            _world.Play.HurtPlayer(10000f, Vector3.zero);
+            yield return Seconds(7f);
+            Assert.AreEqual(1, Number("losses"), "they are told so");
+            Assert.AreEqual(asset, _vehicle.Asset);
+            Assert.AreEqual(_world.Play.PlayerMax, _world.Play.PlayerHealth, 7f);
+            Assert.AreEqual(flying, _vehicle.Model.Altitude > 50f, "up where the others are");
         }
 
+        /// <summary>The jet flies at up to 120 metres a second, and what its guns throw at 80: left at that, it overtakes its own shots.</summary>
         [UnityTest]
-        public IEnumerator TheTreasureIsDugUpOnlyOnTheSpot()
+        public IEnumerator AJetDoesNotOvertakeItsOwnShots()
         {
-            yield return Build("treasure");
-            Prop shovel = null;
-            foreach (Prop p in _world.Props.All) if (p != null && p.Def.Id == "shovel") shovel = p;
-            Assert.IsNotNull(shovel);
-            shovel.Drop();
-            shovel.Body.isKinematic = true;
-            IEnumerator Dig(float x, float z)
-            {
-                shovel.Body.position = shovel.transform.position = new Vector3(x, _world.SurfaceHeight(x, z) + 1f, z);
-                _world.Rules.Fire("use", Rules.Of(shovel));
-                yield return Seconds(1.2f);
-            }
-            yield return Dig(-5f, 8f);
-            Assert.Less(_world.Terrain.HeightAt(-5f, 8f), -0.2f, "it digs wherever it is used");
-            Assert.AreEqual(0.0, _world.Play.Number("found"), 0.01);
-            for (int i = 0; i < 3; i++) yield return Dig(4f, 11f);
-            Assert.AreEqual(3.0, _world.Play.Number("found"), 0.01);
-            yield return Win(3f);
-            Assert.Greater(Count("treasure_chest"), 0);
-        }
-
-        [UnityTest]
-        public IEnumerator TheStormIsEscapedByClimbingTheLadderToTheRefuge()
-        {
-            yield return Build("storm");
-            yield return Seconds(4f);
-            Assert.Less(_world.Play.PlayerHealth, 100f, "out in the storm it wears them down");
-            _rig.LeftGrabber.enabled = _rig.RightGrabber.enabled = false;
-            _vehicle.PlaceAt(new Vector3(0f, 0f, 6.1f), 0f);
-            yield return Seconds(0.2f);
-            Assert.IsTrue(_vehicle.Climber.TryTake(true), "the ladder is within reach");
-            _vehicle.Autopilot = Vector2.up;
-            for (int i = 0; i < 600 && _vehicle.Climber.Active; i++) yield return null;
-            for (int i = 0; i < 300 && _world.Play.Number("wins") < 1; i++) yield return null;
-            _vehicle.Autopilot = Vector2.zero;
+            yield return Build(Sent.Lines("dogfight"));
+            Controllers();
+            Assert.Greater(_vehicle.Model.Speed, 80f, "precondition");
+            Pull(1f);
+            yield return Until(() => _world.Props.All.Exists(p => p != null && p.GroupId == "shot" && !p.Hostile), 1f);
+            Pull(0f);
+            Prop shot = _world.Props.All.Find(p => p != null && p.GroupId == "shot" && !p.Hostile);
+            Assert.IsNotNull(shot, "precondition: it fires");
             yield return Seconds(1f);
-            Assert.AreEqual(4f, _rigObject.transform.position.y, 0.3f, "standing on the cliff");
-            yield return Win(2f);
-        }
-
-        [UnityTest]
-        public IEnumerator TheFarmIsWonByFeedingBeforeSunset()
-        {
-            yield return Build("farm");
-            Assert.Greater(Creature.All.Count, 10, "the herds");
-            var bales = new System.Collections.Generic.List<Prop>();
-            foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == "hay") bales.Add(p);
-            Assert.AreEqual(4, bales.Count);
-            foreach (Prop bale in bales)
-            {
-                bale.Unpark();
-                bale.Body.position = bale.transform.position = new Vector3(1.8f, 1.2f, 6f);
-                bale.Body.linearVelocity = Vector3.zero;
-                yield return Seconds(1f);
-            }
-            yield return Win(2f);
+            Assert.Greater(Vector3.Dot(shot.transform.position - _rigObject.transform.position, _rigObject.transform.forward), 60f, "well ahead of the jet a second later");
         }
 
         [UnityTest]
@@ -261,7 +117,7 @@ namespace ImagineVR.Tests
             int opened = 0;
             _world.Play.Spoke += (id, text, voice) => { if (text.StartsWith("The gate")) opened++; };
             // the hills are different every time: here the gate stands in a dip, or 4 m up
-            if (repaired) yield return Build(Repaired.Lines("quest"), seed); else yield return Build("quest", seed);
+            if (repaired) yield return Build(Sent.Lines("quest"), seed); else yield return Build("quest", seed);
             Prop key = Only("gate_key");
 
             IEnumerator Walk(float from, float seconds)
@@ -285,7 +141,7 @@ namespace ImagineVR.Tests
             yield return Walk(22f, 5f);
             Vector3 stopped = _rigObject.transform.position;
             Assert.Less(stopped.z, 29f, "locked");
-            Assert.AreEqual(1.0, _world.Play.World("inside", new System.Collections.Generic.List<string> { "gateway" }), "precondition: at the gate, not " + stopped.ToString("F2"));
+            Assert.AreEqual(1.0, _world.Play.World("inside", new List<string> { "gateway" }), "precondition: at the gate, not " + stopped.ToString("F2"));
             Assert.AreEqual("find_key", _world.Play.Stage);
 
             void Take() => typeof(Grabber).GetMethod("Grab", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_rig.RightGrabber, new object[] { key, "test" });
@@ -302,8 +158,8 @@ namespace ImagineVR.Tests
             // the dragon is met beyond the gate: here it is only seen to come, once, and well clear of who opened it
             int dragons = 0;
             float off = 0f;
-            _world.Play.Spoke += (id, text, voice) => { if (text.StartsWith("The gate")) _vehicle.StartCoroutine(Sent()); };
-            IEnumerator Sent()
+            _world.Play.Spoke += (id, text, voice) => { if (text.StartsWith("The gate")) _vehicle.StartCoroutine(Came()); };
+            IEnumerator Came()
             {
                 yield return null;
                 foreach (Creature c in Creature.All.ToArray()) if (c != null && c.GroupId == "vharn") { dragons++; off = Vector3.Distance(c.transform.position, _rig.Head.position); Object.Destroy(c.gameObject); }

@@ -249,12 +249,21 @@ namespace ImagineVR
             if (lo < hi) { y0 = lo * scaleY; y1 = hi * scaleY; }
         }
 
+        /// <summary>A number that can be built with. A point with one that cannot is left out: it would take the whole mesh with it.</summary>
+        static bool Real(object v, out float f)
+        {
+            f = v is double d ? (float)d : float.NaN;
+            if (!float.IsFinite(f)) return false;
+            f = Mathf.Clamp(f, -1e4f, 1e4f);
+            return true;
+        }
+
         static List<Vector3> Points(Dictionary<string, object> part, string key)
         {
             var result = new List<Vector3>();
             if (part.TryGetValue(key, out object v) && v is List<object> list)
                 foreach (object item in list)
-                    if (item is List<object> p && p.Count == 3 && p[0] is double x && p[1] is double y && p[2] is double z) result.Add(new Vector3((float)x, (float)y, (float)z));
+                    if (item is List<object> p && p.Count == 3 && Real(p[0], out float x) && Real(p[1], out float y) && Real(p[2], out float z)) result.Add(new Vector3(x, y, z));
             return result;
         }
 
@@ -263,7 +272,7 @@ namespace ImagineVR
             var result = new List<Vector2>();
             if (part.TryGetValue(key, out object v) && v is List<object> list)
                 foreach (object item in list)
-                    if (item is List<object> p && p.Count == 2 && p[0] is double x && p[1] is double y) result.Add(new Vector2((float)x, (float)y));
+                    if (item is List<object> p && p.Count == 2 && Real(p[0], out float x) && Real(p[1], out float y)) result.Add(new Vector2(x, y));
             return result;
         }
 
@@ -271,8 +280,8 @@ namespace ImagineVR
         {
             x = z = 1f;
             if (!part.TryGetValue("taper", out object t)) return;
-            if (t is double n) x = z = (float)n;
-            else if (t is List<object> l && l.Count == 2 && l[0] is double a && l[1] is double b) { x = (float)a; z = (float)b; }
+            if (Real(t, out float n)) x = z = n;
+            else if (t is List<object> l && l.Count == 2 && Real(l[0], out float a) && Real(l[1], out float b)) { x = a; z = b; }
             x = Mathf.Clamp(x, 0f, 3f);
             z = Mathf.Clamp(z, 0f, 3f);
         }

@@ -1033,7 +1033,7 @@ namespace ImagineVR
             foreach (var mark in _def.Marks) if (mark.Key == "gun") guns.Add(mark.Value);
             if (guns.Count == 0 && _guns == null) guns.Add(new Vector3(0f, _def.Bounds.center.y, _def.Bounds.max.z + 0.3f));
             Vector3 aim = v.forward;
-            foreach (Vector3 g in guns) _world.Props.Fire(v.TransformPoint(g) + aim * 0.4f, aim, shot, _def, null);
+            foreach (Vector3 g in guns) _world.Props.Fire(v.TransformPoint(g) + aim * 0.4f, aim, shot, _def, null, carried: _model != null ? Mathf.Max(_model.Speed, 0f) * _pace : 0f);
             if (_guns != null) _guns.Fire(shot);
             else _rig.Haptic(true, 0.6f + 0.4f * _def.Recoil, 0.05f + 0.1f * _def.Recoil);
         }

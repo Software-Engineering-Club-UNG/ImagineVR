@@ -358,6 +358,7 @@ namespace ImagineVR
                 }).Hold().Solid(0.4f, 0.1f);
 
             // ---- sports
+            // What a ball is sent through or into says what it is built of (Piece): one box round all of it would stop the ball.
             Add("basketball_hoop", "sports", 3.6f, "Basketball hoop on a pole. Throw a basketball through it", "basketball,sport,court,game,score", "hoop,basket,net",
                 mb =>
                 {
@@ -367,6 +368,9 @@ namespace ImagineVR
                     mb.Col(Pal.Orange).Torus(V(0, 3.05f, 0.28f), 0.23f, 0.018f, 14, 4);
                     mb.Col(Pal.White);
                     for (int i = 0; i < 8; i++) { float a = i / 8f * Mathf.PI * 2f; mb.Rod(V(Mathf.Cos(a) * 0.23f, 3.05f, 0.28f + Mathf.Sin(a) * 0.23f), V(Mathf.Cos(a) * 0.13f, 2.65f, 0.28f + Mathf.Sin(a) * 0.13f), 0.006f, 0.006f, 3, false); }
+                    mb.Piece(new Bounds(V(0, 1.65f, -0.9f), V(0.18f, 3.3f, 0.18f))).Piece(new Bounds(V(0, 3.3f, -0.5f), V(0.14f, 0.3f, 0.8f))).Piece(new Bounds(V(0, 3.5f, -0.05f), V(1.8f, 1.05f, 0.05f)));
+                    // the ring, as its four sides
+                    foreach (float side in new[] { -0.23f, 0.23f }) mb.Piece(new Bounds(V(side, 3.05f, 0.28f), V(0.04f, 0.04f, 0.26f))).Piece(new Bounds(V(0, 3.05f, 0.28f + side), V(0.26f, 0.04f, 0.04f)));
                 });
             Add("soccer_goal", "sports", 2.44f, "Football goal with a net", "soccer,football,sport,pitch,game,score", "goal,football goal,net",
                 mb =>
@@ -377,6 +381,10 @@ namespace ImagineVR
                     mb.Col(Pal.Hex("#DDE4EA"));
                     for (int i = 1; i < 10; i++) mb.Rod(V(-3.66f + i * 0.732f, 2.44f, 0), V(-3.66f + i * 0.732f, 0.03f, -1.8f), 0.008f, 0.008f, 3, false);
                     for (int i = 1; i < 5; i++) mb.Rod(V(-3.66f, 2.44f - i * 0.49f, -i * 0.36f), V(3.66f, 2.44f - i * 0.49f, -i * 0.36f), 0.008f, 0.008f, 3, false);
+                    // the sides, the bar, and the net down the back in steps
+                    foreach (float x in new[] { -3.66f, 3.66f }) mb.Piece(new Bounds(V(x, 1.22f, -0.9f), V(0.12f, 2.44f, 1.8f)));
+                    mb.Piece(new Bounds(V(0, 2.44f, 0), V(7.32f, 0.12f, 0.12f)));
+                    for (int i = 0; i < 5; i++) mb.Piece(new Bounds(V(0, 2.196f - i * 0.488f, -0.18f - i * 0.36f), V(7.32f, 0.488f, 0.36f)));
                 });
             Add("target", "sports", 1.6f, "Archery target on a stand", "archery,aim,shoot,sport,game,score", "bullseye,dartboard,archery target",
                 mb =>

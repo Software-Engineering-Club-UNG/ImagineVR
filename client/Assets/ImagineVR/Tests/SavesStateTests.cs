@@ -148,7 +148,7 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator EveryCoinOfTheTrailIsCollectedOnceAndTheCollectedOnesStayCollected()
         {
-            foreach (string line in Repaired.Lines("surprise")) Play(line);
+            foreach (string line in Sent.Lines("surprise")) Play(line);
             while (_world.Terrain.Generating) yield return null;
             yield return Seconds(1f);
             List<Vector3> Left() => new[] { "coins_a", "coins_b" }.SelectMany(id => _world.Objects.Get(id)?.Items ?? new List<Placement>()).Select(p => p.Position).ToList();

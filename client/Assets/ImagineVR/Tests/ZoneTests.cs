@@ -83,6 +83,46 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1.5f, still.y, 0.01f, "a hole dug in it does not take it down");
         }
 
+        // ------------------------------------------------------------------ what goes through one
+
+        /// <summary>A ball through a hoop is in its net for a twentieth of a second, a hard shot for less: whenever that is, it went through.</summary>
+        [UnityTest]
+        public IEnumerator WhatGoesThroughAZoneIsCountedOnceHoweverFastItGoes()
+        {
+            Play("{\"op\":\"var\",\"name\":\"n\",\"value\":0}");
+            Play("{\"op\":\"zone\",\"id\":\"net\",\"at\":[0,2.85,6],\"size\":[0.4,0.3,0.4]}");
+            Play("{\"op\":\"spawn\",\"id\":\"ball\",\"asset\":\"basketball\",\"at\":[3,1,3],\"physics\":true}");
+            Play("{\"op\":\"when\",\"id\":\"in\",\"event\":\"enter\",\"target\":\"ball\",\"zone\":\"net\",\"do\":[{\"act\":\"add\",\"var\":\"n\"}]}");
+            yield return null;
+            Prop ball = Only("ball");
+            int goes = 0;
+            foreach (Vector3 way in new[] { new Vector3(0f, -4.7f, 3.3f), new Vector3(20f, 0f, 0f), new Vector3(0f, -9f, 0f), new Vector3(0f, 1f, -35f) })
+                for (int late = 0; late < 5; late++)
+                {
+                    for (int i = 0; i < late; i++) yield return null;      // at another moment each time
+                    ball.Unpark();
+                    ball.Body.position = ball.transform.position = new Vector3(0f, 2.85f, 6f) - way * 0.1f;
+                    ball.Body.linearVelocity = way;
+                    yield return Seconds(0.3f);
+                    Assert.AreEqual(++goes, _world.Play.Number("n"), "at " + way.magnitude + " m/s, " + late + " frames later");
+                }
+            // and past it is not through it
+            foreach (Vector3 beside in new[] { Vector3.right * 0.5f, Vector3.left * 0.5f, Vector3.forward * 0.5f })
+            {
+                ball.Body.position = ball.transform.position = new Vector3(0f, 3.75f, 6f) + beside;
+                ball.Body.linearVelocity = Vector3.down * 9f;
+                yield return Seconds(0.3f);
+            }
+            // nor is being put down on the other side of it
+            for (int i = 0; i < 6; i++)
+            {
+                ball.Body.position = ball.transform.position = new Vector3(0f, 2.85f, i % 2 == 0 ? 5f : 7f);
+                ball.Body.linearVelocity = Vector3.zero;
+                yield return Seconds(0.05f);
+            }
+            Assert.AreEqual(goes, _world.Play.Number("n"), "it was never in it");
+        }
+
         // ------------------------------------------------------------------ what a zone hangs on
 
         /// <summary>

@@ -1,0 +1,961 @@
+# bowling
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A glossy lane, ten heavy pins, a pit."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"night_city"}
+{"op":"terrain","type":"flat","material":"concrete"}
+{"op":"spawn","id":"lane","asset":"cube","at":[0.0,0.0,10.5],"scale":[1.1,0.05,19.0],"tint":"#D8A868","solid":true,"surface":"wood","finish":"gloss","pattern":"planks","pattern_scale":0.12}
+{"op":"spawn","id":"gutter","asset":"cube","at":[-0.75,0.0,10.5],"scale":[0.3,0.02,19.0],"tint":"#2A2A30","solid":true,"surface":"metal","repeat":2,"step":[1.5,0.0,0.0]}
+{"op":"spawn","id":"rail","asset":"cube","at":[-1.0,0.0,10.5],"scale":[0.12,0.25,19.0],"tint":"#3A3F58","solid":true,"repeat":2,"step":[2.0,0.0,0.0]}
+{"op":"spawn","id":"backstop","asset":"cube","at":[0.0,0.0,20.6],"scale":[2.4,1.6,0.3],"tint":"#1C1C24","solid":true,"surface":"rubber"}
+{"op":"spawn","id":"pins_1","asset":"bowling_pin","at":[0.0,0.06,17.6],"physics":true,"mass":1.5}
+{"op":"spawn","id":"pins_2","asset":"bowling_pin","at":[-0.15,0.06,17.86],"physics":true,"mass":1.5,"repeat":2,"step":[0.3,0.0,0.0]}
+{"op":"spawn","id":"pins_3","asset":"bowling_pin","at":[-0.3,0.06,18.12],"physics":true,"mass":1.5,"repeat":3,"step":[0.3,0.0,0.0]}
+{"op":"spawn","id":"pins_4","asset":"bowling_pin","at":[-0.45,0.06,18.38],"physics":true,"mass":1.5,"repeat":4,"step":[0.3,0.0,0.0]}
+{"op":"spawn","id":"rack","asset":"table","at":[1.4,0.0,0.6],"solid":true}
+{"op":"spawn","id":"spares","asset":"bowling_ball","at":[1.2,0.9,0.6],"tint":"#3050C8","physics":true,"mass":6.0,"repeat":3,"step":[0.26,0.0,0.0]}
+{"op":"spawn","id":"neon","asset":"neon_sign","at":[0.0,3.4,20.4],"sign":"LUCKY STRIKE","light":{"color":"#FF4FA0","range":8.0,"intensity":1.0}}
+{"op":"give","id":"bowling_ball","asset":"bowling_ball"}
+{"op":"var","name":"frame","value":1.0,"max":10.0,"label":"Frame"}
+{"op":"var","name":"score","value":0.0,"label":"Score"}
+{"op":"var","name":"throws","value":0.0}
+{"op":"hud","objective":"Roll the ball down the lane: two throws a frame","board":{"id":"board","at":[0.0,2.6,20.3],"size":1.5,"title":"LANE 7","show":["frame","score"]}}
+{"op":"zone","id":"pit","shape":"box","at":[0.0,0.5,19.9],"size":[2.4,1.2,1.0]}
+{"op":"zone","id":"deck","shape":"box","at":[0.0,0.5,11.4],"size":[8.0,1.2,16.0]}
+{"op":"when","id":"roll","event":"enter","target":"bowling_ball","zone":"pit","do":[{"act":"remove"},{"act":"sound","name":"roll"},{"act":"add","delay":2.5,"var":"throws","by":"1 + (standing(pins) < 1)"},{"act":"give","delay":3.0,"asset":"bowling_ball"}]}
+{"op":"when","id":"gutter_ball","event":"rest","target":"bowling_ball","if":"inside(deck, bowling_ball)","do":[{"act":"remove"},{"act":"add","var":"throws","by":"1 + (standing(pins) < 1)"},{"act":"give","delay":1.0,"asset":"bowling_ball"}]}
+{"op":"when","id":"frame_over","event":"becomes","target":"any","test":"throws > 1","do":[{"act":"banner","text":"STRIKE!","if":"throws == 2 and standing(pins) < 1"},{"act":"banner","text":"Spare!","if":"throws == 3 and standing(pins) < 1"},{"act":"sound","name":"strike","if":"standing(pins) < 1"},{"act":"add","var":"score","by":"tipped(pins)"},{"act":"add","var":"score","by":10.0,"if":"standing(pins) < 1"},{"act":"reset","delay":1.5,"target":"pins"},{"act":"set","var":"throws","to":0.0},{"act":"add","var":"frame","by":1.0},{"act":"win","text":"Game over: {score} points","if":"frame == 10"},{"act":"set","var":"frame","to":1.0,"if":"frame == 10"},{"act":"set","delay":3.0,"var":"score","to":0.0,"if":"frame == 10"}]}
+{"op":"music","mood":"retro"}
+{"op":"ambience","loop":"city_night"}
+{"op":"say","text":"Lane seven is yours. Grip the ball, swing and let go: two throws a frame, ten frames."}
+{"op":"done","outcome":"world_changed"}
+> make the pins bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"pins","scale":1.4}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# city
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A downtown grid at dusk: towers, shopfronts, traffic and walkers, a fare waiting at the kerb."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"dusk","image":"a dense city skyline of lit towers fading into orange haze, distant bridges"}
+{"op":"terrain","type":"flat","material":"asphalt","size":"wide","regions":[{"at":[75.0,0.0,75.0],"material":"grass","size":[52.0,40.0],"id":"park"}]}
+{"op":"road","id":"grid","kind":"street","shape":"grid","blocks":[4,4],"block":[60.0,46.0],"sidewalks":true,"lamps":true,"traffic":{"assets":["car","taxi","bus","van","police_car"],"count":14},"walkers":{"assets":["person","woman","child"],"count":10},"buildings":{"assets":["office_block","glass_tower","apartment_block","shop","brownstone","art_deco_tower"],"density":0.95}}
+{"op":"spawn","id":"diner","asset":"diner","at":[12.0,0.0,22.0],"rot_y":-90.0,"sign":"MEL'S","light":{"color":"#FF5060","range":8.0,"intensity":1.0}}
+{"op":"scatter","id":"park_trees","asset":"oak_tree","count":22,"area":"around","radius":[60.0,100.0],"clusters":4.0}
+{"op":"spawn","id":"cart","asset":"food_cart","at":[-6.0,0.0,9.0],"light":{"color":"#FFD9A0","range":8.0,"intensity":1.0}}
+{"op":"scatter","id":"street_stuff","asset":"trash_can","count":10,"area":"front","radius":[6.0,40.0],"physics":true}
+{"op":"spawn","id":"fare","asset":"woman","at":[5.5,0.0,30.0],"behavior":"still","name":"Ms Okafor","persona":"A lawyer late for court. Brisk, tips well if you are quick, hates potholes.","voice":"bright","says":["Taxi!","Over here!"]}
+{"op":"zone","id":"pickup","shape":"sphere","at":[4.0,1.0,30.0],"radius":5.0,"show":"beam","color":"#FFD040"}
+{"op":"zone","id":"dropoff","shape":"sphere","at":[124.0,1.0,138.0],"radius":7.0,"show":"beam","color":"#40E080"}
+{"op":"ride","asset":"taxi","drive":"car"}
+{"op":"var","name":"fares","value":0.0,"label":"Fares"}
+{"op":"var","name":"meter","value":0.0,"label":"Meter ($)"}
+{"op":"hud","objective":"Pick up the fare at the yellow beam"}
+{"op":"when","id":"picked","event":"enter","target":"player","zone":"pickup","if":"riding(taxi)","once":true,"do":[{"act":"speak","text":"The courthouse on Fifth, and step on it.","id":"fare"},{"act":"remove","delay":2.0,"target":"fare"},{"act":"objective","text":"Drop her at the green beam"},{"act":"set","var":"meter","to":3.0}]}
+{"op":"when","id":"ticking","event":"every","target":"any","if":"meter > 0","seconds":1.0,"do":[{"act":"add","var":"meter","by":0.4}]}
+{"op":"when","id":"dropped","event":"enter","target":"player","zone":"dropoff","if":"meter > 0","do":[{"act":"add","var":"fares","by":1.0},{"act":"banner","text":"Fare paid: ${meter}"},{"act":"sound","name":"coin"},{"act":"set","var":"meter","to":0.0},{"act":"direct","delay":3.0,"note":"the taxi fare was delivered: put a new passenger with a persona somewhere else in the city, and a new drop-off"}]}
+{"op":"ambience","loop":"city_night"}
+{"op":"music","mood":"lofi"}
+{"op":"say","text":"Your cab, your city. Right trigger to go, left to brake, left stick to steer: there's a fare waving at the yellow beam."}
+{"op":"done","outcome":"world_changed"}
+> make it faster
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"ride","speed":2.0}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# coaster
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A night funfair: a car on rails that climbs, drops and corkscrews over the lights, a ferris wheel beside it."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"night_stars","stars":0.9}
+{"op":"terrain","type":"flat","material":"grass","size":"wide"}
+{"op":"road","id":"rails","kind":"rail","points":[[0.0,0.0,4.0],[0.0,8.0,40.0],[0.0,28.0,90.0],[20.0,30.0,120.0],[60.0,6.0,130.0],[90.0,14.0,100.0],[100.0,24.0,60.0],[80.0,4.0,20.0],[40.0,10.0,-10.0],[10.0,2.0,-10.0]],"loop":true,"width":2.2,"height":2.0}
+{"op":"make","name":"coaster_car","kind":"vehicle","parts":[{"shape":"cube","position":[0.0,0.45,0.0],"scale":[1.3,0.6,2.2],"color":"#D0202A","bevel":0.5,"finish":"paint"},{"shape":"cube","position":[0.0,0.78,0.95],"scale":[1.2,0.24,0.3],"color":"#F2C020","finish":"paint"},{"shape":"cylinder","position":[0.0,0.95,0.18],"rotation":[0.0,0.0,90.0],"scale":[0.07,1.2,0.07],"color":"#C8CCD4","finish":"chrome"},{"shape":"cube","position":[0.58,0.83,0.18],"scale":[0.07,0.24,0.07],"color":"#202028","mirror":"x"},{"shape":"cube","position":[0.0,0.6,-0.4],"scale":[1.0,0.3,0.6],"color":"#202028","role":"seat"},{"shape":"cylinder","position":[0.6,0.2,0.7],"rotation":[0.0,0.0,90.0],"scale":[0.3,0.12,0.3],"color":"#303038","mirror":"x","role":"wheel"},{"shape":"cylinder","position":[0.6,0.2,-0.7],"rotation":[0.0,0.0,90.0],"scale":[0.3,0.12,0.3],"color":"#303038","mirror":"x","role":"wheel"}],"drive":"rail"}
+{"op":"spawn","id":"wheel","asset":"ferris_wheel","at":[-30.0,0.0,60.0],"light":{"color":"#FF60C0","range":8.0,"intensity":1.0}}
+{"op":"scatter","id":"tents","asset":"tent","count":8,"area":"front","radius":[14.0,60.0],"tint":"#D03040"}
+{"op":"scatter","id":"lights","asset":"fairy_lights","count":16,"area":"around","radius":[6.0,60.0],"light":{"color":"#FFD060","range":8.0,"intensity":1.0}}
+{"op":"scatter","id":"crowd","asset":"person","count":12,"area":"front","radius":[8.0,40.0],"behavior":"wander"}
+{"op":"spawn","id":"popcorn","asset":"food_cart","at":[4.0,0.0,2.0],"sign":"POPCORN","light":{"color":"#FFC060","range":8.0,"intensity":1.0}}
+{"op":"ride","asset":"coaster_car","speed":2.0,"path":[[0.0,0.0,4.0],[0.0,8.0,40.0],[0.0,28.0,90.0],[20.0,30.0,120.0],[60.0,6.0,130.0],[90.0,14.0,100.0],[100.0,24.0,60.0],[80.0,4.0,20.0],[40.0,10.0,-10.0],[10.0,2.0,-10.0]]}
+{"op":"var","name":"laps","value":0.0,"label":"Rides"}
+{"op":"zone","id":"station","shape":"sphere","at":[0.0,2.0,4.0],"radius":4.0}
+{"op":"when","id":"round","event":"enter","target":"player","zone":"station","cooldown":10.0,"do":[{"act":"add","var":"laps","by":1.0},{"act":"sound","name":"cheer"},{"act":"burst","kind":"confetti"}]}
+{"op":"when","id":"drop","event":"becomes","target":"any","test":"height() > 24","cooldown":15.0,"do":[{"act":"sound","name":"whistle"},{"act":"shake","amount":0.3}]}
+{"op":"music","mood":"playful"}
+{"op":"make","name":"coaster_car","kind":"vehicle","parts":[{"shape":"cube","position":[0.0,0.45,0.0],"scale":[1.3,0.6,2.2],"color":"#D0202A","bevel":0.5,"finish":"paint"},{"shape":"cube","position":[0.0,0.78,0.95],"scale":[1.2,0.24,0.3],"color":"#F2C020","finish":"paint"},{"shape":"cylinder","position":[0.0,0.95,0.18],"rotation":[0.0,0.0,90.0],"scale":[0.07,1.2,0.07],"color":"#C8CCD4","finish":"chrome"},{"shape":"cube","position":[0.58,0.83,0.18],"scale":[0.07,0.24,0.07],"color":"#202028","mirror":"x"},{"shape":"cube","position":[0.0,0.6,-0.4],"scale":[1.0,0.3,0.6],"color":"#202028","role":"seat"},{"shape":"cylinder","position":[0.6,0.2,0.7],"rotation":[0.0,0.0,90.0],"scale":[0.3,0.12,0.3],"color":"#303038","mirror":"x","role":"wheel"},{"shape":"cylinder","position":[0.6,0.2,-0.7],"rotation":[0.0,0.0,90.0],"scale":[0.3,0.12,0.3],"color":"#303038","mirror":"x","role":"wheel"},{"shape":"sphere","position":[0.0,0.45,0.0],"scale":[0.05,0.05,0.05],"color":"#D0202A","bevel":0.5,"finish":"paint"}],"drive":"rail"}
+{"op":"say","text":"Hold on: lap bar's down and the chain is pulling. Click the right stick if you want to get off at the station."}
+{"op":"done","outcome":"world_changed"}
+> make it faster
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"ride","speed":3.0}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# dogfight
+{"op":"status","state":"thinking"}
+{"op":"think","text":"Already airborne over an ocean of cloud and islands: four bandits circling, cannons live, a wingman."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"sunset_pink","clouds":0.7}
+{"op":"terrain","type":"archipelago","material":"sand","patches":"grass","height":0.5,"size":"vast"}
+{"op":"player","health":100.0}
+{"op":"ride","asset":"fighter_jet","speed":1.4,"drive":"plane","altitude":220.0}
+{"op":"spawn","id":"bandit_1","asset":"fighter_jet","place":"front","tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-30.0,228.0,120.0],[200.0,260.0,700.0],[420.0,220.0,300.0],[100.0,200.0,60.0],[-300.0,250.0,200.0]],"speed":36.0}
+{"op":"spawn","id":"bandit_2","asset":"fighter_jet","place":"front","tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[38.0,236.0,170.0],[-100.0,280.0,650.0],[-400.0,240.0,300.0],[-100.0,260.0,-50.0],[320.0,280.0,80.0]],"speed":32.0}
+{"op":"spawn","id":"bandit_3","asset":"fighter_jet","place":"front","tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[4.0,218.0,240.0],[350.0,210.0,560.0],[150.0,190.0,200.0],[-250.0,220.0,420.0]],"speed":38.0}
+{"op":"spawn","id":"ace","asset":"fighter_jet","place":"front","tint":"#101010","solid":true,"health":14.0,"team":"red","label":"THE BARON","path":[[0.0,340.0,600.0],[400.0,320.0,400.0],[0.0,300.0,100.0],[-400.0,330.0,380.0]],"speed":40.0}
+{"op":"scatter","id":"flak_clouds","asset":"cloud","count":40,"area":"sky","radius":[80.0,900.0]}
+{"op":"var","name":"kills","value":0.0,"label":"Kills"}
+{"op":"hud","objective":"Splash the four bandits"}
+{"op":"when","id":"hit_fx","event":"hit","target":"fighter_jet","do":[{"act":"burst","kind":"sparks"},{"act":"sound","name":"clang"}]}
+{"op":"when","id":"splash","event":"die","target":"fighter_jet","do":[{"act":"explode","force":0.0},{"act":"fx","kind":"smoke","seconds":6.0},{"act":"add","var":"kills","by":1.0},{"act":"banner","text":"Splash {kills}!"},{"act":"remove","delay":0.3}]}
+{"op":"when","id":"flak","event":"every","target":"any","if":"kills < 4","seconds":6.0,"do":[{"act":"damage","amount":6.0,"who":"player","if":"rand(0, 1) < 0.5"},{"act":"shake","amount":0.4},{"act":"sound","name":"boom"}]}
+{"op":"when","id":"shot_down","event":"die","target":"player","do":[{"act":"lose","text":"Shot down! Take another jet"},{"act":"ride","delay":3.0,"asset":"fighter_jet","drive":"plane","speed":1.4,"altitude":220.0}]}
+{"op":"when","id":"victory","event":"becomes","target":"any","test":"kills >= 4","do":[{"act":"win","text":"Sky's clear. Ace!"},{"act":"music","mood":"heroic"}]}
+{"op":"music","mood":"action"}
+{"op":"say","text":"Bandits ahead. Right stick flies her, left stick is the throttle, and the right trigger fires the cannons."}
+{"op":"done","outcome":"world_changed"}
+> again
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"var","name":"kills","value":0.0,"label":"Kills"}
+{"op":"spawn","id":"bandit_1","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-155.89,228.0,-2.23],[-656.6,260.0,370.05],[-213.29,220.0,479.03],[-64.29,200.0,107.81],[-303.04,250.0,-242.32]],"speed":36.0,"frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"bandit_2","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-186.59,236.0,76.39],[-685.95,280.0,67.33],[-425.52,240.0,-313.03],[-9.8,260.0,-113.84],[-26.66,280.0,325.49]],"speed":32.0,"frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"bandit_3","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#703030","solid":true,"health":6.0,"team":"red","path":[[-263.0,218.0,61.67],[-482.54,210.0,478.7],[-186.58,190.0,192.34],[-502.61,220.0,-137.09]],"speed":38.0,"frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"ace","asset":"fighter_jet","at":[-36.08,0.0,-3.27],"tint":"#101010","solid":true,"health":14.0,"team":"red","label":"THE BARON","path":[[-611.77,340.0,150.98],[-315.06,320.0,485.59],[-128.81,300.0,21.57],[-502.79,330.0,-292.33]],"speed":40.0,"frame":[12.5,-30.0,75.0]}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# escape
+{"op":"status","state":"thinking"}
+{"op":"think","text":"Levers, a clue and a locked vault."}
+{"op":"status","state":"building"}
+{"op":"clear"}
+{"op":"sky","preset":"night_stars"}
+{"op":"structure","id":"manor","theme":"house","layout":"chain","height":3,"seed":0,"at":[0,0,0],"rot_y":0,"enter":true,"entry":"study","rooms":[{"id":"study","center":[0.0,0,-4.5],"size":[7.0,3,8.0],"openings":[{"side":"north"},{"side":"south","door":"manor_exit"}],"windows":["east"]},{"id":"vault","center":[0.0,0,6.0],"size":[4.0,3,5.0],"openings":[{"side":"south","door":"manor_door_1_vault"}],"windows":["east"]}],"zones":[{"id":"study","center":[0.0,0,-4.5],"size":[7.0,3,8.0],"openings":[{"side":"north"},{"side":"south","door":"manor_exit"}],"windows":["east"]},{"id":"vault","center":[0.0,0,6.0],"size":[4.0,3,5.0],"openings":[{"side":"south","door":"manor_door_1_vault"}],"windows":["east"]},{"id":"corridor_1","center":[0.0,0,1.5],"size":[2,3,4],"openings":[{"side":"north"},{"side":"south"}]}],"doors":[{"id":"manor_door_1_vault","room":"vault","side":"south","state":"closed"},{"id":"manor_exit","room":"study","side":"south","state":"closed"}],"wall":"#5A3E30","floor":"#3A2A20","light":"#FFC878","brightness":0.4}
+{"op":"door","id":"manor_door_1_vault","state":"lock"}
+{"op":"door","id":"manor_exit","state":"lock"}
+{"op":"scatter","id":"shelves","asset":"bookshelf","count":8,"room":"study","arrange":"walls"}
+{"op":"spawn","id":"desk","asset":"table","at":[0.0,0.0,1.5],"room":"study"}
+{"op":"spawn","id":"note","asset":"cube","at":[-3.2,1.5,0.0],"room":"study","scale":[0.06,0.8,1.2],"tint":"#F2E8C8","sign":"RAVEN, THEN ROSE, NEVER THE CROWN"}
+{"op":"spawn","id":"lever_raven","asset":"lever","at":[-1.5,0.0,3.4],"room":"study","label":"Raven"}
+{"op":"spawn","id":"lever_rose","asset":"lever","at":[0.0,0.0,3.4],"room":"study","label":"Rose"}
+{"op":"spawn","id":"lever_crown","asset":"lever","at":[1.5,0.0,3.4],"room":"study","label":"Crown"}
+{"op":"spawn","id":"books","asset":"book","at":[0.3,0.9,1.5],"room":"study","physics":true,"repeat":3,"step":[0.25,0.0,0.0]}
+{"op":"spawn","id":"candle","asset":"lantern","at":[-0.6,0.9,1.4],"room":"study","physics":true,"light":{"color":"#FFB060","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"exit_key","asset":"key","at":[0.0,0.9,1.0],"room":"vault","scale":2.0,"physics":true,"light":{"color":"#FFE080","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"plinth","asset":"cube","at":[0.0,0.0,1.0],"room":"vault","scale":[0.6,0.85,0.6],"tint":"#8A8478","solid":true,"finish":"stone"}
+{"op":"scatter","id":"loot","asset":"gem","count":6,"room":"vault","physics":true}
+{"op":"var","name":"step","value":0.0}
+{"op":"var","name":"clock","value":300.0,"min":0.0,"rate":-1.0,"as":"time","label":"Time left"}
+{"op":"hud","objective":"Get out of the study"}
+{"op":"when","id":"raven","event":"press","target":"lever_raven","do":[{"act":"sound","name":"click"},{"act":"set","var":"step","to":1.0,"if":"step == 0"}]}
+{"op":"when","id":"rose","event":"press","target":"lever_rose","do":[{"act":"sound","name":"click"},{"act":"set","var":"step","to":2.0,"if":"step == 1"}]}
+{"op":"when","id":"crown","event":"press","target":"lever_crown","if":"step < 2","do":[{"act":"sound","name":"thud"},{"act":"set","var":"step","to":0.0},{"act":"banner","text":"The levers reset"}]}
+{"op":"when","id":"vault_opens","event":"becomes","target":"any","test":"step == 2","do":[{"act":"sound","name":"unlock"},{"act":"door","id":"manor_door_1_vault","state":"unlock"},{"act":"door","id":"manor_door_1_vault","state":"open"},{"act":"objective","text":"The vault is open: find the key"}]}
+{"op":"when","id":"have_key","event":"grab","target":"exit_key","if":"step == 2","once":true,"do":[{"act":"set","var":"step","to":3.0},{"act":"door","id":"manor_exit","state":"unlock"},{"act":"objective","text":"Out through the front door!"}]}
+{"op":"zone","id":"outside","shape":"box","at":[0.0,1.0,-10.5],"size":[12.0,4.0,3.5]}
+{"op":"when","id":"escaped","event":"enter","target":"player","zone":"outside","if":"step == 3 and clock > 0","do":[{"act":"win","text":"Out with {clock} seconds to spare"},{"act":"set","var":"step","to":4.0}]}
+{"op":"when","id":"too_late","event":"becomes","target":"any","test":"clock <= 0 and step < 4","do":[{"act":"lose","text":"The clock ran out"}]}
+{"op":"ambience","loop":"fire_crackle"}
+{"op":"music","mood":"mysterious"}
+{"op":"say","text":"The door is locked. Point an empty hand at a lever and pull the trigger: the note on the wall is your clue."}
+{"op":"done","outcome":"world_changed"}
+> open it
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"door","id":"manor_exit","state":"open"}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# farm
+{"op":"status","state":"thinking"}
+{"op":"think","text":"Afternoon farm: flocks that keep together, four bales to carry to the trough before sunset."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"clear_noon","cycle":720.0,"hour":15.0}
+{"op":"terrain","type":"flat","material":"grass","patches":"dirt"}
+{"op":"spawn","id":"trough","asset":"cube","at":[1.8,0.0,6.0],"scale":[2.6,0.25,1.0],"tint":"#7A5030","label":"FEED THEM HERE","pattern":"planks"}
+{"op":"zone","id":"feed","shape":"box","at":[1.8,0.7,6.0],"size":[2.8,1.4,1.4],"show":"ring"}
+{"op":"spawn","id":"hay","asset":"hay_bale","at":[-3.4,0.0,4.0],"scale":0.6,"physics":true,"mass":3.0,"repeat":4,"step":[0.0,0.0,1.0]}
+{"op":"spawn","id":"fence","asset":"fence","at":[-9.0,0.0,16.0],"repeat":10,"step":[2.0,0.0,0.0]}
+{"op":"scatter","id":"sheep","asset":"sheep","count":8,"area":"front","radius":[9.0,15.0],"behavior":"wander","speed":0.7}
+{"op":"scatter","id":"cows","asset":"cow","count":3,"area":"right","radius":[8.0,14.0],"behavior":"wander","speed":0.4}
+{"op":"scatter","id":"hens","asset":"chicken","count":6,"area":"left","radius":[5.0,10.0],"behavior":"flee"}
+{"op":"spawn","id":"dog","asset":"dog","at":[-1.5,0.0,3.0],"behavior":"follow","name":"Biscuit"}
+{"op":"spawn","id":"barn","asset":"barn","at":[-10.0,0.0,23.0],"rot_y":160.0,"solid":true}
+{"op":"spawn","id":"mill","asset":"windmill","at":[11.0,0.0,26.0],"rot_y":200.0}
+{"op":"spawn","id":"tractor_old","asset":"tractor","at":[8.0,0.0,8.0],"rot_y":-60.0}
+{"op":"spawn","id":"well","asset":"well","at":[-6.0,0.0,9.0]}
+{"op":"spawn","id":"lamps","asset":"street_lamp","at":[-5.0,0.0,14.0],"light":{"color":"#FFC070","range":8.0,"intensity":1.0},"repeat":2,"step":[10.0,0.0,0.0]}
+{"op":"scatter","id":"trees","asset":"oak_tree","count":24,"area":"edges","radius":[25.0,50.0],"clusters":5.0}
+{"op":"var","name":"fed","value":0.0,"max":4.0,"label":"Bales in"}
+{"op":"hud","objective":"Carry all four hay bales to the trough before sunset"}
+{"op":"when","id":"delivered","event":"enter","target":"hay","zone":"feed","do":[{"act":"add","var":"fed","by":1.0},{"act":"sound","name":"moo"},{"act":"burst","kind":"dust","color":"#E0C060"},{"act":"remove"}]}
+{"op":"when","id":"all_fed","event":"becomes","target":"any","test":"fed >= 4","do":[{"act":"win","text":"Every mouth fed. Good work!"}]}
+{"op":"when","id":"sunset","event":"dusk","target":"any","if":"fed < 4","do":[{"act":"lose","text":"Night fell with {fed} of 4 in"}]}
+{"op":"ambience","loop":"birds_breeze"}
+{"op":"say","text":"Chores before dark: grab a hay bale, drop it on the trough. Biscuit will keep you company."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"trough","scale":1.5}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# flight
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A grass airfield in a mountain valley: a runway ahead, hangars, a tower, rings to thread once airborne."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"morning","clouds":0.5,"image":"a wide alpine valley ringed by snow-capped peaks under scattered morning cloud"}
+{"op":"terrain","type":"valley","material":"grass","height":0.5,"size":"vast","regions":[{"at":[0.0,0.0,200.0],"material":"asphalt","size":[60.0,480.0],"level":true,"blend":20.0,"id":"strip"}]}
+{"op":"road","id":"runway","kind":"runway","shape":"straight","at":[0.0,0.0,200.0],"length":440.0,"width":22.0}
+{"op":"spawn","id":"hangar_a","asset":"hangar","at":[-45.0,0.0,30.0],"rot_y":90.0,"solid":true}
+{"op":"spawn","id":"tower","asset":"control_tower","at":[-48.0,0.0,80.0],"solid":true,"light":{"color":"#FF4040","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"sock","asset":"windsock","at":[18.0,0.0,12.0]}
+{"op":"spawn","id":"parked","asset":"biplane","at":[-24.0,0.0,24.0],"rot_y":120.0}
+{"op":"scatter","id":"sheds","asset":"warehouse","count":3,"area":"left","radius":[60.0,110.0]}
+{"op":"spawn","id":"ring","asset":"ring_gate","at":[0.0,45.0,520.0],"scale":3.0,"tint":"#40E0FF","light":{"color":"#40E0FF","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"ring_2","asset":"ring_gate","at":[160.0,70.0,700.0],"scale":3.0,"rot_y":40.0,"tint":"#40E0FF"}
+{"op":"spawn","id":"ring_3","asset":"ring_gate","at":[380.0,60.0,560.0],"scale":3.0,"rot_y":110.0,"tint":"#40E0FF"}
+{"op":"spawn","id":"ring_4","asset":"ring_gate","at":[300.0,90.0,260.0],"scale":3.0,"rot_y":190.0,"tint":"#40E0FF"}
+{"op":"zone","id":"gate_1","shape":"sphere","on":"ring","radius":11.0}
+{"op":"zone","id":"gate_2","shape":"sphere","on":"ring_2","radius":11.0}
+{"op":"zone","id":"gate_3","shape":"sphere","on":"ring_3","radius":11.0}
+{"op":"zone","id":"gate_4","shape":"sphere","on":"ring_4","radius":11.0}
+{"op":"ride","asset":"prop_plane","drive":"plane"}
+{"op":"var","name":"rings","value":0.0,"max":4.0,"label":"Rings"}
+{"op":"hud","objective":"Take off, then fly through the four rings"}
+{"op":"when","id":"g1","event":"enter","target":"player","zone":"gate_1","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring"}]}
+{"op":"when","id":"g2","event":"enter","target":"player","zone":"gate_2","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_2"}]}
+{"op":"when","id":"g3","event":"enter","target":"player","zone":"gate_3","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_3"}]}
+{"op":"when","id":"g4","event":"enter","target":"player","zone":"gate_4","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_4"}]}
+{"op":"when","id":"all_rings","event":"becomes","target":"any","test":"rings >= 4","do":[{"act":"objective","text":"Now bring her home: land on the runway"},{"act":"banner","text":"All four! Now land."}]}
+{"op":"when","id":"landed","event":"becomes","target":"any","test":"rings >= 4 and height() < 3 and speed() < 4 and time > 30","once":true,"do":[{"act":"win","text":"A perfect landing."},{"act":"sound","name":"applause"}]}
+{"op":"scatter","id":"cloudbank","asset":"cloud","count":24,"area":"sky"}
+{"op":"ambience","loop":"wind"}
+{"op":"music","mood":"heroic"}
+{"op":"say","text":"She's fuelled and facing down the runway. Left stick forward for throttle, then ease the right stick back to lift off; roll with it to turn."}
+{"op":"done","outcome":"world_changed"}
+> again
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"var","name":"rings","value":0.0,"max":4.0,"label":"Rings"}
+{"op":"spawn","id":"ring","asset":"ring_gate","at":[-534.49,45.0,130.28],"scale":3.0,"rot_y":1.3,"tint":"#40E0FF","light":{"color":"#40E0FF","range":8.0,"intensity":1.0},"frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"ring_2","asset":"ring_gate","at":[-666.95,70.0,331.41],"scale":3.0,"rot_y":41.5,"tint":"#40E0FF","frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"ring_3","asset":"ring_gate","at":[-474.78,60.0,507.68],"scale":3.0,"rot_y":112.2,"tint":"#40E0FF","frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"ring_4","asset":"ring_gate","at":[-205.71,90.0,352.76],"scale":3.0,"rot_y":-165.7,"tint":"#40E0FF","frame":[12.5,-30.0,75.0]}
+{"op":"when","id":"g1","event":"enter","target":"player","zone":"gate_1","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring"}]}
+{"op":"when","id":"g2","event":"enter","target":"player","zone":"gate_2","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_2"}]}
+{"op":"when","id":"g3","event":"enter","target":"player","zone":"gate_3","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_3"}]}
+{"op":"when","id":"g4","event":"enter","target":"player","zone":"gate_4","once":true,"do":[{"act":"add","var":"rings","by":1.0},{"act":"sound","name":"powerup"},{"act":"remove","target":"ring_4"}]}
+{"op":"when","id":"landed","event":"becomes","target":"any","test":"rings >= 4 and height() < 3 and speed() < 4 and time > 30","once":true,"do":[{"act":"win","text":"A perfect landing."},{"act":"sound","name":"applause"}]}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# gallery
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A fairground booth: a counter, three rows of targets sliding at different speeds, sixty seconds on the clock."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"golden_hour"}
+{"op":"terrain","type":"flat","material":"dirt","patches":"grass"}
+{"op":"spawn","id":"counter","asset":"cube","at":[0.0,0.0,1.1],"scale":[4.0,1.0,0.5],"tint":"#B03A2E","solid":true,"pattern":"stripes","pattern_color":"#F2E8D0","pattern_scale":0.4}
+{"op":"spawn","id":"back","asset":"cube","at":[0.0,0.0,13.0],"scale":[14.0,5.0,0.3],"tint":"#2A3550","solid":true,"pattern":"stripes","pattern_color":"#3A4870","pattern_scale":1.2}
+{"op":"spawn","id":"row_near","asset":"target","place":"front","scale":0.6,"path":[[-5.0,0.6,7.0],[5.0,0.6,7.0]],"speed":1.5}
+{"op":"spawn","id":"duck_a","asset":"rubber_duck","place":"front","scale":2.5,"path":[[-6.0,1.3,9.0],[6.0,1.3,9.0]],"speed":3.0}
+{"op":"spawn","id":"duck_b","asset":"rubber_duck","place":"front","scale":2.5,"path":[[6.0,1.3,9.4],[-6.0,1.3,9.4]],"speed":4.0}
+{"op":"spawn","id":"bullseye_far","asset":"target","place":"front","scale":0.45,"path":[[-6.0,2.6,12.0],[6.0,2.6,12.0]],"speed":6.0}
+{"op":"spawn","id":"bottles","asset":"mug","at":[-1.5,1.02,5.0],"physics":true,"breaks":"glass","repeat":6,"step":[0.6,0.0,0.0]}
+{"op":"spawn","id":"bottle_shelf","asset":"cube","at":[0.0,0.0,5.0],"scale":[4.0,1.0,0.4],"tint":"#6B4226","solid":true}
+{"op":"give","id":"target_pistol","asset":"target_pistol"}
+{"op":"var","name":"score","value":0.0,"label":"Score"}
+{"op":"var","name":"clock","value":60.0,"min":0.0,"rate":-1.0,"as":"time","label":"Time"}
+{"op":"hud","objective":"Sixty seconds: far targets are worth more"}
+{"op":"when","id":"near_hit","event":"hit","target":"row_near","if":"clock > 0","do":[{"act":"add","var":"score","by":1.0},{"act":"sound","name":"bell"},{"act":"burst","kind":"sparks"}]}
+{"op":"when","id":"duck_hit","event":"hit","target":"rubber_duck","if":"clock > 0","do":[{"act":"add","var":"score","by":3.0},{"act":"sound","name":"pop"},{"act":"burst","kind":"confetti"}]}
+{"op":"when","id":"far_hit","event":"hit","target":"bullseye_far","if":"clock > 0","do":[{"act":"add","var":"score","by":5.0},{"act":"sound","name":"chime"},{"act":"burst","kind":"sparkles"}]}
+{"op":"when","id":"bottle","event":"hit","target":"mug","if":"clock > 0","do":[{"act":"add","var":"score","by":2.0},{"act":"sound","name":"glass"}]}
+{"op":"when","id":"time_up","event":"becomes","target":"any","test":"clock <= 0","do":[{"act":"win","text":"Time! {score} points"},{"act":"sound","name":"fanfare"}]}
+{"op":"spawn","id":"again","asset":"push_button","at":[1.6,0.0,0.6],"solid":true,"label":"PLAY AGAIN"}
+{"op":"when","id":"restart","event":"press","target":"again","do":[{"act":"set","var":"score","to":0.0},{"act":"set","var":"clock","to":60.0},{"act":"reset","target":"bottles"},{"act":"sound","name":"beep"}]}
+{"op":"scatter","id":"bunting","asset":"flag","count":10,"area":"ring","radius":[7.0,9.0],"tint":"#E0C030"}
+{"op":"music","mood":"playful"}
+{"op":"say","text":"Step right up! Grip the pistol, trigger fires: sixty seconds, and the far targets pay best. Press the button to go again."}
+{"op":"done","outcome":"world_changed"}
+> again
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"var","name":"score","value":0.0,"label":"Score"}
+{"op":"var","name":"clock","value":60.0,"min":0.0,"rate":-1.0,"as":"time","label":"Time"}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# gentle
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A warm cove at sunset: a fire, a rug, shells to gather, gulls, a little boat to row. Nothing can go wrong here."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"sunset_pink","clouds":0.5,"cycle":600.0}
+{"op":"terrain","type":"beach","material":"sand","patches":"grass","features":["outcrops"],"height":0.3}
+{"op":"spawn","id":"fire","asset":"campfire","at":[1.5,0.0,3.0],"light":{"color":"#FF9A40","range":8.0,"intensity":1.0}}
+{"op":"fx","id":"embers","kind":"embers","size":0.6,"on":"fire"}
+{"op":"spawn","id":"rug","asset":"rug","at":[-0.5,0.0,2.4]}
+{"op":"spawn","id":"chairs","asset":"beach_chair","at":[-1.5,0.0,3.6],"rot_y":160.0,"repeat":2,"step":[1.2,0.0,0.0]}
+{"op":"spawn","id":"parasol","asset":"beach_umbrella","at":[-1.0,0.0,4.2]}
+{"op":"scatter","id":"shells","asset":"seashell","count":12,"area":"front","radius":[2.0,14.0],"physics":true}
+{"op":"scatter","id":"pebbles","asset":"rock","count":10,"area":"front","radius":[1.5,5.0],"scale":[0.08,0.14],"physics":true}
+{"op":"spawn","id":"basket","asset":"crate","at":[1.4,0.0,2.8],"solid":true,"label":"Shell basket"}
+{"op":"zone","id":"in_basket","shape":"sphere","on":"basket","offset":[0.0,0.8,0.0],"radius":0.6}
+{"op":"spawn","id":"dinghy","asset":"boat","at":[5.0,0.0,11.0],"rot_y":20.0}
+{"op":"scatter","id":"palms","asset":"palm_tree","count":18,"area":"behind","radius":[8.0,40.0],"clusters":4.0}
+{"op":"scatter","id":"gulls","asset":"bird","count":8,"area":"sky","motion":"orbit"}
+{"op":"scatter","id":"crabs","asset":"crab","count":5,"area":"front","radius":[4.0,12.0],"behavior":"flee"}
+{"op":"spawn","id":"lighthouse","asset":"lighthouse","at":[-40.0,0.0,70.0],"light":{"color":"#FFF0C0","range":8.0,"intensity":1.0}}
+{"op":"var","name":"shells","value":0.0,"label":"Shells gathered"}
+{"op":"when","id":"gathered","event":"enter","target":"seashell","zone":"in_basket","do":[{"act":"add","var":"shells","by":1.0},{"act":"sound","name":"chime"},{"act":"burst","kind":"sparkles","color":"#FFE0A0"}]}
+{"op":"when","id":"skip","event":"hit","target":"rock","if":"height(rock) < 0.1","do":[{"act":"burst","kind":"splash"},{"act":"sound","name":"splash"}]}
+{"op":"when","id":"dozen","event":"becomes","target":"any","test":"shells >= 12","once":true,"do":[{"act":"banner","text":"Every shell on the beach. Beautiful."},{"act":"fx","kind":"fireflies","seconds":60.0}]}
+{"op":"weather","type":"none"}
+{"op":"ambience","loop":"ocean_waves"}
+{"op":"music","mood":"calm"}
+{"op":"say","text":"Nothing to do but be here. Gather shells into the basket if you like, skim a pebble, or point at the little boat and pull the trigger to row out."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"fire","scale":1.8}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# golf
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A par three by the sea: a tee at their feet, a fairway between bunkers, a green and a flag 85 m out."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"clear_noon","clouds":0.4}
+{"op":"terrain","type":"rolling","material":"grass","features":["pond"],"height":0.25,"size":"wide","regions":[{"at":[0.0,0.0,0.5],"material":"fairway","size":[5.0,4.0],"level":true,"id":"tee"},{"at":[0.0,0.0,44.0],"material":"fairway","size":[24.0,70.0],"blend":6.0,"id":"fairway"},{"at":[0.0,0.0,85.0],"material":"green","radius":9.0,"level":true,"blend":4.0,"id":"green"},{"at":[-11.0,0.0,76.0],"material":"sand","radius":4.5,"height":-0.6,"id":"bunker_l"},{"at":[10.0,0.0,82.0],"material":"sand","radius":3.5,"height":-0.6,"id":"bunker_r"}]}
+{"op":"spawn","id":"golf_ball","asset":"golf_ball","at":[0.0,0.06,1.1],"physics":true,"bounce":0.35}
+{"op":"spawn","id":"flag","asset":"golf_flag","at":[0.0,0.0,85.0]}
+{"op":"zone","id":"cup","shape":"sphere","at":[0.0,0.05,85.0],"radius":0.3,"show":"glow","color":"#FFFFFF"}
+{"op":"give","id":"golf_club","asset":"golf_club"}
+{"op":"spawn","id":"cart","asset":"golf_cart","at":[-4.0,0.0,-1.0],"rot_y":30.0}
+{"op":"spawn","id":"marker","asset":"cube","at":[2.2,0.0,0.6],"scale":[0.5,0.9,0.08],"tint":"#2F6B3A","sign":"1 PAR 3 85 m"}
+{"op":"scatter","id":"pines","asset":"pine_tree","count":70,"area":"around","radius":[20.0,160.0],"clusters":10.0}
+{"op":"scatter","id":"gulls","asset":"bird","count":7,"area":"sky","motion":"orbit"}
+{"op":"var","name":"strokes","value":0.0,"label":"Strokes"}
+{"op":"var","name":"to_pin","value":85.0,"label":"To pin (m)"}
+{"op":"hud","objective":"Hole 1, par 3: swing the club through the ball"}
+{"op":"when","id":"swing","event":"strike","target":"golf_ball","do":[{"act":"add","var":"strokes","by":1.0},{"act":"sound","name":"swing"}]}
+{"op":"when","id":"range","event":"every","target":"golf_ball","seconds":0.5,"do":[{"act":"set","var":"to_pin","to":"round(dist(golf_ball, cup))"}]}
+{"op":"when","id":"lie","event":"rest","target":"golf_ball","if":"strokes > 0","do":[{"act":"banner","text":"{to_pin} m to the pin"}]}
+{"op":"when","id":"wet","event":"rest","target":"golf_ball","if":"height(golf_ball) < -0.4","do":[{"act":"banner","text":"In the water: one stroke, back to the tee"},{"act":"add","var":"strokes","by":1.0},{"act":"reset","target":"golf_ball"}]}
+{"op":"when","id":"holed","event":"enter","target":"golf_ball","zone":"cup","if":"speed(golf_ball) < 4","do":[{"act":"sound","name":"coin"},{"act":"remove"},{"act":"burst","kind":"confetti"},{"act":"win","text":"In the hole in {strokes}!"},{"act":"direct","delay":5.0,"note":"they holed out on hole 1 in {strokes} strokes: build hole 2 somewhere new"}]}
+{"op":"ambience","loop":"birds_breeze"}
+{"op":"music","mood":"calm"}
+{"op":"say","text":"Hole one, par three. Grip the club, swing through the ball; walk or take the cart to wherever it lands."}
+{"op":"done","outcome":"world_changed"}
+> again
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"var","name":"strokes","value":0.0,"label":"Strokes"}
+{"op":"spawn","id":"golf_ball","asset":"golf_ball","at":[-33.28,0.06,-4.02],"rot_y":21.9,"physics":true,"bounce":0.35,"frame":[12.5,-30.0,75.0]}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# hockey
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A lit rink: slick ice, a net twelve metres out, a goalie sliding across it, ten pucks."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"night_stars"}
+{"op":"terrain","type":"flat","material":"ice"}
+{"op":"spawn","id":"rink","asset":"cube","at":[0.0,0.0,9.0],"scale":[16.0,0.04,26.0],"tint":"#E8F4FF","solid":true,"surface":"ice","finish":"gloss"}
+{"op":"spawn","id":"boards","asset":"cube","at":[-8.1,0.0,9.0],"scale":[0.2,1.1,26.0],"tint":"#F2F2F2","solid":true,"surface":"rubber","repeat":2,"step":[16.2,0.0,0.0]}
+{"op":"spawn","id":"end_board","asset":"cube","at":[0.0,0.0,22.1],"scale":[16.4,1.1,0.2],"tint":"#F2F2F2","solid":true,"surface":"rubber"}
+{"op":"spawn","id":"crease","asset":"cube","at":[0.0,0.045,12.5],"scale":[2.6,0.02,1.4],"tint":"#4080E0"}
+{"op":"spawn","id":"net","asset":"soccer_goal","at":[0.0,0.0,13.6],"scale":0.5,"solid":true}
+{"op":"zone","id":"goal","shape":"box","at":[0.0,0.6,14.1],"size":[3.7,1.2,0.9]}
+{"op":"spawn","id":"goalie","asset":"robot","place":"front","scale":1.1,"solid":true,"label":"Ironside","path":[[-1.1,0.0,12.4],[1.1,0.0,12.4]],"speed":1.8}
+{"op":"spawn","id":"pucks","asset":"hockey_puck","at":[-1.2,0.06,1.4],"physics":true,"friction":0.02,"repeat":5,"step":[0.6,0.0,0.0]}
+{"op":"give","id":"hockey_stick","asset":"hockey_stick"}
+{"op":"var","name":"goals","value":0.0,"label":"Goals"}
+{"op":"var","name":"shots","value":0.0,"label":"Shots"}
+{"op":"hud","objective":"Slap the pucks past the goalie","board":{"id":"board","at":[0.0,4.0,22.0],"size":1.5,"title":"HOME","show":["goals","shots"]}}
+{"op":"when","id":"shot","event":"strike","target":"hockey_puck","do":[{"act":"add","var":"shots","by":1.0},{"act":"sound","name":"swing"}]}
+{"op":"when","id":"scored","event":"enter","target":"hockey_puck","zone":"goal","do":[{"act":"add","var":"goals","by":1.0},{"act":"sound","name":"horn"},{"act":"banner","text":"GOAL!"},{"act":"burst","kind":"confetti"},{"act":"remove","delay":0.3}]}
+{"op":"when","id":"save","event":"collide","target":"hockey_puck","with":"goalie","do":[{"act":"sound","name":"clang"},{"act":"banner","text":"Saved!"}]}
+{"op":"when","id":"more","event":"becomes","target":"any","test":"count(hockey_puck) == 0 or moving(hockey_puck) == 0 and shots >= 5 and time > 5","cooldown":6.0,"do":[{"act":"reset","target":"pucks"},{"act":"set","var":"shots","to":0.0}]}
+{"op":"when","id":"hat_trick","event":"becomes","target":"any","test":"goals >= 3","once":true,"do":[{"act":"win","text":"Hat trick!"},{"act":"sound","name":"cheer"},{"act":"modify","target":"goalie","speed":3.2}]}
+{"op":"scatter","id":"floodlights","asset":"stage_light","count":6,"area":"ring","radius":[14.0,16.0],"light":{"color":"#E0F0FF","range":8.0,"intensity":1.0}}
+{"op":"music","mood":"action"}
+{"op":"say","text":"Stick's in reach. Grip it and swing through a puck: get it past Ironside. Three goals and he speeds up."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"net","scale":0.8}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# hoops
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A street court at golden hour: a hoop five metres out, a rack of balls, thirty seconds on the clock."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"golden_hour"}
+{"op":"terrain","type":"flat","material":"asphalt"}
+{"op":"spawn","id":"court","asset":"cube","at":[0.0,0.0,5.0],"scale":[10.0,0.02,12.0],"tint":"#B8562E","solid":true,"surface":"rubber"}
+{"op":"spawn","id":"key_line","asset":"cube","at":[0.0,0.021,4.2],"scale":[3.6,0.02,0.06],"tint":"#F2F2F2"}
+{"op":"spawn","id":"hoop","asset":"basketball_hoop","at":[0.0,0.0,6.2],"solid":true}
+{"op":"zone","id":"net","shape":"box","at":[0.0,2.85,5.92],"size":[0.4,0.3,0.4]}
+{"op":"spawn","id":"balls","asset":"basketball","at":[-1.2,1.0,0.8],"physics":true,"bounce":0.8,"repeat":5,"step":[0.3,0.0,0.0]}
+{"op":"spawn","id":"rack","asset":"table","at":[-0.6,0.0,0.8],"solid":true}
+{"op":"scatter","id":"fence","asset":"fence","count":14,"area":"ring","radius":[9.0,10.0]}
+{"op":"spawn","id":"boombox","asset":"speaker","at":[3.0,0.0,1.0],"label":"press for a new round"}
+{"op":"var","name":"baskets","value":0.0,"label":"Baskets"}
+{"op":"var","name":"clock","value":30.0,"min":0.0,"rate":-1.0,"as":"time","label":"Time"}
+{"op":"hud","objective":"Thirty seconds: sink as many as you can"}
+{"op":"when","id":"swish","event":"enter","target":"basketball","zone":"net","if":"clock > 0","do":[{"act":"add","var":"baskets","by":1.0},{"act":"sound","name":"score"},{"act":"burst","kind":"sparkles"},{"act":"banner","text":"Swish! {baskets}"}]}
+{"op":"when","id":"return_ball","event":"rest","target":"basketball","if":"dist(basketball, player) > 3","do":[{"act":"teleport","to":[0.0,1.2,0.9]}]}
+{"op":"when","id":"buzzer","event":"becomes","target":"any","test":"clock <= 0","do":[{"act":"sound","name":"horn"},{"act":"win","text":"{baskets} baskets"}]}
+{"op":"when","id":"again","event":"press","target":"boombox","do":[{"act":"set","var":"baskets","to":0.0},{"act":"set","var":"clock","to":30.0},{"act":"reset","target":"balls"}]}
+{"op":"music","mood":"lofi"}
+{"op":"ambience","loop":"city_night"}
+{"op":"say","text":"Balls on the rack. Grip one, swing your arm and let go at the top: thirty seconds on the clock."}
+{"op":"done","outcome":"world_changed"}
+> again
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"var","name":"baskets","value":0.0,"label":"Baskets"}
+{"op":"var","name":"clock","value":30.0,"min":0.0,"rate":-1.0,"as":"time","label":"Time"}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# learn
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A walkway past the planets in order, a fact on each, a guide."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"deep_space","nebula":0.5}
+{"op":"terrain","type":"none"}
+{"op":"physics","gravity":0.3}
+{"op":"player","jump":true}
+{"op":"spawn","id":"walk","asset":"cube","at":[0.0,0.0,26.0],"scale":[3.0,0.1,60.0],"tint":"#1C2238","solid":true,"finish":"glass","pattern":"grid","pattern_color":"#3050A0","pattern_scale":1.0}
+{"op":"spawn","id":"sun","asset":"sun","at":[0.0,6.0,-14.0],"scale":9.0,"motion":"spin","label":"The Sun","light":{"color":"#FFD890","range":60.0,"intensity":2.0}}
+{"op":"spawn","id":"mercury","asset":"rocky_planet","at":[-3.0,1.6,4.0],"scale":0.5,"motion":"spin","label":"Mercury"}
+{"op":"spawn","id":"venus","asset":"cloudy_planet","at":[3.0,1.6,10.0],"scale":0.9,"motion":"spin","label":"Venus"}
+{"op":"spawn","id":"earth","asset":"earth","at":[-3.0,1.6,16.0],"scale":1.0,"motion":"spin","label":"Earth"}
+{"op":"spawn","id":"mars","asset":"red_planet","at":[3.0,1.6,22.0],"scale":0.7,"motion":"spin","label":"Mars"}
+{"op":"spawn","id":"jupiter","asset":"gas_giant","at":[-5.0,3.0,31.0],"scale":4.0,"motion":"spin","label":"Jupiter"}
+{"op":"spawn","id":"saturn","asset":"ringed_planet","at":[6.0,3.0,41.0],"scale":3.4,"motion":"spin","label":"Saturn"}
+{"op":"scatter","id":"belt","asset":"asteroid","count":40,"area":"ring","radius":[24.0,28.0],"scale":[0.2,0.6],"motion":"orbit"}
+{"op":"spawn","id":"guide","asset":"astronaut","at":[1.6,0.1,2.5],"behavior":"follow","name":"Commander Rao","persona":"A retired astronaut. Explains simply, one idea at a time, then points at the next thing.","voice":"warm","says":["Ask me anything."]}
+{"op":"var","name":"visited","value":0.0,"max":6.0,"label":"Worlds visited"}
+{"op":"hud","objective":"Walk the path: point at a planet and pull the trigger"}
+{"op":"when","id":"f_mercury","event":"press","target":"mercury","once":true,"do":[{"act":"add","var":"visited","by":1.0},{"act":"narrate","text":"Mercury: smallest, with an 88-day year."}]}
+{"op":"when","id":"f_venus","event":"press","target":"venus","once":true,"do":[{"act":"add","var":"visited","by":1.0},{"act":"narrate","text":"Venus: hot enough to melt lead."}]}
+{"op":"when","id":"f_earth","event":"press","target":"earth","once":true,"do":[{"act":"add","var":"visited","by":1.0},{"act":"narrate","text":"Earth: oceans, and us."}]}
+{"op":"when","id":"f_mars","event":"press","target":"mars","once":true,"do":[{"act":"add","var":"visited","by":1.0},{"act":"narrate","text":"Mars: home of the tallest volcano."}]}
+{"op":"when","id":"f_jupiter","event":"press","target":"jupiter","once":true,"do":[{"act":"add","var":"visited","by":1.0},{"act":"narrate","text":"Jupiter: one storm is bigger than Earth."}]}
+{"op":"when","id":"f_saturn","event":"press","target":"saturn","once":true,"do":[{"act":"add","var":"visited","by":1.0},{"act":"narrate","text":"Saturn: its rings are mostly ice."}]}
+{"op":"when","id":"tour_done","event":"becomes","target":"any","test":"visited >= 6","do":[{"act":"win","text":"Six worlds visited"},{"act":"direct","note":"tour finished: offer the outer planets or a closer look"}]}
+{"op":"ambience","loop":"space_hum"}
+{"op":"music","mood":"dreamy"}
+{"op":"say","text":"Point at a planet and pull the trigger, or look at Commander Rao and hold talk to ask."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"saturn","scale":5.0}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# mini_golf
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A felt lane with kerbs and a windmill across the middle; the cup behind it; a putter and three holes to make."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"golden_hour"}
+{"op":"terrain","type":"flat","material":"grass"}
+{"op":"spawn","id":"felt","asset":"cube","at":[0.0,0.0,7.0],"scale":[2.4,0.06,13.0],"tint":"#2E8B57","solid":true,"surface":"felt"}
+{"op":"spawn","id":"kerb","asset":"cube","at":[-1.3,0.0,7.0],"scale":[0.2,0.22,13.4],"tint":"#E8DCC0","solid":true,"surface":"rubber","repeat":2,"step":[2.6,0.0,0.0]}
+{"op":"spawn","id":"kerb_end","asset":"cube","at":[0.0,0.0,13.6],"scale":[2.8,0.22,0.2],"tint":"#E8DCC0","solid":true,"surface":"rubber"}
+{"op":"make","name":"putt_mill","kind":"thing","parts":[{"shape":"cube","position":[-0.8,0.9,0.0],"scale":[0.7,1.8,0.8],"color":"#C84030","taper":0.7,"pattern":"planks"},{"shape":"cube","position":[0.8,0.9,0.0],"scale":[0.7,1.8,0.8],"color":"#C84030","taper":0.7,"pattern":"planks"},{"shape":"cube","position":[0.0,2.1,0.0],"scale":[2.4,0.9,0.9],"color":"#C84030"},{"shape":"pyramid","position":[0.0,3.0,0.0],"scale":[2.6,0.9,1.1],"color":"#3A3A48"},{"shape":"cube","position":[0.0,2.1,0.6],"scale":[0.22,3.4,0.06],"color":"#F2EAD8","pivot":[0.0,2.1,0.6],"anim":{"spin":[0.0,0.0,50.0]}},{"shape":"cube","position":[0.0,2.1,0.6],"scale":[3.4,0.22,0.06],"color":"#F2EAD8","pivot":[0.0,2.1,0.6],"anim":{"spin":[0.0,0.0,50.0]}}]}
+{"op":"spawn","id":"mill","asset":"putt_mill","at":[0.0,0.06,8.0],"solid":true}
+{"op":"spawn","id":"golf_ball","asset":"golf_ball","at":[0.0,0.12,1.2],"physics":true,"bounce":0.5}
+{"op":"zone","id":"cup","shape":"sphere","at":[0.0,0.1,12.4],"radius":0.22,"show":"glow"}
+{"op":"spawn","id":"flag","asset":"golf_flag","at":[0.5,0.0,12.6],"scale":0.6}
+{"op":"give","id":"golf_club","asset":"golf_club"}
+{"op":"var","name":"strokes","value":0.0,"label":"Strokes"}
+{"op":"var","name":"hole","value":1.0,"max":3.0,"label":"Hole"}
+{"op":"hud","objective":"Putt under the windmill and into the cup"}
+{"op":"when","id":"tap","event":"strike","target":"golf_ball","do":[{"act":"add","var":"strokes","by":1.0},{"act":"sound","name":"click"}]}
+{"op":"when","id":"holed","event":"enter","target":"golf_ball","zone":"cup","do":[{"act":"sound","name":"coin"},{"act":"burst","kind":"sparkles"},{"act":"banner","text":"Hole {hole} in {strokes}!"},{"act":"add","var":"hole","by":1.0},{"act":"set","var":"strokes","to":0.0},{"act":"win","text":"Course complete!","if":"hole == 3"},{"act":"set","var":"hole","to":1.0,"if":"hole == 3"},{"act":"remove"},{"act":"reset","delay":2.0,"target":"golf_ball"}]}
+{"op":"scatter","id":"lanterns","asset":"paper_lantern","count":10,"area":"ring","radius":[6.0,9.0],"light":{"color":"#FFC060","range":8.0,"intensity":1.0}}
+{"op":"music","mood":"playful"}
+{"op":"make","name":"putt_mill","kind":"thing","parts":[{"shape":"cube","position":[-0.8,0.9,0.0],"scale":[0.7,1.8,0.8],"color":"#C84030","taper":0.7,"pattern":"planks"},{"shape":"cube","position":[0.8,0.9,0.0],"scale":[0.7,1.8,0.8],"color":"#C84030","taper":0.7,"pattern":"planks"},{"shape":"cube","position":[0.0,2.1,0.0],"scale":[2.4,0.9,0.9],"color":"#C84030"},{"shape":"pyramid","position":[0.0,3.0,0.0],"scale":[2.6,0.9,1.1],"color":"#3A3A48"},{"shape":"cube","position":[0.0,2.1,0.6],"scale":[0.22,3.4,0.06],"color":"#F2EAD8","pivot":[0.0,2.1,0.6],"anim":{"spin":[0.0,0.0,50.0]}},{"shape":"cube","position":[0.0,2.1,0.6],"scale":[3.4,0.22,0.06],"color":"#F2EAD8","pivot":[0.0,2.1,0.6],"anim":{"spin":[0.0,0.0,50.0]}},{"shape":"sphere","position":[-0.8,0.9,0.0],"scale":[0.05,0.05,0.05],"color":"#C84030","taper":0.7,"pattern":"planks"}]}
+{"op":"say","text":"Crazy golf. Grip the putter and tap the ball gently: time it under the windmill's sails."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"mill","scale":1.4}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# playground
+{"op":"status","state":"thinking"}
+{"op":"think","text":"Wrecking ball held by a latch beside four blocks; swing, seesaw, roundabout; levers in reach."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"golden_hour"}
+{"op":"terrain","type":"flat","material":"concrete","regions":[{"at":[0.0,0.0,9.0],"material":"sand","size":[13.0,9.0]}]}
+{"op":"spawn","id":"posts","asset":"cube","at":[-4.6,0.0,9.0],"scale":[0.3,5.2,0.3],"tint":"#C0392B","solid":true,"finish":"paint","repeat":2,"step":[9.2,0.0,0.0]}
+{"op":"spawn","id":"beam","asset":"cube","at":[0.0,5.0,9.0],"scale":[9.6,0.3,0.3],"tint":"#C0392B","solid":true,"finish":"paint"}
+{"op":"spawn","id":"ball","asset":"sphere","at":[-3.3,2.1,9.0],"scale":1.0,"tint":"#3A3A40","mass":60.0,"finish":"metal"}
+{"op":"joint","id":"latch","kind":"weld","a":"ball"}
+{"op":"joint","id":"cable","kind":"rope","a":"ball","to":[0.0,5.0,9.0],"length":3.6}
+{"op":"spawn","id":"blocks","asset":"cube","at":[-1.4,0.0,9.0],"scale":[0.35,1.2,0.35],"tint":"#F4B400","physics":true,"mass":2.0,"repeat":4,"step":[1.25,0.0,0.0]}
+{"op":"spawn","id":"lever","asset":"lever","at":[1.6,0.0,2.4],"solid":true,"label":"Let go"}
+{"op":"spawn","id":"again","asset":"push_button","at":[-1.6,0.0,2.4],"solid":true,"label":"Again"}
+{"op":"spawn","id":"stand","asset":"cube","at":[-3.4,0.0,5.5],"scale":[0.4,0.5,0.6],"tint":"#6B4226","solid":true}
+{"op":"spawn","id":"plank","asset":"cube","at":[-3.4,0.52,5.5],"scale":[2.8,0.1,0.5],"tint":"#2E86DE","mass":12.0}
+{"op":"joint","id":"seesaw","kind":"hinge","a":"plank","at":[-3.4,0.55,5.5],"to":"stand","axis":"z","limits":[-18.0,18.0]}
+{"op":"spawn","id":"frame","asset":"cube","at":[2.6,0.0,5.5],"scale":[0.15,3.0,0.15],"tint":"#27AE60","solid":true,"repeat":2,"step":[2.0,0.0,0.0]}
+{"op":"spawn","id":"bar","asset":"cube","at":[3.6,3.0,5.5],"scale":[2.2,0.15,0.15],"tint":"#27AE60"}
+{"op":"spawn","id":"seat","asset":"cube","at":[3.6,0.8,5.5],"scale":[0.7,0.1,0.35],"tint":"#E67E22","mass":6.0}
+{"op":"joint","id":"swing_l","kind":"rope","a":"seat","to":[3.3,3.0,5.5],"length":2.1}
+{"op":"joint","id":"swing_r","kind":"rope","a":"seat","to":[3.9,3.0,5.5],"length":2.1}
+{"op":"spawn","id":"roundabout","asset":"cylinder","at":[6.5,0.25,11.0],"scale":[2.6,0.2,2.6],"tint":"#8E44AD","mass":40.0,"pattern":"stripes","pattern_color":"#FFE066"}
+{"op":"joint","id":"spin","kind":"hinge","a":"roundabout","axis":"y","motor":45.0}
+{"op":"scatter","id":"kids","asset":"child","count":4,"area":"front","radius":[11.0,18.0],"behavior":"wander"}
+{"op":"scatter","id":"trees","asset":"oak_tree","count":24,"area":"edges","radius":[18.0,45.0],"clusters":5.0}
+{"op":"when","id":"go","event":"press","target":"lever","do":[{"act":"remove","target":"latch"},{"act":"sound","name":"whoosh"}]}
+{"op":"when","id":"reset_all","event":"press","target":"again","do":[{"act":"reset","target":"blocks"},{"act":"reset","target":"ball"},{"act":"enable","rule":"smash"}]}
+{"op":"when","id":"smash","event":"becomes","target":"any","test":"tipped(blocks) >= 3","do":[{"act":"win","text":"Smashed!"},{"act":"disable","rule":"smash"}]}
+{"op":"hud","objective":"Knock the blocks flying"}
+{"op":"say","text":"Point at the lever and pull the trigger to loose the wrecking ball. Grab the swing and give it a push."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"ball","scale":1.5}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# quest
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A keep at dusk: hermit, key in a well, locked gate, dragon."}
+{"op":"status","state":"building"}
+{"op":"story","title":"The Ember Tower","premise":"The dragon Vharn holds Princess Ilse in a tower. The hermit Oswin knows where the gate key is.","goal":"Reach the tower and free Ilse."}
+{"op":"sky","preset":"dusk","image":"a jagged mountain range at dusk with a far glow of fire on one peak"}
+{"op":"terrain","type":"hills","material":"grass","patches":"rock","features":["path","outcrops"],"height":0.5,"size":"wide"}
+{"op":"spawn","id":"oswin","asset":"wizard","at":[-2.5,0.0,5.0],"behavior":"still","name":"Oswin","persona":"An old hermit who hid the gate key in the well. Afraid, kind, speaks in riddles.","voice":"old","says":["Knight! Over here."],"light":{"color":"#FFC878","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"fire","asset":"campfire","at":[-1.5,0.0,4.0],"light":{"color":"#FF9040","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"well","asset":"well","at":[7.0,0.0,9.0],"solid":true}
+{"op":"spawn","id":"gate_key","asset":"key","at":[7.0,1.1,9.0],"scale":2.0,"physics":true,"light":{"color":"#FFE080","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"wall","asset":"castle_wall","at":[-9.0,0.0,30.0],"scale":[2.0,1.0,1.0],"rot_y":17.0,"solid":true,"repeat":2,"step":[26.0,0.0,0.0]}
+{"op":"spawn","id":"gate","asset":"castle_gate","at":[4.0,0.0,30.0],"solid":true,"label":"Locked"}
+{"op":"spawn","id":"tower","asset":"castle_tower","at":[4.0,0.0,62.0],"scale":1.6,"solid":true}
+{"op":"give","id":"broadsword","asset":"broadsword"}
+{"op":"player","health":100.0}
+{"op":"stage","id":"find_key","goal":"Ask the hermit where the gate key is","enter":[{"act":"narrate","text":"Smoke hangs over the Ember Tower."}],"next":"open_gate","first":true}
+{"op":"when","id":"got_key","event":"grab","target":"gate_key","stage":"find_key","do":[{"act":"sound","name":"coin"},{"act":"stage","go":"next"}]}
+{"op":"stage","id":"open_gate","goal":"Carry the key to the gate","enter":[{"act":"speak","text":"To the gate, before he wakes!","id":"oswin"}],"next":"dragon"}
+{"op":"zone","id":"gateway","shape":"sphere","at":[4.0,1.5,28.0],"radius":3.5}
+{"op":"when","id":"unlock","event":"enter","target":"player","zone":"gateway","if":"holding(key)","stage":"open_gate","do":[{"act":"sound","name":"unlock"},{"act":"remove","target":"gate"},{"act":"take","asset":"key"},{"act":"stage","go":"next"}]}
+{"op":"stage","id":"dragon","goal":"Defeat Vharn","enter":[{"act":"narrate","text":"The gate groans open. Vast wings unfold."},{"act":"spawn","asset":"dragon","count":1,"scale":1.5,"behavior":"attack","at":[4.0,0.0,48.0],"health":25.0,"team":"red","speed":1.2,"damage":20.0,"id":"vharn"},{"act":"music","mood":"epic"},{"act":"sound","name":"roar"}]}
+{"op":"when","id":"slain","event":"die","target":"vharn","do":[{"act":"burst","kind":"fire"},{"act":"slowmo","scale":0.3,"seconds":2.0},{"act":"direct","note":"Vharn is slain: bring out Princess Ilse and end the tale"}]}
+{"op":"when","id":"fell","event":"die","target":"player","do":[{"act":"fade","seconds":2.0},{"act":"heal","amount":100.0,"who":"player"},{"act":"teleport","who":"player","to":[0.0,0.0,0.0]},{"act":"speak","text":"Up, knight. Try again.","id":"oswin"}]}
+{"op":"scatter","id":"pines","asset":"pine_tree","count":60,"area":"around","radius":[14.0,150.0],"clusters":9.0}
+{"op":"scatter","id":"crows","asset":"bird","count":9,"area":"sky","tint":"#202020","motion":"orbit"}
+{"op":"ambience","loop":"wind"}
+{"op":"music","mood":"mysterious"}
+{"op":"say","text":"Look at the hermit and hold talk to speak to him."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"tower","scale":2.4}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# race
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A banked circuit on a wide plain: grandstand at the start, barriers, three rivals, lap times on the dash."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"clear_noon"}
+{"op":"terrain","type":"rolling","material":"grass","height":0.1,"size":"vast"}
+{"op":"road","id":"track","kind":"track","shape":"oval","at":[0.0,0.0,60.0],"size":[260.0,150.0],"width":14.0,"barriers":true,"checkpoints":6}
+{"op":"spawn","id":"stand","asset":"grandstand","at":[-22.0,0.0,10.0],"rot_y":90.0,"solid":true}
+{"op":"spawn","id":"pit_wall","asset":"barrier","at":[9.0,0.0,4.0],"solid":true,"repeat":8,"step":[0.0,0.0,3.0]}
+{"op":"scatter","id":"tyres","asset":"tire_stack","count":14,"area":"front","radius":[14.0,60.0],"physics":true}
+{"op":"spawn","id":"rival_1","asset":"race_car","place":"front","tint":"#2050D0","solid":true,"path":[[4.0,0.0,20.0],[4.0,0.0,120.0],[60.0,0.0,135.0],[120.0,0.0,60.0],[60.0,0.0,-15.0],[4.0,0.0,0.0]],"speed":24.0}
+{"op":"spawn","id":"rival_2","asset":"sports_car","place":"front","tint":"#F0C020","solid":true,"path":[[-3.0,0.0,35.0],[-3.0,0.0,120.0],[60.0,0.0,138.0],[124.0,0.0,60.0],[60.0,0.0,-18.0],[-3.0,0.0,0.0]],"speed":21.0}
+{"op":"ride","asset":"sports_car","tint":"#D02020","drive":"car","grip":0.8}
+{"op":"var","name":"laps_to_go","value":3.0,"label":"Laps to go"}
+{"op":"hud","objective":"Three laps. Beat your best."}
+{"op":"when","id":"lapped","event":"lap","target":"any","do":[{"act":"add","var":"laps_to_go","by":-1.0},{"act":"banner","text":"Lap {lap}: {lap_time}s (best {best_lap}s)"},{"act":"sound","name":"beep"}]}
+{"op":"when","id":"finish","event":"becomes","target":"any","test":"laps_to_go <= 0","do":[{"act":"win","text":"Chequered flag! Best lap {best_lap}s"},{"act":"sound","name":"cheer"},{"act":"set","delay":8.0,"var":"laps_to_go","to":3.0}]}
+{"op":"when","id":"crash","event":"hit","target":"tire_stack","do":[{"act":"sound","name":"crash"},{"act":"burst","kind":"dust"}]}
+{"op":"scatter","id":"crowd_trees","asset":"oak_tree","count":60,"area":"edges","clusters":8.0}
+{"op":"music","mood":"action"}
+{"op":"ambience","loop":"wind"}
+{"op":"say","text":"You're on the grid. Right trigger is the throttle, left trigger brakes, steer with the left stick or grab the wheel: three laps."}
+{"op":"done","outcome":"world_changed"}
+> make it faster
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"ride","speed":1.5}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# rescue
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A storm-lit mountain: stranded climbers on two ledges, a helipad to bring them back to."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"stormy","fog":0.25}
+{"op":"terrain","type":"mountains","material":"rock","patches":"snow","height":0.8,"size":"wide","regions":[{"at":[0.0,0.0,6.0],"material":"concrete","radius":9.0,"level":true,"id":"pad"}]}
+{"op":"weather","type":"snow","intensity":0.5}
+{"op":"spawn","id":"pad_mark","asset":"cube","at":[0.0,0.02,6.0],"scale":[10.0,0.02,10.0],"tint":"#D8C020","pattern":"checker","pattern_color":"#202020","pattern_scale":2.5}
+{"op":"spawn","id":"hut","asset":"log_cabin","at":[-14.0,0.0,10.0],"light":{"color":"#FFC070","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"climber_a","asset":"person","at":[60.0,38.0,120.0],"tint":"#F06020","behavior":"still","name":"Dara","says":["Over here!","Hurry!"],"light":{"color":"#FF6020","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"climber_b","asset":"woman","at":[-90.0,55.0,170.0],"tint":"#F0D020","behavior":"still","name":"Iris","says":["Down here!"],"light":{"color":"#FFE020","range":8.0,"intensity":1.0}}
+{"op":"zone","id":"ledge_a","shape":"sphere","on":"climber_a","radius":7.0,"show":"beam","color":"#FF6020"}
+{"op":"zone","id":"ledge_b","shape":"sphere","on":"climber_b","radius":7.0,"show":"beam","color":"#FFE020"}
+{"op":"zone","id":"helipad","shape":"sphere","at":[0.0,2.0,6.0],"radius":9.0}
+{"op":"ride","asset":"helicopter","drive":"heli"}
+{"op":"var","name":"aboard","value":0.0,"label":"Aboard"}
+{"op":"var","name":"saved","value":0.0,"max":2.0,"label":"Saved"}
+{"op":"var","name":"daylight","value":240.0,"min":0.0,"rate":-1.0,"as":"time","label":"Daylight"}
+{"op":"hud","objective":"Hover over each beam to winch a climber aboard, then land on the pad"}
+{"op":"when","id":"lift_a","event":"becomes","target":"any","test":"inside(ledge_a) and speed() < 5","once":true,"do":[{"act":"sound","name":"powerup"},{"act":"remove","target":"climber_a"},{"act":"add","var":"aboard","by":1.0},{"act":"banner","text":"Dara is aboard"}]}
+{"op":"when","id":"lift_b","event":"becomes","target":"any","test":"inside(ledge_b) and speed() < 5","once":true,"do":[{"act":"sound","name":"powerup"},{"act":"remove","target":"climber_b"},{"act":"add","var":"aboard","by":1.0},{"act":"banner","text":"Iris is aboard"}]}
+{"op":"when","id":"home","event":"becomes","target":"any","test":"inside(helipad) and aboard > 0 and height() < 4","do":[{"act":"add","var":"saved","by":"aboard"},{"act":"set","var":"aboard","to":0.0},{"act":"sound","name":"cheer"}]}
+{"op":"when","id":"all_safe","event":"becomes","target":"any","test":"saved >= 2","do":[{"act":"win","text":"Everyone's home."}]}
+{"op":"when","id":"dark","event":"becomes","target":"any","test":"daylight <= 0 and saved < 2","do":[{"act":"lose","text":"Night fell on the mountain."}]}
+{"op":"ambience","loop":"storm"}
+{"op":"music","mood":"tense"}
+{"op":"say","text":"Two climbers are stuck up there. Left stick flies, right stick turns and climbs: hover over a beam to winch them up, then bring them back to this pad."}
+{"op":"done","outcome":"world_changed"}
+> again
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"spawn","id":"climber_a","asset":"person","at":[-132.59,38.0,84.7],"rot_y":9.0,"tint":"#F06020","behavior":"still","name":"Dara","says":["Over here!","Hurry!"],"light":{"color":"#FF6020","range":8.0,"intensity":1.0},"frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"climber_b","asset":"woman","at":[-219.71,55.0,-47.24],"rot_y":-0.8,"tint":"#F0D020","behavior":"still","name":"Iris","says":["Down here!"],"light":{"color":"#FFE020","range":8.0,"intensity":1.0},"frame":[12.5,-30.0,75.0]}
+{"op":"var","name":"saved","value":0.0,"max":2.0,"label":"Saved"}
+{"op":"var","name":"daylight","value":240.0,"min":0.0,"rate":-1.0,"as":"time","label":"Daylight"}
+{"op":"when","id":"lift_a","event":"becomes","target":"any","test":"inside(ledge_a) and speed() < 5","once":true,"do":[{"act":"sound","name":"powerup"},{"act":"remove","target":"climber_a"},{"act":"add","var":"aboard","by":1.0},{"act":"banner","text":"Dara is aboard"}]}
+{"op":"when","id":"lift_b","event":"becomes","target":"any","test":"inside(ledge_b) and speed() < 5","once":true,"do":[{"act":"sound","name":"powerup"},{"act":"remove","target":"climber_b"},{"act":"add","var":"aboard","by":1.0},{"act":"banner","text":"Iris is aboard"}]}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# siege
+{"op":"status","state":"thinking"}
+{"op":"think","text":"Ride a catapult: break the gate, then our knights charge the skeletons inside."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"golden_hour"}
+{"op":"terrain","type":"flat","material":"grass","patches":"dirt"}
+{"op":"make","name":"war_catapult","kind":"vehicle","parts":[{"shape":"cube","position":[0.0,0.6,0.0],"scale":[1.6,0.3,3.0],"color":"#6B4226","finish":"wood"},{"shape":"cylinder","position":[0.9,0.4,1.0],"rotation":[0.0,0.0,90.0],"scale":[0.8,0.2,0.8],"color":"#3B2A1A","mirror":"x","role":"wheel"},{"shape":"cylinder","position":[0.9,0.4,-1.0],"rotation":[0.0,0.0,90.0],"scale":[0.8,0.2,0.8],"color":"#3B2A1A","mirror":"x","role":"wheel"},{"shape":"cube","position":[0.0,0.9,0.1],"scale":[0.9,0.3,0.9],"color":"#8A5A2B","role":"turret","turret":"main"},{"shape":"cylinder","position":[0.0,1.05,1.0],"rotation":[90.0,0.0,0.0],"scale":[0.25,1.2,0.25],"color":"#8A5A2B","role":"gun","turret":"main"}],"fires":{"sound":"thud","every":1.6,"speed":24.0,"size":2.0,"shoots":"rock","damage":4.0,"blast":3.0},"drive":"tank","seat":[0.0,2.7,-1.8]}
+{"op":"spawn","id":"wall_l","asset":"cube","at":[-7.0,0.0,22.0],"scale":[2.0,3.0,1.0],"tint":"#9A958A","solid":true,"health":4.0,"pattern":"bricks","breaks":"stone","repeat":3,"step":[2.0,0.0,0.0]}
+{"op":"spawn","id":"wall_r","asset":"cube","at":[3.0,0.0,22.0],"scale":[2.0,3.0,1.0],"tint":"#9A958A","solid":true,"health":4.0,"pattern":"bricks","breaks":"stone","repeat":3,"step":[2.0,0.0,0.0]}
+{"op":"spawn","id":"gate","asset":"cube","at":[0.0,0.0,22.0],"scale":[4.0,2.8,0.5],"tint":"#7A4A22","solid":true,"health":6.0,"label":"THE GATE","pattern":"planks","breaks":"wood"}
+{"op":"spawn","id":"towers","asset":"castle_tower","at":[-12.0,0.0,23.0],"solid":true,"repeat":2,"step":[24.0,0.0,0.0]}
+{"op":"spawn","id":"keep","asset":"castle_gate","at":[0.0,0.0,42.0],"solid":true}
+{"op":"scatter","id":"foes","asset":"skeleton","count":4,"area":"front","radius":[25.0,30.0],"behavior":"guard","health":2.0,"team":"red","damage":4.0,"sight":6.0}
+{"op":"scatter","id":"knights","asset":"knight","count":6,"area":"front","radius":[8.0,13.0],"behavior":"guard","health":6.0,"team":"player","damage":10.0,"sight":6.0}
+{"op":"spawn","id":"fires","asset":"campfire","at":[-9.0,0.0,9.0],"light":{"color":"#FF9A40","range":8.0,"intensity":1.0},"repeat":2,"step":[18.0,0.0,0.0]}
+{"op":"scatter","id":"pines","asset":"pine_tree","count":30,"area":"edges","radius":[35.0,55.0],"clusters":5.0}
+{"op":"ride","asset":"war_catapult"}
+{"op":"stage","id":"breach","goal":"Break down the gate","next":"charge","first":true}
+{"op":"stage","id":"charge","goal":"Charge! Clear the courtyard","enter":[{"act":"modify","target":"knights","behavior":"attack","sight":60.0},{"act":"sound","name":"horn"}]}
+{"op":"when","id":"breached","event":"die","target":"gate","stage":"breach","do":[{"act":"banner","text":"The gate is down!"},{"act":"stage","delay":1.0,"go":"next"}]}
+{"op":"when","id":"taken","event":"becomes","target":"any","test":"alive(foes) == 0","stage":"charge","do":[{"act":"win","text":"The castle is yours!"}]}
+{"op":"music","mood":"heroic"}
+{"op":"make","name":"war_catapult","kind":"vehicle","parts":[{"shape":"cube","position":[0.0,0.6,0.0],"scale":[1.6,0.3,3.0],"color":"#6B4226","finish":"wood"},{"shape":"cylinder","position":[0.9,0.4,1.0],"rotation":[0.0,0.0,90.0],"scale":[0.8,0.2,0.8],"color":"#3B2A1A","mirror":"x","role":"wheel"},{"shape":"cylinder","position":[0.9,0.4,-1.0],"rotation":[0.0,0.0,90.0],"scale":[0.8,0.2,0.8],"color":"#3B2A1A","mirror":"x","role":"wheel"},{"shape":"cube","position":[0.0,0.9,0.1],"scale":[0.9,0.3,0.9],"color":"#8A5A2B","role":"turret","turret":"main"},{"shape":"cylinder","position":[0.0,1.05,1.0],"rotation":[90.0,0.0,0.0],"scale":[0.25,1.2,0.25],"color":"#8A5A2B","role":"gun","turret":"main"},{"shape":"sphere","position":[0.0,0.6,0.0],"scale":[0.05,0.05,0.05],"color":"#6B4226","finish":"wood"}],"fires":{"sound":"thud","every":1.6,"speed":24.0,"size":2.0,"shoots":"rock","damage":4.0,"blast":3.0},"drive":"tank","seat":[0.0,2.7,-1.8]}
+{"op":"say","text":"Your catapult: point your right hand to aim, press B to hurl. Break the gate and your knights will charge."}
+{"op":"done","outcome":"world_changed"}
+> build the gate again
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"spawn","id":"gate","asset":"cube","at":[-53.46,0.0,1.38],"scale":[4.0,2.8,0.5],"rot_y":-75.0,"tint":"#7A4A22","solid":true,"health":6.0,"label":"THE GATE","pattern":"planks","breaks":"wood","frame":[12.5,-30.0,75.0]}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# storm
+{"op":"status","state":"thinking"}
+{"op":"think","text":"Wild storm, a cliff with a ladder and climbing wall, a lit refuge on top, lightning on a dead tree."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"stormy"}
+{"op":"terrain","type":"flat","material":"rock","patches":"gravel"}
+{"op":"weather","type":"rain","intensity":0.9,"wind":0.8,"wind_dir":70.0,"gusts":0.6,"lightning":0.6}
+{"op":"spawn","id":"cliff","asset":"cube","at":[0.0,0.0,9.0],"scale":[9.0,4.0,4.0],"tint":"#6E6660","solid":true,"climb":true,"pattern":"noise","pattern_color":"#4E4844"}
+{"op":"spawn","id":"ladder_up","asset":"ladder","at":[0.0,0.0,6.8]}
+{"op":"spawn","id":"holds","asset":"climbing_wall","at":[-2.8,0.0,6.8]}
+{"op":"spawn","id":"back","asset":"cube","at":[0.0,4.0,10.8],"scale":[4.0,2.4,0.3],"tint":"#7A5030","solid":true,"pattern":"planks"}
+{"op":"spawn","id":"roof","asset":"cube","at":[0.0,6.4,10.0],"scale":[4.6,0.2,2.4],"tint":"#8A2F24","solid":true}
+{"op":"spawn","id":"lamp","asset":"lantern","at":[-1.2,4.0,10.2],"scale":1.6,"light":{"color":"#FFB050","range":14.0,"intensity":2.0}}
+{"op":"zone","id":"shelter","shape":"box","at":[0.0,5.0,9.4],"size":[4.6,3.0,3.0],"show":"beam","color":"#FFD060"}
+{"op":"spawn","id":"snag","asset":"dead_tree","at":[-9.0,0.0,13.0],"scale":1.5}
+{"op":"scatter","id":"crates","asset":"crate","count":5,"area":"front","radius":[2.0,6.0],"physics":true,"mass":2.0}
+{"op":"spawn","id":"tent","asset":"tent","at":[5.0,0.0,5.0],"rot_y":-30.0}
+{"op":"scatter","id":"peaks","asset":"mountain","count":4,"area":"edges","radius":[90.0,115.0]}
+{"op":"scatter","id":"pines","asset":"pine_tree","count":30,"area":"edges","radius":[20.0,45.0],"clusters":6.0}
+{"op":"player","health":100.0}
+{"op":"hud","objective":"Climb to the refuge before the storm takes you"}
+{"op":"when","id":"bolts","event":"every","target":"any","seconds":7.0,"do":[{"act":"lightning","target":"snag"}]}
+{"op":"when","id":"soaked","event":"every","target":"any","if":"inside(shelter) == 0","seconds":5.0,"do":[{"act":"damage","amount":4.0,"who":"player"},{"act":"shake","amount":0.2}]}
+{"op":"when","id":"safe","event":"enter","target":"player","zone":"shelter","once":true,"do":[{"act":"disable","rule":"soaked"},{"act":"heal","amount":100.0,"who":"player"},{"act":"win","text":"Safe and dry!"},{"act":"music","mood":"calm"}]}
+{"op":"ambience","loop":"storm"}
+{"op":"music","mood":"tense"}
+{"op":"say","text":"Get out of this! Grip the ladder rungs and pull yourself up, hand over hand, into the yellow light."}
+{"op":"done","outcome":"world_changed"}
+> make it stop
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"weather","type":"none"}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# surprise
+{"op":"status","state":"thinking"}
+{"op":"think","text":"Floating islands at dawn, a hover bike, a trail of golden coins through the arches: choose boldly, never ask."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"dreamy","image":"towering sunlit cloud canyons with distant floating rock islands trailing waterfalls"}
+{"op":"terrain","type":"archipelago","material":"grass","patches":"rock","height":0.7,"size":"wide"}
+{"op":"scatter","id":"sky_rocks","asset":"boulder","count":22,"area":"sky","radius":[20.0,250.0],"scale":[3.0,9.0],"motion":"bob"}
+{"op":"scatter","id":"arches","asset":"ruined_arch","count":8,"area":"front","radius":[30.0,220.0],"scale":[2.0,3.0]}
+{"op":"spawn","id":"coins_a","asset":"coin","at":[0.0,4.0,20.0],"scale":3.0,"motion":"spin","light":{"color":"#FFD040","range":8.0,"intensity":1.0},"repeat":8,"step":[2.0,1.5,14.0]}
+{"op":"spawn","id":"coins_b","asset":"coin","at":[40.0,18.0,150.0],"scale":3.0,"motion":"spin","light":{"color":"#FFD040","range":8.0,"intensity":1.0},"repeat":8,"step":[-10.0,0.5,10.0]}
+{"op":"spawn","id":"beacon","asset":"crystal","at":[-40.0,26.0,240.0],"scale":8.0,"motion":"hover","light":{"color":"#80F0FF","range":40.0,"intensity":2.0}}
+{"op":"zone","id":"at_beacon","shape":"sphere","on":"beacon","radius":14.0}
+{"op":"scatter","id":"whales","asset":"whale","count":3,"area":"sky","radius":[80.0,200.0],"motion":"drift"}
+{"op":"scatter","id":"flock","asset":"bird","count":20,"area":"sky","motion":"orbit"}
+{"op":"ride","asset":"hover_bike","speed":1.4,"drive":"hover"}
+{"op":"var","name":"coins","value":0.0,"max":16.0,"label":"Coins"}
+{"op":"hud","objective":"Follow the coins to the crystal beacon"}
+{"op":"when","id":"collect","event":"near","target":"coin","radius":4.0,"do":[{"act":"add","var":"coins","by":1.0},{"act":"sound","name":"coin"},{"act":"burst","kind":"sparkles","color":"#FFD040"},{"act":"remove"}]}
+{"op":"when","id":"arrived","event":"enter","target":"player","zone":"at_beacon","once":true,"do":[{"act":"win","text":"The beacon! {coins} of 16 coins"},{"act":"fx","kind":"magic","seconds":20.0},{"act":"direct","note":"they reached the crystal beacon on the hover bike: reveal what it wakes"}]}
+{"op":"music","mood":"dreamy"}
+{"op":"ambience","loop":"wind"}
+{"op":"say","text":"You're on a hover bike above the clouds. Left stick flies it, right stick turns and climbs: follow the coins."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"beacon","scale":12.0}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# tanks
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A desert proving ground: a tank under them, a village of breakable walls, fuel dumps, two enemy tanks on patrol."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"desert_noon"}
+{"op":"terrain","type":"dunes","material":"sand","height":0.3,"size":"wide"}
+{"op":"ride","asset":"tank","drive":"tank"}
+{"op":"player","health":200.0}
+{"op":"scatter","id":"huts","asset":"house","count":9,"area":"front","radius":[30.0,90.0],"tint":"#D8C8A0","solid":true,"health":4.0,"breaks":"stone"}
+{"op":"scatter","id":"fuel","asset":"explosive_barrel","count":14,"area":"front","radius":[18.0,100.0],"clusters":4.0,"physics":true,"health":1.0}
+{"op":"scatter","id":"crates","asset":"crate","count":20,"area":"front","radius":[10.0,70.0],"physics":true,"breaks":"wood"}
+{"op":"spawn","id":"foe_1","asset":"tank","place":"front","tint":"#6A5A3A","behavior":"shoot","solid":true,"health":12.0,"team":"red","damage":15.0,"sight":80.0,"speed":5.0,"path":[[-60.0,0.0,80.0],[60.0,0.0,90.0],[70.0,0.0,140.0],[-50.0,0.0,130.0]]}
+{"op":"spawn","id":"foe_2","asset":"tank","place":"front","tint":"#6A5A3A","behavior":"shoot","solid":true,"health":12.0,"team":"red","damage":15.0,"sight":80.0,"speed":4.0,"path":[[90.0,0.0,40.0],[100.0,0.0,110.0],[20.0,0.0,150.0]]}
+{"op":"spawn","id":"watchtower","asset":"tower","at":[0.0,0.0,120.0],"solid":true,"health":10.0,"breaks":"stone"}
+{"op":"var","name":"wrecked","value":0.0,"label":"Wrecked"}
+{"op":"hud","objective":"Knock out both enemy tanks"}
+{"op":"when","id":"boom","event":"die","target":"explosive_barrel","do":[{"act":"explode","force":20.0,"damage":15.0,"radius":8.0}]}
+{"op":"when","id":"flattened","event":"die","target":"house","do":[{"act":"add","var":"wrecked","by":1.0},{"act":"burst","kind":"dust"},{"act":"sound","name":"crash"}]}
+{"op":"when","id":"tank_down","event":"die","target":"tank","do":[{"act":"explode","force":14.0},{"act":"fx","kind":"fire","seconds":30.0},{"act":"add","var":"wrecked","by":5.0},{"act":"banner","text":"Enemy armour destroyed"}]}
+{"op":"when","id":"won","event":"becomes","target":"any","test":"alive(foe_1) + alive(foe_2) == 0 and time > 5","do":[{"act":"win","text":"Field's yours. Wrecked: {wrecked}"}]}
+{"op":"when","id":"lost","event":"die","target":"player","do":[{"act":"lose","text":"Knocked out"},{"act":"heal","delay":4.0,"amount":200.0,"who":"player"},{"act":"teleport","delay":4.0,"who":"player","to":[0.0,0.0,0.0]},{"act":"ride","delay":4.0,"asset":"tank","drive":"tank"}]}
+{"op":"weather","type":"dust","intensity":0.3}
+{"op":"ambience","loop":"desert_wind"}
+{"op":"music","mood":"action"}
+{"op":"say","text":"She's all yours. Right trigger drives, left stick steers. Point your right hand to swing the turret and press B to fire: two enemy tanks are out there."}
+{"op":"done","outcome":"world_changed"}
+> again
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"spawn","id":"foe_1","asset":"tank","at":[-36.08,0.0,-3.27],"tint":"#6A5A3A","behavior":"shoot","solid":true,"health":12.0,"team":"red","damage":15.0,"sight":80.0,"speed":5.0,"path":[[-125.02,0.0,-41.56],[-103.62,0.0,76.94],[-149.33,0.0,99.54],[-170.72,0.0,-18.96]],"frame":[12.5,-30.0,75.0]}
+{"op":"spawn","id":"foe_2","asset":"tank","at":[-36.08,0.0,-3.27],"tint":"#6A5A3A","behavior":"shoot","solid":true,"health":12.0,"team":"red","damage":15.0,"sight":80.0,"speed":4.0,"path":[[-47.56,0.0,92.98],[-112.58,0.0,120.75],[-171.93,0.0,53.83]],"frame":[12.5,-30.0,75.0]}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# treasure
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A beach: a sailor's clue, a shovel that digs, warm and cold, and a chest under the tall palm."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"clear_noon"}
+{"op":"terrain","type":"flat","material":"sand"}
+{"op":"sculpt","mode":"raise","radius":5.0,"depth":2.0,"at":[-9.0,0.0,17.0]}
+{"op":"sculpt","mode":"raise","radius":7.0,"depth":3.0,"at":[11.0,0.0,24.0]}
+{"op":"spawn","id":"sailor","asset":"pirate","at":[-2.0,0.0,4.5],"rot_y":160.0,"name":"Old Finch","persona":"An old sailor who saw the captain bury gold at the foot of the tall palm, right of the red rock.","voice":"gruff","says":["Tall palm, I tell ye. Start digging!"]}
+{"op":"spawn","id":"sign","asset":"cube","at":[-3.4,1.0,4.2],"scale":[1.5,0.6,0.08],"rot_y":180.0,"tint":"#7A5A32","sign":"UNDER THE TALL PALM"}
+{"op":"spawn","id":"sign_post","asset":"cube","at":[-3.4,0.0,4.2],"scale":[0.12,1.0,0.08],"tint":"#5A3F20"}
+{"op":"spawn","id":"tall_palm","asset":"palm_tree","at":[5.0,0.0,13.0],"scale":1.6}
+{"op":"spawn","id":"red_rock","asset":"boulder","at":[1.5,0.0,13.0],"scale":0.6,"tint":"#B0402A"}
+{"op":"scatter","id":"palms","asset":"palm_tree","count":20,"area":"edges","radius":[20.0,45.0],"clusters":5.0}
+{"op":"spawn","id":"wreck","asset":"boat","at":[-7.0,0.0,10.0],"rot_y":60.0}
+{"op":"scatter","id":"shells","asset":"seashell","count":8,"area":"front","radius":[2.0,9.0],"physics":true}
+{"op":"scatter","id":"crabs","asset":"crab","count":5,"area":"front","radius":[6.0,16.0],"behavior":"flee"}
+{"op":"give","id":"shovel","asset":"shovel"}
+{"op":"zone","id":"spot","shape":"sphere","at":[4.0,0.0,12.0],"radius":2.0}
+{"op":"var","name":"found","value":0.0,"max":3.0,"label":"Digs on the spot"}
+{"op":"hud","objective":"Dig where the sailor's clue points"}
+{"op":"when","id":"dig","event":"use","target":"shovel","cooldown":0.8,"do":[{"act":"sculpt","mode":"dig","radius":1.2,"depth":0.4},{"act":"burst","kind":"dust","color":"#D9C08A"},{"act":"sound","name":"thud"},{"act":"add","var":"found","by":1.0,"if":"dist(shovel, spot) < 3"},{"act":"banner","text":"Something hard down there!","if":"dist(shovel, spot) < 3"},{"act":"banner","text":"Warmer...","if":"dist(shovel, spot) >= 3 and dist(shovel, spot) < 8"},{"act":"banner","text":"Cold. Nothing here.","if":"dist(shovel, spot) >= 8"}]}
+{"op":"when","id":"unearthed","event":"becomes","target":"any","test":"found >= 3","once":true,"do":[{"act":"spawn","asset":"treasure_chest","count":1,"at":[4.0,0.0,12.0]},{"act":"fx","kind":"sparks","seconds":30.0},{"act":"win","text":"The captain's gold!"}]}
+{"op":"ambience","loop":"ocean_waves"}
+{"op":"say","text":"Grip the shovel and pull the trigger to dig. Ask Finch where to look, or follow the sign."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"treasure_chest","scale":2.0}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# zombies
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A barricaded gas station at night: cover, explosive barrels, three waves from the dark, then a brute."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"spooky","fog":0.35}
+{"op":"terrain","type":"flat","material":"asphalt"}
+{"op":"spawn","id":"station","asset":"gas_station","at":[0.0,0.0,-9.0],"rot_y":180.0,"solid":true,"light":{"color":"#D8E8FF","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"cover_front","asset":"sandbags","at":[0.0,0.0,4.0],"solid":true,"repeat":3,"step":[2.2,0.0,0.0]}
+{"op":"spawn","id":"cover_left","asset":"sandbags","at":[-5.0,0.0,1.0],"rot_y":70.0,"solid":true}
+{"op":"spawn","id":"wreck","asset":"car","at":[6.0,0.0,7.0],"rot_y":35.0,"tint":"#5A5A5A","solid":true}
+{"op":"scatter","id":"barrels","asset":"explosive_barrel","count":5,"area":"front","radius":[9.0,18.0],"physics":true,"health":2.0}
+{"op":"scatter","id":"lamps","asset":"street_lamp","count":4,"area":"ring","radius":[10.0,12.0],"light":{"color":"#FFB060","range":8.0,"intensity":1.0}}
+{"op":"spawn","id":"ammo_crate","asset":"crate","at":[-2.0,0.0,2.6],"solid":true,"label":"MEDKIT: press"}
+{"op":"give","id":"pump_shotgun","asset":"pump_shotgun"}
+{"op":"player","health":100.0}
+{"op":"var","name":"kills","value":0.0,"label":"Kills"}
+{"op":"stage","id":"wave_1","goal":"Wave 1: hold the forecourt","enter":[{"act":"spawn","asset":"zombie","count":6,"behavior":"attack","near":"player","health":2.0,"speed":0.9,"damage":8.0,"radius":24.0},{"act":"sound","name":"alarm"}],"next":"wave_2","first":true}
+{"op":"stage","id":"wave_2","goal":"Wave 2: they are faster","enter":[{"act":"banner","text":"WAVE 2"},{"act":"spawn","asset":"zombie","count":9,"behavior":"attack","near":"player","health":2.0,"speed":1.5,"damage":8.0,"radius":26.0},{"act":"give","asset":"frag_grenade"}],"next":"wave_3"}
+{"op":"stage","id":"wave_3","goal":"Wave 3: kill the brute","enter":[{"act":"banner","text":"WAVE 3"},{"act":"spawn","asset":"zombie","count":8,"behavior":"attack","near":"player","health":3.0,"speed":1.3,"damage":10.0,"radius":26.0},{"act":"spawn","asset":"zombie","count":1,"scale":2.4,"tint":"#804040","behavior":"attack","near":"player","health":30.0,"speed":0.8,"damage":30.0,"id":"brute","radius":28.0}],"next":"dawn"}
+{"op":"stage","id":"dawn","goal":"You made it to dawn","enter":[{"act":"win","text":"Dawn. {kills} down."},{"act":"music","mood":"calm"}]}
+{"op":"when","id":"cleared","event":"becomes","target":"any","test":"alive(zombie) == 0 and time > 4","do":[{"act":"heal","amount":25.0,"who":"player"},{"act":"stage","delay":3.0,"go":"next"}]}
+{"op":"when","id":"down","event":"die","target":"zombie","do":[{"act":"add","var":"kills","by":1.0},{"act":"burst","kind":"smoke","color":"#405030"}]}
+{"op":"when","id":"barrel_boom","event":"die","target":"explosive_barrel","do":[{"act":"explode","force":16.0,"damage":20.0,"radius":6.0}]}
+{"op":"when","id":"medkit","event":"press","target":"ammo_crate","cooldown":20.0,"do":[{"act":"heal","amount":50.0,"who":"player"},{"act":"sound","name":"heal"}]}
+{"op":"when","id":"dead","event":"die","target":"player","do":[{"act":"lose","text":"Overrun on {kills} kills"},{"act":"stage","delay":5.0,"go":"wave_1"},{"act":"set","delay":5.0,"var":"kills","to":0.0}]}
+{"op":"ambience","loop":"spooky"}
+{"op":"music","mood":"tense"}
+{"op":"say","text":"They're coming out of the fog. Grip the shotgun, trigger fires; shoot the red barrels when they bunch up, and press the crate for a medkit."}
+{"op":"done","outcome":"world_changed"}
+> again
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"var","name":"kills","value":0.0,"label":"Kills"}
+{"op":"stage","go":"wave_1"}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# hockey: a goalie made for it
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A lit rink: slick ice, a net twelve metres out, a goalie sliding across it, ten pucks."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"night_stars"}
+{"op":"terrain","type":"flat","material":"ice"}
+{"op":"spawn","id":"rink","asset":"cube","at":[0.0,0.0,9.0],"scale":[16.0,0.04,26.0],"tint":"#E8F4FF","solid":true,"surface":"ice","finish":"gloss"}
+{"op":"spawn","id":"boards","asset":"cube","at":[-8.1,0.0,9.0],"scale":[0.2,1.1,26.0],"tint":"#F2F2F2","solid":true,"surface":"rubber","repeat":2,"step":[16.2,0.0,0.0]}
+{"op":"spawn","id":"end_board","asset":"cube","at":[0.0,0.0,22.1],"scale":[16.4,1.1,0.2],"tint":"#F2F2F2","solid":true,"surface":"rubber"}
+{"op":"spawn","id":"crease","asset":"cube","at":[0.0,0.045,12.5],"scale":[2.6,0.02,1.4],"tint":"#4080E0"}
+{"op":"spawn","id":"net","asset":"soccer_goal","at":[0.0,0.0,13.6],"scale":0.5,"solid":true}
+{"op":"zone","id":"goal","shape":"box","at":[0.0,0.6,14.1],"size":[3.7,1.2,0.9]}
+{"op":"spawn","id":"pucks","asset":"hockey_puck","at":[-1.2,0.06,1.4],"physics":true,"friction":0.02,"repeat":5,"step":[0.6,0.0,0.0]}
+{"op":"give","id":"hockey_stick","asset":"hockey_stick"}
+{"op":"var","name":"goals","value":0.0,"label":"Goals"}
+{"op":"var","name":"shots","value":0.0,"label":"Shots"}
+{"op":"hud","objective":"Slap the pucks past the goalie","board":{"id":"board","at":[0.0,4.0,22.0],"size":1.5,"title":"HOME","show":["goals","shots"]}}
+{"op":"when","id":"shot","event":"strike","target":"hockey_puck","do":[{"act":"add","var":"shots","by":1.0},{"act":"sound","name":"swing"}]}
+{"op":"when","id":"scored","event":"enter","target":"hockey_puck","zone":"goal","do":[{"act":"add","var":"goals","by":1.0},{"act":"sound","name":"horn"},{"act":"banner","text":"GOAL!"},{"act":"burst","kind":"confetti"},{"act":"remove","delay":0.3}]}
+{"op":"when","id":"more","event":"becomes","target":"any","test":"count(hockey_puck) == 0 or moving(hockey_puck) == 0 and shots >= 5 and time > 5","cooldown":6.0,"do":[{"act":"reset","target":"pucks"},{"act":"set","var":"shots","to":0.0}]}
+{"op":"scatter","id":"floodlights","asset":"stage_light","count":6,"area":"ring","radius":[14.0,16.0],"light":{"color":"#E0F0FF","range":8.0,"intensity":1.0}}
+{"op":"music","mood":"action"}
+{"op":"note","text":"no ice golem in the library, making it"}
+{"op":"make","name":"ice_golem","kind":"thing","parts":[{"shape":"cube","position":[0.0,0.9,0.0],"scale":[0.7,1.8,0.5],"color":"#A0D0F0"}]}
+{"op":"spawn","id":"goalie","asset":"ice_golem","place":"front","scale":1.1,"solid":true,"label":"Ironside","path":[[-1.1,0.0,12.4],[1.1,0.0,12.4]],"speed":1.8}
+{"op":"when","id":"save","event":"collide","target":"hockey_puck","with":"goalie","do":[{"act":"sound","name":"clang"},{"act":"banner","text":"Saved!"}]}
+{"op":"when","id":"hat_trick","event":"becomes","target":"any","test":"goals >= 3","once":true,"do":[{"act":"win","text":"Hat trick!"},{"act":"sound","name":"cheer"},{"act":"modify","target":"goalie","speed":3.2}]}
+{"op":"say","text":"Stick's in reach. Grip it and swing through a puck: get it past Ironside. Three goals and he speeds up."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"net","scale":0.8}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# hockey: a goalie nobody makes
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A lit rink: slick ice, a net twelve metres out, a goalie sliding across it, ten pucks."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"night_stars"}
+{"op":"terrain","type":"flat","material":"ice"}
+{"op":"spawn","id":"rink","asset":"cube","at":[0.0,0.0,9.0],"scale":[16.0,0.04,26.0],"tint":"#E8F4FF","solid":true,"surface":"ice","finish":"gloss"}
+{"op":"spawn","id":"boards","asset":"cube","at":[-8.1,0.0,9.0],"scale":[0.2,1.1,26.0],"tint":"#F2F2F2","solid":true,"surface":"rubber","repeat":2,"step":[16.2,0.0,0.0]}
+{"op":"spawn","id":"end_board","asset":"cube","at":[0.0,0.0,22.1],"scale":[16.4,1.1,0.2],"tint":"#F2F2F2","solid":true,"surface":"rubber"}
+{"op":"spawn","id":"crease","asset":"cube","at":[0.0,0.045,12.5],"scale":[2.6,0.02,1.4],"tint":"#4080E0"}
+{"op":"spawn","id":"net","asset":"soccer_goal","at":[0.0,0.0,13.6],"scale":0.5,"solid":true}
+{"op":"zone","id":"goal","shape":"box","at":[0.0,0.6,14.1],"size":[3.7,1.2,0.9]}
+{"op":"spawn","id":"pucks","asset":"hockey_puck","at":[-1.2,0.06,1.4],"physics":true,"friction":0.02,"repeat":5,"step":[0.6,0.0,0.0]}
+{"op":"give","id":"hockey_stick","asset":"hockey_stick"}
+{"op":"var","name":"goals","value":0.0,"label":"Goals"}
+{"op":"var","name":"shots","value":0.0,"label":"Shots"}
+{"op":"hud","objective":"Slap the pucks past the goalie","board":{"id":"board","at":[0.0,4.0,22.0],"size":1.5,"title":"HOME","show":["goals","shots"]}}
+{"op":"when","id":"shot","event":"strike","target":"hockey_puck","do":[{"act":"add","var":"shots","by":1.0},{"act":"sound","name":"swing"}]}
+{"op":"when","id":"scored","event":"enter","target":"hockey_puck","zone":"goal","do":[{"act":"add","var":"goals","by":1.0},{"act":"sound","name":"horn"},{"act":"banner","text":"GOAL!"},{"act":"burst","kind":"confetti"},{"act":"remove","delay":0.3}]}
+{"op":"when","id":"more","event":"becomes","target":"any","test":"count(hockey_puck) == 0 or moving(hockey_puck) == 0 and shots >= 5 and time > 5","cooldown":6.0,"do":[{"act":"reset","target":"pucks"},{"act":"set","var":"shots","to":0.0}]}
+{"op":"scatter","id":"floodlights","asset":"stage_light","count":6,"area":"ring","radius":[14.0,16.0],"light":{"color":"#E0F0FF","range":8.0,"intensity":1.0}}
+{"op":"music","mood":"action"}
+{"op":"note","text":"no ice golem in the library, making it"}
+{"op":"spawn","id":"goalie","asset":"ice_cream","place":"front","scale":1.1,"solid":true,"label":"Ironside","path":[[-1.1,0.0,12.4],[1.1,0.0,12.4]],"speed":1.8}
+{"op":"when","id":"save","event":"collide","target":"hockey_puck","with":"goalie","do":[{"act":"sound","name":"clang"},{"act":"banner","text":"Saved!"}]}
+{"op":"when","id":"hat_trick","event":"becomes","target":"any","test":"goals >= 3","once":true,"do":[{"act":"win","text":"Hat trick!"},{"act":"sound","name":"cheer"},{"act":"modify","target":"goalie","speed":3.2}]}
+{"op":"say","text":"Stick's in reach. Grip it and swing through a puck: get it past Ironside. Three goals and he speeds up."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"net","scale":0.8}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# mini_golf: its goal past what it counts to
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A felt lane with kerbs and a windmill across the middle; the cup behind it; a putter and three holes to make."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"golden_hour"}
+{"op":"terrain","type":"flat","material":"grass"}
+{"op":"spawn","id":"felt","asset":"cube","at":[0.0,0.0,7.0],"scale":[2.4,0.06,13.0],"tint":"#2E8B57","solid":true,"surface":"felt"}
+{"op":"spawn","id":"kerb","asset":"cube","at":[-1.3,0.0,7.0],"scale":[0.2,0.22,13.4],"tint":"#E8DCC0","solid":true,"surface":"rubber","repeat":2,"step":[2.6,0.0,0.0]}
+{"op":"spawn","id":"kerb_end","asset":"cube","at":[0.0,0.0,13.6],"scale":[2.8,0.22,0.2],"tint":"#E8DCC0","solid":true,"surface":"rubber"}
+{"op":"make","name":"putt_mill","kind":"thing","parts":[{"shape":"cube","position":[-0.8,0.9,0.0],"scale":[0.7,1.8,0.8],"color":"#C84030","taper":0.7,"pattern":"planks"},{"shape":"cube","position":[0.8,0.9,0.0],"scale":[0.7,1.8,0.8],"color":"#C84030","taper":0.7,"pattern":"planks"},{"shape":"cube","position":[0.0,2.1,0.0],"scale":[2.4,0.9,0.9],"color":"#C84030"},{"shape":"pyramid","position":[0.0,3.0,0.0],"scale":[2.6,0.9,1.1],"color":"#3A3A48"},{"shape":"cube","position":[0.0,2.1,0.6],"scale":[0.22,3.4,0.06],"color":"#F2EAD8","pivot":[0.0,2.1,0.6],"anim":{"spin":[0.0,0.0,50.0]}},{"shape":"cube","position":[0.0,2.1,0.6],"scale":[3.4,0.22,0.06],"color":"#F2EAD8","pivot":[0.0,2.1,0.6],"anim":{"spin":[0.0,0.0,50.0]}}]}
+{"op":"spawn","id":"mill","asset":"putt_mill","at":[0.0,0.06,8.0],"solid":true}
+{"op":"spawn","id":"golf_ball","asset":"golf_ball","at":[0.0,0.12,1.2],"physics":true,"bounce":0.5}
+{"op":"zone","id":"cup","shape":"sphere","at":[0.0,0.1,12.4],"radius":0.22,"show":"glow"}
+{"op":"spawn","id":"flag","asset":"golf_flag","at":[0.5,0.0,12.6],"scale":0.6}
+{"op":"give","id":"golf_club","asset":"golf_club"}
+{"op":"var","name":"strokes","value":0.0,"label":"Strokes"}
+{"op":"var","name":"hole","value":1.0,"max":3.0,"label":"Hole"}
+{"op":"hud","objective":"Putt under the windmill and into the cup"}
+{"op":"when","id":"tap","event":"strike","target":"golf_ball","do":[{"act":"add","var":"strokes","by":1.0},{"act":"sound","name":"click"}]}
+{"op":"when","id":"holed","event":"enter","target":"golf_ball","zone":"cup","do":[{"act":"sound","name":"coin"},{"act":"burst","kind":"sparkles"},{"act":"banner","text":"Hole {hole} in {strokes}!"},{"act":"add","var":"hole","by":1.0},{"act":"set","var":"strokes","to":0.0},{"act":"reset","delay":2.0,"target":"golf_ball"}]}
+{"op":"when","id":"done","event":"becomes","target":"any","test":"hole > 3","do":[{"act":"win","text":"Course complete!"}]}
+{"op":"scatter","id":"lanterns","asset":"paper_lantern","count":10,"area":"ring","radius":[6.0,9.0],"light":{"color":"#FFC060","range":8.0,"intensity":1.0}}
+{"op":"music","mood":"playful"}
+{"op":"make","name":"putt_mill","kind":"thing","parts":[{"shape":"cube","position":[-0.8,0.9,0.0],"scale":[0.7,1.8,0.8],"color":"#C84030","taper":0.7,"pattern":"planks"},{"shape":"cube","position":[0.8,0.9,0.0],"scale":[0.7,1.8,0.8],"color":"#C84030","taper":0.7,"pattern":"planks"},{"shape":"cube","position":[0.0,2.1,0.0],"scale":[2.4,0.9,0.9],"color":"#C84030"},{"shape":"pyramid","position":[0.0,3.0,0.0],"scale":[2.6,0.9,1.1],"color":"#3A3A48"},{"shape":"cube","position":[0.0,2.1,0.6],"scale":[0.22,3.4,0.06],"color":"#F2EAD8","pivot":[0.0,2.1,0.6],"anim":{"spin":[0.0,0.0,50.0]}},{"shape":"cube","position":[0.0,2.1,0.6],"scale":[3.4,0.22,0.06],"color":"#F2EAD8","pivot":[0.0,2.1,0.6],"anim":{"spin":[0.0,0.0,50.0]}},{"shape":"sphere","position":[-0.8,0.9,0.0],"scale":[0.05,0.05,0.05],"color":"#C84030","taper":0.7,"pattern":"planks"}]}
+{"op":"var","name":"hole","value":1.0,"label":"Hole"}
+{"op":"say","text":"Crazy golf. Grip the putter and tap the ball gently: time it under the windmill's sails."}
+{"op":"done","outcome":"world_changed"}
+> make it bigger
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"modify","id":"mill","scale":1.4}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}
+# hoops: the net beside the hoop
+{"op":"status","state":"thinking"}
+{"op":"think","text":"A street court at golden hour: a hoop five metres out, a rack of balls, thirty seconds on the clock."}
+{"op":"status","state":"building"}
+{"op":"sky","preset":"golden_hour"}
+{"op":"terrain","type":"flat","material":"asphalt"}
+{"op":"spawn","id":"court","asset":"cube","at":[0.0,0.0,5.0],"scale":[10.0,0.02,12.0],"tint":"#B8562E","solid":true,"surface":"rubber"}
+{"op":"spawn","id":"key_line","asset":"cube","at":[0.0,0.021,4.2],"scale":[3.6,0.02,0.06],"tint":"#F2F2F2"}
+{"op":"spawn","id":"hoop","asset":"basketball_hoop","at":[0.0,0.0,6.2],"solid":true}
+{"op":"zone","id":"net","shape":"box","at":[2.0,2.85,5.92],"size":[0.4,0.3,0.4]}
+{"op":"spawn","id":"balls","asset":"basketball","at":[-1.2,1.0,0.8],"physics":true,"bounce":0.8,"repeat":5,"step":[0.3,0.0,0.0]}
+{"op":"spawn","id":"rack","asset":"table","at":[-0.6,0.0,0.8],"solid":true}
+{"op":"scatter","id":"fence","asset":"fence","count":14,"area":"ring","radius":[9.0,10.0]}
+{"op":"spawn","id":"boombox","asset":"speaker","at":[3.0,0.0,1.0],"label":"press for a new round"}
+{"op":"var","name":"baskets","value":0.0,"label":"Baskets"}
+{"op":"var","name":"clock","value":30.0,"min":0.0,"rate":-1.0,"as":"time","label":"Time"}
+{"op":"hud","objective":"Thirty seconds: sink as many as you can"}
+{"op":"when","id":"swish","event":"enter","target":"basketball","zone":"net","if":"clock > 0","do":[{"act":"add","var":"baskets","by":1.0},{"act":"sound","name":"score"},{"act":"burst","kind":"sparkles"},{"act":"banner","text":"Swish! {baskets}"}]}
+{"op":"when","id":"return_ball","event":"rest","target":"basketball","if":"dist(basketball, player) > 3","do":[{"act":"teleport","to":[0.0,1.2,0.9]}]}
+{"op":"when","id":"buzzer","event":"becomes","target":"any","test":"clock <= 0","do":[{"act":"sound","name":"horn"},{"act":"win","text":"{baskets} baskets"}]}
+{"op":"when","id":"again","event":"press","target":"boombox","do":[{"act":"set","var":"baskets","to":0.0},{"act":"set","var":"clock","to":30.0},{"act":"reset","target":"balls"}]}
+{"op":"music","mood":"lofi"}
+{"op":"ambience","loop":"city_night"}
+{"op":"say","text":"Balls on the rack. Grip one, swing your arm and let go at the top: thirty seconds on the clock."}
+{"op":"done","outcome":"world_changed"}
+> again
+{"op":"status","state":"thinking"}
+{"op":"status","state":"building"}
+{"op":"var","name":"baskets","value":0.0,"label":"Baskets"}
+{"op":"var","name":"clock","value":30.0,"min":0.0,"rate":-1.0,"as":"time","label":"Time"}
+{"op":"say","text":"There you go."}
+{"op":"done","outcome":"world_changed"}

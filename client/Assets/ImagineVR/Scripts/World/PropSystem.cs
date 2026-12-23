@@ -34,6 +34,8 @@ namespace ImagineVR
         public string Side = "";        // the team of the creature that fired this shot: it strikes only their enemies
         /// <summary>Come to rest on ground too far from the user to be solid: held still until it is again.</summary>
         public bool Parked { get; private set; }
+        public Vector3 LookedAt;        // where it was, how fast it went, and when, as the zones last looked (Zones.cs)
+        public float LookedSpeed, LookedTime = -1f;
         public int Joined;              // how many joints hold it (Joints.cs): it is then never parked, retired or sent back
         public float Still;             // seconds it has lain still out there
 
@@ -943,14 +945,15 @@ namespace ImagineVR
         /// A shot starts with its middle on the muzzle and passes through the gun it came from (`from`):
         /// a made gun's muzzle is the very end of its barrel, so every shot began inside the gun's
         /// own body, counted as a hit on it and was gone before it had moved.
+        /// `carried` is how fast the gun was itself going that way: a jet flies faster than its guns shoot.
         /// </summary>
-        public void Fire(Vector3 position, Vector3 direction, Color color, AssetDef gun = null, Prop from = null, float damage = -1f, bool hostile = false, Creature by = null)
+        public void Fire(Vector3 position, Vector3 direction, Color color, AssetDef gun = null, Prop from = null, float damage = -1f, bool hostile = false, Creature by = null, float carried = 0f)
         {
             // a gun may throw anything: fish, arrows, a cow. Whatever it is, it is still a shot, and what it strikes is hit.
             AssetDef thrown = gun != null && gun.ShotAsset.Length > 0 ? Library.FindAsset(gun.ShotAsset) : null;
             AssetDef def = thrown ?? Library.Asset("energy_ball") ?? Library.Asset("sphere");
             int pellets = gun != null ? Mathf.Max(1, gun.Pellets) : 1;
-            float speed = gun != null ? gun.ShotSpeed : 20f, size = gun != null ? gun.ShotSize : 1f, life = gun != null ? gun.ShotLife : 6f;
+            float speed = (gun != null ? gun.ShotSpeed : 20f) + carried, size = gun != null ? gun.ShotSize : 1f, life = gun != null ? gun.ShotLife : 6f;
             direction = direction.normalized;
             for (int i = 0; i < pellets; i++)
             {

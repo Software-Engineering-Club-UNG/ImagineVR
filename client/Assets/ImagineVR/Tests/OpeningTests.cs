@@ -51,7 +51,7 @@ namespace ImagineVR.Tests
         GameObject Body(string id) => _world.Objects.Get(id).Extras.Single(e => e != null && e.name == "Solid");
         Prop Only(string id) => _world.Props.All.Single(p => p != null && p.GroupId == id);
 
-        /// <summary>Things with a way through them or into them, and where in each a ball can pass: from, to, how big a ball.</summary>
+        /// <summary>Things with a way through them or into them, and where in each a ball can pass: from, to, how big a ball. Those with no parts are the library's own.</summary>
         static readonly (string name, string parts, Vector3 from, Vector3 to, float radius)[] Open =
         {
             ("arch", Part("arch", 0, 1.5f, 0, 3, 3, 0.8f), new Vector3(0, 0.6f, -2), new Vector3(0, 0.6f, 2), 0.5f),
@@ -66,6 +66,8 @@ namespace ImagineVR.Tests
             ("bin", Part("cube", 0, 0.05f, 0, 1, 0.1f, 1) + "," + Part("cube", -0.45f, 0.5f, 0, 0.1f, 1, 1) + "," + Part("cube", 0.45f, 0.5f, 0, 0.1f, 1, 1) + "," + Part("cube", 0, 0.5f, -0.45f, 1, 1, 0.1f) + "," + Part("cube", 0, 0.5f, 0.45f, 1, 1, 0.1f), new Vector3(0, 2, 0), new Vector3(0, 0.45f, 0), 0.3f),
             ("frame", Part("cube", 0.4f, 1.1f, -1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,20]") + "," + Part("cube", -0.4f, 1.1f, -1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,-20]") + "," + Part("cube", 0.4f, 1.1f, 1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,20]") + "," + Part("cube", -0.4f, 1.1f, 1, 0.08f, 2.4f, 0.08f, ",\"rotation\":[0,0,-20]") + "," + Part("cube", 0, 2.2f, 0, 0.08f, 0.08f, 2.2f),
                 new Vector3(0, 0.4f, -2), new Vector3(0, 0.4f, 2), 0.25f),
+            ("basketball_hoop", null, new Vector3(0, 4.3f, 0.28f), new Vector3(0, 1, 0.28f), 0.12f),
+            ("soccer_goal", null, new Vector3(0, 0.45f, 2), new Vector3(0, 0.45f, -0.6f), 0.4f),
         };
 
         static readonly (string name, string parts)[] Plain =
@@ -86,7 +88,7 @@ namespace ImagineVR.Tests
             yield return Seconds(1f);
             foreach (var (name, parts, from, to, radius) in Open)
             {
-                Make(name, parts);
+                if (parts != null) Make(name, parts);
                 AssetDef def = Library.Asset(name);
                 Assert.IsNotNull(def.Shapes, name + " has a way through it");
                 Assert.That(def.Shapes.Count, Is.InRange(2, Openings.Most), name);

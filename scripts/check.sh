@@ -21,6 +21,7 @@ VERSION=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion
 MAC="-buildTarget StandaloneOSX"
 UNITY=${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}
 OUT=${CHECK_OUT:-${TMPDIR:-/tmp}/imaginevr-check}; mkdir -p "$OUT"
+export CHECK_OUT="$OUT"      # tests leave what they found there too: $OUT/playbooks
 errors() { grep -E 'error CS|Shader error|another Unity instance|No valid Unity' "$1" | sort -u | head -20; }
 limited() { local seconds=${CHECK_TIMEOUT:-$1}; shift; python3 -I scripts/snapshots.py limit "$seconds" "$@"; }
 

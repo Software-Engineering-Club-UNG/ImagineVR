@@ -146,6 +146,18 @@ namespace ImagineVR.Tests
             Assert.IsNotNull(_world.Objects.Get("last"), "and one that failed did not cost them the rest");
         }
 
+        /// <summary>The server knows its way, as written. Where it would have stood without one is nowhere it ever is.</summary>
+        [UnityTest]
+        public IEnumerator WhatGoesAlongAPathIsNotSaidToStandAnywhereElse()
+        {
+            yield return null;
+            Play(1, 1, Spawn("bandit", "fighter_jet", ",\"path\":[[0,200,300],[200,220,500],[-200,210,400]],\"speed\":36"));
+            Play(1, 2, Spawn("parked", "fighter_jet", ""));
+            Dictionary<string, Dictionary<string, object>> said = Said();
+            Assert.IsFalse(said.ContainsKey("thing:bandit"), "it flies at two hundred metres");
+            Assert.IsTrue(said.ContainsKey("thing:parked"), "one with no path is stood further off than was asked");
+        }
+
         [UnityTest]
         public IEnumerator NothingWaitsForItAndNothingNeedsIt()
         {

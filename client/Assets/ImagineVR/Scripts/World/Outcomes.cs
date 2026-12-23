@@ -86,12 +86,12 @@ namespace ImagineVR
 
         /// <summary>
         /// Is it not where the server supposes? It knows a spawn by its `place` and `distance`, and not how much
-        /// further off something big is stood, nor how high what flies.
+        /// further off something big is stood, nor how high what flies. What goes along a path is where that goes.
         /// </summary>
         static bool Elsewhere(Statement s, Vector3 position)
         {
             string place = s.Str("place", "front");
-            if (s.Op != "spawn" || s.Has("at") || s.Has("room") || place == "center" || place == "above") return false;
+            if (s.Op != "spawn" || s.Has("at") || s.Has("room") || s.TryPath("path", out _) || place == "center" || place == "above") return false;
             Vector3 off = position - s.Frame().position;
             return Mathf.Abs(new Vector2(off.x, off.z).magnitude - s.Num("distance", 4f)) > 1f || Mathf.Abs(position.y - s.Num("height")) > 1f;
         }

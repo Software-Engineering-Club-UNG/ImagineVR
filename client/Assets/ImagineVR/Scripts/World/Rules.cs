@@ -134,6 +134,10 @@ namespace ImagineVR
                 char after = subject.Group[target.Length];
                 if (after == '.' || after == '_') return true;      // `pins` names pins_1 and pins_2; `robot` names robot.head
             }
+            // The name of one thing is not what another is called: "bullseye_far" is one target, and a bullseye any of them.
+            // (What a rule has made has no name of its own, and goes by what it is.)
+            PlaySystem play = World.Instance != null ? World.Instance.Play : null;
+            if (play != null && play.Source(target) != null && play.Source(subject.Group) != null) return false;
             // "zombies" for zombie, "sheep" for a made "fluffy_sheep"
             AssetDef named = Named(target);
             return named != null && Library.Answers(named, subject.Asset) || subject.Asset != null && subject.Asset.Contains(target);
