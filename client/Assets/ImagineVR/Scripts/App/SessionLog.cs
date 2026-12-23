@@ -26,7 +26,7 @@ namespace ImagineVR
         static readonly Stopwatch Clock = new Stopwatch();
         static bool _writing;
 
-        public static string Folder => System.IO.Path.Combine(Application.persistentDataPath, "logs");
+        public static string Folder => System.IO.Path.Combine(ImagineApp.Data, "logs");
         /// <summary>The file this run is writing to, or null when it could not be opened.</summary>
         public static string Path { get; private set; }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TMPro;
@@ -18,6 +19,7 @@ namespace ImagineVR.Tests
         GameObject _holder;
         ImagineApp _app;
         FakeServer _server;
+        string _data, _dataBefore;
         volatile bool _down, _refuse, _noModel;
 
         [SetUp]
@@ -36,8 +38,13 @@ namespace ImagineVR.Tests
                 }
             };
             ImagineApp.Quiet = true;
+            // the app rotates the autosave and prunes the session logs as it starts: never the developer's own
+            _dataBefore = ImagineApp.DataFolder;
+            _data = Path.Combine(Path.GetTempPath(), "imaginevr-server-tests-" + Guid.NewGuid().ToString("N"));
+            ImagineApp.DataFolder = _data;
             _holder = new GameObject("App");
             _app = _holder.AddComponent<ImagineApp>();
+            StringAssert.StartsWith(_data, SessionLog.Path);
             _app.Client.Settings.ServerUrl = _server.Url;
             _app.Client.Settings.AppToken = Secret;
             _app.RecheckSeconds = 0.05f;
@@ -47,6 +54,8 @@ namespace ImagineVR.Tests
         public void TearDown()
         {
             Object.DestroyImmediate(_holder);
+            ImagineApp.DataFolder = _dataBefore;
+            if (Directory.Exists(_data)) Directory.Delete(_data, true);
             ImagineApp.Quiet = false;
             _server.Dispose();
         }

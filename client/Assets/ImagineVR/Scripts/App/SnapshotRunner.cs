@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace ImagineVR
 {
@@ -14,6 +15,12 @@ namespace ImagineVR
     /// Run it against a BUILD before trusting a change to how things are drawn. The editor keeps
     /// every shader variant and a build does not: for a whole day the editor's pictures showed
     /// forests that the headset never drew.
+    ///
+    /// Every script starts in an app of its own with empty storage of its own, so the order of a
+    /// batch makes no difference and nobody's saved worlds are read or written. Beside the pictures
+    /// at the asked times there is a `final` one, taken once the script has played and the world has
+    /// stopped changing; the census goes with that. `manifest.ndjson` names what this run made, and
+    /// scripts/check.sh believes nothing else.
     /// </summary>
     public sealed class SnapshotRunner : MonoBehaviour
     {
@@ -24,14 +31,29 @@ namespace ImagineVR
         public float Pitch = -4f;
         public int Width = 1280, Height = 720;
         public string Sheet = "";      // "category" or "category:page": lay the library out for inspection
+        /// <summary>Tells this run's lines in the manifest from any other's.</summary>
+        public string RunId = "";
+        /// <summary>Longest a script may take to play, then longest the world may go on changing, in seconds.</summary>
+        public float PlaybackLimit = 120f, SettleLimit = 60f;
+        /// <summary>How long nothing may change before the world counts as settled.</summary>
+        public float Calm = 1.5f;
+        /// <summary>How the run ends. Null quits the editor or the player with the code.</summary>
+        public System.Action<int> Exit;
+
         float _deadline;
+        int _code, _scenes;
+        bool _finished, _settled;
+        string _dataRoot;
+        readonly HashSet<string> _written = new HashSet<string>();
+        readonly List<GameObject> _atStart = new List<GameObject>();
 
         bool _bare, _probe;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Hook()
         {
-            string scripts, output, times, yaws, sheet = "";
+            ImagineApp.DataFolder = null;
+            string scripts, output, times, yaws, run, sheet = "";
             float pitch;
             bool welcome, bare, probe;
 #if UNITY_EDITOR
@@ -46,6 +68,7 @@ namespace ImagineVR
             welcome = UnityEditor.SessionState.GetBool("ImagineSnap.Welcome", false);
             bare = UnityEditor.SessionState.GetBool("ImagineSnap.Bare", false);
             probe = UnityEditor.SessionState.GetBool("ImagineSnap.Probe", false);
+            run = UnityEditor.SessionState.GetString("ImagineSnap.Run", "");
 #else
             output = Arg("-snapOut", "");
             if (output.Length == 0) return;
@@ -56,13 +79,18 @@ namespace ImagineVR
             welcome = Arg("-snapWelcome", "0") == "1";
             bare = Arg("-snapBare", "0") == "1";
             probe = Arg("-snapProbe", "0") == "1";
+            run = Arg("-snapRun", "");
 #endif
+            if (run.Length == 0) run = System.Guid.NewGuid().ToString("N");
+            // before the app exists, and so before anything could touch the player's saves
+            Isolate(output, run);
             ImagineApp.Quiet = !welcome;
             var go = new GameObject("SnapshotRunner");
             DontDestroyOnLoad(go);
             SnapshotRunner r = go.AddComponent<SnapshotRunner>();
             r.ScriptFiles = scripts.Length > 0 ? scripts.Split(';') : new string[0];
             r.OutputDir = output;
+            r.RunId = run;
             r.Times = ParseList(times, new[] { 6f });
             r.Yaws = ParseList(yaws, new[] { 0f });
             r.Pitch = pitch;
@@ -78,20 +106,77 @@ namespace ImagineVR
             return fallback;
         }
 
+        /// <summary>Points the app's storage (saved worlds, session logs) at a folder that only this run uses.</summary>
+        public static void Isolate(string output, string run)
+        {
+            string root = Path.GetFullPath(Path.Combine(output, "profile", run));
+            if (Directory.Exists(root)) Directory.Delete(root, true);     // empty, even when a run's id is used again
+            ImagineApp.DataFolder = Path.Combine(root, "scene0");
+        }
+
         static void Quit(int code)
         {
 #if UNITY_EDITOR
-            Quit(code);
+            UnityEditor.EditorApplication.Exit(code);
 #else
             Application.Quit(code);
 #endif
         }
 
-        IEnumerator Start()
+        void Finish(int code)
+        {
+            if (_finished) return;
+            _finished = true;
+            _code = Mathf.Max(_code, code);
+            Note("done", true, "code", (double)_code);
+            Debug.Log("Snapshot: " + (_code == 0 ? "done" : "failed with code " + _code));
+            if (Exit != null) Exit(_code);
+            else Quit(_code);
+        }
+
+        /// <summary>One line of the manifest, given as name, value, name, value.</summary>
+        void Note(params object[] keyValues)
+        {
+            var line = new Dictionary<string, object> { ["run"] = RunId };
+            for (int i = 0; i + 1 < keyValues.Length; i += 2) line[(string)keyValues[i]] = keyValues[i + 1];
+            File.AppendAllText(Path.Combine(OutputDir, "manifest.ndjson"), MiniJson.Serialize(line) + "\n");
+        }
+
+        void Start() { StartCoroutine(Guarded(Run())); }
+
+        /// <summary>Runs a coroutine and those it yields, so that a fault anywhere ends the run at once and as a failure.</summary>
+        IEnumerator Guarded(IEnumerator run)
+        {
+            var stack = new Stack<IEnumerator>();
+            stack.Push(run);
+            while (stack.Count > 0 && !_finished)
+            {
+                object next;
+                try
+                {
+                    if (!stack.Peek().MoveNext()) { stack.Pop(); continue; }
+                    next = stack.Peek().Current;
+                }
+                catch (System.Exception e)
+                {
+                    Debug.LogException(e);
+                    Finish(1);
+                    yield break;
+                }
+                if (next is IEnumerator inner) stack.Push(inner);
+                else yield return next;
+            }
+        }
+
+        IEnumerator Run()
         {
             float longest = 0f;
             foreach (float t in Times) longest = Mathf.Max(longest, t);
-            _deadline = Time.realtimeSinceStartup + (longest + 20f) * Mathf.Max(1, ScriptFiles.Length) + 60f;
+            _deadline = Time.realtimeSinceStartup + (longest + PlaybackLimit + SettleLimit + 30f) * Mathf.Max(1, ScriptFiles.Length) + 60f;
+
+            Directory.CreateDirectory(OutputDir);
+            File.WriteAllText(Path.Combine(OutputDir, "manifest.ndjson"), "");
+            File.WriteAllText(Path.Combine(OutputDir, "census.ndjson"), "");
 
             // let the app finish building itself
             yield return null;
@@ -100,41 +185,114 @@ namespace ImagineVR
             if (app == null)
             {
                 Debug.LogError("Snapshot: no ImagineApp in the scene");
-                Quit(1);
+                Finish(1);
                 yield break;
             }
-            Directory.CreateDirectory(OutputDir);
-            if (_bare)
+            if (ImagineApp.DataFolder == null)
             {
-                // pictures of the world alone: no terminal across the middle, no hands in the corners
-                app.Terminal.gameObject.SetActive(false);
-                app.Rig.ShowHand(true, false);
-                app.Rig.ShowHand(false, false);
+                Debug.LogError("Snapshot: refusing to run on the player's own storage");
+                Finish(1);
+                yield break;
             }
+            _dataRoot = Path.GetDirectoryName(ImagineApp.DataFolder);
+            Debug.Log("Snapshot: storage " + ImagineApp.DataFolder + " in place of " + Application.persistentDataPath);
+            _atStart.AddRange(SceneManager.GetActiveScene().GetRootGameObjects());
+            Bare(app);
 
             if (Sheet.Length > 0)
             {
                 foreach (string sheet in Sheet.Split(';')) yield return ShootSheet(app, sheet);
-                Debug.Log("Snapshot: done");
-                Quit(0);
+                Finish(0);
                 yield break;
             }
             if (ScriptFiles.Length == 0)
             {
-                yield return Shoot(app, "welcome", null);
+                yield return Shoot(app, "welcome", null, "");
             }
+            bool used = false;
             foreach (string file in ScriptFiles)
             {
-                if (!File.Exists(file)) { Debug.LogError("Snapshot: missing script " + file); continue; }
-                yield return Shoot(app, Path.GetFileNameWithoutExtension(file), File.ReadAllText(file));
-                Census(app, Path.GetFileNameWithoutExtension(file));
-                app.World.ResetEverything(0.25f);
-                app.Conductor.ResetFirstLight();
-                yield return new WaitForSeconds(1.2f);
+                if (!File.Exists(file))
+                {
+                    // the others are still shot, for what they show; the run has failed all the same
+                    Debug.LogError("Snapshot: missing script " + file);
+                    _code = Mathf.Max(_code, 1);
+                    continue;
+                }
+                if (used)
+                {
+                    yield return Fresh(app);
+                    app = ImagineApp.Instance;
+                    Bare(app);
+                }
+                used = true;
+                yield return Shoot(app, Path.GetFileNameWithoutExtension(file), File.ReadAllText(file), file);
             }
             if (_probe) yield return Probe(app);
-            Debug.Log("Snapshot: done");
-            Quit(0);
+            Finish(0);
+        }
+
+        void Bare(ImagineApp app)
+        {
+            if (!_bare) return;
+            // pictures of the world alone: no terminal across the middle, no hands in the corners
+            app.Terminal.gameObject.SetActive(false);
+            app.Rig.ShowHand(true, false);
+            app.Rig.ShowHand(false, false);
+        }
+
+        /// <summary>A new app in place of the used one: whatever the last script left queued, made or saved goes with it.</summary>
+        IEnumerator Fresh(ImagineApp app)
+        {
+            app.Conductor.Abort();
+            app.World.ResetEverything(0.1f);    // what outlives the app itself: made things, gravity
+            yield return null;
+            Destroy(app.gameObject);
+            foreach (GameObject root in SceneManager.GetActiveScene().GetRootGameObjects())
+                if (!_atStart.Contains(root)) Destroy(root);
+            yield return null;
+            yield return null;
+            ImagineApp.DataFolder = Path.Combine(_dataRoot, "scene" + (++_scenes));
+            new GameObject("ImagineVR").AddComponent<ImagineApp>();
+            yield return null;
+            yield return null;
+        }
+
+        /// <summary>What is still changing, or null when the world is as the script left it.</summary>
+        static string Moving(ImagineApp app)
+        {
+            if (app.Conductor.Busy) return "the script to play";
+            if (app.Saves.Loading) return "a saved place to load";
+            if (app.World.Terrain.Busy) return "the ground";
+            if (app.World.Sky.Changing) return "the sky";
+            foreach (Group g in app.World.Objects.Groups)
+                if (g.Dirty || Mathf.Abs(g.Appear - g.AppearTarget) > 0.001f) return "scenery to appear";
+            return null;
+        }
+
+        /// <summary>
+        /// Waits for the script to have played and the world to have stopped changing. Each has a
+        /// limit; a run that reaches one still takes its pictures, and then fails.
+        /// </summary>
+        IEnumerator Settle(ImagineApp app, string name)
+        {
+            _settled = true;
+            float playBy = Time.time + PlaybackLimit, settleBy = -1f, calmSince = Time.time;
+            while (true)
+            {
+                string moving = Moving(app);
+                if (moving != null) calmSince = Time.time;
+                else if (Time.time - calmSince >= Calm) yield break;
+                if (settleBy < 0f && !app.Conductor.Busy) settleBy = Time.time + SettleLimit;
+                if (Time.time > (settleBy < 0f ? playBy : settleBy))
+                {
+                    Debug.LogError("Snapshot: " + name + " timed out waiting for " + (moving ?? "the world to stay still"));
+                    _settled = false;
+                    _code = Mathf.Max(_code, 2);
+                    yield break;
+                }
+                yield return null;
+            }
         }
 
         /// <summary>What is really in the renderers after a script, written beside its pictures.</summary>
@@ -196,28 +354,48 @@ namespace ImagineVR
             string line = "{\"probe\":true,\"instanced_drew\":" + (left ? "true" : "false") + ",\"ordinary_drew\":" + (right ? "true" : "false") + ",\"editor\":" + (Application.isEditor ? "true" : "false") + "}";
             File.AppendAllText(Path.Combine(OutputDir, "census.ndjson"), line + "\n");
             Debug.Log("Snapshot: " + line);
+            Note("probe", true, "file", "probe.png");
             Destroy(tex);
             Destroy(ordinary);
         }
 
-        IEnumerator Shoot(ImagineApp app, string name, string script)
+        IEnumerator Shoot(ImagineApp app, string name, string script, string source)
         {
+            Random.InitState(1);
             if (script != null) app.Conductor.SubmitScript(script, name.Replace('-', ' '));
             float start = Time.time;
             foreach (float t in Times)
             {
                 while (Time.time - start < t) yield return null;
-                foreach (float yaw in Yaws)
-                {
-                    app.Rig.DesktopLookAt(yaw, Pitch);
-                    yield return null;   // (WaitForEndOfFrame never fires in batch mode)
-                    yield return null;
-                    app.Hud.Place();     // this is before the frame's LateUpdate: a fast ride has left the HUD a frame behind
-                    string file = Path.Combine(OutputDir, string.Format(CultureInfo.InvariantCulture, "{0}_t{1:0.#}_y{2:0}.png", name, t, yaw));
-                    Capture(app, file);
-                }
-                app.Rig.DesktopLookAt(0f, Pitch);   // face the terminal again so it does not wander off
+                yield return Around(app, name, source, t);
             }
+            yield return Settle(app, name);
+            yield return Around(app, name, source, -1f);
+            Census(app, name);
+            Note("script", source, "census", true, "settled", _settled);
+        }
+
+        /// <summary>A picture each way, at a time after the script began, or the `final` one when the time is negative.</summary>
+        IEnumerator Around(ImagineApp app, string name, string source, float t)
+        {
+            foreach (float yaw in Yaws)
+            {
+                app.Rig.DesktopLookAt(yaw, Pitch);
+                yield return null;   // (WaitForEndOfFrame never fires in batch mode)
+                yield return null;
+                app.Hud.Place();     // this is before the frame's LateUpdate: a fast ride has left the HUD a frame behind
+                string when = t < 0f ? "final" : "t" + t.ToString("0.#", CultureInfo.InvariantCulture);
+                string file = string.Format(CultureInfo.InvariantCulture, "{0}_{1}_y{2:0}.png", name, when, yaw);
+                if (!_written.Add(file))
+                {
+                    Debug.LogError("Snapshot: two pictures would both be " + file);
+                    _code = Mathf.Max(_code, 1);
+                    continue;
+                }
+                Capture(app, Path.Combine(OutputDir, file));
+                Note("script", source, "time", t < 0f ? (object)"final" : (double)t, "yaw", (double)yaw, "file", file);
+            }
+            app.Rig.DesktopLookAt(0f, Pitch);   // face the terminal again so it does not wander off
         }
 
         /// <summary>
@@ -261,6 +439,7 @@ namespace ImagineVR
             yield return null;
             yield return null;
             Capture(app, Path.Combine(OutputDir, "sheet_" + category + "_" + page + ".png"));
+            Note("sheet", spec, "file", "sheet_" + category + "_" + page + ".png");
             app.Rig.Cam.fieldOfView = fov;
             app.Terminal.gameObject.SetActive(true);
             Debug.Log("Snapshot: sheet " + category + " page " + page + " shows " + Mathf.Max(0, Mathf.Min(picked.Count - page * perPage, perPage)) + " of " + picked.Count);
@@ -268,10 +447,10 @@ namespace ImagineVR
 
         void Update()
         {
-            if (Time.realtimeSinceStartup > _deadline && _deadline > 0f)
+            if (!_finished && _deadline > 0f && Time.realtimeSinceStartup > _deadline)
             {
                 Debug.LogError("Snapshot: timed out");
-                Quit(2);
+                Finish(2);
             }
         }
 
