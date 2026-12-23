@@ -25,6 +25,7 @@ from .language import Checker, canonical
 from .names import Writer
 from .playable import Playable
 from .quality import Quality
+from .rest import Rest
 from .router import asks_for_a_game
 from .waiting import PLACES, Waiting
 from .which import Bound
@@ -64,6 +65,7 @@ class Turn:
     depth: int = field(default_factory=lambda: config.DEPTH)        # how many calls it may set to work: see config.py
     bound: Bound | None = None              # of several things they could have meant, the one that may go
     area: Area | None = None                # the one part of the place that this is to change
+    rest: Rest | None = None                # what is still missing, when it is to bring that and nothing else
     lead: tuple = ()                        # the call the turn stands or falls by
     edits: dict = field(default_factory=dict)       # what had been said of each thing before this turn
     here: frozenset = frozenset()           # all that stood here before it, by the names feedback.py has for things
@@ -165,6 +167,8 @@ class Statements:
             raw = refine.over(self.crafts[source[1]], raw)
             if raw is None:
                 return None
+        elif op == "make" and self.turn.rest and self.turn.rest.makes_anew(self.checker.makes(raw)):
+            return None     # that is there, and is only to be used
         elif op == "make" and self.turn.worth.finer and source == self.turn.lead and (stands := self.session.world.models.get(self.checker.makes(raw))):
             if not raw.get("parts") and not (raw.get("refine") and self._has_modellers(who)):
                 return None     # nothing about it would be another
@@ -205,6 +209,11 @@ class Statements:
             stmt = self.turn.bound.allowed(stmt, self.session.world)
             if stmt is None:
                 log.info("%s would take away what they did not choose: %s", op, private.content(raw))
+                return None, []
+        if self.turn.rest:
+            stmt = self.turn.rest.allowed(stmt, self.session.world)
+            if stmt is None:
+                log.info("%s is not of what is missing: %s", op, private.content(raw))
                 return None, []
         return stmt, [{"op": "note", "text": checker.remark}] if checker.remark else []
 
@@ -274,6 +283,8 @@ class Statements:
             return []
         if turn.area and turn.area.told() and not turn.changed:
             return []       # nor was this done; what was left as it is they are told at the end
+        if turn.rest and not turn.changed:
+            return []       # "here they are": nothing came of it, and that they are told at the end, too
         if held := self.playable.held(turn.fallback_say, stmt):
             turn.fallback_say = held
             return []

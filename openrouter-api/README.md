@@ -138,6 +138,12 @@ which that is known. No model is asked, the check that the game can be won (`ima
 of what is a matter of taste. What was there once and went, they took away: it is not missed again. The log has all three with their ids
 (`of what they asked for`).
 
+Of what can be put right by adding something they are told how to have it: "add what is missing". Only when they say so (or "yes", straight
+after) is one writer asked for that and nothing else (`imagine/rest.py`). What is missing is worked out anew from the place as it is by then,
+and every statement is held to it: as many more as are missing, under new ids, and no change to anything that stands, wherever they have put
+it. No pass follows, and with no room left in the turn's allowance nobody is asked. If it does not help they are told why, and that is the
+end of it. Putting a game right that cannot be won is done in the turn itself and is another matter.
+
 ### A quick sketch, or more detail
 
 `IMAGINE_DEPTH` is what a request gets by itself and the most any can get. Somebody who asks for "a quick sketch of a harbour" gets one

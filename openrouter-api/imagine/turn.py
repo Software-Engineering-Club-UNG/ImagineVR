@@ -29,7 +29,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import area, config, exact, feedback, gen, llm, prefs, private, quality, refine, saves, stt, style, tts, v3, which
+from . import area, config, exact, feedback, gen, llm, prefs, private, quality, refine, rest, saves, stt, style, tts, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -361,6 +361,12 @@ class _Going:
         self.lines.drop(*kind)
 
 
+def _names(session: Session, checker: Checker, catalog: Catalog, waiting) -> Names:
+    """The names that are taken when others begin to write beside what stands."""
+    given, spoken = in_world(session.world)
+    return Names(given | waiting.ids(), spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
+
+
 def _sorry(message: str) -> dict:
     return {"op": "error", "message": message, "retryable": True}
 
@@ -418,28 +424,35 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     interiors = caps.interiors()
     checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen, shelf=caps.shelf, exactly=caps.exactly,
                       only=TALK_OPS if kind == "talk" else None)
-    heard, bound, only = text, None, None
-    if kind == "user":          # a question, or a word to a character, is neither an answer nor anything that takes away
-        step = which.hear(session.choice, text, checker) if saves.ASKED not in user_state else which.Step()
+    heard, bound, only, missing = text, None, None, None
+    if saves.ASKED in user_state:
+        session.choice = None
+    elif kind == "user":          # a question, or a word to a character, is neither an answer nor anything that takes away
+        if session.choice:
+            session.wanted.offered = None       # what they were asked since is what a "yes" would answer
+        else:
+            missing = rest.hears(session.wanted, text, session.world, catalog)
+        step = which.hear(session.choice, text, checker) if missing is None else which.Step()
         session.choice = step.choice
         text, bound = step.text or text, step.bound
-        if not step.say and saves.ASKED not in user_state:
+        if not step.say and missing is None:
             only = area.read(text, session.world, user_state, catalog)
-        reply = step.say or (only if isinstance(only, str) else "")
+        reply = step.say or next((said for said in (missing, only) if isinstance(said, str)), "")
         if reply:
             session.history.append((heard, reply))
             address = _voice(ledger, base_url, reply, "narrator")
             yield {"op": "say", "text": reply, **({"audio": address} if address else {})}
             end["outcome"] = "answered"
             return
-    worth = quality.read(text, session.world, wanted) if kind == "user" and caps.play else quality.Quality()
-    prompts = (system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)).at(worth.depth)
-    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to, worth=worth, depth=worth.depth, bound=bound, area=only)
+    worth = quality.read(text, session.world, wanted) if kind == "user" and caps.play and not missing else quality.Quality()
+    depth = min(worth.depth, 1) if missing else worth.depth         # what is missing is modelled, and nobody dresses the place for it
+    prompts = (system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)).at(depth)
+    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to, worth=worth, depth=depth, bound=bound, area=only, rest=missing)
     checker.gen = checker.gen and not worth.sketch
     lead = turn.lead
-    brief = Brief(text if kind == "user" else "", session.world, session.asked, small=intent(text, session.world) == "edit",
+    brief = Brief(text if kind == "user" and not missing else "", session.world, session.asked, small=bool(missing) or intent(text, session.world) == "edit",
                   given=prefs.read(preferences) if caps.prefs else prefs.Prefs())
-    if kind == "user" and not preferring:
+    if kind == "user" and not preferring and not missing:
         session.wanted = session.wanted.asked(text, brief.facts, brief.loose, session.world, catalog)
     playable = Playable(checker, play_state, watching=caps.play and kind != "question", area=only)
 
@@ -451,6 +464,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             also = bound.tell() + also
         if only:
             also = only.tell(checker.frame) + also
+        if missing:
+            also = missing.tell() + also
         state = ("", "") if turn.cleared else (user_state, play_state if caps.play else "")
         most = max(config.PROMPT_LETTERS - len(instructions) - len(also), 1) if config.PROMPT_LETTERS else 0
         about = f"{text} {talk_to}" if kind == "talk" else text
@@ -476,7 +491,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         content = told(lead[0], system)
         director_model = None
     else:
-        modules = modules_for(text, session.world) if caps.play else []
+        modules = modules_for(missing.about if missing else text, session.world) if caps.play else []
         answering = caps.play and saves.ASKED in user_state     # "the ice castle": the one they saved, and not one to build
         if answering:
             modules = ["saves"]
@@ -489,14 +504,14 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         elif caps.play and turn.depth == 0:
             modules = modules + ["geometry", "alone"]     # nobody else will model what it names, so it is told how
         # (not among `modules`: whoever comes after is told what these are, and does not set them)
-        own = ["style"] if kind == "user" and not answering and styles(text, brief.small) else []
+        own = ["style"] if kind == "user" and not answering and not missing and styles(text, brief.small) else []
         if preferring and kind == "user" and not answering:
             if prefs.named(text):
                 modules = [name for name in modules if name not in ("saves", "shelf")]      # "forget that preference" is of no saved world
             if "saves" not in modules:
                 own.append("prefs")         # and "remember this place" is of nothing else
         system = prompts.director(modules + own, interiors, play=caps.play, helped=caps.play and turn.depth >= 2 and not worth.finer)
-        examples = "" if kind == "question" or answering or worth.finer else playbook.render(brief.wanted(text), config.EXAMPLES, session.world, turn.depth > 0) if caps.play and playbook is not None else ""
+        examples = "" if kind == "question" or answering or worth.finer or missing else playbook.render(brief.wanted(text), config.EXAMPLES, session.world, turn.depth > 0) if caps.play and playbook is not None else ""
         content = told(lead[0], system, "\n\n" + QUESTION if kind == "question" else "", examples)
         director_model = None
 
@@ -528,7 +543,17 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             ledger.kept["missing"] = (config.MODEL, letters, llm.MAX_TOKENS)
             if caps.play and turn.depth >= 2 and prompts.modular:
                 ledger.kept.update({name: (config.PASS_MODEL, letters, PASS_TOKENS) for name in turn.passes})
-        lines.start(lead, Ask(system, content, director_model, director_options, core=True))
+        if missing:
+            names = _names(session, checker, catalog, waiting)
+            statements.writers[lead[0]] = Writer(names, rest.MARK)          # it brings things and takes no other's place, whatever it calls them
+        if not lines.start(lead, Ask(system, content, director_model, director_options, core=not missing)) and missing:
+            turn.said.append("There is no room left in this request for what is missing, so I changed nothing.")
+            yield {"op": "say", "text": turn.said[0]}
+            session.history.append((heard, turn.said[0]))
+            end["outcome"] = "answered"
+            return
+        for item in missing.items if missing else ():
+            item.tried = True
         finished = False                    # the lead has written all it had to
         lost: Exception | None = None       # or what stopped it
         while (item := await lines.next()) is not None:
@@ -543,9 +568,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                         yield stmt
                     ledger.kept.pop("missing", None)
                     if turn.enriching() and turn.placed >= (1 if worth.finer else 3):
-                        given, spoken = in_world(session.world)
-                        given |= waiting.ids()
-                        names = Names(given, spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
+                        names = _names(session, checker, catalog, waiting)
                         statements.writers.update({name: Writer(names, name[0]) for name in turn.passes})
                         passes = {}
                         for name in turn.passes:
@@ -608,12 +631,12 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             turn.said.append(left)
             yield {"op": "note", "text": left}
         closing = playable.told(turn.last_say or turn.fallback_say)
-        if kind == "user" and turn.changed and not turn.loading and (missing := session.wanted.told(session.world, catalog)):
+        if kind == "user" and (turn.changed or missing) and not turn.loading and (told_missing := session.wanted.told(session.world, catalog)):
             if closing is not None:
-                closing = ending(closing, missing)
+                closing = ending(closing, told_missing)
             else:
-                turn.said.append(missing)
-                yield {"op": "note", "text": missing}
+                turn.said.append(told_missing)
+                yield {"op": "note", "text": told_missing}
         if closing is not None and kind == "talk":
             yield {"op": "note", "text": closing["text"]}      # the terminal does not talk over a character
         elif closing is not None:
@@ -625,7 +648,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     if kind == "question" and not turn.said:
         turn.said.append("I'm not sure about that one. Ask me another way, or tell me what to change.")
         yield statements.speak({"op": "say", "text": turn.said[0]})
-    if kind == "user" and not turn.changed:
+    if kind == "user" and not turn.changed and not missing:
         session.wanted.nothing_came()
     if ignored and not turn.changed and not turn.said:
         end["outcome"] = "ignored"

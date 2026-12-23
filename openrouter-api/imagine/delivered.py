@@ -19,6 +19,7 @@ import json
 import logging
 import math
 import re
+import time
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
@@ -31,6 +32,8 @@ log = logging.getLogger("imagine.delivered")
 MET, MISSING, UNKNOWN = "met", "missing", "not known yet"
 MOST = 16               # things asked for that are remembered of one place
 TOLD = 3                # of what is missing, how many are named
+FIXED = ("count", "one")        # what can be missing in such a way that adding something puts it right
+OFFER = ' Say "add what is missing" and I will try once more.'
 
 _ONES = {word: n for n, word in enumerate(brief._ONES.split()[:19], 2)} | {"thirty": 30, "forty": 40, "fifty": 50, "sixty": 60}
 _TIMES = {"dozen": 12, "hundred": 100, "thousand": 1000}
@@ -105,6 +108,8 @@ class Item:
     had: dict = field(default_factory=dict)     # what was it once, and how many each came to: what is gone of that was taken away
     settled: bool = False                       # it was there, or it is no longer to be
     told: bool = False                          # that it is missing
+    tried: bool = False                         # it has been asked for once more, by itself (rest.py)
+    left: bool = False                          # and they were told that it did not help
     new: bool = True                            # asked for in this turn, and not in one before it
 
 
@@ -155,7 +160,7 @@ def needs(text: str, facts: list[Fact], world, catalog) -> list[Need]:
         sure = bool(does or match and _ASKED.search(text[:match.start()])) and fact.noun not in _OF_A_WHOLE
         need = Need(fact.kind, fact.said, fact.noun, does, _number(fact.said) if fact.kind == "count" else 1, sure=sure)
         if need.least and (fact.kind == "count" and not fact.stands or _ADDS.search(text)):
-            stood = sum(_many(world.things[key]) for key in _its(world, need, catalog)[0])
+            stood = sum(many(world.things[key]) for key in _its(world, need, catalog)[0])
             need = need._replace(least=need.least + stood, before=stood)
         found.append(need)
     return found
@@ -201,12 +206,18 @@ def _its(world, need: Need, catalog) -> tuple[list[str], list[str]]:
     """The things here that are it, and those that may be."""
     sure, maybe = [], []
     for key, thing in world.things.items():
-        is_it = _is(need, _names(world, key, thing, catalog))
-        if not is_it and _like(need.noun, " ".join(filter(None, (thing.get("persona"), thing.get("sign"), *(_entry(catalog, thing.get("asset")).get("tags", [])))))):
-            is_it = True if thing.get("persona") and _like(need.noun, thing["persona"]) else None
+        is_it = is_one(world, key, thing, need, catalog)
         if is_it is not False:
             (sure if is_it else maybe).append(key)
     return sure, maybe
+
+
+def is_one(world, key: str, thing: dict, need: Need, catalog) -> bool | None:
+    """Whether this is it: None when it may be."""
+    is_it = _is(need, _names(world, key, thing, catalog))
+    if not is_it and _like(need.noun, " ".join(filter(None, (thing.get("persona"), thing.get("sign"), *(_entry(catalog, thing.get("asset")).get("tags", [])))))):
+        is_it = True if thing.get("persona") and _like(need.noun, thing["persona"]) else None
+    return is_it
 
 
 def _elsewhere(world, need: Need) -> bool:
@@ -220,7 +231,7 @@ def _brought(world, need: Need) -> bool:
     return _like(need.noun, json.dumps(world.brought))
 
 
-def _many(thing: dict) -> int:
+def many(thing: dict) -> int:
     said = thing.get("count" if thing["op"] == "scatter" else "repeat")
     return said if isinstance(said, int) else 1
 
@@ -233,7 +244,7 @@ def stands(world, key: str) -> bool | None:
     return True if by is not None and (by == feedback.AS_TOLD or by[0] < world.sure) else None
 
 
-def _kind(world, asset, catalog) -> str:
+def kind(world, asset, catalog) -> str:
     """What the headset takes an asset for (Maker.cs, Library.cs)."""
     made = world.made.get(asset)
     if made:
@@ -241,12 +252,12 @@ def _kind(world, asset, catalog) -> str:
     return _entry(catalog, asset).get("category", "")
 
 
-def _allows(world, key: str, does: str, catalog) -> bool | None:
+def allows(world, key: str, does: str, catalog, thing: dict | None = None) -> bool | None:
     """Whether they can do that with this thing: None when it is not known here."""
-    thing = world.things[key]
+    thing = thing or world.things[key]
     asset = thing.get("asset")
     if does == "ride":
-        return True if _kind(world, asset, catalog) in _CARRY else None if _MAY_FLY.search(str(asset)) else False
+        return True if kind(world, asset, catalog) in _CARRY else None if _MAY_FLY.search(str(asset)) else False
     if does == "talk":
         return bool(thing.get("persona") or thing.get("name"))
     if does == "hold":
@@ -263,7 +274,7 @@ def _called_so(need: Need, catalog) -> list[dict]:
     return [entry for entry in (catalog.data.get("assets", []) if catalog else []) if need.noun in map(which._head, (entry["id"], *entry.get("aliases", [])))]
 
 
-def _living(need: Need, catalog) -> bool:
+def living(need: Need, catalog) -> bool:
     return need.noun in _ROLES or any(entry.get("category") in _BEASTS for entry in _called_so(need, catalog))
 
 
@@ -272,11 +283,15 @@ def _known(need: Need, catalog) -> bool:
     return bool(_called_so(need, catalog))
 
 
+def anyone(world, asset, catalog) -> bool:
+    """Whether what this is called says nothing of who it is: any person, or a creature they made."""
+    return kind(world, asset, catalog) in _BEASTS and (asset in world.made or asset in _ANYONE)
+
+
 def _nobody_knows_who(world, catalog) -> bool:
     """Whether somebody or something is here of whom no name says what they are."""
     for key, thing in world.things.items():
-        asset = thing.get("asset")
-        if _kind(world, asset, catalog) in _BEASTS and (asset in world.made or asset in _ANYONE) and not _ROLES & brief._roots(" ".join(str(thing.get(k) or "") for k in ("asset", "name", "label", "persona")) + " " + key):
+        if anyone(world, thing.get("asset"), catalog) and not _ROLES & brief._roots(" ".join(str(thing.get(k) or "") for k in ("asset", "name", "label", "persona")) + " " + key):
             return True
     return False
 
@@ -294,43 +309,43 @@ def check(need: Need, world, catalog, had: dict = {}) -> Found:
         if there:       # (where that is, nobody here can say: "no trees in the courtyard")
             return Found(need, UNKNOWN if brief._WHERE.search(need.said) else MISSING, tuple(there), len(there))
         return Found(need, UNKNOWN if maybe or _elsewhere(world, need) else MET, tuple(maybe))
-    living = _living(need, catalog)
-    if living:          # a wizard's tower is no wizard
-        maybe = [key for key in maybe if _kind(world, world.things[key].get("asset"), catalog) in _BEASTS]
+    lives = living(need, catalog)
+    if lives:          # a wizard's tower is no wizard
+        maybe = [key for key in maybe if kind(world, world.things[key].get("asset"), catalog) in _BEASTS]
     if need.does in ("ride", "talk"):
         riding = world.globals.get("ride") if need.does == "ride" else None
         if riding and _is(need, _names(world, "ride", riding, catalog)) is not False:
             on = stands(world, "ride")
             return Found(need, UNKNOWN if on is None else MET if on else MISSING, ("ride",), 1, _why(world, ["ride"]))
-        able = {key: _allows(world, key, need.does, catalog) for key in (*its, *maybe)}
+        able = {key: allows(world, key, need.does, catalog) for key in (*its, *maybe)}
         its, maybe = [key for key in its if able[key]] or [key for key in maybe if able[key]], [key for key in able if able[key] is None]
         if need.does == "ride":         # something they made to be driven and call otherwise may be it
-            maybe += [key for key, thing in world.things.items() if key not in able and thing.get("asset") in world.made and _allows(world, key, "ride", catalog)]
+            maybe += [key for key, thing in world.things.items() if key not in able and thing.get("asset") in world.made and allows(world, key, "ride", catalog)]
         if able and not its and not maybe:      # a boat at the dock that is there to be looked at
             return Found(need, UNKNOWN if riding or _brought(world, need) else MISSING, tuple(able))
         if riding and not its:          # they are in or on something, whatever it is called: a rollercoaster is ridden in its car
             return Found(need, UNKNOWN, tuple(maybe))
     failed = [key for key in its if _not_there(world, key, need)]
     here = {key: _amount(world, key, had.get(key, 0)) for key in its if key not in failed}
-    taken = sum(many for key, many in had.items() if key not in world.things or (came := world.came.get(f"thing:{key}")) and came.did == "gone")
+    taken = sum(n for key, n in had.items() if key not in world.things or (came := world.came.get(f"thing:{key}")) and came.did == "gone")
     have, ids = sum(here.values()) + taken, (*here, *failed)
     if have >= need.least:
-        sure = taken + sum(many for key, many in here.items() if stands(world, f"thing:{key}"))
-        able = need.does not in ("hold", "use") or not here or any(_allows(world, key, need.does, catalog) for key in here)
+        sure = taken + sum(n for key, n in here.items() if stands(world, f"thing:{key}"))
+        able = need.does not in ("hold", "use") or not here or any(allows(world, key, need.does, catalog) for key in here)
         return Found(need, MET if sure >= need.least and able else UNKNOWN, ids, have)
     if failed or any((came := world.came.get(f"thing:{key}")) and came.stand is not None for key in here):       # the headset has said what became of it
         return Found(need, MISSING, ids, have, _why(world, [f"thing:{key}" for key in (*failed, *here)]))
     others = sum(_amount(world, key) for key in maybe if stands(world, f"thing:{key}") is not False)
     if not need.sure or have + others >= need.least or (_brought if need.does == "ride" else _elsewhere)(world, need):
         return Found(need, UNKNOWN, (*ids, *maybe), have)
-    certain = have > need.before or need.does == "ride" or living and not _nobody_knows_who(world, catalog) or need.kind == "count" and not living and _known(need, catalog)
+    certain = have > need.before or need.does == "ride" or lives and not _nobody_knows_who(world, catalog) or need.kind == "count" and not lives and _known(need, catalog)
     return Found(need, MISSING if certain else UNKNOWN, ids, have)
 
 
 def _amount(world, key: str, had: int = 0) -> int:
     """How many of this there are: as many as the headset says, else as there were to be, before they had some of it taken away."""
     came = world.came.get(f"thing:{key}")
-    return came.stand if came is not None and came.stand is not None else max(_many(world.things[key]), had)
+    return came.stand if came is not None and came.stand is not None else max(many(world.things[key]), had)
 
 
 def _not_there(world, key: str, need: Need) -> bool:
@@ -340,7 +355,8 @@ def _not_there(world, key: str, need: Need) -> bool:
 
 
 def _why(world, keys: list[str]) -> str:
-    return next((came.why for key in keys if (came := world.came.get(key)) and came.why), "")
+    said = [came for key in keys if (came := world.came.get(key))]
+    return next((came.why for came in said if came.why), "there was room for no more" if any(came.stand is not None for came in said) else "")
 
 
 # ---------------------------------------------------------------------------- remembered from one turn to the next
@@ -350,6 +366,7 @@ class Wanted:
 
     def __init__(self, items: list[Item] | None = None):
         self.items = items or []
+        self.offered: float | None = None       # when the last words they heard were the offer to bring what is missing
 
     def asked(self, text: str, facts: list[Fact], loose: bool, world, catalog) -> "Wanted":
         """With another request: what it takes back is no longer wanted, and what it asks for is."""
@@ -374,7 +391,8 @@ class Wanted:
         """The headset was stopped partway. `was` is all that had been written, `now` what there is of that: the rest was not taken away by them, it never came."""
         self.look(was, catalog)
         for item in self.items:
-            item.had = {key: many for key, many in item.had.items() if key in now.things or key not in was.things or stands(was, f"thing:{key}")}
+            item.had = {key: n for key, n in item.had.items() if key in now.things or key not in was.things or stands(was, f"thing:{key}")}
+            item.tried = item.tried and item.left       # that was no try, if it was cut short
         return self
 
     def look(self, world, catalog) -> list[Found]:
@@ -387,22 +405,33 @@ class Wanted:
             for key in one.ids:
                 if key in world.things and not _not_there(world, key, item.need):
                     item.had.setdefault(key, _amount(world, key))
-            item.settled = one.state == MET and item.need.kind in ("count", "one")
+            item.settled = one.state == MET and item.need.kind in FIXED
             found.append(one)
         return found
 
     def told(self, world, catalog) -> str:
-        """What is missing, in the last words of a turn: each thing once."""
+        """What is missing, in the last words of a turn: each thing once, and once more if it was tried again and did not help."""
         found = self.look(world, catalog)
         if found:
             log.info("of what they asked for: %s", private.content("; ".join(f"{one.need.said}: {one.state} ({', '.join(one.ids) or 'nothing'})" for one in found)))
         news = {one.need: one for one in found if one.state == MISSING}
         new = [item for item in self.items if item.need in news and not item.told]
+        again = [item for item in self.items if item.need in news and item.tried and not item.left]
         for item in new:
             item.told = True
+        for item in again:
+            item.left = True
         for item in self.items:
             item.settled = item.settled or item.need.kind in ("never", "keep")      # that was about what was built there and then
-        return sentence([news[item.need] for item in new])
+        said = sentence([news[item.need] for item in new])
+        if any(item.need.kind in FIXED and not item.tried for item in new):
+            self.offered = time.monotonic()
+            said += OFFER
+        return " ".join(filter(None, (said, no_help([news[item.need] for item in again]))))
+
+    def missing(self, world, catalog) -> list[tuple[Item, Found]]:
+        """What is known not to be there and could be brought."""
+        return [(item, one) for one in self.look(world, catalog) if one.state == MISSING and one.need.kind in FIXED for item in self.items if item.need is one.need]
 
 
 # ---------------------------------------------------------------------------- what they are told
@@ -421,9 +450,20 @@ def _listed(what: list[str]) -> str:
     return " and ".join(filter(None, (", ".join(what[:-1]), what[-1])))
 
 
+def _gaps(missing: list[Found]) -> str:
+    gaps = [gap(one) for one in missing if one.need.kind in FIXED]
+    return _listed(gaps[:TOLD] + ["more like it"] if len(gaps) > TOLD else gaps) if gaps else ""
+
+
+def no_help(missing: list[Found]) -> str:
+    """When what was missing has been asked for once more, and still is."""
+    why = next((one.why for one in missing if one.why), "")
+    return f"I tried once more and still find {_gaps(missing)}{f' ({why})' if why else ''}. I leave it at that: ask for it somewhere else, or in another way." if missing else ""
+
+
 def sentence(missing: list[Found]) -> str:
-    gaps = [gap(one) for one in missing if one.need.kind in ("count", "one")]
-    said = [f"What you asked for is not all here: I find {_listed(gaps[:TOLD] + ['more like it'] if len(gaps) > TOLD else gaps)}."] if gaps else []
+    gaps = _gaps(missing)
+    said = [f"What you asked for is not all here: I find {gaps}."] if gaps else []
     for one in missing:
         if one.need.kind == "never":
             said.append(f"You wanted no {one.need.said}, and there is {exact.plain(one.ids[0])}.")

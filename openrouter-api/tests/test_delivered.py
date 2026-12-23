@@ -240,7 +240,7 @@ def test_what_the_headset_says_later_is_told_after_the_next_turn_and_once(monkey
     line = session.world.source["thing:cans"][1]
     night = [{"op": "sky", "preset": "night_stars"}, {"op": "say", "text": "Dark."}]
     told, _ = turn(monkeypatch, session, "make it night", night, outcomes=header(2, came("cans", line, "placed", stand=2)))
-    assert told == ["Dark.", "What you asked for is not all here: I find only 2 of the four watering cans."]
+    assert told == ["Dark.", "What you asked for is not all here: I find only 2 of the four watering cans." + delivered.OFFER]
     told, _ = turn(monkeypatch, session, "make it day", night, outcomes=header(3, came("cans", line, "placed", stand=2)))
     assert told == ["Dark."]
 
