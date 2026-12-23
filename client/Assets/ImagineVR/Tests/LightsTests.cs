@@ -141,6 +141,27 @@ namespace ImagineVR.Tests
             Assert.Greater(seen.Count, 10, "a fire goes on flickering");
         }
 
+        [Test]
+        public void AFireNeverStandsStill()
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                float last = -1f, low = 2f, high = 0f;
+                int same = 0, longest = 0;
+                for (int f = 0; f < 72 * 60; f++)       // longer than it takes the noise to come round again
+                {
+                    float now = Lights.Flicker(f / 72f, i);
+                    same = now == last ? same + 1 : 0;
+                    longest = Mathf.Max(longest, same);
+                    low = Mathf.Min(low, now); high = Mathf.Max(high, now);
+                    last = now;
+                }
+                Assert.Less(longest, 3, "fire " + i + " stood still for " + longest + " images");
+                Assert.Greater(high - low, 0.08f, "fire " + i);
+                Assert.That(low > 0.8f && high < 1.05f, "fire " + i + " is from " + low + " to " + high);
+            }
+        }
+
         [UnityTest]
         public IEnumerator WhatIsPutOutOrTakenAwayIsDarkInTheNextImage()
         {
