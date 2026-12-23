@@ -165,6 +165,7 @@ namespace ImagineVR.Tests
 
         void Keep(string title, Sent.Answer sent)
         {
+            if (sent != null) title = sent.Title;       // which is another when it was changed on purpose
             Report[title] = _failed == null ? "ok" : "FAILED " + _failed;
             Directory.CreateDirectory(Left);
             var text = new System.Text.StringBuilder(Report[title]).Append('\n');
@@ -393,6 +394,62 @@ namespace ImagineVR.Tests
         {
             yield return Through(example, Sent.Of(example));
             if (_failed != null) Assert.Fail(example + ": " + _failed);
+        }
+
+        // broken in a way that nothing written shows: its net is a zone, and stands two metres from the hoop
+        const string Beside = "hoops: the net beside the hoop";
+
+        static List<string> Altered()
+        {
+            var titles = new List<string>();
+            foreach (Sent.Answer a in Sent.All) if (a.Title.Contains(":") && a.Title != Beside) titles.Add(a.Title);
+            return titles;
+        }
+
+        /// <summary>Something in it has to be made first, or is nowhere to be had; or its goal was past what it can count to. It is the same game.</summary>
+        [UnityTest]
+        public IEnumerator PlayedWithSomethingMissingOrMended([ValueSource(nameof(Altered))] string title)
+        {
+            yield return Through(title, Sent.Of(title));
+            if (_failed != null) Assert.Fail(title + ": " + _failed);
+        }
+
+        // what these tests are for is to say so, and where. Each of the headset's three steps, broken on purpose
+
+        [UnityTest]
+        public IEnumerator AnInteractionThatDoesNotWorkIsFoundByPlayingIt()
+        {
+            yield return Through(Beside, Sent.Of(Beside));
+            Assert.IsNotNull(_failed, "nobody noticed");
+            StringAssert.StartsWith(Outcome + ": ", _failed);
+            StringAssert.Contains("thrown through the ring", _failed);
+            string kept = File.ReadAllText(Path.Combine(Left, "hoops,_the_net_beside_the_hoop.txt"));
+            StringAssert.StartsWith("FAILED " + Outcome, kept);
+            StringAssert.Contains("\"id\":\"net\"", kept, "with the stream it failed on");
+        }
+
+        [UnityTest]
+        public IEnumerator AStatementThatLeavesNothingBehindIsFound()
+        {
+            Sent.Answer real = Sent.Of("playground"), garbled = new Sent.Answer { Title = "playground (a line garbled on purpose)", Asks = real.Asks };
+            foreach (string line in real.First) garbled.First.Add(line.Contains("\"id\":\"lever\"") && line.Contains("\"spawn\"") ? line.Replace("\"id\":\"lever\"", "\"id\":\"leever\"").Replace("\"spawn\"", "\"spwan\"") : line);
+            garbled.Next.AddRange(real.Next);
+            yield return Through("playground", garbled);
+            Assert.IsNotNull(_failed, "nobody noticed");
+            StringAssert.StartsWith(Streamed + ": ", _failed);
+            StringAssert.Contains("leever", _failed);
+        }
+
+        [UnityTest]
+        public IEnumerator AnAnswerAboutSomethingElseIsFound()
+        {
+            Sent.Answer real = Sent.Of("playground"), wrong = new Sent.Answer { Title = "playground (the wrong thing made bigger on purpose)", Asks = real.Asks };
+            wrong.First.AddRange(real.First);
+            foreach (string line in real.Next) wrong.Next.Add(line.Replace("\"id\":\"ball\"", "\"id\":\"wrecking_ball\""));
+            yield return Through("playground", wrong);
+            Assert.IsNotNull(_failed, "nobody noticed");
+            StringAssert.StartsWith(Context + ": ", _failed);
+            StringAssert.Contains("wrecking_ball", _failed);
         }
 
         [OneTimeTearDown]
