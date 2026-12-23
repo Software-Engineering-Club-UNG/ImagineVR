@@ -397,10 +397,10 @@ namespace ImagineVR
                 if (!cord) joint.breakTorque = strength;
             }
             if (link.Motor != 0f) a.Body.sleepThreshold = 0f;
-            // the frame a door hangs in, or a seesaw's stand, has a box for a body: the joined thing is not pushed out of it
+            // the frame a door hangs in, or a seesaw's stand, has boxes for a body: the joined thing is not pushed out of them
             if (post != null && !cord)
                 foreach (GameObject extra in post.Extras)
-                    if (extra != null && extra.TryGetComponent(out Collider solid)) Physics.IgnoreCollision(a.Shape, solid);
+                    if (extra != null) foreach (Collider solid in extra.GetComponents<Collider>()) Physics.IgnoreCollision(a.Shape, solid);
             link.Color = s.TryColor("color", out Color color) ? color : kind == "spring" ? new Color(0.62f, 0.64f, 0.68f) : new Color(0.54f, 0.42f, 0.27f);
             a.Joined++;
             if (b != null) b.Joined++;

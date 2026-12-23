@@ -16,6 +16,8 @@ namespace ImagineVR
         public string When = "always";   // always, moving, alive, throttle
         public TurretDef Turret;         // the turret it turns with, if any (see Turret.cs)
         public bool Barrel;              // and it tilts with the guns
+        /// <summary>It turns even when the thing stands still.</summary>
+        public bool Restless => When == "always" && (Spin != Vector3.zero || Swing != Vector3.zero || Bob > 0f);
     }
 
     /// <summary>

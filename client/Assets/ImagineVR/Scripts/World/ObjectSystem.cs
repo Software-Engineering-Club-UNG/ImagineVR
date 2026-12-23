@@ -33,6 +33,7 @@ namespace ImagineVR
     {
         public float Above;
         public bool OnWater;
+        public int Boxes;       // how many its body is made of
 
         /// <summary>Is this the one for that placement? In a stack they differ only in height.</summary>
         public static bool For(GameObject extra, in Placement p)
@@ -255,6 +256,8 @@ namespace ImagineVR
         }
 
         public const int MaxSolids = 240;
+        /// <summary>The most boxes all those bodies are made of: once they are used up, what could be gone through is one box again.</summary>
+        public const int MaxBoxes = 480;
 
         /// <summary>
         /// Gives one placement a body, so the user cannot walk or drive through it and thrown things
@@ -263,18 +266,36 @@ namespace ImagineVR
         public void Solidify(Group g, AssetDef def, Vector3 position, Quaternion rotation, Vector3 scale)
         {
             if (!Application.isPlaying) return;
-            int solids = 0;
-            foreach (Group other in _order) foreach (GameObject extra in other.Extras) if (extra != null && extra.name == "Solid") solids++;
+            int solids = 0, boxes = 0;
+            foreach (Group other in _order)
+                foreach (GameObject extra in other.Extras)
+                    if (extra != null && extra.name == "Solid") { solids++; if (extra.TryGetComponent(out Footing f)) boxes += f.Boxes; }
             if (solids >= MaxSolids) return;
-            Bounds b = def.Bounds;
             GameObject go = Stand("Solid", position, rotation, def.OnWater);
             go.transform.localScale = scale;
-            BoxCollider box = go.AddComponent<BoxCollider>();
-            box.center = b.center;
-            box.size = Vector3.Max(b.size, Vector3.one * 0.05f);
-            box.sharedMaterial = PropSystem.Bouncy(0.2f);
+            Embody(go, def, MaxBoxes - boxes, PropSystem.Bouncy(0.2f));
             go.AddComponent<MadeOf>().Def = def;
             g.Extras.Add(go);
+        }
+
+        /// <summary>
+        /// Gives a standing thing its body: one box round all of it, or, when there is a way through it,
+        /// a box round each thing it is built of (while the world has boxes to spare for that).
+        /// </summary>
+        static void Embody(GameObject go, AssetDef def, int spare, PhysicsMaterial feel)
+        {
+            List<Bounds> shapes = def.Shapes;
+            bool open = shapes != null && shapes.Count <= spare;
+            int count = open ? shapes.Count : 1;
+            for (int i = 0; i < count; i++)
+            {
+                Bounds b = open ? shapes[i] : def.Bounds;
+                BoxCollider box = go.AddComponent<BoxCollider>();
+                box.center = b.center;
+                box.size = open ? b.size : Vector3.Max(b.size, Vector3.one * 0.05f);
+                box.sharedMaterial = feel;
+            }
+            if (go.TryGetComponent(out Footing f)) f.Boxes = count;
         }
 
         /// <summary>Where something at this place really is: its height is above the ground, the floor or (for what floats) the water there.</summary>

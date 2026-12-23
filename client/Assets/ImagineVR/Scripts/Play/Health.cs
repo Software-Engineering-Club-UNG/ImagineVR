@@ -169,17 +169,18 @@ namespace ImagineVR
         {
             if (speed < 0.5f) return;
             List<Rules.Subject> near = null;
-            void Offer(GameObject go, Collider body, in Rules.Subject s)
+            void Offer(GameObject go, in Rules.Subject s)
             {
-                if (go == except || body == null || !Breakable(go)) return;
-                float d = Mathf.Sqrt(body.bounds.SqrDistance(at));      // to its nearest side: a wall is as near as its face
+                if (go == except || !Breakable(go)) return;
+                float d = float.MaxValue;      // to its nearest side: a wall is as near as its face
+                foreach (Collider body in go.GetComponents<Collider>()) d = Mathf.Min(d, Mathf.Sqrt(body.bounds.SqrDistance(at)));
                 if (d > radius) return;
                 Rules.Subject struck = s;
                 struck.Amount = Impact(go, speed * (1f - 0.6f * d / radius));
                 (near ??= new List<Rules.Subject>()).Add(struck);
             }
-            foreach (Prop p in world.Props.All) if (p != null && !p.Held) Offer(p.gameObject, p.Shape, Rules.Of(p));
-            foreach (Hittable h in Hittable.All) if (h != null) Offer(h.gameObject, h.GetComponent<Collider>(), Rules.Of(h));
+            foreach (Prop p in world.Props.All) if (p != null && !p.Held) Offer(p.gameObject, Rules.Of(p));
+            foreach (Hittable h in Hittable.All) if (h != null) Offer(h.gameObject, Rules.Of(h));
             if (near != null) foreach (Rules.Subject s in near) if (s.Object != null) world.Rules.Fire("hit", s);
         }
 
