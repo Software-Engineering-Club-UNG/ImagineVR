@@ -326,7 +326,11 @@ namespace ImagineVR
             _world = world;
             _client = client;
             _folder = folder;
-            if (_client != null) _client.Place = ForServer;
+            if (_client != null)
+            {
+                _client.Place = ForServer;
+                _client.Built = () => _replaying != null || Ledger.Count > 0;
+            }
             _world.Emptied += OnEmptied;
             // what was autosaved before this start is set aside, so that building something new does not write over it
             Guard("start", () =>

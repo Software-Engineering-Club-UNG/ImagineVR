@@ -65,12 +65,18 @@ class SessionStore:
     def __init__(self):
         self._sessions: dict[str, Session] = {}
 
-    def get(self, session_id: str) -> Session:
+    def find(self, session_id: str) -> Session | None:
+        """The session of that id, unless this server has none: it was never here, or went with a restart or for want of use."""
         self._sweep()
         session = self._sessions.get(session_id)
+        if session is not None:
+            session.touch()
+        return session
+
+    def get(self, session_id: str) -> Session:
+        session = self.find(session_id)
         if session is None:
             session = self._sessions[session_id] = Session(session_id)
-        session.touch()
         return session
 
     async def reset(self, session_id: str) -> None:

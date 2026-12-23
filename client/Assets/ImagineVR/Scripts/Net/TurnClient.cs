@@ -19,6 +19,7 @@ namespace ImagineVR
         public bool FromUser;       // said or typed by the user, and so addressed to someone
         public string Recipient;    // who it was said to, fixed when it was said: a character's id, or null for the builder
         public float StartedAt;
+        public bool Forgotten;      // the server did not know the place it is about: it was told, and asked once more
 
         public void Push(Statement s)
         {
@@ -48,7 +49,7 @@ namespace ImagineVR
     public enum RestoreState { InStep, Telling, Behind }
 
     /// <summary>Talks to the server: posts a request and feeds each line of the streamed reply into a Turn as it arrives.</summary>
-    public sealed class TurnClient : MonoBehaviour
+    public sealed partial class TurnClient : MonoBehaviour
     {
         public ImagineSettings Settings;
         public World World;
@@ -91,6 +92,7 @@ namespace ImagineVR
             foreach (Turn turn in _open) turn.Closed = true;   // their requests stop on the next frame
             _open.Clear();
             _telling++;         // a place that was still to be told is left too
+            _lostTalk = false;
             _retryAt = Never;
             SessionId = Guid.NewGuid().ToString("N");
             Became(RestoreState.InStep);
@@ -200,7 +202,11 @@ namespace ImagineVR
         IEnumerator Run(Turn turn, byte[] body, string contentType)
         {
             _open.Add(turn); // include turns waiting for playback or snapshot upload in cancellation
-            try { yield return RunCurrent(turn, body, contentType); }
+            try
+            {
+                yield return RunCurrent(turn, body, contentType);
+                if (turn.Forgotten) yield return Again(turn, body, contentType);
+            }
             finally { _open.Remove(turn); }
         }
 
@@ -219,6 +225,7 @@ namespace ImagineVR
                 yield break;
             }
             string session = SessionId;     // now, and not when it was said: a place may have been loaded since
+            SayWhatIsLost(turn);
             // they were speaking to someone who has gone since: it is not quietly told to anyone else
             if (!string.IsNullOrEmpty(turn.Recipient) && !StillThere(turn.Recipient))
             {
@@ -242,6 +249,7 @@ namespace ImagineVR
                 string play = PlayState != null ? PlayState() : null;
                 if (!string.IsNullOrEmpty(play)) request.SetRequestHeader("X-Play-State", Ascii(play));
                 if (!string.IsNullOrEmpty(turn.Recipient)) request.SetRequestHeader("X-Talk-To", turn.Recipient);
+                if (Built != null && Built()) request.SetRequestHeader("X-Session-Expected", "yes");
                 SessionLog.Write("send", "turn", handler.Number, "type", contentType, "bytes", body.Length, "pose", pose,
                     "text", contentType == "application/json" ? Encoding.UTF8.GetString(body) : null, "session", session);
                 float started = Time.realtimeSinceStartup;
@@ -275,6 +283,10 @@ namespace ImagineVR
                 {
                     Doubt = true;
                     turn.Fail("The server rejected this app's token.");
+                }
+                else if (request.responseCode == 409)
+                {
+                    Unknown(turn);
                 }
                 else if (request.responseCode == 429)
                 {
