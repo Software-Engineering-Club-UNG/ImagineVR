@@ -250,6 +250,8 @@ namespace ImagineVR
             {
                 var merged = new Dictionary<string, object>(_entries[i].Fields);
                 foreach (KeyValuePair<string, object> pair in fields) merged[pair.Key] = pair.Value;
+                // a place said without a frame was said from home, and not from where the one before it was
+                if (!fields.ContainsKey("frame") && (fields.ContainsKey("regions") || fields.ContainsKey("board"))) merged.Remove("frame");
                 fields = merged;
             }
             _entries[i] = new Entry { Key = key, Op = op, Fields = fields };

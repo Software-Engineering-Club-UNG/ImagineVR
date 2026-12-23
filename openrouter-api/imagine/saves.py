@@ -30,14 +30,14 @@ def check(raw: dict) -> dict:
     return {"act": act, "name": text_of(raw.get("name") or raw.get("id"), 40)}
 
 
-def restore(session, body: bytes) -> int:
+def restore(session, body: bytes, catalog=None) -> int:
     """
     The session's world, made again from the statements the headset is replaying (one JSON object a
     line). A line that cannot be read, or that would upset the world's description, is left out.
     """
     from .language import WorldState
 
-    world = WorldState()
+    world = WorldState(catalog)
     taken = 0
     for line in body[:MAX_BYTES].decode("utf-8", errors="replace").split("\n"):
         if taken >= MAX_STATEMENTS:
