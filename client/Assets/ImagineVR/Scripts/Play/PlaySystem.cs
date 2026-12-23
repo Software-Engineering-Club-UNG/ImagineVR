@@ -589,6 +589,14 @@ namespace ImagineVR
 
         readonly List<Prop> _watched = new List<Prop>();
 
+        /// <summary>How fast a thing turns, as far as that can still take it anywhere: a ball spinning like a top stays where it is, and next to nothing slows it.</summary>
+        static float Turning(Prop p)
+        {
+            Vector3 turn = p.Body.angularVelocity;
+            if (p.Def != null && p.Def.Shape == ColliderShape.Sphere) turn.y = 0f;
+            return turn.magnitude;
+        }
+
         /// <summary>What has fallen over, and what has come to rest after moving: `tip` and `rest`.</summary>
         void Watch(float dt)
         {
@@ -609,7 +617,7 @@ namespace ImagineVR
                 t.Tipped = tipped;
                 float speed = p.Body.linearVelocity.magnitude;
                 if (speed > 0.3f) { t.Moved = true; t.Still = 0f; }
-                else if (t.Moved && speed < 0.06f && p.Body.angularVelocity.magnitude < 0.5f)
+                else if (t.Moved && speed < 0.06f && Turning(p) < 0.5f)
                 {
                     t.Still += dt;
                     if (t.Still > 0.5f) { t.Moved = false; t.Still = 0f; t.Propped = Leans(p, t); _world.Rules.Fire("rest", Rules.Of(p)); _world.Rules.Changed(); }

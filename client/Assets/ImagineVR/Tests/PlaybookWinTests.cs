@@ -84,7 +84,13 @@ namespace ImagineVR.Tests
                 Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
                 _world.Apply(s);
             }
-            for (int i = 0; i < 900 && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f)); i++) yield return null;
+            // The ground is made on another thread, in real time. Frames here go by as fast as they can, each
+            // a full one to the game: held back, or a busy machine lets the clock of the game run out meanwhile.
+            for (float asked = Time.realtimeSinceStartup; Time.realtimeSinceStartup - asked < 20f && (_world.Terrain.Generating || !_world.Terrain.Covers(0f, 0f));)
+            {
+                System.Threading.Thread.Sleep((int)(Frame * 1000f) + 1);
+                yield return null;
+            }
             yield return Seconds(3f);
         }
 
@@ -260,6 +266,21 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1, Number("throws"));
             yield return Seconds(3f);
             Assert.IsNotNull(GivenBall(), "and another is given");
+        }
+
+        [UnityTest]
+        public IEnumerator ABowlingBallSpinningWhereItStoppedIsCountedAsSoonAsOneThatIsNot()
+        {
+            yield return Build("bowling");
+            Prop ball = GivenBall();
+            Assert.IsNotNull(ball);
+            ball.Drop();
+            // on the wood of the lane, which hardly slows a spin
+            ball.Body.position = ball.transform.position = new Vector3(0f, 0.19f, 8f);
+            ball.Body.linearVelocity = new Vector3(0f, 0f, 0.4f);
+            ball.Body.angularVelocity = new Vector3(0f, 6f, 0f);
+            yield return Until(() => Number("throws") > 0, 28f);
+            Assert.AreEqual(1, Number("throws"));
         }
 
         // ------------------------------------------------------------------ mini golf
