@@ -84,17 +84,53 @@ namespace ImagineVR
             }
             void Set(ref Vector3 p, float y) { if (Mathf.Abs(p.y - y) > 0.005f) moved = true; p.y = y; }
 
-            float[] under = Raised ? Spanned(Ground) : null;
+            float[] top = Raised ? Deck(Ground) : null;
             for (int i = 0; i < Mid.Length; i++)
             {
-                float l = Ground(Left[i]), m = Ground(Mid[i]), r = Ground(Right[i]);
-                if (Raised) l = m = r = Mathf.Max(under[i] + _over[i], Mathf.Max(l, m, r) + _lift);
-                else { l += _lift; m += _lift; r += _lift; }
+                float l, m, r;
+                if (Raised) l = m = r = top[i];
+                else { l = Ground(Left[i]) + _lift; m = Ground(Mid[i]) + _lift; r = Ground(Right[i]) + _lift; }
                 Set(ref Left[i], l + Skin);
                 Set(ref Mid[i], m + Skin);
                 Set(ref Right[i], r + Skin);
             }
             return moved;
+        }
+
+        /// <summary>
+        /// The heights of a deck. Nowhere is it lower over the ground than `height`: not at its
+        /// cross-sections, and not between them either, where a steep bank would come up through it.
+        /// There both ends of the piece go up by what is wanting.
+        /// </summary>
+        float[] Deck(System.Func<Vector3, float> ground)
+        {
+            // the nearer it is to the ground, the closer one has to look
+            float look = Mathf.Clamp(_lift, 0.5f, 2f);
+            float[] top = Spanned(ground);
+            for (int i = 0; i < top.Length; i++) top[i] = Mathf.Max(top[i] + _over[i], Highest(ground, Mid[i], Side[i], look) + _lift);
+            for (int i = 0, spans = Spans; i < spans; i++)
+            {
+                int j = (i + 1) % top.Length, parts = Mathf.CeilToInt(Flat(Mid[j] - Mid[i]) / look);
+                float wanting = 0f;
+                for (int k = 1; k < parts; k++)
+                {
+                    float t = k / (float)parts;
+                    float high = Highest(ground, Vector3.Lerp(Mid[i], Mid[j], t), Vector3.Lerp(Side[i], Side[j], t), look);
+                    wanting = Mathf.Max(wanting, high + _lift - Mathf.Lerp(top[i], top[j], t));
+                }
+                top[i] += wanting;
+                top[j] += wanting;
+            }
+            return top;
+        }
+
+        /// <summary>The highest ground under it from one side to the other.</summary>
+        float Highest(System.Func<Vector3, float> ground, Vector3 middle, Vector3 side, float look)
+        {
+            int parts = Mathf.CeilToInt(2f * Edge / look);
+            float high = float.NegativeInfinity;
+            for (int k = 0; k <= parts; k++) high = Mathf.Max(high, ground(middle + side * (Edge * (2f * k / parts - 1f))));
+            return high;
         }
 
         /// <summary>

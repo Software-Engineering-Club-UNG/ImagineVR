@@ -24,6 +24,7 @@ namespace ImagineVR
             public string Surface;              // what it is made of underfoot
             public GameObject Root;
             public readonly List<string> Groups = new List<string>();
+            public readonly List<Lamp> Lamps = new List<Lamp>();
             // a circuit
             public List<Vector3> Gates;
             public float Reach;                 // how near a gate counts as through it
@@ -35,6 +36,15 @@ namespace ImagineVR
             public Quaternion GridTurn = Quaternion.identity;
             public float GridX0, GridZ0, GridBX, GridBZ;
             public int GridNX, GridNZ;
+        }
+
+        /// <summary>A street lamp: the cross-section it stands at, how far from the middle, and its light, which is over its foot.</summary>
+        sealed class Lamp
+        {
+            public Ribbon By;
+            public int At;
+            public float Aside, Tall;
+            public Transform Light;
         }
 
         readonly World _world;
@@ -295,6 +305,28 @@ namespace ImagineVR
                 bool moved = false;
                 foreach (Ribbon ribbon in road.Ribbons) moved |= ribbon.Lay(_world.Terrain);
                 if (moved) Draw(road, road.Said);
+                Restand(road);
+            }
+        }
+
+        /// <summary>Its lamps go up or down with what they stand on. One on the ground is seen to with all else that stands there, but for its light.</summary>
+        void Restand(Road road)
+        {
+            Group g = road.Lamps.Count > 0 ? _world.Objects.Get(road.Id + "_lamps") : null;
+            foreach (Lamp lamp in road.Lamps)
+            {
+                Vector3 light = lamp.Light.position;
+                float foot = lamp.By.Raised ? lamp.By.At(lamp.At, lamp.Aside).y : Ground(light);
+                lamp.Light.position = new Vector3(light.x, foot + lamp.Tall, light.z);
+                if (g == null || !lamp.By.Raised) continue;
+                for (int i = 0; i < g.Items.Count; i++)
+                {
+                    Placement p = g.Items[i];
+                    if (Flat(p.Position - light) > 0.01f) continue;
+                    p.Position.y = foot;
+                    g.Items[i] = p;
+                    g.Dirty = true;
+                }
             }
         }
 
@@ -545,11 +577,13 @@ namespace ImagineVR
                     {
                         if (placed % 2 == 1 && sign < 0f) continue;      // staggered: one side, then the other
                         Vector3 at = line[i] + side * aside * sign;
-                        float up = ribbon.Raised ? ribbon.At(i, aside).y - Ground(at) : 0f;
-                        g.Add(new Placement { Mesh = lamp.SceneryMesh, Position = new Vector3(at.x, up, at.z), Rotation = Quaternion.LookRotation(-side * sign), Scale = Vector3.one, Tint = Color.white, Grounded = true });
+                        // (on a deck its height is the deck's, whatever the ground beneath does)
+                        float foot = ribbon.Raised ? ribbon.At(i, aside).y : Ground(at), tall = lamp.Bounds.size.y * 0.9f;
+                        g.Add(new Placement { Mesh = lamp.SceneryMesh, Position = new Vector3(at.x, ribbon.Raised ? foot : 0f, at.z), Rotation = Quaternion.LookRotation(-side * sign), Scale = Vector3.one, Tint = Color.white, Grounded = !ribbon.Raised });
                         var light = new GameObject("lamp_light");
                         light.transform.SetParent(road.Root.transform, false);
-                        light.transform.position = new Vector3(at.x, Ground(at) + up + lamp.Bounds.size.y * 0.9f, at.z);
+                        light.transform.position = new Vector3(at.x, foot + tall, at.z);
+                        road.Lamps.Add(new Lamp { By = ribbon, At = i, Aside = aside, Tall = tall, Light = light.transform });
                         LightSource ls = light.AddComponent<LightSource>();
                         ls.Color = new Color(1f, 0.82f, 0.55f);
                         ls.Range = 11f;

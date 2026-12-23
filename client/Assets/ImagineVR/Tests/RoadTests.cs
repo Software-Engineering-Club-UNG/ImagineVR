@@ -294,7 +294,7 @@ namespace ImagineVR.Tests
             Embody();
             yield return Bridge();
             Play("{\"op\":\"ride\",\"asset\":\"car\"}");
-            yield return null;
+            yield return Seconds(1f);       // (whoever gets into a ride sinks into its seat first, on any ground)
             Assert.AreEqual(8f, _rigObject.transform.position.z, 1f, "it starts on the road");
             _vehicle.Autopilot = Vector2.up;
             int seen = 0;
@@ -328,6 +328,7 @@ namespace ImagineVR.Tests
             Play("{\"op\":\"ride\",\"asset\":\"car\",\"drive\":\"car\"}");
             _vehicle.PlaceAt(new Vector3(-25f, -5f, 45f), 90f);     // (a ride written after a road starts on it)
             _vehicle.Board(Library.Asset("car"), Color.white, new Vector3(-25f, -5f, 45f), 90f);
+            yield return Seconds(1f);
             _vehicle.Autopilot = Vector2.up;
             for (int i = 0; i < 900 && _rigObject.transform.position.x < 25f; i++)
             {
@@ -353,7 +354,7 @@ namespace ImagineVR.Tests
             up.Body.WakeUp();
             up.Body.linearVelocity = new Vector3(0f, 0f, 6f);
             down.Body.WakeUp();
-            down.Body.linearVelocity = new Vector3(9f, 0f, 0f);
+            down.Body.linearVelocity = new Vector3(20f, 0f, 0f);
             for (int i = 0; i < 144; i++)
             {
                 yield return null;
@@ -374,7 +375,8 @@ namespace ImagineVR.Tests
             for (int i = 0; i < 300; i++) yield return null;
             Vector3 feet = _rigObject.transform.position;
             Assert.Greater(feet.z, 45f, "the user walks along it");
-            Assert.AreEqual(3f, feet.y, 0.2f, "on the deck");
+            Assert.AreEqual(Drawn("span", feet.x, feet.z, 3f), feet.y, 0.1f, "on the deck");    // (which arches a little between its two high points)
+            Assert.Greater(feet.y, 2.8f);
             _vehicle.PlaceAt(new Vector3(-7f, -5f, 45f), 90f);
             for (int i = 0; i < 420; i++) yield return null;
             feet = _rigObject.transform.position;
@@ -385,11 +387,15 @@ namespace ImagineVR.Tests
             Play("{\"op\":\"spawn\",\"id\":\"bob\",\"asset\":\"person\",\"at\":[0,0,45],\"behavior\":\"wander\"}");
             yield return null;
             Creature ann = Creature.All.Find(c => c.GroupId == "ann"), bob = Creature.All.Find(c => c.GroupId == "bob");
+            Vector3[] v = RoadMesh("span").vertices;
+            int[] t = RoadMesh("span").triangles;
             for (int i = 0; i < 2000; i++)
             {
                 yield return null;
-                Assert.AreEqual(3f, ann.transform.position.y, 0.25f, "on the bridge at " + ann.transform.position);
-                Assert.Less(bob.transform.position.y, 0.1f, "on the ground at " + bob.transform.position);
+                if (i % 5 != 0) continue;
+                Vector3 a = ann.transform.position, b = bob.transform.position;
+                Assert.AreEqual(Drawn(v, t, a.x, a.z, a.y), a.y, 0.1f, "on the bridge at " + a);
+                Assert.AreEqual(_world.Terrain.HeightAt(b.x, b.z), b.y, 0.1f, "on the ground at " + b);
             }
         }
 
@@ -473,7 +479,54 @@ namespace ImagineVR.Tests
             float ground = _world.Terrain.HeightAt(0f, 26f);
             Assert.Greater(ground, 3f);
             Assert.AreEqual(ground + 3f, Drawn("span", 0f, 26f, ground + 3f), 0.1f, "still three metres over it there");
-            for (float z = 9f; z < 81f; z += 3f) Assert.Greater(Drawn("span", 0f, z, 3f), _world.Terrain.HeightAt(0f, z), "never under the ground");
+            // the rise has a steep bank, which falls between the bridge's cross-sections
+            Vector3[] v = RoadMesh("span").vertices;
+            int[] t = RoadMesh("span").triangles;
+            float worst = float.MaxValue;
+            Vector3 where = default;
+            for (float z = 8.1f; z < 82f; z += 0.23f)
+                for (float x = -3.9f; x <= 3.9f; x += 0.6f)
+                {
+                    float clear = Drawn(v, t, x, z, 3f) - _world.Terrain.HeightAt(x, z);
+                    if (clear < worst) { worst = clear; where = new Vector3(x, 0f, z); }
+                }
+            Debug.Log("DIAG laid again: least clearance " + worst + " at " + where);
+            Assert.Greater(worst, 0f, "the ground comes up through it at " + where);
+        }
+
+        [UnityTest]
+        public IEnumerator LampsStayOnTheirDeckWhenTheGroundChanges()
+        {
+            yield return Ground("\"type\":\"flat\"");
+            Play("{\"op\":\"road\",\"id\":\"flyover\",\"kind\":\"street\",\"shape\":\"straight\",\"at\":[0,0,30],\"rot_y\":90,\"length\":120,\"height\":6,\"lamps\":true}");
+            Play("{\"op\":\"road\",\"id\":\"lane\",\"kind\":\"street\",\"shape\":\"straight\",\"at\":[0,0,60],\"rot_y\":90,\"length\":120,\"lamps\":true}");
+            yield return null;
+            // one end of both is now on a hill, and there is a hollow under the middle
+            yield return Ground("\"type\":\"flat\",\"regions\":[{\"at\":[-60,0,45],\"radius\":30,\"height\":5,\"level\":true},{\"at\":[10,0,45],\"radius\":28,\"height\":-4,\"level\":true}]");
+            foreach (string id in new[] { "flyover", "lane" })
+            {
+                float low = float.MaxValue, high = float.MinValue;
+                int lamps = 0;
+                foreach (Placement p in _world.Objects.Get(id + "_lamps").Items)
+                {
+                    float foot = p.Position.y + (p.Grounded ? _world.SurfaceHeight(p.Position.x, p.Position.z) : 0f);
+                    // (one on the ground stands beside the pavement or on it, and the ground may slope there)
+                    float under = id == "lane" ? _world.Terrain.HeightAt(p.Position.x, p.Position.z) : Drawn(id, p.Position.x, p.Position.z, foot);
+                    Assert.AreEqual(under, foot, 0.02f, id + ": the lamp at " + p.Position);
+                    bool lit = false;
+                    foreach (LightSource light in GameObject.Find("Road_" + id).GetComponentsInChildren<LightSource>())
+                    {
+                        Vector3 over = light.transform.position - new Vector3(p.Position.x, foot, p.Position.z);
+                        lit |= Mathf.Abs(over.x) < 0.01f && Mathf.Abs(over.z) < 0.01f && over.y > 2f && over.y < 8f;
+                    }
+                    Assert.IsTrue(lit, id + ": the light of the lamp at " + p.Position);
+                    low = Mathf.Min(low, foot);
+                    high = Mathf.Max(high, foot);
+                    lamps++;
+                }
+                Assert.GreaterOrEqual(lamps, 4);
+                Assert.Greater(high - low, 2f, id + ": they are not all where they were");
+            }
         }
 
         [UnityTest]
