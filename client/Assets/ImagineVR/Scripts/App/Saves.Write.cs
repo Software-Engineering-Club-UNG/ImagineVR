@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
+using UnityEngine;
 
 namespace ImagineVR
 {
@@ -62,12 +63,24 @@ namespace ImagineVR
             public bool Hurt;
             /// <summary>Why one file does not hold all of it, for the user; null when it does.</summary>
             public string TooBig;
+            /// <summary>The same for two copies between which nothing worth keeping has happened: see Saves.Progress.cs.</summary>
+            public ulong Mark;
+            /// <summary>Where the user was, which the mark says nothing of.</summary>
+            public Vector3 At;
         }
 
         Words InWords(string name)
         {
-            var words = new Words { Name = name, Saved = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), Lines = Ledger.Lines() };
-            words.State = State(out words.Hurt);
+            List<Dictionary<string, object>> state = Lines(out bool hurt);
+            return InWords(name, Ledger, state, hurt);
+        }
+
+        /// <summary>On any thread, as long as nobody changes the ledger meanwhile (see Ledger.Copy).</summary>
+        static Words InWords(string name, Ledger ledger, List<Dictionary<string, object>> state, bool hurt)
+        {
+            var words = new Words { Name = name, Saved = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), Lines = ledger.Lines(), State = new List<string>(state.Count), Hurt = hurt };
+            foreach (Dictionary<string, object> line in state) words.State.Add(MiniJson.Serialize(line));
+            words.Mark = MarkOf(words.Lines, state, out words.At);
             int size = Size(Header(words, 0));
             foreach (string line in words.Lines) size += Size(line);
             foreach (string line in words.State) size += Size(line);
@@ -211,7 +224,7 @@ namespace ImagineVR
         void Failed(SaveWrite write)
         {
             SessionLog.Write("saves", "what", "write", "file", Path.GetFileName(write.Path), "error", write.Error.GetType().Name, "message", write.Error.Message);
-            if (write.Place == _place) _dirty = true;       // the next turn's end tries again
+            if (write.Place == _place) _dirty = true;       // it is tried again at the next turn's end, or before that
             if (write.Named)
                 Tell("could not save \"" + write.Name + "\": the headset would not write the file. " +
                     (There(write.Path) ? "What was saved under that name before is still there" : "Nothing is kept under that name yet") +
@@ -219,7 +232,7 @@ namespace ImagineVR
             else if (!_toldOfCopies && write.Place == _place && !Loading)
             {
                 _toldOfCopies = true;       // once, and not after every turn of a full disk
-                Tell("could not keep this place by itself: the headset would not write the file. It is tried again after every turn; until it works, a restart loses what is new here");
+                Tell("could not keep this place by itself: the headset would not write the file. It is tried again every little while; until it works, a restart loses what is new here");
             }
         }
 
