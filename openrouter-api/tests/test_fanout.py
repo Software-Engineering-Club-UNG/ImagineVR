@@ -265,3 +265,26 @@ def test_what_the_headset_says_of_the_game_reaches_the_model(monkeypatch):
     assert "PLAY RIGHT NOW: score 3; stage wave_2; health 80" in calls[0]["content"]
     _, calls, _ = run(monkeypatch, {"director": [{"op": "say", "text": "?"}]}, text="what's my score?", play_state="score 3", capabilities="")
     assert "PLAY RIGHT NOW" not in calls[0]["content"]
+
+
+@pytest.mark.parametrize("asked", ["save my world", "make the sky pink", "let me out of the car"])
+def test_the_director_is_shown_no_scene_for_a_save_or_a_small_change(monkeypatch, asked):
+    _, calls, _ = run(monkeypatch, {"director": [{"op": "say", "text": "Done."}]}, text=asked)
+    assert "WORKED EXAMPLES" not in calls[0]["content"]
+
+
+def test_two_activities_asked_at_once_are_shown_two_examples(monkeypatch):
+    _, calls, _ = run(monkeypatch, {"director": [{"op": "say", "text": "Done."}]},
+                      text="a zombie shooting game in a city with cars")
+    content = calls[0]["content"]
+    assert "WORKED EXAMPLES" in content and content.count('User says: "') == 2
+
+
+def test_what_is_already_in_the_world_is_changed_and_shown_no_scene(monkeypatch):
+    session = Session("there")
+    reply = {"director": [{"op": "say", "text": "Done."}]}
+    _, calls, _ = run(monkeypatch, reply, text="change the dragon", session=session)
+    assert "WORKED EXAMPLES" in calls[0]["content"], "there is none yet, so it is being asked for"
+    run(monkeypatch, {"director": [{"op": "spawn", "asset": "dragon"}]}, text="a dragon", session=session)
+    _, calls, _ = run(monkeypatch, reply, text="change the dragon", session=session)
+    assert "WORKED EXAMPLES" not in calls[0]["content"]

@@ -22,6 +22,7 @@ from pathlib import Path
 import httpx
 
 from . import config, llm
+from .catalog import Catalog
 
 log = logging.getLogger("imagine.gen")
 
@@ -42,6 +43,16 @@ PENDING = object()
 
 def enabled() -> bool:
     return config.IMAGES and not config.OFFLINE
+
+
+def takes_a_picture(catalog: Catalog, asset: str, made: bool) -> bool:
+    """
+    Whether the headset would show a picture on this thing, so that none is paid for and thrown
+    away. It hangs one only on a plain shape (Pictures.Hang), which is what the catalog marks
+    `primitive`; a name it does not know at all, and nothing has made, it stands a cube in for.
+    """
+    entry = catalog.get("asset", asset)
+    return bool(entry.get("primitive")) if entry else not made
 
 
 def key_of(kind: str, prompt: str) -> str:

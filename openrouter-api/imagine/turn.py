@@ -245,7 +245,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
         if caps.play and config.DEPTH == 0:
             modules = modules + ["make"]     # nobody else will model what it names, so it is told how
         system = prompts.director(modules, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
-        examples = playbook.render(text, config.EXAMPLES) if caps.play and playbook is not None else ""
+        examples = playbook.render(text, config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
         content = build_user_content(session, text, frame, user_state, play_state if caps.play else "", examples)
         director_model = None
 
@@ -345,7 +345,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                             {"max_tokens": 9000, "temperature": 0.6})
         if caps.gen and gen.enabled():
             wanted = "sky" if op == "sky" else "picture" if op in ("spawn", "scatter") else None
-            if wanted and stmt.get("image"):
+            shows = wanted == "sky" or (wanted and gen.takes_a_picture(
+                catalog, stmt["asset"], stmt["asset"] in checker.made_now or stmt["asset"] in session.world.made))
+            if shows and stmt.get("image"):
                 stmt["image_url"] = f"{base_url}/v1/gen/{gen.start(wanted, stmt['image'])}"
         out = []
         if not building:

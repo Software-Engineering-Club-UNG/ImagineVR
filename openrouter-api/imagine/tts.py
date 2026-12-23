@@ -195,7 +195,8 @@ async def fetch(clip_id: str) -> bytes | None:
     if entry is None:
         return None
     try:
-        return await entry[1]
+        # shared by everyone waiting for this line: one of them hanging up must not cancel it for the rest
+        return await asyncio.shield(entry[1])
     except Exception:  # noqa: BLE001 - a failed clip is just silence
         log.exception("speech synthesis failed")
         return None
