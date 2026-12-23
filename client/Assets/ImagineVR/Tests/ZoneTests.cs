@@ -203,5 +203,70 @@ namespace ImagineVR.Tests
             yield return Seconds(1.5f);
             Assert.AreEqual(left, _world.Play.PlayerHealth, "the thing gone, it does nothing again");
         }
+
+        // ------------------------------------------------------------------ what it does to what is inside
+
+        // `damage` and `heal` are so much a second. A wind in the same zone used to have them ten times as often.
+        [UnityTest]
+        public IEnumerator AZoneHurtsAndHealsByTheSecondWhetherOrNotItPushes()
+        {
+            Play("{\"op\":\"spawn\",\"id\":\"sentry\",\"asset\":\"knight\",\"behavior\":\"guard\",\"at\":[14,0,0],\"health\":1000}");
+            foreach (int hertz in new[] { 72, 90 })
+                foreach (string push in new[] { "", ",\"push\":[1,0,0]" })
+                {
+                    Time.captureDeltaTime = _frame = 1f / hertz;
+                    string what = hertz + " Hz, " + (push.Length > 0 ? "windy: " : "still: ");
+                    Creature sentry = Creature.All.Find(c => c != null && c.GroupId == "sentry");
+                    Assert.IsNotNull(sentry);
+                    Health hp = sentry.GetComponent<Health>();
+                    Play("{\"op\":\"player\",\"health\":1000}");
+                    float whole = hp.Hp;
+                    Play("{\"op\":\"zone\",\"id\":\"fire\",\"at\":[0,1.6,0],\"radius\":2,\"effect\":{\"damage\":10" + push + "}}");
+                    Play("{\"op\":\"zone\",\"id\":\"lava\",\"at\":[14,1,0],\"radius\":6,\"effect\":{\"damage\":10" + push + "}}");
+                    yield return Seconds(4.5f);
+                    // at once, and then every second
+                    Assert.AreEqual(50f, 1000f - _world.Play.PlayerHealth, 0.01f, what + "the user");
+                    Assert.AreEqual(50f, whole - hp.Hp, 0.01f, what + "a creature");
+                    Play("{\"op\":\"remove\",\"id\":\"fire\"}");
+                    Play("{\"op\":\"remove\",\"id\":\"lava\"}");
+                    float low = _world.Play.PlayerHealth;
+                    Play("{\"op\":\"zone\",\"id\":\"spring\",\"at\":[0,1.6,0],\"radius\":2,\"effect\":{\"heal\":4" + push + "}}");
+                    yield return Seconds(4.5f);
+                    Assert.AreEqual(20f, _world.Play.PlayerHealth - low, 0.01f, what + "healing");
+                    Play("{\"op\":\"remove\",\"id\":\"spring\"}");
+                }
+        }
+
+        // What is loose is pushed as hard at any frame rate, and evenly: no jerks.
+        [UnityTest]
+        public IEnumerator WindMovesLooseThingsAlikeAtAnyFrameRate()
+        {
+            var went = new List<float>();
+            foreach (int hertz in new[] { 72, 90 })
+                foreach (string hurt in new[] { "", ",\"damage\":1" })
+                {
+                    Time.captureDeltaTime = _frame = 1f / hertz;
+                    string what = hertz + " Hz" + (hurt.Length > 0 ? ", and hurting" : "");
+                    Play("{\"op\":\"zone\",\"id\":\"wind\",\"at\":[0,40,0],\"size\":[80,20,20],\"effect\":{\"gravity\":0,\"push\":[2,0,0]" + hurt + "}}");
+                    Play("{\"op\":\"spawn\",\"id\":\"ball\",\"asset\":\"sphere\",\"at\":[-10,40,0],\"scale\":0.4,\"physics\":true}");
+                    Prop ball = Only("ball");
+                    ball.Body.linearDamping = 0f;
+                    yield return Seconds(0.5f);
+                    float from = ball.transform.position.x, last = ball.Body.linearVelocity.x, jerk = 0f, start = last;
+                    for (float t = 0f; t < 3f; t += _frame)
+                    {
+                        yield return null;
+                        jerk = Mathf.Max(jerk, ball.Body.linearVelocity.x - last);
+                        last = ball.Body.linearVelocity.x;
+                    }
+                    Assert.AreEqual(6f, last - start, 0.6f, what + ": two metres a second faster every second");
+                    Assert.Less(jerk, 0.35f, what + ": in small steps");
+                    went.Add(ball.transform.position.x - from);
+                    Play("{\"op\":\"remove\",\"id\":\"ball\"}");
+                    Play("{\"op\":\"remove\",\"id\":\"wind\"}");
+                    yield return null;
+                }
+            foreach (float far in went) Assert.AreEqual(went[0], far, went[0] * 0.05f, "as far at 72 Hz as at 90: " + string.Join(", ", went));
+        }
     }
 }
