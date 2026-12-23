@@ -25,6 +25,7 @@ namespace ImagineVR
         public Voice Voice { get; private set; }
         public Hints Hints { get; private set; }
         public Saves Saves { get; private set; }
+        public Halt Halt { get; private set; }
         public bool Online { get; private set; }
         public ServerState Server { get; private set; }
         /// <summary>How often a server that cannot build is asked again; one that can, a quarter as often.</summary>
@@ -105,6 +106,9 @@ namespace ImagineVR
             Saves = gameObject.AddComponent<Saves>();
             Saves.Init(World, Client, System.IO.Path.Combine(Data, "worlds"));
             Conductor.Saves = Saves;
+
+            Halt = gameObject.AddComponent<Halt>();
+            Halt.Init(Rig, Terminal, Conductor, Saves);
 
             Voice = gameObject.AddComponent<Voice>();
             Voice.Rig = Rig;
@@ -225,7 +229,8 @@ namespace ImagineVR
             if (voice != null && voice.StartsWith("url:")) { Conductor.SpeakAs(speaker, voice.Substring(4)); return; }
             if (Quiet) return;
             string session = Client.SessionId;
-            StartCoroutine(Client.Voice(text, voice, url => { if (session != Client.SessionId) return; if (url != null) Conductor.SpeakAs(speaker, url); else if (speaker != null) Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f)); }));
+            int hushed = Conductor.Hushed;
+            StartCoroutine(Client.Voice(text, voice, url => { if (session != Client.SessionId || hushed != Conductor.Hushed) return; if (url != null) Conductor.SpeakAs(speaker, url); else if (speaker != null) Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f)); }));
         }
 
         /// <summary>The headset's own account of the user, which the model is told to trust over its memory of what it gave them.</summary>
@@ -355,6 +360,8 @@ namespace ImagineVR
                 Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "Y") + Terminal.Tag(d, " tucks this away") + "    " +
                              Terminal.Tag(Terminal.Text, "X") + Terminal.Tag(d, " recentres") + "    " +
                              Terminal.Tag(Terminal.Text, "hold X") + Terminal.Tag(d, " starts over"), 56);
+                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "menu") + Terminal.Tag(d, " stops the building") + "    " +
+                             Terminal.Tag(Terminal.Text, "hold menu") + Terminal.Tag(d, " undoes the last change"), 61);
             }
             else
             {
@@ -365,6 +372,8 @@ namespace ImagineVR
                              Terminal.Tag(Terminal.Text, "click") + Terminal.Tag(d, " use") + "   " +
                              Terminal.Tag(Terminal.Text, "C") + Terminal.Tag(d, " tuck away") + "   " +
                              Terminal.Tag(Terminal.Text, "F12") + Terminal.Tag(d, " start over"), 56);
+                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "Esc") + Terminal.Tag(d, " stop building") + "   " +
+                             Terminal.Tag(Terminal.Text, "U") + Terminal.Tag(d, " undo the last change"), 44);
             }
             Terminal.SetHint(Voice.HintText());
         }
@@ -572,6 +581,7 @@ namespace ImagineVR
             SessionLog.Write("reset", "what", "everything", "why", why);
             Voice.Cancel();
             Conductor.Abort();
+            Saves.ForgetUndo();
             string old = Client.NewSession();
             if (Online) StartCoroutine(Client.ResetSession(old));
 

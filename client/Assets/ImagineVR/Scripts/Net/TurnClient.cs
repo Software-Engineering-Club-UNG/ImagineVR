@@ -19,6 +19,8 @@ namespace ImagineVR
         public bool FromUser;       // said or typed by the user, and so addressed to someone
         public string Recipient;    // who it was said to, fixed when it was said: a character's id, or null for the builder
         public float StartedAt;
+        public string Said;         // the words, once they are known; null for a story's
+        public bool Sent;           // the server has it, and remembers what it answers whether or not that is played
 
         public void Push(Statement s)
         {
@@ -109,7 +111,7 @@ namespace ImagineVR
 
         public Turn SendText(string text)
         {
-            var turn = new Turn { StartedAt = Time.time, FromUser = true, Recipient = TalkTo?.Invoke() };
+            var turn = new Turn { StartedAt = Time.time, Said = text, FromUser = true, Recipient = TalkTo?.Invoke() };
             byte[] body = Encoding.UTF8.GetBytes(MiniJson.Serialize(new Dictionary<string, object> { ["text"] = text }));
             StartCoroutine(Run(turn, body, "application/json"));
             return turn;
@@ -245,6 +247,7 @@ namespace ImagineVR
                 SessionLog.Write("send", "turn", handler.Number, "type", contentType, "bytes", body.Length, "pose", pose,
                     "text", contentType == "application/json" ? Encoding.UTF8.GetString(body) : null, "session", session);
                 float started = Time.realtimeSinceStartup;
+                turn.Sent = true;
                 UnityWebRequestAsyncOperation op = request.SendWebRequest();
                 while (!op.isDone)
                 {
@@ -368,10 +371,17 @@ namespace ImagineVR
 
         int _telling;           // the attempt that counts: an answer to any before it is out of date
         float _retryAt = Never, _retryWait;
+        bool _goesOn;
 
-        /// <summary>The user is in a place the server did not build: it is told, and told again until it has it.</summary>
-        public void Restore()
+        /// <summary>
+        /// The user is in a place the server did not build: it is told, and told again until it has it.
+        /// `goesOn`: it is the place they were in, of which the server remembers more than there is (a turn was
+        /// stopped), so what was said in it still holds.
+        /// </summary>
+        public void Restore(bool goesOn = false)
         {
+            // (not when it is still to be told of a load: the conversation there is, is about the place before that)
+            _goesOn = goesOn && (_goesOn || Restored == RestoreState.InStep);
             _retryWait = RetryFirst;
             Tell();
         }
@@ -408,6 +418,7 @@ namespace ImagineVR
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(statements)) { contentType = "application/x-ndjson" };
                 request.downloadHandler = new DownloadHandlerBuffer();
                 Headers(request, session);
+                if (_goesOn) request.SetRequestHeader("X-Continues-Session", SessionId);
                 request.timeout = RestoreTimeout;
                 UnityWebRequestAsyncOperation op = request.SendWebRequest();
                 while (!op.isDone && attempt == _telling) yield return null;

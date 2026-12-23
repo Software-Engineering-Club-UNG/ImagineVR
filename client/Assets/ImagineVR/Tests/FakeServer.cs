@@ -21,6 +21,14 @@ namespace ImagineVR.Tests
             internal readonly ManualResetEvent Answered = new ManualResetEvent(false);
             internal int Status;
             internal string Reply;
+            internal readonly Queue<string> Parts = new Queue<string>();
+            /// <summary>The headset let go before it was fully answered.</summary>
+            public volatile bool HungUp;
+
+            /// <summary>Some of the reply, now: a stream that goes on until `Answer`, which gives the last of it.</summary>
+            public void Send(string part) { lock (Parts) Parts.Enqueue(part); }
+
+            internal string Next() { lock (Parts) return Parts.Count > 0 ? Parts.Dequeue() : null; }
 
             public string Header(string name) => Headers.TryGetValue(name, out string v) ? v : null;
 
@@ -101,9 +109,26 @@ namespace ImagineVR.Tests
                     request.Body = Encoding.UTF8.GetString(body.ToArray());
                     lock (_requests) _requests.Add(request);
                     Auto?.Invoke(request);
-                    while (!request.Answered.WaitOne(50)) if (_closed) return;
+                    bool begun = false;
+                    void Flow()
+                    {
+                        for (string part = request.Next(); part != null; part = request.Next())
+                        {
+                            if (!begun) Write(stream, "HTTP/1.1 200 X\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n");
+                            begun = true;
+                            byte[] some = Encoding.UTF8.GetBytes(part);
+                            stream.Write(some, 0, some.Length);
+                        }
+                    }
+                    while (!request.Answered.WaitOne(20))
+                    {
+                        if (_closed) return;
+                        Flow();
+                        if (client.Client.Poll(0, SelectMode.SelectRead) && client.Available == 0) { request.HungUp = true; return; }
+                    }
+                    Flow();
                     byte[] reply = Encoding.UTF8.GetBytes(request.Reply);
-                    Write(stream, "HTTP/1.1 " + request.Status + " X\r\nContent-Type: application/json\r\nContent-Length: " + reply.Length + "\r\nConnection: close\r\n\r\n");
+                    if (!begun) Write(stream, "HTTP/1.1 " + request.Status + " X\r\nContent-Type: application/json\r\nContent-Length: " + reply.Length + "\r\nConnection: close\r\n\r\n");
                     stream.Write(reply, 0, reply.Length);
                 }
             }

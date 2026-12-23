@@ -39,6 +39,31 @@ namespace ImagineVR
 
         public void Clear() { _entries.Clear(); _skyDoomed = false; }
 
+        /// <summary>
+        /// The same statements, whatever becomes of these. It costs next to nothing, as the two share them:
+        /// what is written down of one statement is replaced when that changes, and never altered.
+        /// </summary>
+        public Ledger Copy()
+        {
+            var copy = new Ledger { _unnamed = _unnamed, _skyDoomed = _skyDoomed };
+            copy._entries.AddRange(_entries);
+            return copy;
+        }
+
+        /// <summary>These pictures (by their keys, or all of them) will not be there: what they were on stays without.</summary>
+        public void Unpicture(List<string> keys, string op = null)
+        {
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                Entry e = _entries[i];
+                string url = Field(e, "image_url");
+                if (url == null || op != null && e.Op != op || keys != null && !keys.Contains(Pictures.KeyOf(url))) continue;
+                var fields = new Dictionary<string, object>(e.Fields);
+                fields.Remove("image_url");
+                _entries[i] = new Entry { Key = e.Key, Op = e.Op, Fields = fields };
+            }
+        }
+
         public static bool Keeps(string op)
         {
             switch (op)
@@ -71,7 +96,7 @@ namespace ImagineVR
                     string key = Find("sky+") >= 0 || Find("light") > Find("sky") ? "sky+" : "sky";
                     // a sky that says how it looks has painted over the picture there was
                     if (!s.Has("image_url") && Repaints(s))
-                        for (int i = 0; i < _entries.Count; i++) if (_entries[i].Op == "sky") _entries[i].Fields.Remove("image_url");
+                        Unpicture(null, "sky");
                     Put(key, s.Op, fields, true);
                     return;
                 }
@@ -387,8 +412,11 @@ namespace ImagineVR
         /// </summary>
         public string ForServer()
         {
-            if (_replaying != null) return _replaying;
-            List<string> lines = Ledger.Lines(true);
+            return _replaying ?? ForServer(Ledger.Lines(true));
+        }
+
+        static string ForServer(List<string> lines)
+        {
             Fit(lines, new List<string>(), MaxBytes);
             return lines.Count > 0 ? string.Join("\n", lines) + "\n" : "";
         }
@@ -523,6 +551,15 @@ namespace ImagineVR
                     yield break;
                 }
             }
+            Mark();
+            IEnumerator up = PutUp(statements, name);
+            while (up.MoveNext()) yield return up.Current;
+            _world.Note(label + " is back");
+        }
+
+        /// <summary>Takes down what is here and puts up what the statements build, as the state lines among them say it was left.</summary>
+        IEnumerator PutUp(List<Statement> statements, string name)
+        {
             Left(name);
             var left = statements.FindAll(s => s.Op == StateOp);
             statements.RemoveAll(s => s.Op == StateOp);
@@ -533,9 +570,9 @@ namespace ImagineVR
             _world.Restoring = left.Count > 0;      // a save from before state was kept plays as it always did
             Ledger.Clear();
             // the server is told at once: nothing is asked of it until it has it, however long that takes (see TurnClient.Restored)
-            var all = new StringBuilder();
-            foreach (Statement s in statements) all.Append(Ledger.ForServer(s.Fields)).Append('\n');
-            _replaying = all.ToString();
+            var all = new List<string>(statements.Count);
+            foreach (Statement s in statements) all.Add(Ledger.ForServer(s.Fields));
+            _replaying = ForServer(all);
             if (_client != null) _client.Restore();
             for (float wait = 0.6f; wait > 0f; wait -= Time.deltaTime) yield return null;
             foreach (Statement s in statements)
@@ -560,7 +597,6 @@ namespace ImagineVR
             _replaying = null;
             _dirty = true;
             Autosave();
-            _world.Note(label + " is back");
         }
 
         /// <summary>Everything was cleared away (start over): what was on its way back is dropped, and nothing is written over.</summary>

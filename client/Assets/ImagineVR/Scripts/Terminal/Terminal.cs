@@ -399,6 +399,9 @@ namespace ImagineVR
         public string Waiting;
         const int WaitingLength = 12;   // the folded strip is narrow
 
+        /// <summary>The name of the button that stops what is being built, while something is. Null when nothing is.</summary>
+        public string StopKey;
+
         /// <summary>The name of the button that folds the terminal, as the user knows it ("Y", "C").</summary>
         public void SetFoldKey(string key) { _foldKey = key; }
 
@@ -433,7 +436,7 @@ namespace ImagineVR
         /// <summary>Microphone level 0..1 while listening.</summary>
         public void SetMic(float level) { _mic = Mathf.Clamp01(level); }
 
-        (TerminalState, float, int, int, int, bool, string, string, string, string, string, string) _shown;
+        (TerminalState, float, int, int, int, bool, string, string, string, string, string, string, string) _shown;
 
         void UpdateStatus()
         {
@@ -441,7 +444,7 @@ namespace ImagineVR
             // the words are only put together again when one of the things in them has changed
             bool busy = _state == TerminalState.Thinking || _state == TerminalState.Building;
             var now = (_state, _stateSince, busy ? (int)(Time.time * 12f) : 0, busy ? Mathf.FloorToInt(elapsed) : 0,
-                _state == TerminalState.Listening ? Time.frameCount / 3 : 0, Collapsed, _override, _foldKey, _hintText, _detail, Waiting, Blocked);
+                _state == TerminalState.Listening ? Time.frameCount / 3 : 0, Collapsed, _override, _foldKey, _hintText, _detail, Waiting, Blocked, StopKey);
             if (now.Equals(_shown)) return;
             _shown = now;
             string spin = _spinner[(int)(Time.time * 12f) % _spinner.Length];
@@ -479,6 +482,8 @@ namespace ImagineVR
             _status.text = _override ?? text;
             // the right of the status line always says how to fold or unfold, in few words
             if (_override != null || Waiting != null && Collapsed) _hint.text = "";
+            else if (StopKey != null && _state != TerminalState.Listening)
+                _hint.text = Tag(Dim, StopKey) + Tag(Faint, " stops" + (Collapsed ? "" : "  ·  " + _foldKey + " tucks away"));   // the idea can wait
             else if (Waiting != null) _hint.text = Tag(Faint, _foldKey + " tucks away");   // the idea would run into it
             else if (Collapsed) _hint.text = _state == TerminalState.Listening ? "" : Tag(Dim, _foldKey) + Tag(Faint, " opens");
             else _hint.text = Tag(Faint, _hintText + (_hintText.Length > 0 ? "  ·  " : "") + _foldKey + " tucks away");
