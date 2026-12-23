@@ -373,7 +373,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, *, text: 
                     if enriching() and placed >= 3:
                         for name in PASS:
                             # whoever writes the game is shown the same worked examples the director was
-                            world_now = build_user_content(session, text, frame, user_state, play_state, examples if name == "play" else "")
+                            world_now = build_user_content(session, text, checker.frame, user_state, play_state, examples if name == "play" else "")
                             lines.start((name,), _model_lines(prompts.for_pass(name, modules, interiors), world_now + "\n\n" + PASS[name],
                                                                config.PASS_MODEL, attempts=1), {"max_tokens": 4500})
                 elif failure is not None:

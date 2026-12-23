@@ -1,0 +1,25 @@
+{
+"_comment": "What the model wrote (`said`) from a pose [x, z, yaw], and the lines the headset is `sent` for it. `turns` are whole turns: each spawn then `stands` at a place in the world. test_frames.py checks and rewrites the lines; FrameTests.cs plays them.",
+"turns": [
+{"why": "an ordinary clear",
+ "pose": [100, 30, 90],
+ "said": [{"op": "clear"}, {"op": "terrain", "type": "flat", "material": "grass", "t": 0.2}, {"op": "spawn", "id": "box", "asset": "cube", "at": [0, 0, 4]}, {"op": "spawn", "id": "car", "asset": "car", "place": "right", "distance": 9}],
+ "stands": {"box": [0, 0, 4], "car": [9, 0, 0]},
+ "sent": [{"op": "clear"}, {"op": "terrain", "type": "flat", "material": "grass", "t": 0.2}, {"op": "spawn", "id": "box", "asset": "cube", "at": [0.0, 0.0, 4.0]}, {"op": "spawn", "id": "car", "asset": "car", "place": "right", "distance": 9.0}]},
+{"why": "a full clear",
+ "pose": [100, 30, 90],
+ "said": [{"op": "clear", "everything": true}, {"op": "terrain", "type": "flat", "material": "grass", "t": 0.2}, {"op": "spawn", "id": "box", "asset": "cube", "at": [0, 0, 4]}],
+ "stands": {"box": [0, 0, 4]},
+ "sent": [{"op": "clear", "everything": true}, {"op": "terrain", "type": "flat", "material": "grass", "t": 0.2}, {"op": "spawn", "id": "box", "asset": "cube", "at": [0.0, 0.0, 4.0]}]},
+{"why": "a clear half way through",
+ "pose": [100, 30, 90],
+ "said": [{"op": "spawn", "id": "old", "asset": "cube", "at": [0, 0, 4]}, {"op": "clear"}, {"op": "terrain", "type": "flat", "material": "grass", "t": 0.2}, {"op": "spawn", "id": "box", "asset": "cube", "at": [0, 0, 4]}],
+ "stands": {"box": [0, 0, 4]},
+ "sent": [{"op": "spawn", "id": "old", "asset": "cube", "at": [0.0, 0.0, 4.0], "frame": [100, 30, 90]}, {"op": "clear"}, {"op": "terrain", "type": "flat", "material": "grass", "t": 0.2}, {"op": "spawn", "id": "box", "asset": "cube", "at": [0.0, 0.0, 4.0]}]},
+{"why": "no clear",
+ "pose": [100, 30, 90],
+ "said": [{"op": "terrain", "type": "flat", "material": "grass", "t": 0.2}, {"op": "spawn", "id": "box", "asset": "cube", "at": [0, 0, 4]}],
+ "stands": {"box": [104, 0, 30]},
+ "sent": [{"op": "terrain", "type": "flat", "material": "grass", "t": 0.2}, {"op": "spawn", "id": "box", "asset": "cube", "at": [0.0, 0.0, 4.0], "frame": [100, 30, 90]}]}
+]
+}

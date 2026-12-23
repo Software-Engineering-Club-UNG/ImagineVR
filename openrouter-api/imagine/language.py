@@ -366,6 +366,10 @@ class Checker(v3.V3):
         elif self.frame and self.play and self._placed(op, stmt):
             stmt["frame"] = self.frame
         self.world.apply(stmt)
+        if op == "clear":
+            # Either kind of clear brings the user back to the middle of the world, facing along it (`Vehicle.Home`,
+            # from `World.Clear` and `ResetToDark`): what this turn writes from here on is written from there.
+            self.frame = None
         return stmt
 
     @staticmethod
