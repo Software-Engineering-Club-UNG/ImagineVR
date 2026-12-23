@@ -419,10 +419,7 @@ namespace ImagineVR
         public void AddLabel(Group group, string text, Vector3 position, float height, float size = 2.2f)
         {
             if (Font == null) return;
-            var go = new GameObject("Label");
-            go.transform.SetParent(transform, false);
-            float ground = Terrain.HeightAt(position.x, position.z);
-            go.transform.position = new Vector3(position.x, ground + position.y + height, position.z);
+            GameObject go = Objects.Stand("Label", position + Vector3.up * height, Quaternion.identity, false);
             var tmp = go.AddComponent<TextMeshPro>();
             tmp.font = Font;
             tmp.text = text;

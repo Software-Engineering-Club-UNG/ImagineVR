@@ -25,6 +25,25 @@ namespace ImagineVR
     }
 
     /// <summary>
+    /// What is stood beside the combined scenery for one placement of it: its body, the holder of its
+    /// label and its light, the pieces of it that turn. It remembers how high above the ground the
+    /// placement is, so that both find the same new place when the ground changes (ObjectSystem.Settle).
+    /// </summary>
+    public sealed class Footing : MonoBehaviour
+    {
+        public float Above;
+        public bool OnWater;
+
+        /// <summary>Is this the one for that placement? In a stack they differ only in height.</summary>
+        public static bool For(GameObject extra, in Placement p)
+        {
+            if (extra == null || !extra.TryGetComponent(out Footing f)) return false;
+            Vector3 at = extra.transform.position;
+            return new Vector2(at.x - p.Position.x, at.z - p.Position.z).sqrMagnitude < 0.01f && Mathf.Abs(f.Above - p.Position.y) < 0.05f;
+        }
+    }
+
+    /// <summary>
     /// Everything one statement created: a spawned object or a whole scatter. Its still items are
     /// combined into a few ordinary meshes on ordinary renderers (see ObjectSystem.Rebuild).
     /// </summary>
@@ -248,9 +267,7 @@ namespace ImagineVR
             foreach (Group other in _order) foreach (GameObject extra in other.Extras) if (extra != null && extra.name == "Solid") solids++;
             if (solids >= MaxSolids) return;
             Bounds b = def.Bounds;
-            var go = new GameObject("Solid");
-            go.transform.SetParent(_world.transform, false);
-            go.transform.SetPositionAndRotation(new Vector3(position.x, _world.SurfaceHeight(position.x, position.z) + position.y, position.z), rotation);
+            GameObject go = Stand("Solid", position, rotation, def.OnWater);
             go.transform.localScale = scale;
             BoxCollider box = go.AddComponent<BoxCollider>();
             box.center = b.center;
@@ -258,6 +275,37 @@ namespace ImagineVR
             box.sharedMaterial = PropSystem.Bouncy(0.2f);
             go.AddComponent<MadeOf>().Def = def;
             g.Extras.Add(go);
+        }
+
+        /// <summary>Where something at this place really is: its height is above the ground, the floor or (for what floats) the water there.</summary>
+        public Vector3 Foot(Vector3 at, bool onWater)
+        {
+            float ground = _world.SurfaceHeight(at.x, at.z), water = _world.Terrain.WaterY;
+            if (onWater && !float.IsNaN(water) && ground < water) ground = water;
+            return new Vector3(at.x, ground + at.y, at.z);
+        }
+
+        /// <summary>An empty object to stand beside the scenery at a placement, and to stay with it when the ground changes.</summary>
+        public GameObject Stand(string name, Vector3 at, Quaternion rotation, bool onWater)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(_world.transform, false);
+            go.transform.SetPositionAndRotation(Foot(at, onWater), rotation);
+            Footing f = go.AddComponent<Footing>();
+            f.Above = at.y;
+            f.OnWater = onWater;
+            return go;
+        }
+
+        /// <summary>Everything stood beside a group's scenery goes where the scenery is drawn.</summary>
+        void Settle(Group g)
+        {
+            foreach (GameObject extra in g.Extras)
+            {
+                if (extra == null || !extra.TryGetComponent(out Footing f)) continue;
+                Vector3 at = extra.transform.position, to = Foot(new Vector3(at.x, f.Above, at.z), f.OnWater);
+                if (Mathf.Abs(to.y - at.y) > 0.0001f) extra.transform.position = to;
+            }
         }
 
         static float Fit(AssetDef def)
@@ -445,7 +493,7 @@ namespace ImagineVR
                     if (!p.Grounded) continue;
                     float size = Mathf.Max(p.Scale.x, p.Scale.y, p.Scale.z) * g.Scale;
                     float radius = Mathf.Max(b.extents.magnitude * size * 0.6f, 0.5f);
-                    Vector3 centre = new Vector3(p.Position.x, _world.SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y + b.center.y * size, p.Position.z);
+                    Vector3 centre = Foot(p.Position, p.OnWater) + Vector3.up * (b.center.y * size);
                     float along = Vector3.Dot(centre - origin, direction);
                     if (along < -radius || along > reach + radius) continue;
                     float off = (origin + direction * Mathf.Max(along, 0f) - centre).magnitude;
@@ -473,7 +521,7 @@ namespace ImagineVR
                 if (extra == null || extra.name != "Solid" && !extra.name.StartsWith("Look_", System.StringComparison.Ordinal) && !extra.name.StartsWith("Turning_", System.StringComparison.Ordinal)) continue;
                 if (Flat(extra.transform.position - p.Position).sqrMagnitude > 0.01f) continue;
                 // of a stack, only the one taken: its neighbours above and below keep their bodies
-                if (Mathf.Abs(extra.transform.position.y - _world.SurfaceHeight(p.Position.x, p.Position.z) - p.Position.y) > 0.05f && Stacked(g, p.Position)) continue;
+                if (!Footing.For(extra, p) && Stacked(g, p.Position)) continue;
                 UnityEngine.Object.Destroy(extra);
                 g.Extras.RemoveAt(i);
             }
@@ -1003,7 +1051,7 @@ namespace ImagineVR
         /// <summary>The ground changed: everything standing on it settles onto the new heights.</summary>
         public void Resettle()
         {
-            foreach (Group g in _order) g.Dirty = true;
+            foreach (Group g in _order) { Settle(g); g.Dirty = true; }
         }
 
         // ------------------------------------------------------------------ drawing
@@ -1099,6 +1147,7 @@ namespace ImagineVR
         void Rebuild(Group g)
         {
             g.Dirty = false;
+            Settle(g);      // drawn and solid in the same place, whatever has happened since either was put there
             Discard(g);
             if (g.Items.Count == 0) return;
             if (g.Root == null)
@@ -1120,12 +1169,7 @@ namespace ImagineVR
                 Vector3 pos = p.Position;
                 // what grows on the ground by itself does not grow up through the floor of an interior
                 if (wild && !float.IsNaN(_world.Structures.FloorAt(pos))) continue;
-                if (p.Grounded)
-                {
-                    float ground = _world.SurfaceHeight(pos.x, pos.z);
-                    if (p.OnWater && !float.IsNaN(waterY) && ground < waterY) ground = waterY;
-                    pos.y += ground;
-                }
+                if (p.Grounded) pos = Foot(pos, p.OnWater);
                 Vector3 scale = p.Scale * g.Scale;
                 Matrix4x4 matrix = Matrix4x4.TRS(pos, p.Rotation, scale);
                 // split by quarter so the part of a group behind the user is culled as a whole

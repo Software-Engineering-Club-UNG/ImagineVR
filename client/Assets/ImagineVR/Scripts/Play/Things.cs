@@ -89,9 +89,7 @@ namespace ImagineVR
             if (def != null && def.Animated && g.Items.Count <= 24 && !g.Extras.Exists(e => e != null && e.name.StartsWith("Turning_", System.StringComparison.Ordinal)))
                 foreach (Placement p in g.Items)
                 {
-                    var spinner = new GameObject("Turning_" + g.Id);
-                    spinner.transform.SetParent(world.transform, false);
-                    spinner.transform.SetPositionAndRotation(new Vector3(p.Position.x, world.SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y, p.Position.z), p.Rotation);
+                    GameObject spinner = world.Objects.Stand("Turning_" + g.Id, p.Position, p.Rotation, p.OnWater);
                     spinner.transform.localScale = p.Scale;
                     Articulated.Attach(spinner, def, g.Tint, false);
                     g.Extras.Add(spinner);
@@ -108,15 +106,8 @@ namespace ImagineVR
             if (def != null && (s.Has("label") || s.Has("sign") || s.Has("light")))
                 foreach (Placement p in g.Items)
                 {
-                    var at = new Vector3(p.Position.x, world.SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
-                    GameObject holder = g.Extras.Find(e => e != null && e.name == "Look_" + g.Id && (e.transform.position - at).sqrMagnitude < 0.01f);
-                    if (holder == null)
-                    {
-                        holder = new GameObject("Look_" + g.Id);
-                        holder.transform.SetParent(world.transform, false);
-                        holder.transform.SetPositionAndRotation(at, p.Rotation);
-                        g.Extras.Add(holder);
-                    }
+                    GameObject holder = g.Extras.Find(e => e != null && e.name == "Look_" + g.Id && Footing.For(e, p));
+                    if (holder == null) g.Extras.Add(holder = world.Objects.Stand("Look_" + g.Id, p.Position, p.Rotation, p.OnWater));
                     Look(world, s, holder, def.Bounds.size.y * p.Scale.y, def.Bounds, p.Scale);
                     if (g.Items.Count > 12) break;      // a label on every tree of a forest helps nobody
                 }
@@ -151,7 +142,7 @@ namespace ImagineVR
             {
                 bool has = false;
                 foreach (GameObject extra in g.Extras)
-                    if (extra != null && extra.name == "Solid" && new Vector2(extra.transform.position.x - p.Position.x, extra.transform.position.z - p.Position.z).sqrMagnitude < 0.01f) { has = true; break; }
+                    if (extra != null && extra.name == "Solid" && Footing.For(extra, p)) { has = true; break; }
                 if (!has) world.Objects.Solidify(g, def, p.Position, p.Rotation, p.Scale * g.Scale);
             }
             foreach (GameObject extra in g.Extras)
