@@ -17,10 +17,10 @@ from .fix import name_of
 
 PLACES = frozenset(("spawn", "scatter", "give", "ride"))      # what needs an asset to exist
 # what can be about a thing that is not there yet; any other statement stands by itself
-_ABOUT = frozenset(("modify", "when", "stage", "joint", "zone", "fx", "speak"))
+_ABOUT = frozenset(("modify", "when", "stage", "joint", "zone", "fx", "speak", "arrange"))
 _TIED = frozenset(("joint", "zone", "fx"))                    # and goes when that thing goes
 # the fields that name a thing, in any spelling the checker reads, and the ones that may hold an expression
-_NAMES = frozenset("id who npc target on attach a b thing from to at with zone in asset rule group".split())
+_NAMES = frozenset("id ids who npc target on attach a b thing from to at with zone in asset rule group".split())
 _SUMS = frozenset("test when expr if to by value".split())
 _WORD = re.compile(r"[a-z_][a-z0-9_]*")
 

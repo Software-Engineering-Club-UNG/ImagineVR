@@ -48,7 +48,7 @@ _SAVES = frozenset(_stem(w) for w in "save saved saves saving load reload restor
 _RETURN = ("bring back", "go back to", "back to my", "take me back")
 # exact changes to what stands (prompts/exact.md), for a headset that can make them
 _EXACT = frozenset(_stem(w) for w in "label sign light lamp glow unlit bare plain off without "
-                   "move shift slide nudge turn rotate swivel left right closer nearer further farther".split())
+                   "move shift slide nudge line lined row align space spaced apart evenly even straighten gap turn rotate swivel left right closer nearer further farther".split())
 # ...and what things are put on, there already or asked for with them
 _TOPS = frozenset(_stem(w) for w in "table desk shelf bookshelf counter countertop bench worktop workbench plinth pedestal dresser".split())
 _INDEX = {name: frozenset(_stem(w) for w in text.split()) for name, text in _WORDS.items()}

@@ -75,6 +75,8 @@ loose, a wall in the way, or the user standing where something solid is to go. A
 `on` one still thing, with an `offset` along that one's own sides (`ObjectSystem.Onto.cs`): the headset
 finds the flat top in what is drawn of it, puts the thing there touching and clear of what else is on
 it, and says where that is. It goes along when that is moved, and is put nowhere when there is no room.
+`arrange` spaces three or more still things evenly between the first and the last it names: all of them,
+or none and why.
 
 Every worked example is played by the tests, from its lines to the turn after it. A new one needs a
 row in `shared/playbook-cases.json` (what it comes to, and what is said next) and somebody to play

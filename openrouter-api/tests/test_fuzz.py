@@ -74,7 +74,8 @@ NASTY = [None, True, False, 0, -1, 1, 1e308, -1e308, HUGE, -HUGE, float("nan"), 
 KEYS = ["op", "id", "a", "to", "at", "on", "kind", "type", "name", "asset", "count", "scale", "size", "radius", "length", "do",
         "enter", "event", "test", "if", "parts", "room", "rooms", "regions", "effect", "strike", "wind", "path", "points", "size",
         "seconds", "depth", "mode", "act", "state", "board", "show", "traffic", "walkers", "buildings", "layers", "fires",
-        "chords", "instruments", "says", "light", "parent", "role", "turret", "anim", "repeat", "step", "limits", "motor", "t"]
+        "chords", "instruments", "says", "light", "parent", "role", "turret", "anim", "repeat", "step", "limits", "motor", "t",
+        "ids", "move", "turn", "offset", "unset"]
 WORDS = sorted({*OPS, *NEW_OPS, *EVENTS, *ACTIONS, *KEYS, "blueprint", "tool", "vehicle", "rope", "weld", "grid", "rows"})
 
 
@@ -155,7 +156,7 @@ def test_mutated_statements_never_break_the_checker():
     started = time.perf_counter()
     for round_ in range(120):
         frame = rng.choice((None, [3.0, -4.0, 90.0]))
-        checker = Checker(CATALOG, WorldState(), frame, structures=True, play=True, gen=rng.random() < 0.5)
+        checker = Checker(CATALOG, WorldState(), frame, structures=True, play=True, gen=rng.random() < 0.5, exactly=True)
         for step in range(60):
             base = rng.choice(seeds)
             raw = mutate(rng, base) if rng.random() < 0.85 else base

@@ -1,11 +1,12 @@
-"""Exact changes to what already stands (exact.py): what is taken off a thing, what is moved by so much, and what is put on something."""
+"""Exact changes to what already stands (exact.py): what is taken off a thing, what is moved by so much, what is put on something, and what is lined up."""
 
 import json
 
 import pytest
 
-from imagine import exact, feedback, language
+from imagine import exact, feedback, language, policy
 from imagine.language import Checker, WorldState
+from imagine.names import renamed
 from imagine.router import modules_for
 from imagine.saves import restore
 from imagine.session import Session
@@ -295,3 +296,62 @@ def test_the_builder_is_told_how_to_put_things_on_things_and_an_older_headset_is
     assert '"on":"table"' not in calls[0]["system"]
     old = checker(TABLE, exactly=False).check({**MUG, "at": [0, 0.8, 2]})
     assert old == {"op": "spawn", "id": "mug", "asset": "mug", "at": [0, 0.8, 2]}
+
+
+# ---------------------------------------------------------------------------- #195: a row, evenly spaced
+
+ROW = [{"op": "spawn", "id": f"stand_{i}", "asset": "cube", "at": [i * 2, 0, i], "scale": [1 + i / 4, 1, 1], "solid": True} for i in range(1, 6)]
+IDS = [stand["id"] for stand in ROW]
+
+
+def test_things_are_lined_up_in_the_order_they_are_named():
+    c = checker(*ROW)
+    before, edits = {name: dict(thing) for name, thing in c.world.things.items()}, dict(c.world.edits)
+    assert c.check({"op": "arrange", "ids": ["stand_1", "Stand 4", "stand_2", "stand_5"], "gap": 2}) == {"op": "arrange", "ids": ["stand_1", "stand_4", "stand_2", "stand_5"]}
+    assert c.check({"op": "align", "ids": IDS})["op"] == "arrange"
+    assert c.world.things == before, "where they came to is the headset's to say"
+    assert all(c.world.edits[name] > edits[name] for name in IDS), "and they are what was changed last"
+
+
+@pytest.mark.parametrize("ids, there, why", [
+    (["stand_1", "stand_2"], [], "a first, a last and something between"),
+    (None, [], "a first, a last and something between"),
+    (["stand_1", "bench", "stand_5"], [], "bench: there is nothing called bench"),
+    (["stand_1", "stand_2", "stand_1"], [], "stand 1: it was named twice"),
+    (["stand_1", "stand", "stand_5"], [], "stand: 5 things go by that name"),
+    (["stand_1", "bus", "stand_5"], [{"op": "spawn", "id": "bus", "asset": "bus", "path": [[0, 0, 5], [9, 0, 5]]}], "bus: it moves by itself"),
+    (["stand_1", "box", "stand_5"], [{"op": "spawn", "id": "box", "asset": "crate", "physics": True}], "box: it is loose"),
+    (["stand_1", "stand_3", "stand_5"], [{"op": "joint", "id": "j", "kind": "rope", "a": "bucket", "to": "stand_3"}], "stand 3: something is joined to it"),
+])
+def test_a_row_that_cannot_be_is_explained_and_nothing_is_sent(ids, there, why):
+    c = checker(*ROW, *there)
+    assert c.check({"op": "arrange", "ids": ids}) is None and why in c.problem and c.problem.startswith("Nothing was lined up")
+
+
+def test_where_a_row_came_to_is_what_the_next_prompt_says(monkeypatch):
+    session = Session("s")
+    c = Checker(CATALOG, session.world, play=True, exactly=True)
+    for stand in ROW:
+        c.check(stand)
+    session.world.source.update((f"thing:{name}", (1, i)) for i, name in enumerate(IDS))
+    run(monkeypatch, {"director": [{"op": "arrange", "ids": IDS}, SAY]}, text="space the stands evenly", session=session, capabilities=NEW, outcomes='{"turn":2,"played":[1,9],"of":[]}')
+    outcomes = {"turn": 3, "played": [2, 9], "of": [{"k": "thing:stand_3", "by": [1, 2], "did": "placed", "at": [5.8, 0, 2.9], "rot": 0}]}
+    _, calls, _ = run(monkeypatch, {"director": [SAY]}, text="line them up again", session=session, capabilities=NEW, outcomes=json.dumps(outcomes))
+    assert '"at":[5.8,0.0,2.9]' in calls[0]["content"] and '"op":"arrange","ids":["stand_1"' in calls[0]["system"]
+    outcomes = {"turn": 4, "played": [2, 9], "of": [{"k": "arrange:", "by": [2, 1], "did": "failed", "why": "they need 2 m more between the first and the last"}]}
+    session.heard = 2
+    _, calls, _ = run(monkeypatch, {"director": [SAY]}, text="and?", session=session, capabilities=NEW, outcomes=json.dumps(outcomes))
+    assert "your last arrange failed on the headset: they need 2 m more" in calls[0]["content"]
+
+
+def test_a_row_waits_for_what_is_still_being_made_and_is_the_directors_to_ask_for():
+    waiting, who = Waiting(("director", "")), ("director", "")
+    waiting.add(who, "spawn", {"op": "spawn", "id": "stand_9", "asset": "stall"}, "stall")
+    assert waiting.holds(who, "arrange", {"op": "arrange", "ids": ["stand_1", "stand_9", "stand_5"]})
+    assert not waiting.holds(who, "arrange", {"op": "arrange", "ids": ["post_1", "post_2", "post_3"]})
+    assert not policy.may_write("detail", "arrange", WorldState()) and policy.may_write("director", "arrange", WorldState())
+    assert renamed({"op": "arrange", "ids": ["a", "b", "c"]}, str, lambda name: "d_" + name, str, str)["ids"] == ["d_a", "d_b", "d_c"]
+
+
+def test_an_older_headset_is_asked_for_no_row():
+    assert checker(*ROW, exactly=False).check({"op": "arrange", "ids": IDS}) is None

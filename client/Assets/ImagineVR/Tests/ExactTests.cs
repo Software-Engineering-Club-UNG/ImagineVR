@@ -550,5 +550,128 @@ namespace ImagineVR.Tests
             Vector3 off = At("post") - _rig.Head.position;
             Assert.Greater(new Vector2(off.x, off.z).magnitude, 0.45f);
         }
+
+        // ------------------------------------------------------------------ #195: a row, evenly spaced
+
+        /// <summary>How far apart things stand along the way from the first to the last, each from the next: from what is drawn of them.</summary>
+        List<float> Gaps(params string[] ids)
+        {
+            List<Vector2> Seen(string id) => Drawn(id).Select(v => new Vector2(v.x, v.z)).ToList();
+            Vector2 Middle(string id) { List<Vector2> d = Seen(id); return new Vector2(d.Min(v => v.x) + d.Max(v => v.x), d.Min(v => v.y) + d.Max(v => v.y)) * 0.5f; }
+            Vector2 way = (Middle(ids[ids.Length - 1]) - Middle(ids[0])).normalized;
+            var gaps = new List<float>();
+            for (int i = 1; i < ids.Length; i++) gaps.Add(Seen(ids[i]).Min(v => Vector2.Dot(v, way)) - Seen(ids[i - 1]).Max(v => Vector2.Dot(v, way)));
+            return gaps;
+        }
+
+        static readonly string[] Five = { "stand_1", "stand_2", "stand_3", "stand_4", "stand_5" };
+
+        IEnumerator Stalls(string type)
+        {
+            yield return Ground(type);
+            // of all sizes and turned all ways, on the slant from one end to the other and nowhere near even
+            Play("{'op':'spawn','id':'stand_1','asset':'cube','at':[-6,0,4],'scale':[1,1,1],'solid':true,'label':'one'}");
+            Play("{'op':'spawn','id':'stand_2','asset':'cube','at':[-5,0,6],'scale':[2,1,0.5],'rot_y':30,'solid':true,'label':'two','tint':'#FF0000'}");
+            Play("{'op':'spawn','id':'stand_3','asset':'table','at':[2,0.5,7],'scale':1.5,'rot_y':70,'label':'three'}");
+            Play("{'op':'spawn','id':'stand_4','asset':'cube','at':[3,0,11],'scale':[0.6,2,0.6],'rot_y':10,'solid':true,'label':'four'}");
+            Play("{'op':'spawn','id':'stand_5','asset':'cube','at':[6,0,13],'scale':[1.5,1,1.5],'rot_y':45,'solid':true,'label':'five'}");
+            yield return Seconds(0.2f);
+        }
+
+        [UnityTest]
+        public IEnumerator ARowIsSpacedEvenlyBetweenItsEndsAndComesBackAsOne([Values("flat", "hills")] string ground)
+        {
+            yield return Stalls(ground);
+            Play("{'op':'spawn','id':'mug','asset':'mug','on':'stand_3'}");
+            List<Placement> was = Five.Select(The).ToList();
+            GameObject body = Extra("stand_2", "Solid");
+            Turn();
+            Play("{'op':'arrange','ids':['stand_1','stand_2','stand_3','stand_4','stand_5']}");
+            void Even(string when)
+            {
+                List<float> gaps = Gaps(Five);
+                Assert.Greater(gaps.Min(), 0.1f, when);
+                Assert.Less(gaps.Max() - gaps.Min(), 0.02f, when + ": " + string.Join(", ", gaps));
+                for (int i = 0; i < 5; i++)
+                {
+                    Placement p = The(Five[i]);
+                    if (i == 0 || i == 4) Assert.Less(Vector3.Distance(was[i].Position, p.Position), 0.001f, when + ": an end moved");
+                    Assert.AreEqual(was[i].Position.y, p.Position.y, 0.001f, when);
+                    Stands(Five[i], p.Position, was[i].Rotation.eulerAngles.y, when);
+                }
+                Touches("mug", "stand_3", when);
+                Assert.AreEqual("label two", Worn("stand_2"), when);
+                Assert.AreEqual(new Color32(0xFF, 0, 0, 0xFF), (Color32)_world.Objects.Get("stand_2").Tint, when);
+            }
+            Even("lined up");
+            for (int i = 0; i < 5; i++) Assert.AreEqual(was[i].Number, The(Five[i]).Number, "to the rules it is the one it was");
+            Assert.AreSame(body, Extra("stand_2", "Solid"));
+            Assert.AreEqual("stand_2", _world.Objects.Get("stand_2").Id);
+            foreach (int i in new[] { 2, 3, 4 }) StringAssert.Contains("{\"k\":\"thing:stand_" + i + "\",\"by\":[0,0],\"did\":\"placed\",\"at\":[", _world.Outcomes.Header(1, "a"));
+            List<Vector3> there = Five.Select(id => The(id).Position).ToList();
+            Play("{'op':'modify','id':'stand_4','tint':'#00FF00'}");
+            yield return Restart();
+            Even("saved and loaded");
+            for (int i = 0; i < 5; i++) Assert.Less(Vector3.Distance(there[i], The(Five[i]).Position), 0.01f, Five[i]);
+            // said again, it is as it is
+            Turn();
+            Play("{'op':'arrange','ids':['stand_1','stand_2','stand_3','stand_4','stand_5']}");
+            Even("once more");
+            yield return Undone();
+            Even("the second taken back");
+        }
+
+        [UnityTest]
+        public IEnumerator TakenBackARowIsWhereItAllWas()
+        {
+            yield return Stalls("flat");
+            List<Vector3> was = Five.Select(id => The(id).Position).ToList();
+            Turn();
+            Play("{'op':'arrange','ids':['stand_1','stand_2','stand_3','stand_4','stand_5']}");
+            Assert.Greater(Vector3.Distance(was[2], The("stand_3").Position), 0.3f);
+            yield return Undone();
+            for (int i = 0; i < 5; i++) Assert.Less(Vector3.Distance(was[i], The(Five[i]).Position), 0.001f, Five[i]);
+        }
+
+        [UnityTest]
+        public IEnumerator ARowThatCannotBeLeavesEveryOneWhereItIsAndTheUserIsToldWhy()
+        {
+            yield return Stalls("flat");
+            Play("{'op':'spawn','id':'cow','asset':'cow','at':[-9,0,9],'behavior':'wander'}");
+            Play("{'op':'spawn','id':'ball','asset':'crate','at':[0,0,15],'physics':true}");
+            Play("{'op':'spawn','id':'far','asset':'cube','at':[-3,0,-2],'solid':true}");
+            Play("{'op':'spawn','id':'near','asset':'cube','at':[3,0,2],'solid':true}");
+            yield return Seconds(0.2f);
+            List<Vector3> was = Five.Select(id => The(id).Position).ToList();
+            void Not(string ids, string why)
+            {
+                _notes.Clear();
+                Play("{'op':'arrange','ids':[" + ids + "]}");
+                Assert.AreEqual(1, _notes.Count(n => n.StartsWith("nothing was lined up") && n.Contains(why)), ids + ": " + string.Join("|", _notes));
+                for (int i = 0; i < 5; i++) Assert.AreEqual(was[i], The(Five[i]).Position, ids + ": " + Five[i]);
+                StringAssert.Contains("{\"k\":\"arrange:\",\"by\":[0,0],\"did\":\"failed\",\"why\":\"", _world.Outcomes.Header(1, "a"));
+            }
+            Not("'stand_1','stand_5'", "something between");
+            Not("'stand_1','stand_2','stand_9','stand_5'", "the stand 9: there is nothing of that name");
+            Not("'stand_1','stand_2','stand_3','stand_2','stand_5'", "the stand 2: it was named twice");
+            Not("'stand_1','stand_2','cow','stand_5'", "the cow: it moves by itself");
+            Not("'stand_1','stand_2','ball','stand_5'", "the ball: it is loose");
+            Not("'stand_1','stand_4','stand_3','stand_5','stand_2'", "m more between");
+            Not("'far','stand_4','near'", "the stand 4: you are standing there");
+            // and the row is made shorter until it does not fit
+            for (int i = 0; i < 12; i++)
+            {
+                Play("{'op':'modify','id':'stand_5','move':[-1,0,-0.75]}");
+                was = Five.Select(id => The(id).Position).ToList();
+                _notes.Clear();
+                Play("{'op':'arrange','ids':['stand_1','stand_2','stand_3','stand_4','stand_5']}");
+                if (_notes.Count > 0) break;
+                List<float> gaps = Gaps(Five);
+                Assert.GreaterOrEqual(gaps.Min(), -0.001f);
+                Assert.Less(gaps.Max() - gaps.Min(), 0.02f, string.Join(", ", gaps));
+            }
+            StringAssert.Contains("m more between", string.Join("|", _notes));
+            for (int i = 0; i < 5; i++) Assert.AreEqual(was[i], The(Five[i]).Position, Five[i]);
+        }
     }
 }

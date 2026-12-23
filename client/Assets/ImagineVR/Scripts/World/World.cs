@@ -235,6 +235,7 @@ namespace ImagineVR
                     if (s.Str("id") == "ride") { if (Vehicle != null) Vehicle.Tune(s); break; }
                     Objects.Modify(s); Climbable.Modify(this, s);
                     break;
+                case "arrange": Objects.Arrange(s); break;
                 case "remove":
                 {
                     string gone = s.Str("id");

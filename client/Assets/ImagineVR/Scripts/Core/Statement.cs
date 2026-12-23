@@ -31,7 +31,7 @@ namespace ImagineVR
         static readonly HashSet<string> WorldOps = new HashSet<string>
         {
             "say", "clear", "sky", "light", "fog", "terrain", "weather", "physics",
-            "spawn", "scatter", "give", "ride", "player", "modify", "remove", "ambience",
+            "spawn", "scatter", "give", "ride", "player", "modify", "arrange", "remove", "ambience",
             "make", "when", "structure", "door",
             // the third version (play-v1)
             "road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story",
@@ -242,7 +242,7 @@ namespace ImagineVR
         {
             "preset", "type", "material", "asset", "name", "kind", "event", "target", "loop", "count", "area", "place", "distance",
             "density", "size", "intensity", "gravity", "stars", "clouds", "moon", "aurora", "nebula",
-            "sun_elevation", "height", "on", "move", "turn", "scale", "tint", "color", "motion", "physics", "keep", "id",
+            "sun_elevation", "height", "on", "ids", "move", "turn", "scale", "tint", "color", "motion", "physics", "keep", "id",
         };
 
         /// <summary>How the statement reads as a tool call in the terminal, e.g. "sky(preset: golden_hour)".</summary>

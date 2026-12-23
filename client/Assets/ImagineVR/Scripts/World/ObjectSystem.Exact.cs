@@ -5,7 +5,7 @@ using UnityEngine;
 namespace ImagineVR
 {
     /// <summary>
-    /// One still thing put somewhere exactly (`edits-v1`): moved and turned by so much. Its drawing, its body, its label and
+    /// One still thing put somewhere exactly (`edits-v1`): moved and turned by so much, or stood in a row with others. Its drawing, its body, its label and
     /// what turns on it go as one, and it stays the very thing it was to the rules about it.
     /// Where it comes to is written into the statement that made it, in that statement's own measure, and that is what a
     /// save keeps, a `reset` goes back to and the server is told: never that it was moved, which said again would move it
@@ -40,8 +40,7 @@ namespace ImagineVR
             if (g != null)
             {
                 Placement p = g.Items[0];
-                Vector3 by = s.Frame().rotation * s.Vec("move", Vector3.zero), at = p.Position + by;
-                if (g.Source.Has("on")) at = Above(Foot(p.Position, p.OnWater) + by, p.OnWater);       // (it stands on no ground)
+                Vector3 at = Beyond(g, s.Frame().rotation * s.Vec("move", Vector3.zero));
                 Quaternion turned = Quaternion.Euler(0f, s.Num("turn"), 0f) * p.Rotation;
                 why = Barred(g, at, turned);
                 if (why == null) { Put(g, at, turned, s); return; }
@@ -49,6 +48,60 @@ namespace ImagineVR
             }
             _world.Note("the " + s.Str("id", "").Replace('_', ' ') + " was not moved: " + why);
             _world.Outcomes.Failed("it was not moved: " + why);
+        }
+
+        /// <summary>
+        /// An `arrange`: single still things in the order they are named, the first and the last where they stand and the others on the
+        /// line between those, with the same room between each and the next. Each keeps its height and the way it faces. All of them, or none and why.
+        /// </summary>
+        public void Arrange(Statement s)
+        {
+            List<string> ids = s.StrList("ids") ?? new List<string>();
+            string why = ids.Count < 3 ? "it takes a first, a last and something between them" : null;
+            var row = new List<Group>();
+            var blocks = new List<Block>();
+            foreach (string id in ids)
+            {
+                if (why != null) break;
+                Group g = Steady(id, out why);
+                if (g != null && _world.Joints.Ties(id)) why = "something is joined to it";
+                if (row.Contains(g)) why = "it was named twice";
+                if (why != null) { why = "the " + id.Replace('_', ' ') + ": " + why; break; }
+                Placement p = g.Items[0];
+                row.Add(g);
+                blocks.Add(Block.Of((Library.FindAsset(g.Asset) ?? Library.Asset("cube")).Bounds, Foot(p.Position, p.OnWater), p.Rotation, p.Scale * g.Scale));
+            }
+            var to = new List<Vector3>();
+            if (why == null)
+            {
+                Vector2 line = blocks[row.Count - 1].At - blocks[0].At, way = line.normalized;
+                // what is left of the way between the two at the ends, when all that is to stand there does
+                float room = line.magnitude - blocks[0].Reach(way) - blocks[row.Count - 1].Reach(way), along = blocks[0].Reach(way);
+                for (int i = 1; i < row.Count - 1; i++) room -= blocks[i].Reach(way) * 2f;
+                if (room < 0f) why = string.Format(System.Globalization.CultureInfo.InvariantCulture, "they need {0:0.##} m more between the first and the last", -room);
+                for (int i = 1; i < row.Count - 1 && why == null; i++)
+                {
+                    along += room / (row.Count - 1) + blocks[i].Reach(way);
+                    Vector2 off = blocks[0].At + way * along - blocks[i].At;
+                    along += blocks[i].Reach(way);
+                    to.Add(Beyond(row[i], new Vector3(off.x, 0f, off.y)));
+                    why = Barred(row[i], to[i - 1], row[i].Items[0].Rotation);
+                    if (why != null) why = "the " + row[i].Id.Replace('_', ' ') + ": " + why;
+                }
+            }
+            if (why == null) for (int i = 1; i < row.Count - 1; i++) Put(row[i], to[i - 1], row[i].Items[0].Rotation, s);
+            else
+            {
+                _world.Note("nothing was lined up: " + why);
+                _world.Outcomes.Failed(why);
+            }
+        }
+
+        /// <summary>Where something would be, so far from where it is: as high over the ground there, or if it stands on something as high as it is.</summary>
+        Vector3 Beyond(Group g, Vector3 by)
+        {
+            Placement p = g.Items[0];
+            return g.Source.Str("on") != null ? Above(Foot(p.Position, p.OnWater) + by, p.OnWater) : p.Position + by;
         }
 
         /// <summary>What keeps a thing from standing there: the edge of the place, the wall of the room it is in, the user. Null for nothing.</summary>

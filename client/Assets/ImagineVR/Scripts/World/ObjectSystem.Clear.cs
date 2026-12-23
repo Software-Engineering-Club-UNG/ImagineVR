@@ -53,7 +53,8 @@ namespace ImagineVR
             }
 
             float Along(Vector2 axis, Vector2 d, in Block o) => Reach(axis) + o.Reach(axis) - Mathf.Abs(Vector2.Dot(axis, d));
-            float Reach(Vector2 axis) => Half.x * Mathf.Abs(Vector2.Dot(axis, Right)) + Half.y * Mathf.Abs(axis.y * Right.x - axis.x * Right.y);
+            /// <summary>How far it reaches along a way, from its middle.</summary>
+            public float Reach(Vector2 axis) => Half.x * Mathf.Abs(Vector2.Dot(axis, Right)) + Half.y * Mathf.Abs(axis.y * Right.x - axis.x * Right.y);
 
             /// <summary>How far a point of the floor is from it; nothing under it.</summary>
             public float Off(Vector2 p)

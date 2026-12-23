@@ -284,6 +284,8 @@ class WorldState:
         op, name = stmt["op"], stmt.get("id") or stmt.get("name")
         name = name if isinstance(name, str) else ""
         changed = self.targets(name) if op == "modify" and name != "ride" else []       # "ride" is always what they ride, never a thing that has the name
+        if op == "arrange":
+            changed = stmt["ids"]
         before = {who: self.things.get(who) for who in self.talk}
         self._apply(stmt, changed)
         # removed, cleared away or replaced by someone else: whoever has the id next has not met the user
@@ -922,6 +924,9 @@ class Checker(v3.V3):
         if self.exactly:
             exact.move(self, raw, out)
         return out
+
+    def _arrange(self, raw):
+        return exact.row(self, raw) if self.exactly else None
 
     def _remove(self, raw):
         target = name_of(raw.get("id"))

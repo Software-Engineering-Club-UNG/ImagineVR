@@ -8,6 +8,9 @@ One still thing can be moved and turned by so much (`move`, `turn`). That goes t
 user faced, and is worked out there and here alike: what is remembered on both sides is where the thing came to, in the
 statement that put it there, and never that it was moved. Said twice it moves twice, and played again it is where it was.
 
+Several can be stood in a row (`arrange`): the first and the last named stay, the others go between them with the same room
+between each and the next. How much room each takes only the headset knows, and so it is the one to say where they came to.
+
 A new thing can be put `on` another that stands still. Only the headset knows what that looks like from above, so it finds the
 place and says where that is (feedback.py); what is remembered here is what it stands on and how far from the middle of it.
 """
@@ -83,7 +86,7 @@ def move(checker, raw: dict, out: dict) -> None:
     if not by and not turn:
         return
     name, why = steady(checker, out["id"])
-    if name and any(name in joints.ends(s) for key, s in checker.world.extras.items() if key.startswith("joint:")):
+    if name and joined(checker.world, name):
         why = "something is joined to it"
     elif name in checker.world.things:
         was, now = (at(checker.world, thing) for thing in (standing(checker.world, name), shifted(checker.world, name, by, turn, checker.frame)))
@@ -93,6 +96,31 @@ def move(checker, raw: dict, out: dict) -> None:
         checker.remark = f"{plain(out['id']).capitalize()} was not moved: {why}."
         return
     out["move"], out["turn"] = by, turn or None
+
+
+def row(checker, raw: dict) -> dict | None:
+    """An `arrange`, of three or more single still things in order; or None, and the user told why, with all of them left where they are."""
+    said = raw.get("ids") or raw.get("id") or []
+    names = [name for name in map(name_of, said if isinstance(said, list) else [said]) if name][:40]
+    ids, why = [], "" if len(names) > 2 else "it takes a first, a last and something between them"
+    for name in names if not why else ():
+        one, why = steady(checker, name)
+        if one and joined(checker.world, one):
+            why = "something is joined to it"
+        elif one in ids:
+            why = "it was named twice"
+        if why:
+            why = f"{plain(name)}: {why}"
+            break
+        ids.append(one)
+    if why:
+        checker.problem = f"Nothing was lined up: {why}."
+        return None
+    return {"ids": ids}
+
+
+def joined(world, name: str) -> bool:
+    return any(name in joints.ends(s) for key, s in world.extras.items() if key.startswith("joint:"))
 
 
 def onto(checker, raw: dict, out: dict) -> bool:
