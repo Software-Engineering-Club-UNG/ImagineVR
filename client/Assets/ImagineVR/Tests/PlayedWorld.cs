@@ -342,25 +342,29 @@ namespace ImagineVR.Tests
             InputSystem.QueueDeltaStateEvent(_pad.leftTrigger, left);
         }
 
-        bool _gripped;
+        bool _gripped, _grippedLeft;
 
-        void Buttons(bool grip, bool b)
+        void Buttons(bool b)
         {
-            _gripped = grip;
             var state = new UnityEngine.InputSystem.LowLevel.GamepadState { leftStick = _pad.leftStick.ReadUnprocessedValue(), rightStick = _pad.rightStick.ReadUnprocessedValue(), leftTrigger = _pad.leftTrigger.ReadUnprocessedValue(), rightTrigger = _pad.rightTrigger.ReadUnprocessedValue() };
-            if (grip) state = state.WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.RightShoulder);
+            if (_gripped) state = state.WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.RightShoulder);
+            if (_grippedLeft) state = state.WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.LeftShoulder);
             if (b) state = state.WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.East);
             InputSystem.QueueStateEvent(_pad, state);
         }
 
-        protected void Grip(bool on) => Buttons(on, false);
+        protected void Grip(bool on, bool right = true)
+        {
+            if (right) _gripped = on; else _grippedLeft = on;
+            Buttons(false);
+        }
 
         /// <summary>B, pressed and let go.</summary>
         protected IEnumerator PressB()
         {
-            Buttons(_gripped, true);
+            Buttons(true);
             yield return null;
-            Buttons(_gripped, false);
+            Buttons(false);
             yield return null;
         }
 
@@ -412,6 +416,36 @@ namespace ImagineVR.Tests
             Push(Vector2.zero, Vector2.zero);
             yield return Seconds(0.4f);
             Assert.Less(Off(), near + 0.5f, "could not walk to " + to.ToString("F1") + ", and stands at " + _rig.Head.position.ToString("F1"));
+        }
+
+        /// <summary>
+        /// Up something at `x`, `z`, hand over hand: one closes on it above their head and is drawn down, then the
+        /// other. Where there is nothing further up to take hold of they let go as they rise, and get up onto the top.
+        /// </summary>
+        protected IEnumerator ClimbUp(float x, float z)
+        {
+            bool Holdable(Vector3 at) => Climbable.All.Exists(c => c.Distance(at) <= 0.1f);
+            bool right = true;
+            for (int pull = 0; pull < 20; pull++)
+            {
+                Transform hand = right ? _rig.RightHand : _rig.LeftHand;
+                var at = new Vector3(x + (right ? 0.1f : -0.1f), _rig.Head.position.y + 0.25f, z);
+                while (!Holdable(at) && at.y > _rig.Head.position.y - 0.35f) at.y -= 0.05f;
+                bool last = !Holdable(at + Vector3.up * 0.5f);
+                hand.SetPositionAndRotation(at, Quaternion.identity);
+                Grip(true, right);
+                yield return null;
+                yield return null;
+                Assert.IsTrue(_vehicle.Climber.Holds(right), "no hold on it at " + at.ToString("F2"));
+                Grip(false, !right);
+                yield return null;
+                Vector3 from = hand.localPosition;
+                float down = last ? 0.9f : 0.55f;
+                for (float d = 0f; d < down; d += 1.5f * Frame) { hand.localPosition = from + Vector3.down * d; yield return null; }
+                if (last) { Grip(false, right); hand.localPosition += Vector3.down * (1.5f * Frame); break; }
+                right = !right;
+            }
+            yield return Seconds(2f);
         }
 
         // ------------------------------------------------------------------ the helicopter

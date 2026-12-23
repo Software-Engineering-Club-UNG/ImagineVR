@@ -321,6 +321,19 @@ namespace ImagineVR.Tests
             Assert.AreEqual(_world.Terrain.HeightAt(0f, 95f), Wheels, 0.2f);
         }
 
+        /// <summary>Of a grid's streets the ride takes the one at the user's feet, where the rest of the place is, and not the first that was laid.</summary>
+        [UnityTest]
+        public IEnumerator ARideInACityStartsOnTheStreetTheUserStandsIn([Values(2, 3, 4)] int blocks)
+        {
+            Embody();
+            Play("{\"op\":\"road\",\"id\":\"grid\",\"kind\":\"street\",\"shape\":\"grid\",\"blocks\":[" + blocks + ",4],\"block\":[60,46]}");
+            Play("{\"op\":\"ride\",\"asset\":\"taxi\",\"drive\":\"car\"}");
+            yield return Seconds(0.5f);
+            Vector3 at = _rigObject.transform.position;
+            Assert.Less(new Vector2(at.x, at.z).magnitude, 5f, "starts at " + at);
+            Assert.AreEqual("asphalt", Surfaces.At(_world, at + Vector3.up * 0.5f, 2f));
+        }
+
         [UnityTest]
         public IEnumerator WhatIsUnderABridgeStaysUnderIt()
         {

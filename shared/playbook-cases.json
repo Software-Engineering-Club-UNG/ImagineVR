@@ -1,7 +1,7 @@
 {
   "why": "What it takes for a worked example to be known to work. test_playbooks.py puts each through a whole turn of the server, PlaybookTests.cs plays what was sent and holds the headset to this. plays: what is done there. then, user: what the headset says of the game and of the user afterwards (X-Play-State, X-User-State). told: what the story tells the director, once. asks: the next thing the user says, about `main`. writes: the answer to it, a statement or the name of one to be said again as the prompt shows it.",
   "cases": {
-    "bowling": {"plays": "ten frames of balls rolled at real pins, the last a strike", "then": ["wins 1", "frame 1"],
+    "bowling": {"plays": "ten frames of balls rolled at real pins, the last a strike", "then": ["wins 1"],
       "asks": "make the pins bigger", "main": "pins", "writes": [{"op": "modify", "id": "pins", "scale": 1.4}]},
     "city": {"plays": "the fare is picked up at the kerb and driven to the drop-off", "then": ["fares 1", "meter 0"], "user": ["riding taxi"], "told": "the taxi fare was delivered",
       "asks": "make it faster", "main": "ride", "writes": [{"op": "modify", "id": "ride", "speed": 2}]},

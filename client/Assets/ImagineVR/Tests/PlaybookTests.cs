@@ -2,10 +2,12 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
+using Random = UnityEngine.Random;
 
 namespace ImagineVR.Tests
 {
@@ -57,6 +59,7 @@ namespace ImagineVR.Tests
             _fixedBefore = Time.fixedDeltaTime;
             _rateBefore = Application.targetFrameRate;
             _asked = _unknown = null;
+            Random.InitState(92);       // the dice of the rules fall the same way each time
             _sent = null;
             _told.Clear();
             Sfx.Init(null);      // kept outside the app, which is destroyed after each test
@@ -153,7 +156,9 @@ namespace ImagineVR.Tests
                 try { more = steps.Peek().MoveNext(); }
                 catch (Exception e)
                 {
-                    _failed = _where + ": " + (e is AssertionException ? e.Message.Trim() : e.ToString());
+                    // the line of the play it was found on, and not the assertion's own
+                    Match line = Regex.Match(e.StackTrace ?? "", @"(PlaybookTests[.\w]*|PlayedWorld)\.cs:\d+");
+                    _failed = _where + ": " + (e is AssertionException ? e.Message.Trim() : e.GetType().Name + ": " + e.Message) + "\n(" + (line.Success ? line.Value : e.StackTrace) + ")";
                     break;
                 }
                 if (!more) steps.Pop();
@@ -173,7 +178,9 @@ namespace ImagineVR.Tests
                 text.Append("\n> ").Append(turn.Body).Append("\nX-Play-State: ").Append(turn.Header("X-Play-State")).Append("\nX-User-State: ").Append(turn.Header("X-User-State")).Append('\n');
             text.Append("\nnow: ").Append(_world.Play.Header()).Append("\nthe user is at ").Append(_rig.Head.position.ToString("F2")).Append('\n');
             if (sent != null) text.Append('\n').Append(string.Join("\n", sent.First)).Append("\n> ").Append(sent.Asks).Append('\n').Append(string.Join("\n", sent.Next)).Append('\n');
-            File.WriteAllText(Path.Combine(Left, title.Replace(':', ',').Replace(' ', '_') + ".txt"), text.ToString());
+            string file = Path.Combine(Left, title.Replace(':', ',').Replace(' ', '_'));
+            File.WriteAllText(file + ".txt", text.ToString());
+            File.Copy(SessionLog.Path, file + ".log", true);        // which rules fired, what was pressed and thrown
         }
 
         IEnumerator Whole(string title, Sent.Answer sent)
@@ -181,7 +188,7 @@ namespace ImagineVR.Tests
             string name = title.Split(':')[0];
             Statement.TryParse(File.ReadAllLines(Shared("playbook/" + name + ".ndjson"))[0].Replace("{\"playbook\"", "{\"op\":\"playbook\",\"playbook\""), out Statement head);
             Assert.IsNotNull(head, "line 1 is not a header, so the server skips this example");
-            Case it = Case.Of(name);
+            Case it = Case.Of(title) ?? Case.Of(name);
             Assert.IsNotNull(it, "nothing says what this example must come to: it needs a case in shared/playbook-cases.json");
             Assert.IsNotNull(sent, "what the server sends for it is not kept: python tests/test_playbooks.py writes PlaybooksSent.txt");
             IEnumerator play = Play(name);
@@ -295,7 +302,7 @@ namespace ImagineVR.Tests
                 }
                 case "make": { AssetDef made = Library.FindAsset(name); return Unless(made != null && made.Made, name + " was not made"); }
                 case "spawn": case "scatter": return Unless(Things(id), "nothing called " + id + " stands there");
-                case "modify": return Unless(id == "ride" ? _vehicle.Riding : Meant(id).Count > 0, "there is no " + id + " to change");
+                case "modify": return Unless(id == "ride" ? _vehicle.Riding : Meant(id).Count > 0, "there is no " + id + " to change, but " + string.Join(", ", Sizes().Keys));
                 case "give": return Unless(Given(s.Str("asset")) != null, "nobody was given a " + s.Str("asset"));
                 case "ride": return Unless(_vehicle.Asset == s.Str("asset"), "they ride " + (_vehicle.Asset ?? "nothing"));
                 case "player": return Unless(!s.Has("health") || _world.Play.PlayerMax == s.Num("health"), "the user's health is not kept");

@@ -195,25 +195,34 @@ namespace ImagineVR.Tests
             yield return Seconds(0.3f);
         }
 
-        /// <summary>One frame of flying a plane towards a place: banked round to it, the nose up or down to its height.</summary>
-        void Pilot(Vector3 to, float steepest = 28f, float lever = 1f)
+        /// <summary>
+        /// One frame of flying a plane towards a place, at so many metres a second: banked round to it, the nose up or
+        /// down to its height. What is inside the circle it can turn is flown away from first, as any pilot would.
+        /// </summary>
+        void Pilot(Vector3 to, float speed, float steepest = 20f)
         {
             Vector3 at = _rigObject.transform.position;
             DriveModel plane = _vehicle.Model;
-            float bank = Mathf.Clamp(Off(to) * 1.6f, -60f, 60f), nose = Mathf.Clamp(Mathf.Atan2(to.y - at.y, Mathf.Max(Away(to), 1f)) * Mathf.Rad2Deg, -steepest, steepest);
-            float roll = Mathf.Clamp((bank + plane.VisualRoll) / 12f, -1f, 1f), pull = Mathf.Clamp((nose + plane.VisualPitch) / 6f, -1f, 1f);
+            float off = Off(to), circle = plane.Speed * plane.Speed / (9.81f * Mathf.Tan(55f * Mathf.Deg2Rad));
+            Vector3 middle = at + _rigObject.transform.right * (Mathf.Sign(off) * circle);
+            if (Mathf.Abs(off) > 12f && Level(to - middle).magnitude < circle * 0.95f) off = 0f;
+            float bank = Mathf.Clamp(off * 3f, -60f, 60f), nose = Mathf.Clamp(Mathf.Atan2(to.y - at.y, Mathf.Max(Away(to), 1f)) * Mathf.Rad2Deg, -steepest, steepest);
+            float roll = Mathf.Clamp((bank + plane.VisualRoll) / 10f, -1f, 1f), pull = Mathf.Clamp((nose + plane.VisualPitch) / 4f, -1f, 1f);
+            float lever = Mathf.Clamp01(plane.ThrottleLever + (speed - plane.Speed) * 0.1f);
             // back on the stick is up
             Push(new Vector2(0f, Mathf.Clamp((lever - plane.ThrottleLever) * 20f, -1f, 1f)), new Vector2(roll, -pull));
         }
 
-        IEnumerator FlyTo(Vector3 to, Func<bool> done, float within, string what)
+        IEnumerator FlyTo(Vector3 to, float speed, Func<bool> done, float within, string what)
         {
+            float nearest = float.MaxValue;
             for (float t = 0f; t < within && !done(); t += Frame)
             {
-                Pilot(to);
+                Pilot(to, speed);
+                nearest = Mathf.Min(nearest, Vector3.Distance(to, _rigObject.transform.position));
                 yield return null;
             }
-            Assert.IsTrue(done(), what + ": at " + _rigObject.transform.position.ToString("F0") + ", bound for " + to.ToString("F0"));
+            Assert.IsTrue(done(), what + ": at " + _rigObject.transform.position.ToString("F0") + ", bound for " + to.ToString("F0") + ", and no nearer than " + nearest.ToString("0") + " m");
         }
 
         // ------------------------------------------------------------------ games of balls
@@ -281,8 +290,8 @@ namespace ImagineVR.Tests
                     played.Append("; ").Append(Number("hole") != hole ? "in" : ball != null ? ball.transform.position.ToString("0.00") : "gone");
                 }
                 Assert.AreNotEqual(hole, Number("hole"), "never in the cup: " + played);
-                Assert.AreEqual(go / 3, Number("wins"), "after hole " + go);
                 yield return Seconds(1f);
+                Assert.AreEqual(go / 3, Number("wins"), "after hole " + go);
             }
             Debug.Log("mini golf: " + played);
         }
@@ -383,8 +392,14 @@ namespace ImagineVR.Tests
             yield return Seconds(1f);
             Assert.AreEqual(0, Number("losses"), "the clock cannot lose what is won");
             // and shut behind them
-            FrontDoor(-9.6f, 0f);
+            StructureDoor door = null;
+            foreach (StructureDoor d in _world.Structures.Doors) if (d.Id == "manor_exit") door = d;
+            _vehicle.PlaceAt(new Vector3(0f, 0f, -10f), 0f);
+            Vector3 leaf = door.GetComponentInChildren<Collider>().bounds.center;
+            Hand(new Vector3(leaf.x, 1.3f, leaf.z) + (new Vector3(0f, 1.3f, -10f) - leaf).normalized * 0.6f, leaf);
+            yield return Click();
             yield return Seconds(1.5f);
+            Assert.IsFalse(door.Open, "shut behind them");
         }
 
         IEnumerator PlayFarm()
@@ -463,16 +478,12 @@ namespace ImagineVR.Tests
         {
             yield return Seconds(4f);
             Assert.Less(_world.Play.PlayerHealth, 100f, "out in the storm it wears them down");
-            _rig.LeftGrabber.enabled = _rig.RightGrabber.enabled = false;
-            _vehicle.PlaceAt(new Vector3(0f, 0f, 6.1f), 0f);
-            yield return Seconds(0.2f);
-            Assert.IsTrue(_vehicle.Climber.TryTake(true), "the ladder is within reach");
-            _vehicle.Autopilot = Vector2.up;
-            for (int i = 0; i < 600 && _vehicle.Climber.Active; i++) yield return null;
-            for (int i = 0; i < 300 && Number("wins") < 1; i++) yield return null;
-            _vehicle.Autopilot = Vector2.zero;
-            yield return Seconds(1f);
+            Vector3 ladder = Middle("ladder_up");
+            yield return WalkTo(new Vector3(ladder.x, 0f, ladder.z - 0.55f), 0.15f);
+            Look(ladder + Vector3.up * (_rig.Head.position.y - ladder.y));
+            yield return ClimbUp(ladder.x, ladder.z);
             Assert.AreEqual(4f, _rigObject.transform.position.y, 0.3f, "standing on the cliff");
+            yield return WalkTo(new Vector3(0f, 0f, 9.2f), 0.8f);
             yield return Win(2f);
         }
 
@@ -482,14 +493,15 @@ namespace ImagineVR.Tests
         {
             yield return Take(Given("target_pistol"));
             string[] targets = { "row_near", "duck_a", "duck_b", "bullseye_far" };
-            int hits = 0;
             foreach (string target in targets)
             {
                 int score = Number("score");
-                yield return Shoot(() => Middle(target), () => Number("score") > score, 10f);
-                if (Number("score") > score) hits++;
+                float began = Time.time;
+                yield return Shoot(() => Middle(target), () => Number("score") > score, 13f);
+                Debug.Log("gallery: " + target + ", " + (Number("score") - score) + " points after " + (Time.time - began).ToString("0.0") + " s");
+                Assert.Greater(Number("score"), score, target + " can be hit");
+                yield return Seconds(0.3f);
             }
-            Assert.AreEqual(4, hits, "a target of every kind can be hit; the score is " + Number("score"));
             Assert.AreEqual(0, Number("wins"), "not until the time is up");
             yield return Win(61f);
             int last = Number("score");
@@ -545,7 +557,7 @@ namespace ImagineVR.Tests
         IEnumerator PlayCoaster()
         {
             float highest = 0f;
-            Vector3 from = _rigObject.transform.position;
+            Assert.IsTrue(_world.Play.ZoneCentre("station", out Vector3 station));
             int laps = Number("laps");
             for (float t = 0f; t < 120f && Number("laps") == laps; t += Frame)
             {
@@ -554,7 +566,7 @@ namespace ImagineVR.Tests
             }
             Assert.Greater(highest, 24f, "over the top");
             Assert.AreEqual(laps + 1, Number("laps"), "and back at the station");
-            Assert.Less(Away(from), 12f);
+            Assert.Less(Away(station), 5f);
         }
 
         IEnumerator PlayRace()
@@ -581,8 +593,9 @@ namespace ImagineVR.Tests
                     yield return null;
                 }
                 Assert.AreEqual(lap, Number("lap"), "round the circuit, and stands at " + _rigObject.transform.position.ToString("F1"));
-                Assert.AreEqual(lap == 3 ? 1 : 0, Number("wins"), "after lap " + lap);
+                if (lap < 3) Assert.AreEqual(0, Number("wins"), "after lap " + lap);
             }
+            yield return Win(1f);
             Debug.Log("race: three laps in " + (Time.time - began).ToString("0") + " s, the best " + _world.Play.Number("best_lap"));
             yield return Brake();
         }
@@ -629,23 +642,23 @@ namespace ImagineVR.Tests
         IEnumerator PlayFlight()
         {
             // full throttle down the runway, and off
-            Vector3 along = _rigObject.transform.forward * 400f;
-            Vector3 far = _rigObject.transform.position + along + Vector3.up * 60f;
-            for (float t = 0f; t < 60f && _vehicle.Model.Altitude < 15f; t += Frame) { Pilot(far); yield return null; }
+            Vector3 far = _rigObject.transform.position + _rigObject.transform.forward * 400f + Vector3.up * 60f;
+            for (float t = 0f; t < 60f && _vehicle.Model.Altitude < 15f; t += Frame) { Pilot(far, 60f); yield return null; }
             Assert.Greater(_vehicle.Model.Altitude, 14f, "never took off, at " + _vehicle.Speed + " m/s");
             for (int ring = 1; ring <= 4; ring++)
             {
                 Assert.IsTrue(_world.Play.ZoneCentre("gate_" + ring, out Vector3 gate));
-                yield return FlyTo(gate, () => Number("rings") >= ring, 150f, "ring " + ring);
+                yield return FlyTo(gate, 48f, () => Number("rings") >= ring, 90f, "ring " + ring);
                 Assert.AreEqual(ring, Number("rings"));
             }
             Assert.AreEqual(0, Number("wins"), "not before she is down");
-            // round to the far end of the runway, and down it
-            yield return FlyTo(new Vector3(0f, 45f, 620f), () => Away(new Vector3(0f, 0f, 620f)) < 60f, 150f, "the approach");
-            yield return FlyTo(new Vector3(0f, 25f, 420f), () => Away(new Vector3(0f, 0f, 420f)) < 40f, 60f, "the end of the runway");
-            for (float t = 0f; t < 60f && _vehicle.Model.Airborne; t += Frame)
+            // out past the far end of the runway, round, and down it
+            var way = new[] { new Vector3(250f, 70f, 760f), new Vector3(0f, 55f, 720f), new Vector3(0f, 22f, 480f) };
+            foreach (Vector3 to in way) yield return FlyTo(to, 45f, () => Away(to) < 45f, 90f, "the approach");
+            for (float t = 0f; t < 40f && _vehicle.Model.Airborne; t += Frame)
             {
-                Pilot(new Vector3(0f, 0f, _rigObject.transform.position.z - 90f), 5f, 0.35f);
+                Vector3 at = _rigObject.transform.position;
+                Pilot(new Vector3(0f, at.y - 9f, at.z - 100f), 38f, 6f);
                 yield return null;
             }
             Assert.IsFalse(_vehicle.Model.Airborne, "not down");
@@ -663,26 +676,31 @@ namespace ImagineVR.Tests
 
         IEnumerator PlayDogfight()
         {
+            float began = Time.time;
             foreach (string bandit in new[] { "bandit_1", "bandit_2", "bandit_3", "ace" })
             {
                 int kills = Number("kills");
                 float t = 0f, closest = 9999f;
                 Vector3 last = Middle(bandit), moving = Vector3.zero;
-                for (; t < 240f && Number("kills") == kills; t += Frame)
+                for (; t < 90f && Number("kills") == kills; t += Frame)
                 {
+                    Assert.AreEqual("fighter_jet", _vehicle.Asset, "out of the jet, with health " + _world.Play.PlayerHealth);
                     Vector3 him = Middle(bandit), at = _rigObject.transform.position;
                     moving = Vector3.Lerp(moving, (him - last) / Frame, 0.1f);
                     last = him;
                     float away = Vector3.Distance(him, at);
                     closest = Mathf.Min(closest, away);
-                    Vector3 aim = away < 250f ? Lead(at, him, moving, _vehicle.Def) : him;
-                    Pilot(aim);
-                    Pull(away < 160f && Mathf.Abs(Off(aim)) < 5f ? 1f : 0f);
+                    Vector3 aim = away < 300f ? Lead(at, him, moving, Library.FindAsset("fighter_jet")) : him;
+                    // up behind him, and no faster than it takes to stay there
+                    Pilot(aim, away > 300f ? 100f : Mathf.Clamp(moving.magnitude + (away - 60f) * 0.2f, 45f, 90f));
+                    Vector3 nose = Quaternion.AngleAxis(_vehicle.Model.VisualPitch, _rigObject.transform.right) * _rigObject.transform.forward;
+                    Pull(away < 220f && Vector3.Angle(nose, aim - at) < 3f ? 1f : 0f);
                     yield return null;
                 }
                 Assert.AreEqual(kills + 1, Number("kills"), bandit + " was not shot down in " + t.ToString("0") + " s; as near as " + closest.ToString("0") + " m");
                 Debug.Log("dogfight: " + bandit + " down after " + t.ToString("0") + " s");
             }
+            Debug.Log("dogfight: all in " + (Time.time - began).ToString("0") + " s, with health " + _world.Play.PlayerHealth);
             yield return Win(1f);
         }
 
@@ -706,7 +724,7 @@ namespace ImagineVR.Tests
             yield return Win(1f);
             Assert.Greater(Number("coins"), 8, "the trail leads through the coins");
             // round the far side of it and back: they have been there
-            Vector3 past = beacon + (beacon - Level(_rigObject.transform.position)).normalized * 0f + Vector3.forward * 40f;
+            Vector3 past = beacon + Vector3.forward * 40f;
             for (float t = 0f; t < 20f && Away(past) > 4f; t += Frame) { Hover(past, beacon.y); yield return null; }
             for (float t = 0f; t < 20f && Away(beacon) > 4f; t += Frame) { Hover(beacon, beacon.y); yield return null; }
         }
@@ -746,10 +764,10 @@ namespace ImagineVR.Tests
             {
                 bool Down() => Ask("alive", foe) == 0f;
                 int shots = 0;
-                for (float t = 0f; t < 200f && !Down(); t += 4f)
+                for (float t = 0f; t < 150f && !Down(); t += 4f)
                 {
                     // near enough to hit something that moves
-                    if (Away(Middle(foe)) > 45f) yield return DriveTo(Middle(foe), 40f, 9f, 3f, () => true);
+                    if (Away(Middle(foe)) > 45f) for (float d = 0f; d < 3f && Away(Middle(foe)) > 40f; d += Frame) { Steer(Middle(foe), 9f); yield return null; }
                     Push(Vector2.zero, Vector2.zero);
                     Pull(0f);
                     if (Down()) break;

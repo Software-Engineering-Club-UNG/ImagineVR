@@ -65,6 +65,22 @@ namespace ImagineVR.Tests
             Assert.GreaterOrEqual(Tipped("blocks"), 3, "a second go works as the first did");
         }
 
+        /// <summary>Whoever is killed at the wheel wakes on foot, and so without what the game is played in, unless the example gives it back.</summary>
+        [UnityTest]
+        public IEnumerator KnockedOutTheyAreSoonBackInWhatTheyFightIn([Values("dogfight", "tanks")] string example)
+        {
+            yield return Build(Sent.Lines(example));
+            string asset = _vehicle.Asset;
+            Assert.IsNotNull(asset, "precondition");
+            bool flying = _vehicle.Model.Altitude > 50f;
+            _world.Play.HurtPlayer(10000f, Vector3.zero);
+            yield return Seconds(7f);
+            Assert.AreEqual(1, Number("losses"), "they are told so");
+            Assert.AreEqual(asset, _vehicle.Asset);
+            Assert.AreEqual(_world.Play.PlayerMax, _world.Play.PlayerHealth, 7f);
+            Assert.AreEqual(flying, _vehicle.Model.Altitude > 50f, "up where the others are");
+        }
+
         [UnityTest]
         public IEnumerator TheFarmIsLostWhenTheSunGoesDownFirst()
         {
