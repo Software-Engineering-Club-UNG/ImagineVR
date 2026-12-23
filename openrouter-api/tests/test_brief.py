@@ -211,3 +211,38 @@ def test_what_is_read_from_the_words(text, count, never, keep):
 def test_what_they_say_now_is_what_they_mean(text, holds):
     asked = tuple(fact for fact in read("a garden with three bells and no enemies, and keep the oak")[0] if fact.kind != "one")
     assert [fact.said for fact in still(asked, text, *read(text))] == holds
+
+
+@pytest.mark.parametrize("text, never", [
+    # what is ruled out in one part of the place is not ruled out in all of it
+    ("a forest with a castle, and no trees in the courtyard", ["trees in the courtyard"]),
+    ("a castle without windows or doors on the ground floor", ["windows on the ground floor", "doors on the ground floor"]),
+    ("a garden with no enemies at all", ["enemies"]),
+    ("it is for my kid, so no enemies please", ["enemies"]),
+    # nor is what there is to be some of, or none of only for a while
+    ("a room with no windows and no doors except one", ["windows"]),
+    ("a room with no doors but one", []),
+    ("a park with no enemies but lots of birds", ["enemies"]),
+    ("a boss with no weak spots until you break two crystals", []),
+    ("no rain while I am outside", []),
+    # a sign says no to something, and is what they ask for
+    ("a no entry sign and two no smoking signs", []),
+    ("a gate with a sign that says no trespassing", []),
+    ('a guard who says "I want no trouble, no weapons"', []),
+    # what somebody has not got may be the very thing they need
+    ("I don't have a hammer, and we do not have any nails", []),
+    ("I don't want a hammer", ["hammer"]),
+    ("don't have any traffic", ["traffic"]),
+    # a clause is not a list of things, and some words are only words
+    ("a dark cave where no light gets in", []),
+    ("no wait, make the house blue", []),
+    ("a castle, without making it scary", []),
+    ("add a red door and don't add anything else", []),
+    ("a desert with no end, a town with no name, and I don't have a clue what else", []),
+])
+def test_only_what_is_ruled_out_everywhere_and_for_good_is_read_as_that(text, never):
+    assert [fact.said for fact in read(text)[0] if fact.kind == "never"] == never
+
+
+def test_what_is_written_on_a_thing_is_not_counted():
+    assert [fact.said for fact in read('three stalls with a sign that says "two apples for 5 coins"')[0] if fact.kind == "count"] == ["three stalls"]

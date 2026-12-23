@@ -82,10 +82,18 @@ _MEASURES = _roots("""metres meters m km kilometres kilometers cm centimetres mm
     minutes mins hours days weeks months years degrees percent times am pm""")
 # and "no, build it there" is no wish to be without anything
 _NOTHING = frozenset("""problem problems way idea longer matter need one doubt worries thanks thank wonder touching changing moving removing
-    build change create delete move paint remove spawn start stop take turn try""".split())
+    build change create delete move paint remove spawn start stop take turn try wait making adding end name clue choice reason
+    hurry rush sense point anything something nothing thing else""".split())
 _IRREGULAR = frozenset("people men women children sheep fish deer mice geese teeth feet oxen cattle".split())
 # "there is no bridge", "I see no bells": something is missing, and that is not to say it should be
 _MISSING = re.compile(r"(?:\b(?:is|are|was|were)(?:\s+there)?|\b(?:there['’]?s|why|still|got|said)|\b(?:i|we|you|it|they|he|she)\s+(?:can\s+)?(?:see|hear|has|have|had|find))\s*$", re.I)
+# "I don't have a hammer" says the same; "a no entry sign" is one to put up; and "where no light gets in" is a clause and no list of things
+_HAVE_NOT = re.compile(r"\b(?:i|we|you|they)\s*$", re.I)
+_A_SIGN = re.compile(rf"\b(?:{_OWN}|an?|one|{_ONES.replace(' ', '|')}|\d+|says?|said|saying|reads?|reading|called|named|titled|labell?ed|where|that|because|if|when)\s*$", re.I)
+# nor is it to be none at all, everywhere and for good, when they go on like this
+_UNLESS = re.compile(r"\s*,?\s*(?:except|until|till|unless|besides|yet|(?:other|apart|aside)\s+(?:than|from)|but\s+(?:for|one|two|three|\d+))\b|\s+(?:if|when|whenever|while|after|before|once)\b", re.I)
+_WHERE = re.compile(rf"\s+(?:in|on|at|near|around|inside|outside|under|behind|by|along|between|over|above|below|beside|beyond|within)\s+(?:(?:{_OWN}|its|his|her|their|an?)\s+)?{_PHRASE}", re.I)
+_WRITTEN = re.compile(r'"[^"]*"|“[^”]*”')         # on a sign, or said by somebody
 # what stands before a number that asks for nothing: it says which one, or what they have been told of already
 _WHICH = re.compile(rf"\b(?:{_OWN}|not|from|instead\s+of|rather\s+than|level|room|number|stage|wave|size|chapter|version|of\s+the)\s*$", re.I)
 _OR_SO = re.compile(rf"(?<!from ){_NUMBER}\s*(?:or|to|-|–)\s*$", re.I)         # "2 or 3 trees" is no number
@@ -113,7 +121,7 @@ def _clean(text: str) -> str:
 
 def read(text: str) -> tuple[list[Fact], bool]:
     """What a request says outright; and whether it changes a number without saying of what ("make it five"), so that no older one is sure."""
-    text = text or ""
+    text = _WRITTEN.sub(lambda match: "." * len(match[0]), text or "")
     found: list[tuple[int, Fact]] = []
     taken: list[tuple[int, int]] = []
 
@@ -127,11 +135,14 @@ def read(text: str) -> tuple[list[Fact], bool]:
                 add(match, Fact("keep", _clean(what), _about(re.sub(rf"^{_OWN}\s+", "", what, flags=re.I))))
     for match in _NEVER.finditer(text):
         what = match["what"] or match["unwanted"]
-        first = what.lower().split()[0]
-        if first in _NOTHING or match["what"] and match[0][:2].lower() == "no" and _MISSING.search(text[:match.start()]):
+        first, before = what.lower().split()[0], text[:match.start()]
+        if first in _NOTHING or _UNLESS.match(text, match.end()):
             continue
+        if match["what"] and match[0][:2].lower() == "no" and (_MISSING.search(before) or _A_SIGN.search(before)) or re.search(r"\bhave\b", match[0], re.I) and _HAVE_NOT.search(before):
+            continue
+        where = _WHERE.match(text, match.end())         # "no trees in the courtyard" leaves the forest alone
         for each in _EACH.split(what):
-            add(match, Fact("never", _clean(each), _about(each)))
+            add(match, Fact("never", _clean(each + (where[0] if where else "")), _about(each)))
 
     loose = False
     spoken = [(m.start(), m["what"]) for m in _DEFINITE.finditer(text)]        # what a number that stands by itself may be of
