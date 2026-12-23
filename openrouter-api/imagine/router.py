@@ -47,7 +47,8 @@ _AIR = frozenset(_stem(w) for w in """weather wind windy breeze gust gusty gale 
 _SAVES = frozenset(_stem(w) for w in "save saved saves saving load reload restore autosave delete deleted undelete erase forget rename".split())
 _RETURN = ("bring back", "go back to", "back to my", "take me back")
 # exact changes to what stands (prompts/exact.md), for a headset that can make them
-_EXACT = frozenset(_stem(w) for w in "label sign light lamp glow unlit bare plain off without".split())
+_EXACT = frozenset(_stem(w) for w in "label sign light lamp glow unlit bare plain off without "
+                   "move shift slide nudge turn rotate swivel left right closer nearer further farther".split())
 _INDEX = {name: frozenset(_stem(w) for w in text.split()) for name, text in _WORDS.items()}
 # said alone, these ask for somewhere to be and something to do there, whatever it turns out to be
 _LINKED = frozenset(_stem(w) for w in _JOINTS.split())

@@ -332,6 +332,8 @@ namespace ImagineVR
         /// <summary>The world it is in, which it goes with; and the name it has there, if it has one.</summary>
         internal World World;
         internal string Id;
+        /// <summary>The thing it is on, when that is scenery with no body to go along with.</summary>
+        internal string On;
         ParticleSystem _ps;
         float _due;
 
@@ -411,7 +413,7 @@ namespace ImagineVR
             {
                 Rules.Subject on = world.Rules.Nearest(s.Str("on"), out bool found);
                 if (found && on.Object != null) { e.Follow = on.Object.transform; e.Offset = s.Vec("offset", Vector3.up * 0.5f); }
-                else go.transform.position = found ? on.Position : Vector3.zero;
+                else { go.transform.position = found ? on.Position : Vector3.zero; e.On = found ? on.Group : null; }
             }
             else
             {
@@ -439,6 +441,12 @@ namespace ImagineVR
             e.World = world;
             e.Begin();
             Passing.Add(e);
+        }
+
+        /// <summary>A thing was moved, and what is on it goes along.</summary>
+        internal static void Carry(string on, Vector3 by)
+        {
+            foreach (Emitter e in ById.Values) if (e != null && e.On == on && e.Follow == null) e.transform.position += by;
         }
 
         /// <summary>One is no longer there, however it went. (There may be another by its name already.)</summary>

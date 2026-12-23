@@ -24,6 +24,7 @@ namespace ImagineVR
         {
             List<string> meant = Targets(s.Str("id"));
             if (meant.Count == 0) _world.Outcomes.Skipped(s, "nothing by that name is here");
+            if (s.Has("move") || s.Has("turn")) Shift(meant, s);
             s.Changed = new Dictionary<string, List<object>>();
             foreach (string id in meant)
             {

@@ -213,7 +213,7 @@ def same_person(was: dict | None, now: dict | None, edited: bool = False) -> boo
 _EDITS = itertools.count(1)      # one count for all worlds, so that it never starts again under one that is cleared
 
 # what a `modify` says of itself, of a scatter alone, or of a ride alone
-_NOT_OF_A_THING = frozenset(("op", "id", "t", "count", "grip", "accel", "drive"))
+_NOT_OF_A_THING = frozenset(("op", "id", "t", "count", "grip", "accel", "drive", "move", "turn", "frame"))
 
 
 def _placed_by(merged: dict, stmt: dict, key: str) -> dict:
@@ -399,6 +399,9 @@ class WorldState:
             if stmt["id"] == "ride" and "ride" in self.globals:
                 self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t") and v is not None}}
             for key in changed:
+                if "move" in stmt or "turn" in stmt:
+                    self.things[key] = exact.shifted(self, key, stmt.get("move"), stmt.get("turn"), stmt.get("frame"))
+                    feedback.placed(self, key)
                 thing = self.things[key]
                 new = {k: v for k, v in stmt.items() if k not in _NOT_OF_A_THING}
                 if "count" in stmt and thing["op"] == "scatter":
@@ -573,7 +576,7 @@ class Checker(v3.V3):
         stmt = {"op": op, **{k: v for k, v in stmt.items() if v is not None}, **(dict.fromkeys(exact.cleared(raw, stmt)) if op == "modify" and self.exactly else {})}
         if op == "modify" and not stmt.keys() - {"op", "id"}:
             # nothing in it is something an edit can set: played, it would change nothing and still use up the user's one undo
-            self.problem = f'Nothing changed on "{stmt["id"]}": that is not something I can change about it.'
+            self.problem = self.remark or f'Nothing changed on "{stmt["id"]}": that is not something I can change about it.'
             return None
         t = num(raw.get("t"), 0.2, 120 if op == "sky" else 6)
         if t is not None and op in ("sky", "terrain", "clear", "spawn", "scatter", "remove", "modify"):
@@ -591,6 +594,8 @@ class Checker(v3.V3):
         """Does this statement of the third version say where something is? Then it needs to say where the user stood."""
         if op in ("road", "zone", "fx"):
             return "on" not in stmt or "push" in stmt.get("effect", {})     # what is fixed to a thing may still push a way
+        if op == "modify":
+            return "move" in stmt
         if op == "joint":     # an axis is written as the user faces too, even with no point given
             return True
         if op in ("when", "stage"):
@@ -907,6 +912,8 @@ class Checker(v3.V3):
             out["count"] = int(num(raw.get("count"), 0, 300, 12))
         if self.play:
             self._modify_v3(raw, out)
+        if self.exactly:
+            exact.move(self, raw, out)
         return out
 
     def _remove(self, raw):
