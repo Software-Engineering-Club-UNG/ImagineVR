@@ -48,7 +48,7 @@ namespace ImagineVR.Tests
             public Dictionary<string, object> Vars = new Dictionary<string, object>();
             public Dictionary<string, object> Answers = new Dictionary<string, object>();
             public object Var(string name) => Vars.TryGetValue(name, out object v) ? v : 0.0;
-            double IExprHost.World(string function, List<string> args) => Answers.TryGetValue(function + "(" + string.Join(",", args) + ")", out object v) ? (double)v : 0.0;
+            double IExprHost.World(string function, IReadOnlyList<string> args) => Answers.TryGetValue(function + "(" + string.Join(",", args) + ")", out object v) ? (double)v : 0.0;
         }
 
         /// <summary>shared/expr-cases.json: the same answers the server's expr.py gives.</summary>

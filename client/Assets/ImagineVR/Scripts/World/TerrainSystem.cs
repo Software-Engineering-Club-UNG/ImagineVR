@@ -710,8 +710,12 @@ namespace ImagineVR
         TerrainRegion[] _regions = new TerrainRegion[0];
         float _scale = 1f;
 
+        /// <summary>How often the height of the ground has been asked for, for the tests that keep that down.</summary>
+        public static int Asked;
+
         public float HeightAt(float x, float z)
         {
+            Asked++;
             Layer layer = _pending ?? _current;
             return layer != null && layer.Data != null && layer.Data.Shape != TerrainShape.None ? layer.Data.HeightAt(x, z) : 0f;
         }
