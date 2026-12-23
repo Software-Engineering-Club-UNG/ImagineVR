@@ -85,7 +85,8 @@ def _text(value, most: int) -> str:
     return " ".join(value.split())[:most] if isinstance(value, str) else ""
 
 
-def _standing(world) -> set[str]:
+def standing(world) -> set[str]:
+    """All that is here, by the names WorldState.entries() has for it."""
     return {*world.globals, *world.extras, *(["structure"] if world.structure else []), *(f"thing:{k}" for k in world.things),
             *(f"made:{k}" for k in world.made), *(f"sound:{k}" for k in world.sounds), *(f"when:{k}" for k in world.rules)}
 
@@ -96,7 +97,7 @@ def take(session, report: Report | None) -> None:
     if report is None or report.turn <= session.heard:
         return      # an older headset; or one request come twice, or after a later one
     last, session.heard = session.heard, report.turn
-    here = _standing(world)
+    here = standing(world)
     world.source = {key: by for key, by in world.source.items() if key in here}
     world.came = {key: came for key, came in world.came.items() if key in here} if report.more else {}
     world.undone = []

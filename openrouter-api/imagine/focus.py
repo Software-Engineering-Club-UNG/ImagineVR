@@ -142,8 +142,7 @@ def _away(stmt: dict, here: str) -> float:
 def _steps(world, entries, user_state: str, play_state: str, look: Look) -> tuple[dict[str, float], set[str]]:
     """How far each statement is from what this call is about, and which of them the request names outright."""
     things = {key: stmt for key, stmt, _ in entries if key}
-    parts = [part for kind in ("rooms", "doors") for part in (world.structure or {}).get(kind) or []]
-    things.update({"part:" + part["id"]: {"op": "part"} for part in parts if isinstance(part, dict) and isinstance(part.get("id"), str)})      # always shown, and there to lead on from
+    things.update({"part:" + part: {"op": "part"} for part in world.parts()})      # always shown, and there to lead on from
     called: dict[str, set[str]] = defaultdict(set)          # a name -> what has it
     worded: dict[str, set[str]] = defaultdict(set)          # a word -> what has it in its name, or in what is written on it
     for key, stmt in things.items():
@@ -192,12 +191,15 @@ def _steps(world, entries, user_state: str, play_state: str, look: Look) -> tupl
     lost = {key for key, came in world.came.items() if came.did == "lost" and key in things}
     start(lost, LAST_TIME)
     steps.update({key: min(steps[key], LAST_TIME) for key in world.came if key in things and key not in lost})
-    for age, name in enumerate(sorted(world.edits, key=world.edits.get, reverse=True)):
-        if name in look.lately:
-            start(stand_for(name), NEW)
+    together: dict[int, set[str]] = defaultdict(set)        # what one statement spoke of, however many: they are as late as each other
+    for name, when in world.edits.items():
+        together[when].add(name)
+    for age, when in enumerate(sorted(together, reverse=True)):
+        found = {key for name in together[when] for key in called.get(name, ())}
+        if together[when] & look.lately:
+            start(found, NEW)
         else:
-            for key in stand_for(name):
-                steps[key] = min(steps[key], LATELY + age / 10)
+            steps.update({key: min(steps[key], LATELY + age / 10) for key in found})
 
     for spot in [_spot(things[key]) for key in wanted]:
         for key, stmt in things.items() if spot else ():
