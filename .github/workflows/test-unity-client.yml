@@ -47,8 +47,10 @@ jobs:
         run: python3 scripts/catalog.py check
 
   playmode:
-    # a public repository must not run a fork's code on our own machine; `result` then fails
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Off until the repository variable UNITY_RUNNER is `true`, so that nothing waits for a runner
+    # that is not there. A fork's code stays off our machine; `result` fails either way. A fork can
+    # edit this file, so the real guard is the repository's approval setting (see README.md).
+    if: vars.UNITY_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macOS, unity-6000.3.26f1]
     timeout-minutes: 60
     steps:
@@ -84,7 +86,7 @@ jobs:
           if-no-files-found: error
 
   player:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: vars.UNITY_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macOS, unity-6000.3.26f1]
     timeout-minutes: 90
     steps:
@@ -128,6 +130,8 @@ jobs:
       - name: Every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          RUNNER_ENABLED: ${{ vars.UNITY_RUNNER }}
         run: |
+          [ "$RUNNER_ENABLED" = true ] || echo "::error::no Unity runner is enabled (repository variable UNITY_RUNNER): the client was not tested"
           echo "check-scripts, playmode, player: $RESULTS"
           [ "$RESULTS" = "success success success" ] || { echo "::error::not all of the client checks ran and passed"; exit 1; }
