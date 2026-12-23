@@ -111,6 +111,8 @@ namespace ImagineVR
             Halt = gameObject.AddComponent<Halt>();
             Halt.Init(Rig, Terminal, Conductor, Saves);
 
+            gameObject.AddComponent<ReadBack>().Init(Rig, Terminal, World);
+
             Voice = gameObject.AddComponent<Voice>();
             Voice.Rig = Rig;
             Voice.Terminal = Terminal;
@@ -135,6 +137,7 @@ namespace ImagineVR
             World.Noted += Terminal.Note;
             World.Happened += OnWorldEvent;
             World.Emptied += Conductor.ResetFirstLight;
+            World.Emptied += Conductor.Unsay;
             Conductor.TurnEnded += _ => NextIdea();
             Conductor.Showing += OnShowing;
             Conductor.TurnEnded += OnTurnEnded;
@@ -148,7 +151,8 @@ namespace ImagineVR
         // user starts doing something. The strip is where listening and thinking show, so talking
         // does not bring the window back; the first line of a reply does. In the dark room there
         // is nothing else to look at and it stays open. The fold button still works: what the user
-        // chooses with it stands until the next reply has come and gone.
+        // chooses with it stands until the next reply has come and gone. While they read back in it
+        // (ReadBack) it stays, and that button takes them to the latest line first.
 
         const float ReadSeconds = 4f;
         float _foldAt = -1f, _endedAt;
@@ -169,6 +173,13 @@ namespace ImagineVR
 
         void AutoFold()
         {
+            if (Terminal.Reading)
+            {
+                if (Rig.FoldPressed) Terminal.Latest();
+                _endedAt = Time.time;       // the time to read what has just ended begins when they are back
+                if (_foldAt >= 0f) _foldAt = _endedAt + ReadSeconds;
+                return;
+            }
             if (Rig.FoldPressed && !Typing)
             {
                 Terminal.Toggle();
@@ -201,7 +212,8 @@ namespace ImagineVR
 
         /// <summary>
         /// The character the user is speaking to, if any: someone with a persona or a name, within five
-        /// metres, that they are looking at. What they say goes to that character and not to the builder.
+        /// metres, that they are looking at and can see: nobody hears through a wall or a closed door. What
+        /// they say goes to that character and not to the builder.
         /// </summary>
         string Addressed()
         {
@@ -209,6 +221,7 @@ namespace ImagineVR
             if (head == null) return null;
             string best = null;
             float bestScore = float.MaxValue;
+            Physics.SyncTransforms();       // a door that has just swung
             foreach (Creature c in Creature.All)
             {
                 if (c == null || !c.Up || string.IsNullOrEmpty(c.GroupId) || !c.Talks) continue;
@@ -218,20 +231,36 @@ namespace ImagineVR
                 float angle = Vector3.Angle(head.forward, to);
                 if (angle > 28f) continue;
                 float score = d + angle * 0.08f;
-                if (score < bestScore) { bestScore = score; best = c.GroupId; }
+                if (score < bestScore && c.Seen(head.position)) { bestScore = score; best = c.GroupId; }
             }
             return best;
         }
 
-        /// <summary>A line said by a character or the narrator: its voice from the server, at the speaker.</summary>
+        /// <summary>
+        /// A line said by a character or the narrator: its voice from the server, at the speaker. A story's has its
+        /// place among the others before anything is asked for, so that they are heard in the order they were said.
+        /// </summary>
         void OnSpoke(string id, string text, string voice)
         {
             Transform speaker = World.Play.Speaker(id);
-            if (voice != null && voice.StartsWith("url:")) { Conductor.SpeakAs(speaker, voice.Substring(4)); return; }
-            if (Quiet) return;
-            string session = Client.SessionId;
+            string url = voice != null && voice.StartsWith("url:") ? voice.Substring(4) : null;
+            if (url == null && Quiet) return;
+            if (!World.Play.InPassing)
+            {
+                Conductor.Line line = Conductor.Say(speaker, text);
+                if (line == null) return;
+                if (url != null) Conductor.Voiced(line, url);
+                else StartCoroutine(Client.Voice(text, voice, found => Conductor.Voiced(line, found)));
+                return;
+            }
+            if (url != null) { Conductor.SpeakAs(speaker, url); return; }
             int hushed = Conductor.Hushed;
-            StartCoroutine(Client.Voice(text, voice, url => { if (session != Client.SessionId || hushed != Conductor.Hushed) return; if (url != null) Conductor.SpeakAs(speaker, url); else if (speaker != null) Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f)); }));
+            StartCoroutine(Client.Voice(text, voice, found =>
+            {
+                if (hushed != Conductor.Hushed || speaker == null) return;
+                if (found != null) Conductor.SpeakAs(speaker, found);
+                else Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f));
+            }));
         }
 
         /// <summary>The headset's own account of the user, which the model is told to trust over its memory of what it gave them.</summary>
@@ -364,6 +393,7 @@ namespace ImagineVR
                              Terminal.Tag(Terminal.Text, "hold X") + Terminal.Tag(d, " starts over"), 56);
                 Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "menu") + Terminal.Tag(d, " stops the building") + "    " +
                              Terminal.Tag(Terminal.Text, "hold menu") + Terminal.Tag(d, " undoes the last change"), 61);
+                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "right stick up") + Terminal.Tag(d, " reads back what has gone by"), 44);
             }
             else
             {
@@ -375,7 +405,8 @@ namespace ImagineVR
                              Terminal.Tag(Terminal.Text, "C") + Terminal.Tag(d, " tuck away") + "   " +
                              Terminal.Tag(Terminal.Text, "F12") + Terminal.Tag(d, " start over"), 56);
                 Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "Esc") + Terminal.Tag(d, " stop building") + "   " +
-                             Terminal.Tag(Terminal.Text, "U") + Terminal.Tag(d, " undo the last change"), 44);
+                             Terminal.Tag(Terminal.Text, "U") + Terminal.Tag(d, " undo the last change") + "   " +
+                             Terminal.Tag(Terminal.Text, "PgUp") + Terminal.Tag(d, " read back"), 61);
             }
             Terminal.SetHint(Voice.HintText());
         }
@@ -396,16 +427,14 @@ namespace ImagineVR
 
         /// <summary>
         /// Says whether things can be built, and goes on asking, so that a warning lifts by itself once
-        /// its cause is put right. Asking again neither clears the scene nor makes the server forget.
+        /// its cause is put right. Asking neither clears the scene nor makes the server forget: the conversation
+        /// is one it has never seen (TurnClient.NewSession), and may be under way before the first answer is here.
         /// </summary>
         public IEnumerator WatchServer()
         {
             Terminal.Blank();
             Terminal.Raw(Terminal.Tag(Terminal.Blue, Terminal.Dot) + " " + Terminal.Tag(Terminal.Text, "<b>connect</b>") + Terminal.Tag(Terminal.Dim, "(" + Terminal.Plain(_settings.ServerUrl) + ")"), 12 + _settings.ServerUrl.Length);
-            string first = Client.SessionId;
             yield return CheckServer();
-            // only on starting up: later it would lose the conversation, as it would a place loaded since
-            if (Online && Client.SessionId == first) yield return Client.ResetSession();
             while (true)
             {
                 float due = Time.unscaledTime + RecheckSeconds * (Server == ServerState.Ready ? 4f : 1f);

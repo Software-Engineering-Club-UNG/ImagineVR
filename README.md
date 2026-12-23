@@ -138,7 +138,8 @@ and not only what is new, so one that is late or comes twice changes nothing. Ea
 ## Client
 
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
-Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw,
+Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw
+(while you type, letters are only letters: what you hold stays in your hand, and is put down when you are done if you let go of the key),
 click uses, **C** folds the terminal, **F12** starts over, **Esc** stops what is being built, **U** (or hold **Esc**) undoes the last change. Headset: hold **A** to speak,
 **Y** folds the terminal, **X** recentres it, hold **X** two seconds to start over, press **menu** (on the left
 controller) to stop what is being built, hold it to undo the last change, grip
@@ -148,6 +149,14 @@ Stopping and undoing are done by the headset itself, with or without a server. W
 before a stop stays, and what comes later is ignored. Undo takes back the last turn that changed
 the place, all of it, whether the user or the story started it, and puts back what had happened there
 (score, doors, damage, what was held) and what a rule had still to do after a `delay`. It goes back one turn, once, and leaves saved places alone.
+
+What is asked for while something is being built waits its turn at the foot of the terminal, under a number. One of
+those can be taken back before it is sent, and nothing else changes: press its number (**1** to **9**), or in a headset point
+an empty hand at it and pull the trigger. One that has started is stopped like any other.
+
+The terminal can be read back while the building goes on: **Page Up** and **Page Down**, or in a headset the right stick up and
+down while on foot (hold it to go on turning). The lines stay where they are while more come in, and the terminal says how many;
+**End** or **C**, or **Y** in a headset, goes to the latest. The last 300 lines are kept.
 
 A place is saved, loaded, renamed and deleted by saying so ("save this as my castle", "call it ice castle instead",
 "delete my castle", "bring back the deleted castle"); the last 10 deleted are kept. Where you were is kept by itself while

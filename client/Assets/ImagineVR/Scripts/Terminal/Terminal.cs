@@ -33,6 +33,7 @@ namespace ImagineVR
             public float Shown;        // characters revealed so far
             public float Speed;        // characters per second
             public bool Tick;          // make typing sounds
+            public Line Of;            // the line this one goes on from, where a text took more than one
         }
 
         readonly List<Line> _lines = new List<Line>();
@@ -224,14 +225,25 @@ namespace ImagineVR
         {
             var line = new Line { Rich = rich, Visible = visible, Speed = speed, Tick = tick };
             _lines.Add(line);
-            if (_lines.Count > 300)
+            Trim();
+            if (!_reading) _scroll = -_rowHeight * 0.45f;
+            else if (visible > 0) { _unread++; Footer(); }
+            _dirty = true;
+            return line;
+        }
+
+        /// <summary>The oldest lines go when there are more than are kept.</summary>
+        void Trim()
+        {
+            while (_lines.Count > Kept)
             {
                 _lines.RemoveAt(0);
                 _revealing = Mathf.Max(0, _revealing - 1);
+                if (!_reading || --_top >= 0) continue;
+                // the first line of what is being read has gone: the rest stays where it is, while there is any
+                _top = 0;
+                if (--_topRow < _foot.Count) _topRow = _rows.Count - 1;
             }
-            _scroll = -_rowHeight * 0.45f;
-            _dirty = true;
-            return line;
         }
 
         /// <summary>Splits text into lines no wider than `width` characters.</summary>
@@ -271,6 +283,7 @@ namespace ImagineVR
                 string lead = i == 0 ? prefixRich : new string(' ', prefixLength);
                 Line line = Add(lead + Tag(color, parts[i]), prefixLength + parts[i].Length, speed, tick);
                 if (i == 0) first = line;
+                else line.Of = first;
             }
             return first;
         }
@@ -291,20 +304,40 @@ namespace ImagineVR
         /// <summary>Replaces the text of a prompt line created earlier (used once speech is transcribed).</summary>
         public void FillPrompt(object handle, string text)
         {
-            int index = _lines.IndexOf(handle as Line);
-            if (index < 0) { Prompt(text); return; }
-            List<string> parts = Wrap(Plain(text), _cols - 2);
-            Line line = _lines[index];
-            line.Rich = Tag(Accent, ">") + " " + Tag(Bright, parts[0]);
-            line.Visible = 2 + parts[0].Length;
-            line.Shown = Mathf.Min(line.Shown, 2f);
-            line.Speed = 120f;
+            if (!Fill(handle as Line, Tag(Accent, ">") + " ", 2, Bright, text, 120f)) Prompt(text);
+        }
+
+        /// <summary>Replaces what a note says, or notes it anew when it is too old to be there still.</summary>
+        public void FillNote(object handle, string text)
+        {
+            if (!Fill(handle as Line, "  " + Tag(Faint, Elbow) + " ", 4, Dim, text, 300f)) Note(text);
+        }
+
+        /// <summary>Puts another text where one was printed, over as many lines as it needs. False when that is no longer kept.</summary>
+        bool Fill(Line line, string prefixRich, int prefixLength, string color, string text, float speed)
+        {
+            int index = line != null ? _lines.IndexOf(line) : -1;
+            if (index < 0) return false;
+            while (index + 1 < _lines.Count && _lines[index + 1].Of == line)
+            {
+                _lines.RemoveAt(index + 1);
+                if (_revealing > index + 1) _revealing--;
+                if (_top > index + 1) _top--;
+            }
+            List<string> parts = Wrap(Plain(text), _cols - prefixLength);
+            line.Rich = prefixRich + Tag(color, parts[0]);
+            line.Visible = prefixLength + parts[0].Length;
+            line.Shown = Mathf.Min(line.Shown, prefixLength);
+            line.Speed = speed;
             for (int i = 1; i < parts.Count; i++)
             {
-                _lines.Insert(index + i, new Line { Rich = "  " + Tag(Bright, parts[i]), Visible = 2 + parts[i].Length, Speed = 120f });
+                _lines.Insert(index + i, new Line { Rich = new string(' ', prefixLength) + Tag(color, parts[i]), Visible = prefixLength + parts[i].Length, Speed = speed, Of = line });
+                if (_top >= index + i) _top++;
             }
             _revealing = Mathf.Min(_revealing, index);
+            Trim();
             _dirty = true;
+            return true;
         }
 
         public static string ColorFor(string op)
@@ -348,10 +381,10 @@ namespace ImagineVR
                 Add((i == 0 ? Tag(Dim, Spark) + " " : "  ") + Tag(Dim, "<i>" + parts[i] + "</i>"), 2 + parts[i].Length, 70f, true);
         }
 
-        public void Note(string text)
-        {
-            AddWrapped("  " + Tag(Faint, Elbow) + " ", 4, Dim, text, 300f);
-        }
+        public void Note(string text) { OpenNote(text); }
+
+        /// <summary>A note that may have to say something else later. Returns a handle for that.</summary>
+        public object OpenNote(string text) => AddWrapped("  " + Tag(Faint, Elbow) + " ", 4, Dim, text, 300f);
 
         public void Error(string text)
         {
@@ -367,6 +400,130 @@ namespace ImagineVR
         {
             if (world != null) _title.text = Tag(Accent, Spark) + " " + Tag(Bright, "imagine") + Tag(Dim, "  ~/worlds/" + Plain(world));
             if (right != null) _titleRight.text = right;
+        }
+
+        // ------------------------------------------------------------------ reading back
+        //
+        // What has gone by can be read again while more of it is printed. The window then stays on the lines it was
+        // put on, each in its row, until they are too old to be kept, and says how many have come since.
+
+        const int Kept = 300;       // lines
+        bool _reading;
+        int _top, _topRow, _unread;     // the highest line in view, the row it is in, and how many have come that were not in view
+        string _pageKey;
+
+        public bool Reading => _reading;
+        public int Unread => _unread;
+
+        /// <summary>The name of the button that turns back a page, as the user knows it.</summary>
+        public void SetPageKey(string key) { _pageKey = key; }
+
+        /// <summary>Is there more than fits the window?</summary>
+        bool Pages => _lines.Count > _rows.Count - _foot.Count;
+
+        /// <summary>Turns a page, to `earlier` lines or to later ones; after the last it is as it was, and follows what is printed. False when there is nowhere to turn to.</summary>
+        public bool Page(bool earlier)
+        {
+            if (Collapsed || !(earlier ? Pages : _reading)) return false;
+            int last = Mathf.Min(_revealing, _lines.Count - 1);
+            int bottom = _reading ? _top + _topRow - _foot.Count : last;
+            int step = Mathf.Max(1, _rows.Count - _foot.Count - 2);       // two lines are seen again, to go on from
+            if (earlier)
+            {
+                if (_reading && _top == 0) return false;
+                if (!_reading)
+                {
+                    _reading = true;
+                    _unread = 0;
+                    SessionLog.Write("terminal", "reading", true);
+                }
+                bottom -= step;
+            }
+            else if ((bottom += step) >= last) { Latest(); return true; }
+            Footer();
+            int room = _rows.Count - _foot.Count;
+            _topRow = _rows.Count - 1;
+            _top = Mathf.Max(0, bottom - room + 1);
+            _unread = Mathf.Min(_unread, _lines.Count - _top - room);
+            Footer();
+            return true;
+        }
+
+        /// <summary>Back to the latest line, and following what is printed.</summary>
+        public void Latest()
+        {
+            if (!_reading) return;
+            _reading = false;
+            _top = _unread = 0;
+            _scroll = 0f;
+            Footer();
+            SessionLog.Write("terminal", "reading", false);
+        }
+
+        // ------------------------------------------------------------------ what waits its turn
+        //
+        // The user's requests that have not been sent yet stand below everything that is printed, each under the
+        // number it is taken back by, and do not scroll away with it: what is pointed at there stays where it is
+        // for as long as nothing in the list changes.
+
+        /// <summary>Something the user asked for that waits. `Text` is null while only the sound of it is there, `To` for the builder.</summary>
+        public struct Request { public int Number; public string Text, To; }
+
+        readonly List<string> _foot = new List<string>();        // the rows that do not scroll, from the lowest up
+        readonly List<Request> _requests = new List<Request>();
+        int _picked;
+        string _requestHint = "";
+
+        public void SetRequests(List<Request> waiting)
+        {
+            if (waiting.Count == 0 && _requests.Count == 0) return;
+            _requests.Clear();
+            _requests.AddRange(waiting);
+            Footer();
+        }
+
+        /// <summary>How one of the requests that wait is taken back, as the user knows it.</summary>
+        public void SetRequestHint(string hint)
+        {
+            if (hint == _requestHint) return;
+            _requestHint = hint;
+            Footer();
+        }
+
+        /// <summary>The number of the request that is pointed at, which is lit up; 0 for none.</summary>
+        public void Pick(int number)
+        {
+            if (number == _picked) return;
+            _picked = number;
+            Footer();
+        }
+
+        void Footer()
+        {
+            _dirty = true;
+            _foot.Clear();
+            for (int i = _requests.Count - 1; i >= 0; i--)
+            {
+                Request r = _requests[i];
+                string number = r.Number > 0 ? "#" + r.Number + " " : "   ", to = r.To != null ? "  to " + Plain(r.To) : "", text = r.Text != null ? Plain(r.Text) : "(spoken)";
+                int room = _cols - 2 - number.Length - to.Length;
+                if (text.Length > room) text = text.Substring(0, Mathf.Max(0, room - Ellipsis.Length)) + Ellipsis;
+                bool picked = r.Number > 0 && r.Number == _picked;
+                _foot.Add("  " + Tag(Accent, number) + Tag(picked ? Accent : Text, text) + Tag(Dim, to));
+            }
+            if (_requests.Count > 0) _foot.Add(Tag(Dim, "waiting") + Tag(Faint, _requestHint.Length > 0 ? "  ·  " + _requestHint : ""));
+            if (_reading) _foot.Add(Tag(Accent, "reading back") + (_unread > 0 ? Tag(Yellow, "  ·  " + _unread + " new below") : "") + Tag(Dim, "  ·  " + _foldKey + " goes to the latest"));
+        }
+
+        /// <summary>The number of the waiting request that is pointed at from there, or 0.</summary>
+        public int RequestAt(Vector3 from, Vector3 along)
+        {
+            if (_requests.Count == 0 || _fold > 0f) return 0;
+            Vector3 at = transform.InverseTransformPoint(from), way = transform.InverseTransformDirection(along);
+            if (at.z >= 0f || way.z < 0.01f) return 0;      // it is read from the front
+            at += way * (-at.z / way.z);
+            int row = Mathf.FloorToInt((at.y - RowY(0)) / _rowHeight + 0.5f);
+            return Mathf.Abs(at.x) < Width * 0.5f && row >= 0 && row < _requests.Count ? _requests[_requests.Count - 1 - row].Number : 0;
         }
 
         // ------------------------------------------------------------------ state
@@ -403,7 +560,12 @@ namespace ImagineVR
         public string StopKey;
 
         /// <summary>The name of the button that folds the terminal, as the user knows it ("Y", "C").</summary>
-        public void SetFoldKey(string key) { _foldKey = key; }
+        public void SetFoldKey(string key)
+        {
+            if (key == _foldKey) return;
+            _foldKey = key;
+            Footer();
+        }
 
         /// <summary>Takes over the status line for a moment (a countdown, say). Null gives it back.</summary>
         public void SetOverride(string rich) { _override = rich; }
@@ -411,6 +573,7 @@ namespace ImagineVR
         public void SetCollapsed(bool collapsed)
         {
             if (collapsed == Collapsed) return;
+            if (collapsed) Latest();        // there is no reading in a strip
             Collapsed = collapsed;
             if (_placed) Recenter(false);   // the strip sits higher than the window's own status line did
             Sfx.Play("whoosh", transform.position, 0.25f, collapsed ? 1.5f : 1.2f);
@@ -426,6 +589,7 @@ namespace ImagineVR
         public void Clear()
         {
             _lines.Clear();
+            Latest();
             _revealing = 0;
             _scroll = 0f;
             _override = null;
@@ -436,7 +600,7 @@ namespace ImagineVR
         /// <summary>Microphone level 0..1 while listening.</summary>
         public void SetMic(float level) { _mic = Mathf.Clamp01(level); }
 
-        (TerminalState, float, int, int, int, bool, string, string, string, string, string, string, string) _shown;
+        (TerminalState, float, int, int, int, bool, string, string, string, string, string, string, string, bool, bool) _shown;
 
         void UpdateStatus()
         {
@@ -444,7 +608,7 @@ namespace ImagineVR
             // the words are only put together again when one of the things in them has changed
             bool busy = _state == TerminalState.Thinking || _state == TerminalState.Building;
             var now = (_state, _stateSince, busy ? (int)(Time.time * 12f) : 0, busy ? Mathf.FloorToInt(elapsed) : 0,
-                _state == TerminalState.Listening ? Time.frameCount / 3 : 0, Collapsed, _override, _foldKey, _hintText, _detail, Waiting, Blocked, StopKey);
+                _state == TerminalState.Listening ? Time.frameCount / 3 : 0, Collapsed, _override, _foldKey, _hintText, _detail, Waiting, Blocked, StopKey, _reading, Pages);
             if (now.Equals(_shown)) return;
             _shown = now;
             string spin = _spinner[(int)(Time.time * 12f) % _spinner.Length];
@@ -481,12 +645,13 @@ namespace ImagineVR
                 text += Tag(Dim, "  next: " + Plain(Waiting.Length > WaitingLength ? Waiting.Substring(0, WaitingLength) : Waiting));
             _status.text = _override ?? text;
             // the right of the status line always says how to fold or unfold, in few words
+            string fold = _foldKey + (_reading ? " latest" : " tucks away");
             if (_override != null || Waiting != null && Collapsed) _hint.text = "";
             else if (StopKey != null && _state != TerminalState.Listening)
-                _hint.text = Tag(Dim, StopKey) + Tag(Faint, " stops" + (Collapsed ? "" : "  ·  " + _foldKey + " tucks away"));   // the idea can wait
-            else if (Waiting != null) _hint.text = Tag(Faint, _foldKey + " tucks away");   // the idea would run into it
+                _hint.text = Tag(Dim, StopKey) + Tag(Faint, " stops" + (Collapsed ? "" : (Pages && !_reading && Waiting == null && _pageKey != null ? " · " + _pageKey + ": earlier · " : "  ·  ") + fold));   // the idea can wait
+            else if (Waiting != null) _hint.text = Tag(Faint, fold);   // the idea would run into it
             else if (Collapsed) _hint.text = _state == TerminalState.Listening ? "" : Tag(Dim, _foldKey) + Tag(Faint, " opens");
-            else _hint.text = Tag(Faint, _hintText + (_hintText.Length > 0 ? "  ·  " : "") + _foldKey + " tucks away");
+            else _hint.text = Tag(Faint, _hintText + (_hintText.Length > 0 ? "  ·  " : "") + fold);
         }
 
         /// <summary>Folds the window down around its status line, or opens it out again.</summary>
@@ -573,7 +738,16 @@ namespace ImagineVR
             for (int i = 0; i < _rows.Count; i++)
             {
                 TextMeshPro row = _rows[i];
-                int index = last - i;
+                Vector3 p = row.transform.localPosition;
+                if (i < _foot.Count)
+                {
+                    if (row.text != _foot[i]) row.text = _foot[i];
+                    row.maxVisibleCharacters = int.MaxValue;
+                    row.alpha = 1f;
+                    row.transform.localPosition = new Vector3(p.x, RowY(i), p.z);
+                    continue;
+                }
+                int index = _reading ? _top + _topRow - i : last - (i - _foot.Count);
                 if (index < 0 || index >= _lines.Count)
                 {
                     if (row.text.Length > 0) row.text = "";
@@ -582,9 +756,8 @@ namespace ImagineVR
                 Line line = _lines[index];
                 if (row.text != line.Rich) row.text = line.Rich;
                 row.maxVisibleCharacters = Mathf.FloorToInt(line.Shown);
-                float fade = i >= _rows.Count - 2 ? 0.45f : 1f;   // oldest visible lines dim before they leave
+                float fade = i >= _rows.Count - 2 && !_reading ? 0.45f : 1f;   // oldest visible lines dim before they leave
                 row.alpha = fade;
-                Vector3 p = row.transform.localPosition;
                 float baseY = RowY(i);
                 row.transform.localPosition = new Vector3(p.x, baseY + _scroll, p.z);
             }
