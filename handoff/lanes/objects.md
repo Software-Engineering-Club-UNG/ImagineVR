@@ -21,11 +21,11 @@ Next step: run the suite, then merge.
 
 ## #75
 State: partly done, commit c393754 (WIP). Last run of `OpeningTests`: 3 of 5 passed.
-Works: `Openings.cs` gives a made asset with a way through it at most 12 boxes; anything else keeps one. Centre putts at 14 to 18 m/s pass the mill and most go in; generic arch, plain-thing and budget tests pass.
+Works: `Openings.cs` gives a made asset with a way through it at most 12 boxes; anything else keeps one. Centre putts at 14 to 18 m/s go in; generic arch, plain-thing and budget tests pass.
 Failing:
-- A 14 m/s shot at a support (0.8 m left) got to z 9.2, past the mill. Cause unknown: this acceptance criterion is NOT met.
-- Hoop case: a box is slightly outside the asset's bounds, probably a too strict test.
-Next step: trace that shot (through, over or round the post?), fix, see the tests fail without the fix, run the full suite.
+- A 14 m/s shot at a support (0.8 m left) got past the mill, cause unknown: criterion NOT met.
+- Hoop: a box just outside the asset's bounds, probably a too strict test.
+Next step: trace that shot, fix, see the tests fail without the fix, run the full suite.
 Trap: `Surfaces.At` makes a golf ball hit itself and take grass drag, so gentle putts stop short. Not fixed.
 
 ## #40

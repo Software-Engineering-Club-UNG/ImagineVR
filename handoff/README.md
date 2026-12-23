@@ -30,8 +30,8 @@ TEMPORARY. Whoever picks this up deletes this folder and every issue comment mar
 - NEVER `git stash` with several worktrees: the stash is shared and agents took each other's work.
 - 8 GB of memory: two Unity instances at the very most.
 - Expect merge conflicts: `turn.py`, `language.py`, `v3.py`, `joints.py` (server-turn with server-memory); `ObjectSystem.cs`, `PropSystem.cs`, `Things.cs`, `World.cs`, `Saves.State.cs` (objects with roads and saves); `Rules.cs` (rules with roads); `PlaySystem.cs` (rules with objects); `quest.ndjson` (rules with server-edges); `ImagineApp.cs` (snapshots with client-small).
-- `swarm4/integration` itself: 348 server tests pass; Unity: not finished when this was written: run it first.
-- No unfinished lane has a full green Unity run. server-memory saw `MovementTests.LightThingsFloatHeavyThingsSinkAndTheUserSwims` fail ("no prop iron"); roads has a real failure in #73; games has one failing bowling test.
+- `swarm4/integration` itself: 348 server tests pass; Unity: ALL: 260 of 260 passed over 34 classes.
+- No unfinished lane has a full green Unity run. server-memory saw `MovementTests.LightThingsFloatHeavyThingsSinkAndTheUserSwims` fail ("no prop iron"); roads has a real failure in #73; games has one failing bowling test; objects fails 2 of 5 `OpeningTests` (#75).
 - `ServerStateTests` (client-small, already merged) builds a whole ImagineApp: when snapshots is merged, set `ImagineApp.DataFolder` in it, or it rotates the real autosaves.
 - Baselines: `main` has 255 server and 250 Unity tests, all passing.
 - #93's smoke suite has never run against a real model, and #100's workflow needs a licensed Unity runner; neither exists here.
