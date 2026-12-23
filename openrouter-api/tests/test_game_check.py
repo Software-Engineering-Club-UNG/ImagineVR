@@ -374,12 +374,12 @@ def test_the_game_of_the_play_pass_is_looked_at_with_the_rest(monkeypatch):
 
 
 def test_a_repair_means_by_a_name_what_it_was_shown(monkeypatch):
-    """The play pass called something of its own `gate`, and was given another name for it. The repair speaks of the world as it is."""
+    """The play pass had a `cup` of its own, which was given another name. The repair means the one it is shown, the director's zone."""
     monkeypatch.setattr(config, "DEPTH", 2)
-    place = [*PLACE, {"op": "spawn", "id": "hut", "asset": "log_cabin", "at": [6, 0, 9]}, {"op": "say", "text": "A gate."}]
-    play = [CROWN, {"op": "say", "text": "Grab it."}, {"op": "spawn", "id": "gate", "asset": "key", "at": [1, 1, 2]}]
-    _, _, session = turned(monkeypatch, {"director": place, "play": play, "repair": [when("end", "grab", target="gate")]})
-    assert len(session.world.things) == 3 and session.world.rules["end"]["target"] == "gate"
+    place = [*PLACE, CUP, {"op": "say", "text": "A gate."}]
+    play = [CROWN, {"op": "say", "text": "Grab it."}, {"op": "spawn", "id": "cup", "asset": "goblet", "at": [1, 1, 2]}]
+    out, _, session = turned(monkeypatch, {"director": place, "play": play, "repair": [when("end", "enter", target="cup")]})
+    assert session.world.rules["end"]["zone"] == "cup" and out[-2]["text"] == "Grab it."
 
 
 def test_a_story_that_goes_on_is_looked_at_too(monkeypatch):
