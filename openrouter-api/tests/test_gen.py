@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import gc
 import io
 
 import pytest
@@ -149,6 +150,19 @@ def test_finish_sizes_each_kind_for_a_headset():
         assert made.format == "JPEG" and made.width <= most[0] and made.height <= most[1]
 
 
+@pytest.fixture
+def started(monkeypatch):
+    """The key of every job begun. `gen._jobs` will not say: a turn's loop closes and calls off what is not finished."""
+    keys, make = [], gen._make
+
+    def counting(kind, prompt, key):
+        keys.append(key)
+        return make(kind, prompt, key)
+
+    monkeypatch.setattr(gen, "_make", counting)
+    return keys
+
+
 ROBOT = {"op": "make", "name": "tin_robot", "kind": "thing", "parts": [{"shape": "cube", "scale": [1, 1, 1]}]}
 
 
@@ -157,14 +171,14 @@ ROBOT = {"op": "make", "name": "tin_robot", "kind": "thing", "parts": [{"shape":
     {"op": "scatter", "asset": "pine_tree", "count": 5, "image": "a poster"},
     {"op": "spawn", "asset": "tin_robot", "at": [0, 0, 6], "image": "a poster"},
 ], ids=["a tree", "a wood of them", "a thing just made"])
-def test_no_picture_is_paid_for_that_the_headset_would_throw_away(api, monkeypatch, statement):
+def test_no_picture_is_paid_for_that_the_headset_would_throw_away(api, started, monkeypatch, statement):
     out, _, _ = run(monkeypatch, [[ROBOT, statement]], capabilities="play-v1,gen-v1", base_url="https://ours.example")
     assert any(s["op"] == statement["op"] for s in out), "the thing itself is still there"
     assert not any("image_url" in s for s in out)
-    assert not gen._jobs and not api.posts
+    assert not started and not api.posts
 
 
-def test_a_picture_on_a_plain_shape_and_the_sky_is_made_once(api, monkeypatch):
+def test_a_picture_on_a_plain_shape_and_the_sky_is_made_once(api, started, monkeypatch):
     lines = [
         {"op": "sky", "preset": "dusk", "image": "snow peaks"},
         {"op": "spawn", "asset": "cube", "at": [0, 0, 4], "image": "a poster"},
@@ -174,7 +188,8 @@ def test_a_picture_on_a_plain_shape_and_the_sky_is_made_once(api, monkeypatch):
     ]
     out, _, _ = run(monkeypatch, [lines, []], capabilities="play-v1,gen-v1", base_url="https://ours.example")
     urls = [s["image_url"] for s in out if "image_url" in s]
-    assert len(urls) == 4 and len(set(urls)) == 2 and len(gen._jobs) == 2
+    assert len(urls) == 4 and len(set(urls)) == 2
+    assert sorted(set(started)) == sorted({url.rsplit("/", 1)[1] for url in urls})
 
 
 def test_what_takes_a_picture_is_what_the_catalog_calls_a_plain_shape():
@@ -182,3 +197,129 @@ def test_what_takes_a_picture_is_what_the_catalog_calls_a_plain_shape():
     assert catalog.primitives and all(gen.takes_a_picture(catalog, p, False) for p in catalog.primitives)
     assert not gen.takes_a_picture(catalog, "pine_tree", False)
     assert not gen.takes_a_picture(catalog, "tin_robot", True)
+
+
+class Producer:
+    """Stands where `gen._make` stands: each call does the next thing on its list, once the gate is open."""
+
+    def __init__(self, monkeypatch, *outcomes):
+        self.outcomes, self.calls, self.gate, self.failing = list(outcomes), 0, None, lambda: None
+        monkeypatch.setattr(gen, "_jobs", {})
+        monkeypatch.setattr(gen, "_make", self)
+
+    async def __call__(self, kind, prompt, key):
+        outcome = self.outcomes[self.calls]
+        self.calls += 1
+        if self.gate is not None:
+            await self.gate.wait()
+        if outcome is JPEG:
+            return JPEG
+        asyncio.get_running_loop().call_soon(self.failing)     # runs when the task is over and before its callbacks do
+        raise outcome
+
+
+def quietly(go):
+    """Runs it, and returns whatever asyncio complained of: an exception nobody looked at, above all."""
+    complaints = []
+
+    async def run():
+        asyncio.get_running_loop().set_exception_handler(lambda _loop, context: complaints.append(context["message"]))
+        await go()
+        await asyncio.sleep(0)
+        gc.collect()
+
+    asyncio.run(run())
+    return complaints
+
+
+async def over(key):
+    """The job's task, once it has ended and all that hangs on its end has run."""
+    task = gen._jobs[key][1]
+    await asyncio.wait({task})
+    await asyncio.sleep(0)
+    return task
+
+
+@pytest.mark.parametrize("ending", [RuntimeError("no"), asyncio.CancelledError()], ids=["failed", "cancelled"])
+def test_a_job_that_came_to_nothing_and_that_nobody_asked_after_is_made_afresh(monkeypatch, ending):
+    producer = Producer(monkeypatch, ending, JPEG)
+
+    async def go():
+        key = gen.start("sky", "peaks")
+        await over(key)
+        assert key not in gen._jobs, "let go of though nobody fetched it"
+        gen.start("sky", "peaks")
+        assert await gen.fetch(key) == JPEG
+        kept = gen._jobs[key][1]
+        gen.start("sky", "peaks")
+        assert gen._jobs[key][1] is kept, "what was made is used again"
+
+    assert quietly(go) == []
+    assert producer.calls == 2
+
+
+def test_the_next_start_is_healthy_even_before_the_failure_has_been_cleared_away(monkeypatch):
+    producer = Producer(monkeypatch, RuntimeError("no"), JPEG)
+    seen = []
+
+    async def go():
+        def retry():
+            seen.append(gen._jobs[key][1])
+            gen.start("sky", "peaks")
+            gen.start("sky", "peaks")
+            seen.append(gen._jobs[key][1])
+
+        producer.failing = retry
+        key = gen.start("sky", "peaks")
+        await asyncio.wait({gen._jobs[key][1]})
+        await asyncio.sleep(0)
+        first, second = seen
+        assert first.done() and second is not first
+        assert gen._jobs[key][1] is second, "the old one's cleanup, coming late, left the new one alone"
+        assert await gen.fetch(key) == JPEG
+
+    assert quietly(go) == []
+    assert producer.calls == 2
+
+
+@pytest.mark.parametrize("ending", [RuntimeError("no"), asyncio.CancelledError()], ids=["failed", "cancelled"])
+def test_those_who_waited_for_a_job_that_came_to_nothing_leave_the_retry_alone(monkeypatch, ending):
+    producer = Producer(monkeypatch, ending, JPEG)
+
+    async def go():
+        producer.gate = asyncio.Event()
+        key = gen.start("sky", "peaks")
+        retried = []
+
+        async def wait_then_retry():
+            assert await gen.fetch(key) is None
+            gen.start("sky", "peaks")
+            retried.append(gen._jobs[key][1])
+
+        waiters = [asyncio.create_task(wait_then_retry()) for _ in range(3)]
+        await asyncio.sleep(0)
+        producer.gate.set()
+        await asyncio.gather(*waiters)
+        assert len(set(retried)) == 1 and gen._jobs[key][1] is retried[0]
+        assert await gen.fetch(key) == JPEG
+
+    assert quietly(go) == []
+    assert producer.calls == 2
+
+
+def test_a_waiter_who_gives_up_does_not_call_the_job_off(monkeypatch):
+    producer = Producer(monkeypatch, JPEG)
+
+    async def go():
+        producer.gate = asyncio.Event()
+        key = gen.start("sky", "peaks")
+        waiter = asyncio.create_task(gen.fetch(key))
+        await asyncio.sleep(0)
+        waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+        producer.gate.set()
+        assert await gen.fetch(key) == JPEG
+
+    assert quietly(go) == []
+    assert producer.calls == 1

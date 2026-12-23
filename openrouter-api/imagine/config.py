@@ -75,6 +75,8 @@ def _int(name: str, default: int, lo: int, hi: int) -> int:
         return default
 
 
+TTS_LOCAL_WORKERS = _int("IMAGINE_TTS_LOCAL_WORKERS", 1, 1, 4)     # lines the local model makes at once; the rest wait their turn
+
 # How much one request to build a place is worth. 0: one model call, as before the third version.
 # 1: custom assets are modelled in detail by calls of their own while the place is built.
 # 2 (default): and two more calls run beside them, one dressing the place and one making it something to play.
@@ -120,6 +122,7 @@ MAX_AUDIO_SECONDS = 30
 FIRST_TOKEN_SECONDS = float(_env("IMAGINE_FIRST_TOKEN_SECONDS", "30"))
 STALL_SECONDS = float(_env("IMAGINE_STALL_SECONDS", "15"))
 SESSION_IDLE_SECONDS = 30 * 60
+SESSION_SWEEP_SECONDS = 60      # how often the sessions nobody asks after are looked over for ones to let go
 TURNS_PER_MINUTE = 20
 EVENTS_PER_MINUTE = 6       # times a minute a world may ask the director what happens next
 EVENT_GAP_SECONDS = 4.0

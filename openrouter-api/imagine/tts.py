@@ -9,7 +9,8 @@ Three ways to speak, chosen by IMAGINE_TTS (see config.py):
                voices ("gruff", "child", "narrator"...) is a provider voice plus a line of direction.
   elevenlabs   ElevenLabs directly, as before the third version. Needs ELEVENLABS_API_KEY.
   local        Kokoro on this machine's own processor, when `kokoro-onnx` and its model files are
-               installed. Nothing leaves the machine and nothing is paid per line.
+               installed. Nothing leaves the machine and nothing is paid per line. It is loaded once,
+               and makes no more lines at a time than IMAGINE_TTS_LOCAL_WORKERS says.
 """
 
 from __future__ import annotations
@@ -18,9 +19,12 @@ import asyncio
 import io
 import json
 import logging
+import threading
 import time
 import uuid
 import wave
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable
 
 import httpx
 
@@ -56,6 +60,12 @@ LOCAL_VOICES = {
 }
 _kokoro = None
 _kokoro_failed = False
+_kokoro_lock = threading.Lock()
+_lane: ThreadPoolExecutor | None = None
+
+
+class _NoLocalSpeech(RuntimeError):
+    """The local model did not load. Why has been logged, once, by the one who tried."""
 
 
 def _local_ready() -> bool:
@@ -132,16 +142,36 @@ async def _elevenlabs(text: str, voice: str | None) -> bytes:
         return response.content
 
 
-def _speak_locally(text: str, voice: str | None) -> bytes:
+def _local_model():
+    """The one local model, loaded by whoever wants it first while the others wait, and not tried again if that fails."""
     global _kokoro, _kokoro_failed
-    try:
+    with _kokoro_lock:
+        if _kokoro is None and not _kokoro_failed:
+            try:
+                from kokoro_onnx import Kokoro
+                _kokoro = Kokoro(config.TTS_LOCAL_MODEL, config.TTS_LOCAL_VOICES)
+            except Exception:  # noqa: BLE001 - whatever is wrong with it, those waiting are told the same
+                _kokoro_failed = True
+                log.exception("the local speech model could not be loaded from %s and %s, and is not tried again until a restart",
+                              config.TTS_LOCAL_MODEL, config.TTS_LOCAL_VOICES)
         if _kokoro is None:
-            from kokoro_onnx import Kokoro
-            _kokoro = Kokoro(config.TTS_LOCAL_MODEL, config.TTS_LOCAL_VOICES)
-        samples, rate = _kokoro.create(text, voice=LOCAL_VOICES.get(voice or "narrator", "bm_george"), speed=1.0, lang="en-us")
-    except Exception:
-        _kokoro_failed = True
-        raise
+            raise _NoLocalSpeech("the local speech model did not load")
+        return _kokoro
+
+
+def _local_lane() -> ThreadPoolExecutor:
+    """
+    Where local speech is made: as many threads as lines may be made at once. A line has its place until
+    its thread has really done with it, whoever stops waiting, as a thread cannot be stopped.
+    """
+    global _lane
+    if _lane is None:
+        _lane = ThreadPoolExecutor(config.TTS_LOCAL_WORKERS, thread_name_prefix="kokoro")
+    return _lane
+
+
+def _speak_locally(text: str, voice: str | None) -> bytes:
+    samples, rate = _local_model().create(text, voice=LOCAL_VOICES.get(voice or "narrator", "bm_george"), speed=1.0, lang="en-us")
     import numpy as np
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2").tobytes()
     out = io.BytesIO()
@@ -153,37 +183,49 @@ def _speak_locally(text: str, voice: str | None) -> bytes:
     return out.getvalue()
 
 
-async def _synthesise(text: str, voice: str | None = None) -> bytes:
-    how = mode()
+async def _synthesise(text: str, voice: str | None, how: str) -> bytes:
+    """`how` is what `mode()` said when the clip was asked for, and named: it may say otherwise by now."""
     if how == "openrouter":
         return await _openrouter(text, voice)
     if how == "local":
-        return await asyncio.to_thread(_speak_locally, text, voice)
+        return await asyncio.get_running_loop().run_in_executor(_local_lane(), _speak_locally, text, voice)
     return await _elevenlabs(text, voice)
 
 
-def start(text: str, voice: str | None = None) -> str:
-    """Begin synthesising and return the clip id. Its ending says what kind of sound file it will be."""
+def start(text: str, voice: str | None = None, admit: Callable[[], bool] | None = None) -> str | None:
+    """
+    Begin synthesising and return the clip id. Its ending says what kind of sound file it will be.
+
+    A line that already has a clip, kept or still being made, is given that one. `admit` is asked before
+    anything new is made, and only then: on a no, nothing is begun and there is no id. Whether the line
+    is new is decided here, once, so that what is let through for nothing is never made again.
+    """
     _sweep()
-    again = made(text, voice)
-    if again:
-        _clips[again] = (time.monotonic(), _clips[again][1])
-        return again
-    clip_id = uuid.uuid4().hex + (".wav" if mode() == "local" else ".mp3")
-    _clips[clip_id] = (time.monotonic(), asyncio.create_task(_synthesise(text, voice)))
-    _said[(mode(), voice, text)] = clip_id
+    how = mode()
+    line = (how, voice, text)
+    clip_id = _said.get(line)
+    entry = _clips.get(clip_id)
+    if entry is not None and not _came_to_nothing(entry[1]):
+        task = entry[1]
+    else:
+        if admit is not None and not admit():
+            return None
+        clip_id = uuid.uuid4().hex + (".wav" if how == "local" else ".mp3")
+        task = asyncio.create_task(_synthesise(text, voice, how))
+        task.add_done_callback(_over)
+        _said[line] = clip_id
+    _clips[clip_id] = (time.monotonic(), task)
     return clip_id
 
 
-def made(text: str, voice: str | None = None) -> str | None:
-    """The clip this line already has, unless it has been let go or its making failed."""
-    clip_id = _said.get((mode(), voice, text))
-    if clip_id not in _clips:
-        return None
-    task = _clips[clip_id][1]
-    if task.done() and (task.cancelled() or task.exception() is not None):
-        return None
-    return clip_id
+def _came_to_nothing(task: asyncio.Task) -> bool:
+    return task.done() and (task.cancelled() or task.exception() is not None)
+
+
+def _over(task: asyncio.Task) -> None:
+    """Says once why a line could not be spoken, whether or not anyone ever asks to hear it."""
+    if not task.cancelled() and task.exception() is not None and not isinstance(task.exception(), _NoLocalSpeech):
+        log.error("speech synthesis failed", exc_info=task.exception())
 
 
 def media_type(clip_id: str) -> str:
@@ -194,17 +236,16 @@ async def fetch(clip_id: str) -> bytes | None:
     entry = _clips.get(clip_id)
     if entry is None:
         return None
-    try:
-        # shared by everyone waiting for this line: one of them hanging up must not cancel it for the rest
-        return await asyncio.shield(entry[1])
-    except Exception:  # noqa: BLE001 - a failed clip is just silence
-        log.exception("speech synthesis failed")
-        return None
+    task = entry[1]
+    # shared by everyone waiting for this line: one of them hanging up leaves it be for the rest
+    await asyncio.wait({task})
+    return None if _came_to_nothing(task) else task.result()      # a failed clip is just silence
 
 
 def _sweep() -> None:
     cutoff = time.monotonic() - _KEEP_SECONDS
-    for clip_id in [c for c, (made, _task) in _clips.items() if made < cutoff]:
+    # one still being made stays however long it takes, or the next to say the line would have it made twice over
+    for clip_id in [c for c, (made, task) in _clips.items() if made < cutoff and task.done()]:
         _clips.pop(clip_id, None)
     for line in [k for k, clip_id in _said.items() if clip_id not in _clips]:
         _said.pop(line, None)

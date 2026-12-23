@@ -37,6 +37,7 @@ def restore(session, body: bytes, catalog=None, before=None) -> int:
     line). A line that cannot be read, or that would upset the world's description, is left out.
     `before` is the session this one goes on from, when the user is still in the same place: a turn was
     stopped, and only what came of it is told again. What was said stays, with whoever is still there.
+    It may be this very session.
     """
     from .language import WorldState, same_person
 
@@ -60,11 +61,13 @@ def restore(session, body: bytes, catalog=None, before=None) -> int:
             continue
         taken += 1
     world.source = dict.fromkeys(world.source, feedback.AS_TOLD)
+    # taken before anything of this session's is replaced, as `before` may be this session
+    said, was = (list(before.history), before.world) if before is not None else ([], None)
     session.world = world
     session.history.clear()     # what was last said was about the place that was left
-    if before is not None:
-        session.history.extend(before.history)
-        for who, talk in before.talk.items():
-            if same_person(before.world.things.get(who), world.things.get(who)):
+    session.history.extend(said)
+    if was is not None:
+        for who, talk in was.talk.items():
+            if same_person(was.things.get(who), world.things.get(who)):
                 session.spoken_with(who).extend(talk)
     return taken

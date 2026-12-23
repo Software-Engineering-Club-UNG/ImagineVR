@@ -17,6 +17,7 @@ import hashlib
 import io
 import logging
 import time
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -63,9 +64,27 @@ def start(kind: str, prompt: str) -> str:
     """Begin making a picture (or find the one already made) and return its key."""
     _sweep()
     key = key_of(kind, prompt)
-    if key not in _jobs:
-        _jobs[key] = (time.monotonic(), asyncio.create_task(_make(kind, prompt, key)))
+    entry = _jobs.get(key)
+    # one that came to nothing is made again, even if the news of it has not reached `_over` yet
+    if entry is None or _came_to_nothing(entry[1]):
+        task = asyncio.create_task(_make(kind, prompt, key))
+        task.add_done_callback(partial(_over, key))
+        _jobs[key] = (time.monotonic(), task)
     return key
+
+
+def _came_to_nothing(task: asyncio.Task) -> bool:
+    return task.done() and (task.cancelled() or task.exception() is not None)
+
+
+def _over(key: str, task: asyncio.Task) -> None:
+    """A job that failed or was called off is not kept, whether or not anyone ever asks for it."""
+    if not _came_to_nothing(task):      # looking is also what keeps asyncio from complaining that nobody did
+        return
+    if not task.cancelled():
+        log.error("making a picture failed", exc_info=task.exception())
+    if key in _jobs and _jobs[key][1] is task:      # and not another that has taken its place since
+        del _jobs[key]
 
 
 async def fetch(key: str, wait: float = 25.0):
@@ -73,14 +92,12 @@ async def fetch(key: str, wait: float = 25.0):
     entry = _jobs.get(key)
     if entry is None:
         return await asyncio.to_thread(_read, key)
-    try:
-        return await asyncio.wait_for(asyncio.shield(entry[1]), wait)
-    except asyncio.TimeoutError:
+    task = entry[1]
+    done, _ = await asyncio.wait({task}, timeout=wait)      # which calls nothing off, however the waiting ends
+    if not done:
         return PENDING
-    except Exception:  # noqa: BLE001 - a picture that failed is a sky that stays as it was
-        log.exception("making a picture failed")
-        _jobs.pop(key, None)
-        return None
+    # a picture that failed is a sky that stays as it was
+    return None if _came_to_nothing(task) else task.result()
 
 
 async def concept(prompt: str, wait: float = 20.0) -> str | None:

@@ -8,7 +8,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import NamedTuple
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -26,46 +29,106 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
 log = logging.getLogger("imagine")
 
 
-class State:
+class Files(NamedTuple):
+    """The catalog, the prompts and the worked examples as they were read together. A turn keeps the ones it began with."""
     catalog: Catalog
-    catalog_mtime: float = 0.0
-    prompt_template: str = ""
-    prompt_mtime: float = 0.0
-    system_prompt: str = ""
     prompts: Prompts
     playbook: Playbook
+
+
+class State:
+    files: Files
+    seen: tuple | None = None       # the files as they were when last read, whether or not that came to anything
     sessions = SessionStore()
 
 
 state = State()
+_reading = threading.Lock()         # one reads at a time, and whoever waited finds it done
 
 
-def _newest(*folders) -> float:
-    """When anything the prompts are made of last changed."""
-    stamps = [config.PROMPT_PATH.stat().st_mtime]
-    for folder in folders:
+def _paths() -> list[Path]:
+    """Every file the set is made of."""
+    paths = [config.CATALOG_PATH, config.PROMPT_PATH]
+    for folder, ending in ((config.PROMPTS_DIR, ".md"), (config.playbook_path(), ".ndjson")):
         if folder.is_dir():
-            stamps += [path.stat().st_mtime for path in folder.iterdir() if path.suffix in (".md", ".ndjson")]
-    return max(stamps)
+            paths += sorted(path for path in folder.iterdir() if path.suffix == ending)
+    return paths
 
 
-def load_files(force: bool = False) -> None:
-    """(Re)load the catalog, the prompts and the worked examples when their files change, so none needs a restart."""
-    catalog_mtime = config.CATALOG_PATH.stat().st_mtime
-    prompt_mtime = _newest(config.PROMPTS_DIR, config.playbook_path())
-    if not force and catalog_mtime == state.catalog_mtime and prompt_mtime == state.prompt_mtime:
-        return
-    state.catalog = Catalog.load(config.CATALOG_PATH)
-    state.prompt_template = config.PROMPT_PATH.read_text(encoding="utf-8")
-    state.system_prompt = state.prompt_template.replace("{{CATALOG}}", state.catalog.render())
-    state.prompts = Prompts.load(config.PROMPT_PATH, config.PROMPTS_DIR, state.catalog)
-    state.playbook = Playbook.load(config.playbook_path())
-    state.catalog_mtime, state.prompt_mtime = catalog_mtime, prompt_mtime
-    log.info(
-        "catalog %s loaded: %d assets, prompt is %d characters; sections %s; %d worked examples",
-        state.catalog.version, len(state.catalog.ids("asset")), len(state.system_prompt),
-        state.prompts.sizes(), len(state.playbook.examples),
-    )
+def _fingerprint() -> tuple:
+    """
+    Which files there are and which version of each, so that one removed, or replaced by an older one, or
+    allowed to be read again, shows as surely as one written now.
+    """
+    try:
+        paths = _paths()
+    except OSError as exc:
+        return (str(exc),)
+    seen = []
+    for path in paths:
+        try:
+            at = path.stat()
+            seen.append((str(path), at.st_ino, at.st_size, at.st_mtime_ns, at.st_ctime_ns))
+        except OSError:
+            seen.append((str(path),))
+    return tuple(seen)
+
+
+def _read() -> Files:
+    """The whole set, or an error that names what keeps it from being one."""
+    for path in _paths():
+        try:
+            if not path.read_text(encoding="utf-8").strip() and path.suffix == ".md":
+                raise ValueError("it is empty")
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{path}: {exc}") from exc
+    try:
+        catalog = Catalog.load(config.CATALOG_PATH)
+        if not catalog.ids("asset"):
+            raise ValueError("there are no assets in it")
+    except Exception as exc:  # noqa: BLE001 - whatever is wrong with it, it is this file
+        raise ValueError(f"{config.CATALOG_PATH}: {exc}") from exc
+    prompts = Prompts.load(config.PROMPT_PATH, config.PROMPTS_DIR, catalog)
+    if prompts.sections and not prompts.modular:
+        raise ValueError(f"{config.PROMPTS_DIR}: there are sections and no core.md")
+    return Files(catalog, prompts, Playbook.load(config.playbook_path()))
+
+
+def load_files(force: bool = False) -> Files:
+    """
+    The set to use now, read again when any of its files has changed, so none needs a restart. One that
+    cannot be read whole is not used at all: the last that could be goes on, and it is said once for each
+    state the files are found in. With none to go on with, or when `force`d, it is an error.
+    """
+    with _reading:
+        seen = _fingerprint()
+        if not force and seen == state.seen:
+            return state.files
+        spare = not force and state.seen is not None      # there is a set to go on with
+        try:
+            files, failure = _read(), None
+        except Exception as exc:  # noqa: BLE001
+            if not spare:
+                raise
+            files, failure = state.files, exc
+        if spare and _fingerprint() != seen:
+            return state.files      # caught halfway through being written: the next to ask looks again
+        state.files, state.seen = files, seen
+        if failure is not None:
+            log.error("the catalog, prompts and examples cannot be read, so those read before stay in use until the files change: %s", failure)
+        else:
+            log.info(
+                "catalog %s loaded: %d assets; prompt sections %s; %d worked examples",
+                files.catalog.version, len(files.catalog.ids("asset")), files.prompts.sizes(), len(files.playbook.examples),
+            )
+        return files
+
+
+async def current_files() -> Files:
+    """As `load_files`, for a request: looking is quick, and reading is done beside the event loop, which goes on serving."""
+    if _fingerprint() != state.seen:
+        return await asyncio.to_thread(load_files)
+    return state.files
 
 
 @asynccontextmanager
@@ -114,7 +177,7 @@ async def health():
     return {
         "ok": True,
         "language_version": LANGUAGE_VERSION,
-        "catalog_version": state.catalog.version,
+        "catalog_version": state.files.catalog.version,
         "model": "offline" if config.OFFLINE else config.MODEL,
         "stt": f"local:{config.STT_MODEL}" if config.STT == "local" else config.STT,
         "tts": tts.enabled(),
@@ -142,9 +205,9 @@ async def turn(
     check_token(x_app_token)
     if not x_session_id:
         raise HTTPException(status_code=400, detail="missing X-Session-Id")
-    load_files()
-    if x_catalog_version and x_catalog_version != state.catalog.version:
-        log.warning("app catalog %s differs from server catalog %s", x_catalog_version, state.catalog.version)
+    files = await current_files()
+    if x_catalog_version and x_catalog_version != files.catalog.version:
+        log.warning("app catalog %s differs from server catalog %s", x_catalog_version, files.catalog.version)
 
     content_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
     body = bytearray()
@@ -183,7 +246,7 @@ async def turn(
             # (one new enough to say so) tells it what does, in /v1/session/restore, and sends the same turn once more.
             log.info("turn for %.8s turned away: its place is not known here", x_session_id)
             raise HTTPException(status_code=409, detail="this server does not know the place you are in: restore it, then ask again")
-        session = state.sessions.get(x_session_id)
+        session = state.sessions.create(x_session_id)
     if event:
         if not session.allow_event():
             raise HTTPException(status_code=429, detail="the story is being told as fast as it can be")
@@ -194,11 +257,11 @@ async def turn(
 
     async def stream():
         statements = run_turn(
-            session, state.catalog, state.prompts, text=text, audio=audio, base_url=base_url,
+            session, files.catalog, files.prompts, text=text, audio=audio, base_url=base_url,
             frame=to_frame(x_user_pose), user_state=" ".join((x_user_state or "").split())[:1800],
             capabilities=(x_client_capabilities or "")[:200],
             play_state=" ".join((x_play_state or "").split())[:900], talk_to=name_of(x_talk_to),
-            event=event, playbook=state.playbook, outcomes=x_outcomes or "",
+            event=event, playbook=files.playbook, outcomes=x_outcomes or "",
         )
         pending = None
         try:
@@ -251,7 +314,7 @@ async def restore(request: Request, x_app_token: str | None = Header(default=Non
             raise HTTPException(status_code=413, detail="saved place too large")
     session = state.sessions.get(x_session_id)
     async with session.lock:
-        saves.restore(session, bytes(body), state.catalog, state.sessions.find(x_continues_session))
+        saves.restore(session, bytes(body), state.files.catalog, state.sessions.find(x_continues_session))
     return Response(status_code=204)
 
 
@@ -293,14 +356,18 @@ async def speak(request: Request, x_app_token: str | None = Header(default=None)
     if not tts.enabled():
         return {"audio": None}
     voice = pick(payload.get("voice"), v3.VOICES)
-    # a line said before costs nothing, and does not use up what the user may ask
-    if not tts.made(line, voice):
+
+    def admit() -> bool:
         # a session begun only for this has a name of its own, or a turn would find it and take it for one that knows the place
         asking = x_session_id and state.sessions.find(x_session_id) or state.sessions.get(f"speech {x_session_id or ''}")
-        if not asking.allow_turn():
-            raise HTTPException(status_code=429, detail="too many requests, slow down")
+        return asking.allow_turn()
+
+    # a line said before costs nothing, and does not use up what the user may ask
+    clip = tts.start(line, voice, admit)
+    if clip is None:
+        raise HTTPException(status_code=429, detail="too many requests, slow down")
     base_url = config.PUBLIC_URL or str(request.base_url).rstrip("/")
-    return {"audio": f"{base_url}/v1/audio/{tts.start(line, voice)}"}
+    return {"audio": f"{base_url}/v1/audio/{clip}"}
 
 
 @app.get("/v1/gen/{key}")
