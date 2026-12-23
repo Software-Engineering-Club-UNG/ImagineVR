@@ -89,6 +89,7 @@ namespace ImagineVR
             Client.PlayState = World.Play.Header;
             Client.TalkTo = Addressed;
             Client.World = World;
+            Client.RestoredChanged += OnRestored;
             TextAsset version = Resources.Load<TextAsset>("CatalogVersion");
             if (version != null) Client.CatalogVersion = version.text.Trim();
 
@@ -387,8 +388,10 @@ namespace ImagineVR
         {
             Terminal.Blank();
             Terminal.Raw(Terminal.Tag(Terminal.Blue, Terminal.Dot) + " " + Terminal.Tag(Terminal.Text, "<b>connect</b>") + Terminal.Tag(Terminal.Dim, "(" + Terminal.Plain(_settings.ServerUrl) + ")"), 12 + _settings.ServerUrl.Length);
+            string first = Client.SessionId;
             yield return CheckServer();
-            if (Online) yield return Client.ResetSession();   // only on starting up: later it would lose the conversation
+            // only on starting up: later it would lose the conversation, as it would a place loaded since
+            if (Online && Client.SessionId == first) yield return Client.ResetSession();
             while (true)
             {
                 float due = Time.unscaledTime + RecheckSeconds * (Server == ServerState.Ready ? 4f : 1f);
@@ -410,7 +413,37 @@ namespace ImagineVR
             SessionLog.Write("server", "online", Online, "state", state.ToString(), "health", health != null ? MiniJson.Serialize(health) : null,
                 "app_catalog", Client.CatalogVersion, "objects", Library.AssetList.Count);
             Report(before, health);
+            // whatever kept the server from being given this place may be over
+            if (state == ServerState.Ready || state == ServerState.NoModel) Client.RetryRestore();
         }
+
+        string _serverLabel;
+        bool _toldBehind;
+
+        /// <summary>
+        /// Says, once, that the server does not know the place the user is in, and once more when it does.
+        /// It tries by itself (see TurnClient.Restored), and at once whenever something is asked.
+        /// </summary>
+        void OnRestored(RestoreState state)
+        {
+            if (state == RestoreState.Behind && !_toldBehind)
+            {
+                _toldBehind = true;
+                Terminal.Note("the server has not got this place yet, so nothing in it can be changed by asking. What is here stays");
+                Terminal.Note("it is tried again by itself: ask for something to try at once");
+            }
+            else if (state == RestoreState.InStep && _toldBehind)
+            {
+                _toldBehind = false;
+                Terminal.Note("the server has this place now: ask away");
+                // the error of a turn that was given back for this reason is over with it
+                if (_serverLabel == null && Terminal.State == TerminalState.Problem) Terminal.SetState(TerminalState.Ready);
+            }
+            ShowBlocked();
+        }
+
+        /// <summary>What stands in the way of building anything: first what is wrong with the server, then that it is behind.</summary>
+        void ShowBlocked() { Terminal.Blocked = _serverLabel ?? (_toldBehind ? "Server behind" : null); }
 
         /// <summary>What changed about the server, and what to do about it. Never the token itself.</summary>
         void Report(ServerState before, Dictionary<string, object> health)
@@ -451,7 +484,8 @@ namespace ImagineVR
                     Terminal.Note("give the server its OPENROUTER_API_KEY and restart it: this clears by itself");
                     break;
             }
-            Terminal.Blocked = label;
+            _serverLabel = label;
+            ShowBlocked();
             Terminal.SetTitle(null, label == null
                 ? Terminal.Tag(Terminal.Green, Terminal.Dot) + Terminal.Tag(Terminal.Dim, " " + model)
                 : Terminal.Tag(Terminal.Red, Terminal.Dot) + Terminal.Tag(Terminal.Dim, " " + label.ToLowerInvariant()));

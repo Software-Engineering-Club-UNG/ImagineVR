@@ -257,13 +257,20 @@ namespace ImagineVR
         }
 
         /// <summary>One statement a line, in an order that can be replayed: what others stand on or use comes first.</summary>
-        public List<string> Lines()
+        public List<string> Lines(bool forServer = false)
         {
             var lines = new List<string>(_entries.Count);
             for (int rank = 0; rank <= 5; rank++)
                 foreach (Entry e in _entries)
-                    if (Rank(e.Op) == rank) lines.Add(MiniJson.Serialize(e.Fields));
+                    if (Rank(e.Op) == rank) lines.Add(forServer ? ForServer(e.Fields) : MiniJson.Serialize(e.Fields));
             return lines;
+        }
+
+        /// <summary>A statement as the server is given it: without the name the world had to find for it, which means nothing there.</summary>
+        public static string ForServer(Dictionary<string, object> fields)
+        {
+            if (fields.ContainsKey("_id")) { fields = new Dictionary<string, object>(fields); fields.Remove("_id"); }
+            return MiniJson.Serialize(fields);
         }
 
         static int Rank(string op)
@@ -311,6 +318,7 @@ namespace ImagineVR
         string _folder;
         bool _dirty, _resetting;
         Coroutine _loading;
+        string _replaying;      // what the server is to know of the place on its way back up, while it is
         string _refused;        // the load last turned down because this place could not be kept first: asked for again, it is meant
 
         public void Init(World world, TurnClient client, string folder)
@@ -318,6 +326,7 @@ namespace ImagineVR
             _world = world;
             _client = client;
             _folder = folder;
+            if (_client != null) _client.Place = ForServer;
             _world.Emptied += OnEmptied;
             // what was autosaved before this start is set aside, so that building something new does not write over it
             Guard("start", () =>
@@ -353,6 +362,19 @@ namespace ImagineVR
             else if (There(PathOf(LastFile))) _world.Note("where you were last time is kept: say \"bring back my last world\"");
             List<string> names = Names();
             if (names.Count > 0) _world.Note("saved: " + string.Join(", ", names));
+        }
+
+        /// <summary>
+        /// The statements that build this place as it now stands, one a line, for the server to remember it
+        /// by: all of it from the moment a load begins. Never more than one save holds, which is what the
+        /// server takes; of a bigger place it goes without what matters least.
+        /// </summary>
+        public string ForServer()
+        {
+            if (_replaying != null) return _replaying;
+            List<string> lines = Ledger.Lines(true);
+            Fit(lines, new List<string>(), MaxBytes);
+            return lines.Count > 0 ? string.Join("\n", lines) + "\n" : "";
         }
 
         /// <summary>A statement the world has just been given.</summary>
@@ -492,18 +514,11 @@ namespace ImagineVR
             _resetting = false;
             _world.Restoring = left.Count > 0;      // a save from before state was kept plays as it always did
             Ledger.Clear();
-            // the server is told at once: nothing else is sent until it has it
-            if (_client != null)
-            {
-                var all = new StringBuilder();
-                foreach (Statement s in statements)
-                {
-                    var fields = new Dictionary<string, object>(s.Fields);
-                    fields.Remove("_id");
-                    all.Append(MiniJson.Serialize(fields)).Append('\n');
-                }
-                _client.StartCoroutine(_client.RestoreSession(all.ToString()));
-            }
+            // the server is told at once: nothing is asked of it until it has it, however long that takes (see TurnClient.Restored)
+            var all = new StringBuilder();
+            foreach (Statement s in statements) all.Append(Ledger.ForServer(s.Fields)).Append('\n');
+            _replaying = all.ToString();
+            if (_client != null) _client.Restore();
             for (float wait = 0.6f; wait > 0f; wait -= Time.deltaTime) yield return null;
             foreach (Statement s in statements)
             {
@@ -524,6 +539,7 @@ namespace ImagineVR
             }
             Loading = false;
             _loading = null;
+            _replaying = null;
             _dirty = true;
             Autosave();
             _world.Note(label + " is back");
@@ -535,6 +551,7 @@ namespace ImagineVR
             if (_resetting) return;
             if (_loading != null) StopCoroutine(_loading);
             _loading = null;
+            _replaying = null;
             Loading = false;
             _world.Restoring = false;
             Left(null);
