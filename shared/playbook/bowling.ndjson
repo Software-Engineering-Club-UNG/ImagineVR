@@ -1,5 +1,5 @@
 {"playbook":"ten-pin bowling","ask":"take me bowling","tags":["bowl","bowling","pins","lane","alley","strike","skittles","ninepin","candlepin"]}
-{"op":"think","text":"A glossy lane ahead, ten heavy pins, gutters, a pit, a scoreboard."}
+{"op":"think","text":"A glossy lane, ten heavy pins, a pit."}
 {"op":"sky","preset":"night_city"}
 {"op":"terrain","type":"flat","material":"concrete"}
 {"op":"spawn","id":"lane","asset":"cube","at":[0,0,10.5],"scale":[1.1,0.05,19],"tint":"#D8A868","solid":true,"surface":"wood","finish":"gloss","pattern":"planks","pattern_scale":0.12}
@@ -19,10 +19,10 @@
 {"op":"var","name":"throws","value":0}
 {"op":"hud","objective":"Roll the ball down the lane: two throws a frame","board":{"at":[0,2.6,20.3],"title":"LANE 7","show":["frame","score"]}}
 {"op":"zone","id":"pit","at":[0,0.5,19.9],"size":[2.4,1.2,1.0]}
-{"op":"when","id":"roll","event":"enter","zone":"pit","target":"bowling_ball","do":[{"act":"remove"},{"act":"sound","name":"roll"},{"act":"add","var":"throws","delay":2.5},{"act":"give","asset":"bowling_ball","delay":3}]}
-{"op":"when","id":"gutter_ball","event":"rest","target":"bowling_ball","if":"dist(bowling_ball, player) > 3","do":[{"act":"remove"},{"act":"add","var":"throws"},{"act":"give","asset":"bowling_ball","delay":1}]}
-{"op":"when","id":"frame_over","event":"becomes","test":"throws >= 2 or (throws >= 1 and standing(pins) == 0)","do":[{"act":"banner","text":"STRIKE!","if":"throws == 1 and standing(pins) == 0"},{"act":"banner","text":"Spare!","if":"throws == 2 and standing(pins) == 0"},{"act":"sound","name":"strike","if":"standing(pins) == 0"},{"act":"add","var":"score","by":"tipped(pins)"},{"act":"add","var":"score","by":10,"if":"standing(pins) == 0"},{"act":"reset","target":"pins","delay":1.5},{"act":"set","var":"throws","to":0},{"act":"add","var":"frame"}]}
-{"op":"when","id":"game_over","event":"becomes","test":"frame > 10","do":[{"act":"win","text":"Game over: {score} points"},{"act":"set","var":"frame","to":1,"delay":6},{"act":"set","var":"score","to":0,"delay":6}]}
+{"op":"zone","id":"deck","at":[0,0.5,11.4],"size":[8,1.2,16]}
+{"op":"when","id":"roll","event":"enter","zone":"pit","target":"bowling_ball","do":[{"act":"remove"},{"act":"sound","name":"roll"},{"act":"add","var":"throws","by":"1+(standing(pins)<1)","delay":2.5},{"act":"give","asset":"bowling_ball","delay":3}]}
+{"op":"when","id":"gutter_ball","event":"rest","target":"bowling_ball","if":"inside(deck, bowling_ball)","do":[{"act":"remove"},{"act":"add","var":"throws","by":"1+(standing(pins)<1)"},{"act":"give","asset":"bowling_ball","delay":1}]}
+{"op":"when","id":"frame_over","event":"becomes","test":"throws>1","do":[{"act":"banner","text":"STRIKE!","if":"throws==2 and standing(pins)<1"},{"act":"banner","text":"Spare!","if":"throws==3 and standing(pins)<1"},{"act":"sound","name":"strike","if":"standing(pins)<1"},{"act":"add","var":"score","by":"tipped(pins)"},{"act":"add","var":"score","by":10,"if":"standing(pins)<1"},{"act":"reset","target":"pins","delay":1.5},{"act":"set","var":"throws","to":0},{"act":"add","var":"frame"},{"act":"win","text":"Game over: {score} points","if":"frame == 10"},{"act":"set","var":"frame","to":1,"if":"frame == 10"},{"act":"set","var":"score","to":0,"delay":3,"if":"frame == 10"}]}
 {"op":"music","mood":"retro"}
 {"op":"ambience","loop":"city_night"}
 {"op":"say","text":"Lane seven is yours. Grip the ball, swing and let go: two throws a frame, ten frames."}

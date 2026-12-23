@@ -15,9 +15,9 @@
 {"op":"var","name":"saved","value":0,"label":"Saved","max":2}
 {"op":"timer","name":"daylight","seconds":240,"label":"Daylight"}
 {"op":"hud","objective":"Hover over each beam to winch a climber aboard, then land on the pad"}
-{"op":"when","id":"lift_a","event":"enter","zone":"ledge_a","if":"speed() < 5","once":true,"do":[{"act":"sound","name":"powerup"},{"act":"remove","target":"climber_a"},{"act":"add","var":"aboard"},{"act":"banner","text":"Dara is aboard"}]}
-{"op":"when","id":"lift_b","event":"enter","zone":"ledge_b","if":"speed() < 5","once":true,"do":[{"act":"sound","name":"powerup"},{"act":"remove","target":"climber_b"},{"act":"add","var":"aboard"},{"act":"banner","text":"Iris is aboard"}]}
-{"op":"when","id":"home","event":"enter","zone":"helipad","if":"aboard > 0 and height() < 4","do":[{"act":"add","var":"saved","by":"aboard"},{"act":"set","var":"aboard","to":0},{"act":"sound","name":"cheer"}]}
+{"op":"when","id":"lift_a","event":"becomes","test":"inside(ledge_a) and speed() < 5","once":true,"do":[{"act":"sound","name":"powerup"},{"act":"remove","target":"climber_a"},{"act":"add","var":"aboard"},{"act":"banner","text":"Dara is aboard"}]}
+{"op":"when","id":"lift_b","event":"becomes","test":"inside(ledge_b) and speed() < 5","once":true,"do":[{"act":"sound","name":"powerup"},{"act":"remove","target":"climber_b"},{"act":"add","var":"aboard"},{"act":"banner","text":"Iris is aboard"}]}
+{"op":"when","id":"home","event":"becomes","test":"inside(helipad) and aboard > 0 and height() < 4","do":[{"act":"add","var":"saved","by":"aboard"},{"act":"set","var":"aboard","to":0},{"act":"sound","name":"cheer"}]}
 {"op":"when","id":"all_safe","event":"becomes","test":"saved >= 2","do":[{"act":"win","text":"Everyone's home."}]}
 {"op":"when","id":"dark","event":"becomes","test":"daylight <= 0 and saved < 2","do":[{"act":"lose","text":"Night fell on the mountain."}]}
 {"op":"ambience","loop":"storm"}

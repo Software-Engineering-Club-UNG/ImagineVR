@@ -15,8 +15,7 @@
 {"op":"var","name":"hole","value":1,"label":"Hole","max":3}
 {"op":"hud","objective":"Putt under the windmill and into the cup"}
 {"op":"when","id":"tap","event":"strike","target":"golf_ball","do":[{"act":"add","var":"strokes"},{"act":"sound","name":"click"}]}
-{"op":"when","id":"holed","event":"enter","zone":"cup","target":"golf_ball","do":[{"act":"sound","name":"coin"},{"act":"burst","kind":"sparkles"},{"act":"banner","text":"Hole {hole} in {strokes}!"},{"act":"add","var":"hole"},{"act":"set","var":"strokes","to":0},{"act":"reset","target":"golf_ball","delay":2}]}
-{"op":"when","id":"done","event":"becomes","test":"hole > 3","do":[{"act":"win","text":"Course complete!"}]}
+{"op":"when","id":"holed","event":"enter","zone":"cup","target":"golf_ball","do":[{"act":"sound","name":"coin"},{"act":"burst","kind":"sparkles"},{"act":"banner","text":"Hole {hole} in {strokes}!"},{"act":"add","var":"hole"},{"act":"set","var":"strokes","to":0},{"act":"win","text":"Course complete!","if":"hole == 3"},{"act":"set","var":"hole","to":1,"if":"hole == 3"},{"act":"remove"},{"act":"reset","target":"golf_ball","delay":2}]}
 {"op":"scatter","id":"lanterns","asset":"paper_lantern","count":10,"area":"ring","radius":[6,9],"light":"#FFC060"}
 {"op":"music","mood":"playful"}
 {"op":"say","text":"Crazy golf. Grip the putter and tap the ball gently: time it under the windmill's sails."}
