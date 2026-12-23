@@ -26,6 +26,9 @@ namespace ImagineVR
         public Hints Hints { get; private set; }
         public Saves Saves { get; private set; }
         public bool Online { get; private set; }
+        public ServerState Server { get; private set; }
+        /// <summary>How often a server that cannot build is asked again; one that can, a quarter as often.</summary>
+        public float RecheckSeconds = 8f;
 
         /// <summary>How long X (or R) is held before everything is reset, and how long before the countdown shows.</summary>
         const float ResetHold = 2f, ResetGrace = 0.45f;
@@ -217,7 +220,8 @@ namespace ImagineVR
             Transform speaker = World.Play.Speaker(id);
             if (voice != null && voice.StartsWith("url:")) { Conductor.SpeakAs(speaker, voice.Substring(4)); return; }
             if (Quiet) return;
-            StartCoroutine(Client.Voice(text, voice, url => { if (url != null) Conductor.SpeakAs(speaker, url); else if (speaker != null) Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f)); }));
+            string session = Client.SessionId;
+            StartCoroutine(Client.Voice(text, voice, url => { if (session != Client.SessionId) return; if (url != null) Conductor.SpeakAs(speaker, url); else if (speaker != null) Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f)); }));
         }
 
         /// <summary>The headset's own account of the user, which the model is told to trust over its memory of what it gave them.</summary>
@@ -320,7 +324,7 @@ namespace ImagineVR
             NextIdea();
             Hints.Arm();
             yield return new WaitForSeconds(0.6f);
-            yield return CheckServer();
+            yield return WatchServer();
         }
 
         // ------------------------------------------------------------------ welcome
@@ -375,31 +379,84 @@ namespace ImagineVR
             return sb.ToString();
         }
 
-        IEnumerator CheckServer()
+        /// <summary>
+        /// Says whether things can be built, and goes on asking, so that a warning lifts by itself once
+        /// its cause is put right. Asking again neither clears the scene nor makes the server forget.
+        /// </summary>
+        public IEnumerator WatchServer()
         {
             Terminal.Blank();
             Terminal.Raw(Terminal.Tag(Terminal.Blue, Terminal.Dot) + " " + Terminal.Tag(Terminal.Text, "<b>connect</b>") + Terminal.Tag(Terminal.Dim, "(" + Terminal.Plain(_settings.ServerUrl) + ")"), 12 + _settings.ServerUrl.Length);
+            yield return CheckServer();
+            if (Online) yield return Client.ResetSession();   // only on starting up: later it would lose the conversation
+            while (true)
+            {
+                float due = Time.unscaledTime + RecheckSeconds * (Server == ServerState.Ready ? 4f : 1f);
+                while (!Client.Doubt && Time.unscaledTime < due) yield return null;
+                Client.Doubt = false;
+                yield return CheckServer();
+            }
+        }
+
+        IEnumerator CheckServer()
+        {
+            ServerState state = ServerState.Unreachable;
             Dictionary<string, object> health = null;
-            yield return Client.Health(h => health = h);
-            Online = health != null;
-            string library = Library.AssetList.Count + " things, and anything else gets made";
-            SessionLog.Write("server", "online", Online, "health", health != null ? MiniJson.Serialize(health) : null,
+            yield return Client.Check((s, h) => { state = s; health = h; });
+            if (state == Server) yield break;
+            ServerState before = Server;
+            Server = state;
+            Online = state != ServerState.Unreachable;
+            SessionLog.Write("server", "online", Online, "state", state.ToString(), "health", health != null ? MiniJson.Serialize(health) : null,
                 "app_catalog", Client.CatalogVersion, "objects", Library.AssetList.Count);
-            if (Online)
+            Report(before, health);
+        }
+
+        /// <summary>What changed about the server, and what to do about it. Never the token itself.</summary>
+        void Report(ServerState before, Dictionary<string, object> health)
+        {
+            string library = Library.AssetList.Count + " things, and anything else gets made";
+            string model = health != null && health.TryGetValue("model", out object m) && m is string ms ? ms : "?";
+            int slash = model.LastIndexOf('/');
+            if (slash >= 0) model = model.Substring(slash + 1);
+            string label = null;
+            switch (Server)
             {
-                string model = health.TryGetValue("model", out object m) && m is string ms ? ms : "?";
-                int slash = model.LastIndexOf('/');
-                if (slash >= 0) model = model.Substring(slash + 1);
-                Terminal.Note("online. model " + model + ". library: " + library);
-                Terminal.SetTitle(null, Terminal.Tag(Terminal.Green, Terminal.Dot) + Terminal.Tag(Terminal.Dim, " " + model));
-                yield return Client.ResetSession();
+                case ServerState.Ready:
+                    if (before == ServerState.Unchecked) Terminal.Note("online. model " + model + ". library: " + library);
+                    else Terminal.Note("connected again: ready to build. model " + model);
+                    break;
+                case ServerState.Unreachable:
+                    label = "No server";
+                    if (before == ServerState.Unchecked)
+                    {
+                        Terminal.Note("no server at that address. library: " + library);
+                        Terminal.Note("nothing can be built until it is reachable: check the wifi, then hold X to try again");
+                        Terminal.Note("it is also tried again by itself, which clears nothing");
+                    }
+                    else
+                    {
+                        Terminal.Note("the server cannot be reached. What is built stays.");
+                        Terminal.Note("check the wifi and that the server is running: it reconnects by itself");
+                    }
+                    break;
+                case ServerState.TokenRejected:
+                    label = "Token refused";
+                    Terminal.Note("the server refused this app's token, so nothing can be built");
+                    Terminal.Note("make app_token in imagine.json match the server's IMAGINE_APP_TOKEN, then restart the app");
+                    break;
+                case ServerState.NoModel:
+                    label = "No model";
+                    Terminal.Note("the server is there but has no model, so nothing can be built");
+                    Terminal.Note("give the server its OPENROUTER_API_KEY and restart it: this clears by itself");
+                    break;
             }
-            else
-            {
-                Terminal.Note("no server at that address. library: " + library);
-                Terminal.Note("nothing can be built until it is reachable: check the wifi, then hold X to try again");
-                Terminal.SetTitle(null, Terminal.Tag(Terminal.Red, Terminal.Dot) + Terminal.Tag(Terminal.Dim, " offline"));
-            }
+            Terminal.Blocked = label;
+            Terminal.SetTitle(null, label == null
+                ? Terminal.Tag(Terminal.Green, Terminal.Dot) + Terminal.Tag(Terminal.Dim, " " + model)
+                : Terminal.Tag(Terminal.Red, Terminal.Dot) + Terminal.Tag(Terminal.Dim, " " + label.ToLowerInvariant()));
+            // the error of a turn that failed for this reason is over with it
+            if (label == null && Terminal.State == TerminalState.Problem) Terminal.SetState(TerminalState.Ready);
         }
 
         // ------------------------------------------------------------------ frame
