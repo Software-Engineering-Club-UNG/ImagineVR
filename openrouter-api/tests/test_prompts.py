@@ -129,6 +129,29 @@ def test_an_example_is_shown_only_for_a_request_like_it():
     assert shown.startswith("WORKED EXAMPLES") and 'User says: "take me bowling"' in shown and '"playbook"' not in shown
 
 
+@pytest.mark.parametrize("asked", [
+    "save my world", "please save this place as base camp", "load my beach", "bring back my farm",
+    "make the sky pink", "make it rain", "turn the lights off", "can you make the trees taller", "remove the zombies",
+    "let me out of the car", "let me out", "a bit faster", "stop the car",
+    "help", "what can you do", "how do I drive this",
+    "the sky is too dark", "put me in a room",
+])
+def test_a_save_a_question_or_a_small_change_is_shown_no_example(asked):
+    assert PLAYBOOK.nearest(asked) == [], [e.title for e in PLAYBOOK.nearest(asked)]
+
+
+@pytest.mark.parametrize("asked, title", [
+    ("save the climbers with a helicopter", "a helicopter rescue"),
+    ("make it a race", "a race round a circuit"),
+    ("turn this into a bowling alley", "ten-pin bowling"),
+    ("make the beach into a bowling alley and let me play", "ten-pin bowling"),
+    ("save my village from the dragon", "a story with stages"),
+    ("take me bowling", "ten-pin bowling"),
+])
+def test_a_new_thing_to_do_still_gets_its_example(asked, title):
+    assert PLAYBOOK.nearest(asked, 1)[0].title == title, [e.title for e in PLAYBOOK.nearest(asked)]
+
+
 @pytest.mark.parametrize("path", EXAMPLES, ids=[p.stem for p in EXAMPLES])
 def test_every_line_of_an_example_is_played_as_written(path):
     """An example teaches by being right: if the checker would change or drop a line, the example is teaching something that does not work."""
