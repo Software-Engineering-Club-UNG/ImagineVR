@@ -97,7 +97,7 @@ namespace ImagineVR
             // once, now, if its condition and stage allow; not when a save puts it back
             if (rule.Event == "start") { rule.Spent = true; if (Ready(rule)) Run(rule, Nearest(rule.Target)); }
             // something a rule is about can be struck, pressed and counted even when it is plain scenery
-            if (rule.Event == "hit" || rule.Event == "press" || rule.Event == "die" || rule.Event == "hurt") _world.Play.MakeHittable(rule.Target);
+            if (rule.Event == "hit" || rule.Event == "strike" || rule.Event == "press" || rule.Event == "die" || rule.Event == "hurt") _world.Play.MakeHittable(rule.Target);
         }
 
         public bool Remove(string id) => _rules.RemoveAll(r => r.Id == id) > 0;

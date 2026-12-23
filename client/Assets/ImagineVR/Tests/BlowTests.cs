@@ -1,0 +1,91 @@
+using System.Collections;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace ImagineVR.Tests
+{
+    /// <summary>What is in the hand strikes what stands fixed: a drum, a gong, a door to be broken in.</summary>
+    public sealed class BlowTests : PlayedWorld
+    {
+        [SetUp] public void SetUp() { Bare(); Controllers(); }
+        [TearDown] public void TearDown() => Sweep();
+
+        void Play(string line)
+        {
+            Assert.IsTrue(Statement.TryParse(line, out Statement s), line);
+            _world.Apply(s);
+        }
+
+        IEnumerator Drum(string held, string more = "")
+        {
+            Play("{\"op\":\"terrain\",\"type\":\"flat\",\"material\":\"concrete\",\"t\":0.2}");
+            Play("{\"op\":\"spawn\",\"id\":\"snare\",\"asset\":\"drum\",\"at\":[0,0,1.2]" + more + "}");
+            foreach (string ev in new[] { "hit", "strike" })
+            {
+                Play("{\"op\":\"var\",\"name\":\"" + ev + "s\",\"value\":0}");
+                Play("{\"op\":\"when\",\"id\":\"" + ev + "\",\"event\":\"" + ev + "\",\"target\":\"snare\",\"do\":[{\"act\":\"add\",\"var\":\"" + ev + "s\"}]}");
+            }
+            Play("{\"op\":\"give\",\"id\":\"stick\",\"asset\":\"" + held + "\"}");
+            yield return Ground();
+            yield return Seconds(2f);
+            yield return Take(Only("stick"));
+        }
+
+        /// <summary>From over it down onto it and a little into it, at so many metres a second, and held there.</summary>
+        IEnumerator Down(float speed)
+        {
+            Bounds drum = Hittable.All.Find(h => h.Group == "snare").GetComponent<Collider>().bounds;
+            Vector3 over = new Vector3(drum.center.x, drum.max.y + 0.4f, drum.center.z - 0.1f);
+            yield return Bring(over, over + Vector3.forward);
+            for (float down = 0f; down < 0.42f; down += speed * Frame) { Hand(over + Vector3.down * down, over + Vector3.down * down + Vector3.forward); yield return null; }
+            yield return Seconds(1f);
+        }
+
+        [UnityTest]
+        public IEnumerator OneThatIsFixedIsStruckOnceABlow([Values("drumstick", "baseball_bat", "mug")] string held)
+        {
+            yield return Drum(held);
+            Assert.AreEqual(0, Number("strikes") + Number("hits"), "precondition");
+            for (int blow = 1; blow <= 2; blow++)
+            {
+                yield return Down(2.5f);
+                Assert.AreEqual(blow, Number("strikes"), held + ", and it lay there a second");
+                Assert.AreEqual(blow, Number("hits"));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ToTouchItIsNoBlow()
+        {
+            yield return Drum("drumstick");
+            yield return Down(0.4f);
+            Assert.AreEqual(0, Number("strikes") + Number("hits"));
+        }
+
+        [UnityTest]
+        public IEnumerator SomethingThinIsNotGoneThrough([Values(9f, 18f, 30f)] float speed)
+        {
+            yield return Drum("drumstick", ",\"scale\":[1,1,0.05]");
+            Bounds drum = Hittable.All.Find(h => h.Group == "snare").GetComponent<Collider>().bounds;
+            Assert.Less(drum.size.z, 0.1f, "precondition");
+            Vector3 before = drum.center + new Vector3(0f, -0.1f, -1f);
+            yield return Bring(before, before + Vector3.forward);
+            for (float on = 0f; on < 2f; on += speed * Frame) { Hand(before + Vector3.forward * on, before + Vector3.forward * (on + 1f)); yield return null; }
+            yield return Seconds(0.3f);
+            Assert.AreEqual(1, Number("strikes"));
+        }
+
+        [UnityTest]
+        public IEnumerator WhatIsPutSomewhereElseStrikesNothingOnTheWay()
+        {
+            yield return Drum("drumstick");
+            Bounds drum = Hittable.All.Find(h => h.Group == "snare").GetComponent<Collider>().bounds;
+            Vector3 before = drum.center + Vector3.left * 2f, beyond = drum.center + Vector3.right * 2f;
+            yield return Bring(before, before + Vector3.right);
+            Hand(beyond, beyond + Vector3.right);
+            yield return Seconds(0.5f);
+            Assert.AreEqual(0, Number("strikes") + Number("hits"));
+        }
+    }
+}
