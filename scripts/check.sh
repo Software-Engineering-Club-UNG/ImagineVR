@@ -4,6 +4,7 @@
 #   scripts/check.sh play [names]         play-mode tests, all of them or only those named ("PlayTests;WalkTests")
 #   scripts/check.sh look a.ndjson [...]  play scripts in the editor and save pictures
 #   scripts/check.sh build a.ndjson [...] the same pictures from a real Mac player, for shader and material changes
+#   scripts/check.sh catalog              export the catalog; fails if the committed one differs
 #   scripts/check.sh server               server tests
 #   scripts/check.sh apk                  the headset build. Slow and large: only to put it on a headset.
 #
@@ -33,7 +34,9 @@ pictures() {
     mkdir -p "$dir"; rm -rf "$dir/manifest.ndjson" "$dir/census.ndjson" "$dir/profile" "$log"
     limited "$seconds" "${command[@]}" -snapRun "$run" -snapScripts "$list" -snapOut "$dir" -snapTimes "${SNAP_TIMES:-8}" -snapYaws "${SNAP_YAWS:-0}" -snapBare 1 -snapProbe "$probe" -logFile "$log"
     code=$?
-    if [ -f "$log" ]; then errors "$log"; grep -E '^Snapshot: (missing|failed|timed|refusing|two)|^Snapshot: .* timed out|Exception|Shader .*(error|not supported)' "$log" | sort -u | head -20; fi
+    local say='^Snapshot: (missing|failed|refusing|two)|^Snapshot: .* timed out'
+    [ "$probe" = 1 ] && say="$say|Exception|Shader .*(error|not supported)"    # the editor's log has exceptions of its own
+    if [ -f "$log" ]; then errors "$log"; grep -E "$say" "$log" | sort -u | head -20; fi
     python3 -I scripts/snapshots.py verify "$dir" "$run" "$code" "${SNAP_TIMES:-8}" "${SNAP_YAWS:-0}" "$probe" "${files[@]}" || { echo "see $log"; return 1; }
 }
 
@@ -71,6 +74,13 @@ build)
     [ -x "$player/Contents/MacOS/ImagineVR" ] || { echo "FAILED: no player was built: see $OUT/build.log"; exit 1; }
     pictures "$OUT/build" "$OUT/player.log" $((120 + 240 * $#)) 1 "$player/Contents/MacOS/ImagineVR" -batchmode -- "$@"
     ;;
+catalog)
+    log="$OUT/catalog.log"; rm -f "$log"
+    limited 1800 "$UNITY" -batchmode -quit -projectPath client $MAC -executeMethod ImagineVR.EditorTools.Catalog.Export -logFile "$log"
+    code=$?; errors "$log"; [ $code = 0 ] || exit $code
+    grep 'ImagineVR: exported catalog' "$log" || { echo "FAILED: nothing was exported: see $log"; exit 1; }
+    git diff --exit-code --stat HEAD -- shared/catalog.json client/Assets/ImagineVR/Resources/CatalogVersion.txt || { echo "FAILED: the library exports a catalog other than the committed one"; exit 1; }
+    ;;
 server)
     cd openrouter-api && uv run --no-project --python 3.13 --with-requirements requirements-dev.txt python -m pytest -q
     ;;
@@ -78,5 +88,5 @@ apk)
     "$UNITY" -batchmode -projectPath client -buildTarget Android -executeMethod ImagineVR.EditorTools.Builder.BuildAndroid -logFile "$OUT/apk.log"
     code=$?; errors "$OUT/apk.log"; grep 'ImagineVR build:' "$OUT/apk.log"; exit $code
     ;;
-*) sed -n '2,16p' "$0"; exit 2 ;;
+*) sed -n '2,17p' "$0"; exit 2 ;;
 esac

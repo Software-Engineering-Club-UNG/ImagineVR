@@ -176,6 +176,26 @@ $UNITY -batchmode -quit -projectPath client -executeMethod ImagineVR.EditorTools
 A script is a file of ImagineScript lines, such as the examples in `prompt.md`. Each run
 dirties `Resources/Fonts/ImagineMono.asset`; restore it with `git checkout` before committing.
 
+### Continuous integration
+
+`.github/workflows/test-unity-client.yml` runs on changes to `client/`, `shared/` and `scripts/`:
+the check script's own tests, then on our own Mac the play mode tests with catalog parity, and a
+built player's pictures. Each job uploads its logs, results and pictures and names the commit and
+Unity version in its summary. Set up once, by hand:
+
+- A self-hosted runner on a Mac with labels `self-hosted`, `macOS`, `unity-6000.3.26f1`, running in a
+  logged-in desktop session (the player draws), with git-lfs.
+- Unity 6000.3.26f1 with Mac build support in the Hub's default folder, licensed for the runner's
+  user. No licence secret is used.
+- The repository is public: under Settings, Actions, require approval for all outside collaborators.
+  The Unity jobs skip pull requests from forks, so such a pull request fails until a maintainer
+  pushes it to a branch here.
+- To block merges, require the `result` check. A workflow filtered by path never reports on other
+  pull requests, so requiring it also stops those until the filter is removed.
+
+With no runner, the Unity jobs stay queued (GitHub gives up after a day): that is not a pass.
+Headset performance is not measured here.
+
 ### Session logs
 
 Every run writes an NDJSON log (the newest 20 are kept): on Quest in

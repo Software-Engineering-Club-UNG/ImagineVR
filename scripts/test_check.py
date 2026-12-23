@@ -26,6 +26,12 @@ def arg(name, fallback=""):
 mode = os.environ.get("FAKE", "ok")
 log = arg("-logFile")
 open(log, "w").write("fake\n")
+if "ImagineVR.EditorTools.Catalog.Export" in args:
+    if mode != "silent":
+        open(log, "a").write("ImagineVR: exported catalog 1.0.fake\n")
+        if mode == "drift":
+            open("shared/catalog.json", "a").write("more\n")
+    sys.exit(0)
 if "-runTests" in args:
     open(arg("-testResults"), "w").write('<test-run total="1" passed="1" failed="0"/>')
     sys.exit(3 if mode == "crash" else 0)
@@ -158,6 +164,19 @@ class CheckTest(unittest.TestCase):
         code, said = self.check("play", fake="crash")
         self.assertNotEqual(0, code, said)
         self.assertIn("exited with code 3", said)
+
+    def test_a_catalog_that_differs_from_the_library_fails(self):
+        for name in ("shared/catalog.json", "client/Assets/ImagineVR/Resources/CatalogVersion.txt"):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("as committed\n")
+        for command in (["init", "-q"], ["add", "shared", "client"],
+                        ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "as committed"]):
+            subprocess.run(["git", "-C", str(self.root), *command], check=True)
+        self.assertEqual(0, self.check("catalog")[0])
+        for fake in ("silent", "drift"):
+            code, said = self.check("catalog", fake=fake)
+            self.assertNotEqual(0, code, said)
 
     def test_a_unity_that_is_not_there_fails(self):
         for kind in (["play"], ["look", self.a], ["build", self.a]):
