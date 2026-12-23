@@ -28,6 +28,7 @@ from .playable import Playable
 from .quality import Quality
 from .rest import Rest
 from .router import asks_for_a_game
+from .usable import goes_on
 from .waiting import PLACES, Waiting
 from .which import Bound
 
@@ -207,6 +208,11 @@ class Statements:
         if not policy.may_play(who, stmt, self.session.world) or self.turn.worth.finer and not policy.only_adds(stmt, self.session.world, self.turn.here, self.turn.worth.takes):
             log.info("%s is not the %s call's to do: %s", op, who, private.content(stmt))
             return None, []
+        if who == "play":
+            stmt = goes_on(stmt, self.session.world)
+            if stmt is None:
+                log.info("%s would begin again or count twice what they may be at: %s", op, private.content(raw))
+                return None, []
         if self.turn.bound:
             stmt = self.turn.bound.allowed(stmt, self.session.world)
             if stmt is None:

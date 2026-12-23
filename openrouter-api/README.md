@@ -61,8 +61,8 @@ three times slower per spoken turn on CPU).
 
 A request to build a place sets up to eight model calls to work. When it is over the log has one line for all of
 them, `turn of <session> used {...}`: each request with its tokens, its cost and when it began, wrote its first line and
-ended, the totals, the retries, and the seconds to the first status, to the first change sent to the headset and to
-`done`. `skipped` is who there was no room for, and `late` who there was no time to ask, or to ask again. Tokens are the
+ended, the totals, the retries, and the seconds to the first status, to the first change sent to the headset, to when they
+could do what they asked to do (`usable`, where they did) and to `done`. `skipped` is who there was no room for, and `late` who there was no time to ask, or to ask again. Tokens are the
 provider's count, or an estimate marked `estimated` where it gave none (a call that was cut off).
 `cost` is US dollars: what the provider said, else the tokens at your prices. `null` means that nobody knows, and `unpriced`
 says how many requests are missing from the sum. Pictures and voices are made outside the turn: it counts how many it asked
@@ -126,6 +126,17 @@ passed, or they have spoken of something else, they are asked again. In the turn
 model writes, and an answer that is none takes away neither. It is asked only of one single thing that is to go or to be replaced, by a
 name that several have. "The red tower", "the tower on the left", "both towers" and "tower 2" say which, and go on as they came, as does
 whatever lives, moves or lies loose: nobody here knows where that is by now.
+
+### What they want to do comes first
+
+Where a request says what they want to do (play a drum kit, pull a lever, a target game), its writers are told to begin with that, and the
+dressing is not handed over until it is whole, as long as somebody who may write what is wanting is still at work
+(`imagine/usable.py`). Of a place to be in nothing of this is said, and nobody is told to make a game of it. Once all that it takes has
+been sent, a headset that sends `ready-v1` is told what that is:
+`{"op":"ready","needs":["when:opens","thing:lever"],"text":"You can use the lever already, while the rest is being built."}`. It tells the
+player when all of `needs` stands there, and says nothing if some of it never does. Who comes later sets no counter back and counts nothing
+twice, and a rule or a counter that is only put right carries `"keep":true`: how far it had got stays. The headset's session log has the
+seconds from the asking: `usable`, and for each turn `played` (`first`, `built`, `usable`, `seconds`, and what was `wanting`).
 
 ### Whether it is all there
 

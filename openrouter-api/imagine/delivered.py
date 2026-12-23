@@ -400,6 +400,10 @@ class Wanted:
         for build in self.builds:
             build.settle(world, lambda key: _got_there(world, key) is not False)
 
+    def asks(self, build: parts.Build) -> list[Need]:
+        """What one request asked for outright."""
+        return [item.need for item in self.items if item.build is build]
+
     def cleared(self) -> None:
         """Another place is begun: what was asked for of the one before went with it, and nothing of this one stood there."""
         self.items = [Item(item.need._replace(least=item.need.least - item.need.before, before=0), build=item.build) for item in self.items if item.new and item.need.kind != "keep"]

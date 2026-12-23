@@ -144,8 +144,10 @@ namespace ImagineVR
                 Min = s.Has("min") ? s.Num("min") : double.MinValue, Max = s.Has("max") && s.Str("as") != "bar" ? s.Num("max") : double.MaxValue,
             };
             if (s.Has("max") && def.As == "bar") def.Max = s.Num("max");
+            bool goesOn = s.Flag("keep") && _vars.ContainsKey(name);       // only put right by the server: they may have been counting already
             _defs[name] = def;
-            if (s.Has("text")) Set(name, s.Str("text"));
+            if (goesOn) Set(name, _vars[name]);
+            else if (s.Has("text")) Set(name, s.Str("text"));
             else Set(name, (double)s.Num("value", 0f));
             if (def.As == "bar" && !s.Has("max")) def.Max = Math.Max(1.0, Number(name));
         }

@@ -76,6 +76,14 @@ namespace ImagineVR
 
         public void Clear() { _kept.Clear(); _by.Clear(); }
 
+        /// <summary>The first of these, by the names the server has for them, that is not there: nothing has put it there yet, or what was to did nothing. Null when all are.</summary>
+        public string Wanting(IEnumerable<string> keys)
+        {
+            foreach (string key in keys)
+                if (!_by.ContainsKey(key) || _kept.Exists(o => o.Key == key && (o.Did == "failed" || o.Did == "skipped"))) return key;
+            return null;
+        }
+
         /// <summary>The statement did nothing, and why, in a few words the AI can act on.</summary>
         public void Skipped(Statement s, string why) { if (_now != null && _now.Of == s) { _now.Did = "skipped"; _now.Why = why; } }
 

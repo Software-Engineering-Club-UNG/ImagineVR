@@ -25,11 +25,12 @@ import asyncio
 import json
 import logging
 import time
+from collections import deque
 from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import area, config, exact, feedback, gen, llm, parts, prefs, private, quality, refine, rest, saves, stt, style, tts, v3, which
+from . import area, config, exact, feedback, gen, llm, parts, prefs, private, quality, refine, rest, saves, stt, style, tts, usable, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -94,6 +95,7 @@ class Caps:
         self.exactly = self.play and exact.CAPABILITY in offered
         self.style = self.play and style.CAPABILITY in offered
         self.prefs = self.play and prefs.CAPABILITY in offered
+        self.ready = self.play and usable.CAPABILITY in offered
 
     def interiors(self) -> str:
         from .structures import PROMPT, PROMPT_V1
@@ -460,6 +462,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         build = session.wanted.builds[-1]
     turn.build = build
     playable = Playable(checker, play_state, watching=caps.play and kind != "question", area=only)
+    first = usable.Usable(text, brief, session.wanted.asks(build) if build and not missing else [], turn, session.world, catalog, play_state)
 
     def told(who: str, instructions: str, also: str = "", examples: str = "") -> str:
         """What a call is told beside its instructions: the world, or what bears on this of one too big to show, then the request and what it holds them to."""
@@ -473,6 +476,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             also = missing.tell() + also
         elif build and who in ("director", "missing"):
             also = parts.tell(build.parts) + also
+        if caps.play and turn.modular and not missing:
+            also = first.tell(who) + also
         state = ("", "") if turn.cleared else (user_state, play_state if caps.play else "")
         most = max(config.PROMPT_LETTERS - len(instructions) - len(also), 1) if config.PROMPT_LETTERS else 0
         about = f"{text} {talk_to}" if kind == "talk" else text
@@ -562,7 +567,27 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             missing.begins()
         finished = False                    # the lead has written all it had to
         lost: Exception | None = None       # or what stopped it
-        while (item := await lines.next()) is not None:
+        held: deque = deque()               # of the dressing, while what they want to do is still being written
+
+        async def next_line():
+            while True:
+                if held and not (first.waits and ("play",) in lines.writing):
+                    return held.popleft()
+                item = await lines.next()
+                if item is None:
+                    return held.popleft() if held else None
+                if item[0] != ("detail",) or not first.waits or ("play",) not in lines.writing:
+                    return item
+                held.append(item)
+
+        def usable_now() -> list[dict]:
+            """For the headset, once they can do what they want to do as far as is known here."""
+            cue = first.ready()
+            if cue:
+                ledger.mark("usable")
+            return [cue] if cue and caps.ready else []
+
+        while (item := await next_line()) is not None:
             source, raw, failure = item
             if raw is None:
                 if source == lead:
@@ -603,6 +628,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     yield applied
                     applied = None
                 yield stmt
+            for stmt in usable_now():
+                yield stmt
 
         if lost is not None and not isinstance(lost, llm.LLMError):
             raise lost
@@ -616,6 +643,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             # what nobody made is played anyway: the headset stands the nearest thing, or a labelled block, in for it
             for stmt in statements.play(entry.raw, strict=False, source=entry.source):
                 yield stmt
+        for stmt in usable_now():
+            yield stmt
         if not finished:
             log.warning("turn %.8s: the %s call did not finish: %s", session.id, lead[0], private.failure(lost) if lost else "out of time")
             offer = ""
@@ -624,8 +653,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             yield _sorry(_why(lost, turn.changed or bool(turn.said), offer))
             return
         # everything is written, so now it shows whether the game can be played
+        put_right = usable.kept if caps.ready else dict
         for stmt in playable.mend():
-            yield stmt
+            yield put_right(stmt)
         if kind != "talk" and (also := playable.ask()):
             instructions = prompts.for_pass("play", modules, interiors)
             if lines.start(("repair",), Ask(instructions, told("repair", instructions, "\n\n" + also), config.PASS_MODEL, {"max_tokens": TOKENS}, attempts=1)):
@@ -637,7 +667,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     elif item[2] is not None:
                         log.warning("the repair call failed: %s", private.failure(item[2]))
                 for stmt in playable.mend(written):
-                    yield stmt
+                    yield put_right(stmt)
         if only and (left := only.told()):
             turn.said.append(left)
             yield {"op": "note", "text": left}
