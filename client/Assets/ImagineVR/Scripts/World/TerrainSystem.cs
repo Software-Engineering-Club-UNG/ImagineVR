@@ -76,6 +76,18 @@ namespace ImagineVR
             }
             return f;
         }
+
+        /// <summary>The same the other way round.</summary>
+        public static List<object> Names(TerrainFeature f)
+        {
+            var names = new List<object>();
+            if ((f & TerrainFeature.River) != 0) names.Add("river");
+            if ((f & TerrainFeature.Pond) != 0) names.Add("pond");
+            if ((f & TerrainFeature.Path) != 0) names.Add("path");
+            if ((f & TerrainFeature.Terraces) != 0) names.Add("terraces");
+            if ((f & TerrainFeature.Outcrops) != 0) names.Add("outcrops");
+            return names;
+        }
     }
 
     public sealed class TerrainType : Entry
@@ -743,6 +755,7 @@ namespace ImagineVR
                 if (id != _patches) { _patches = id; rebuild = true; }
             }
             _type = type;
+            Complete(s);
 
             if (!rebuild)
             {
@@ -776,6 +789,22 @@ namespace ImagineVR
         }
 
         /// <summary>
+        /// What the statement left unsaid, and the ground took from chance or from the ground before it,
+        /// is said in it. Whoever keeps the statement (see Saves) then keeps these very hills: played
+        /// again, on another day or after another place, it makes the same ones.
+        /// </summary>
+        void Complete(Statement s)
+        {
+            if (!s.Has("seed")) s.Fields["seed"] = (double)_seed;
+            if (!s.Has("size")) s.Fields["size"] = _scale > 5f ? "vast" : _scale > 2f ? "wide" : "normal";
+            if (!s.Has("height")) s.Fields["height"] = (double)_amp;
+            if (!s.Has("roughness") && _roughness > 0f) s.Fields["roughness"] = (double)_roughness;
+            if (!s.Has("features") && _features != TerrainFeature.None) s.Fields["features"] = TerrainRecipe.Names(_features);
+            if (!s.Has("material")) s.Fields["material"] = _material;
+            if (!s.Has("patches") && _patches != null) s.Fields["patches"] = _patches;
+        }
+
+        /// <summary>
         /// A different kind of ground starts from nothing: no features carried over from the last
         /// place, and a form of its own. Without a `seed` in the statement the same type used to
         /// come out as the very same hills every time it was asked for.
@@ -803,6 +832,7 @@ namespace ImagineVR
             _job = null;
             ForgetEdits();
             FinishTransition();
+            _scale = 1f;        // only new ground over old keeps its size
             if (_current == null) return;
             _type = null;
             _old = _current;

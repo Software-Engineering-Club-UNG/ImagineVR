@@ -76,15 +76,18 @@ namespace ImagineVR
                     return;
                 }
                 case "terrain":
-                    if (s.Has("type"))
+                {
+                    int old = Find("terrain");
+                    // the kind it is already: as in the world, only what is said about it changes
+                    if (s.Has("type") && !(old >= 0 && Field(_entries[old], "type") == s.Str("type")))
                     {
                         // a new kind of ground keeps the size it had
-                        int old = Find("terrain");
                         if (!fields.ContainsKey("size") && old >= 0 && _entries[old].Fields.TryGetValue("size", out object size)) fields["size"] = size;
                         Put("terrain", s.Op, fields, false);
                     }
                     else Put("terrain", s.Op, fields, true);
                     return;
+                }
                 case "light": Drop("light"); Put("light", s.Op, fields, false); return;    // to the end: the last word on the light
                 case "fog": case "physics": case "ambience": Put(s.Op, s.Op, fields, false); return;
                 case "weather": Weather(fields); return;
