@@ -384,8 +384,8 @@ namespace ImagineVR
             // what was autosaved before this start is set aside, so that building something new does not write over it
             Guard("start", () =>
             {
-                if (File.Exists(PathOf(AutoFile))) { Move(PathOf(AutoFile), PathOf(LastFile)); Erase(PathOf(LastFile + Part)); }
-                if (File.Exists(PathOf(AutoFile + Part))) Move(PathOf(AutoFile + Part), PathOf(LastFile + Part));
+                if (There(PathOf(AutoFile)) && SetAside(PathOf(AutoFile), PathOf(LastFile))) Erase(PathOf(LastFile + Part));
+                if (There(PathOf(AutoFile + Part))) SetAside(PathOf(AutoFile + Part), PathOf(LastFile + Part));
             });
             Look();
             Refresh();
@@ -517,13 +517,11 @@ namespace ImagineVR
             bool last = whole || key == "last" || key == "last world" || key == "last place" || key == "autosave";
             string path = Find(name, !last, out string found);      // a save called "world" is not what "last world" means
             if (path != null) last = false;
-            else if (last) path = Newest(whole);
-            bool damaged = false;
-            int omitted = 0;
-            List<Statement> statements = path != null ? Read(path, out damaged, out omitted) : null;
-            if (statements == null || statements.Count == 0)
+            Reading read = path != null ? Read(path) : last ? ReadLast(whole) : null;
+            path = read?.Path;
+            if (read == null || read.Place == 0)
             {
-                _world.Note(path == null || !There(path)
+                _world.Note(read == null || !There(path)
                     ? "nothing is saved as \"" + name + "\"" : "that save is too damaged to read");
                 return false;
             }
@@ -537,12 +535,13 @@ namespace ImagineVR
                 _world.Note(label + " was not loaded: the place you are in is too big to keep whole (" + here.TooBig + "), and part of it would have been lost. Take something away first, or ask again to load it anyway");
                 return false;
             }
-            if (damaged) _world.Note("part of that save was damaged: bringing back the rest");
-            if (omitted > 0)
-                _world.Note("that place was too big to keep whole, and " + omitted + " of its parts are missing" +
-                    (last && There(Newest(true)) ? ". The one before it that is whole is \"my last whole world\"" : ""));
+            string amiss = Amiss(read, label);
+            if (amiss != null) _world.Note(amiss);
+            if (read.Omitted > 0)
+                _world.Note("that place was too big to keep whole, and " + read.Omitted + " of its parts are missing" +
+                    (last && AnyWhole ? ". The one before it that is whole is \"my last whole world\"" : ""));
             Loading = true;
-            _loading = StartCoroutine(Replay(statements, label, last ? null : found, here, sure ? null : path));
+            _loading = StartCoroutine(Replay(read.Statements, label, last ? null : found, here, sure ? null : path));
             return true;
         }
 
@@ -675,20 +674,9 @@ namespace ImagineVR
         string PathOf(string file) => Path.Combine(_folder, file + Extension);
 
         /// <summary>Is there something to read in this file, or in the one before it?</summary>
-        static bool There(string path) => File.Exists(path) || File.Exists(path + ".bak");
+        static bool There(string path) => File.Exists(path) || File.Exists(path + Before);
 
-        static void Erase(string path) { File.Delete(path + ".bak"); File.Delete(path); File.Delete(path + ".tmp"); }
-
-        /// <summary>Where they were before a restart or a load; failing that, the place as last written down. A part that is kept beside a whole one is the newer of the two.</summary>
-        string Newest(bool whole)
-        {
-            foreach (string file in new[] { LastFile, AutoFile })
-            {
-                if (!whole && There(PathOf(file + Part))) return PathOf(file + Part);
-                if (There(PathOf(file))) return PathOf(file);
-            }
-            return PathOf(AutoFile);
-        }
+        static void Erase(string path) { File.Delete(path + Before); File.Delete(path); File.Delete(path + ".tmp"); }
 
         /// <summary>A file for a new name that no other save is in, or is about to be.</summary>
         string FreePath(string key)
@@ -725,7 +713,7 @@ namespace ImagineVR
                 foreach (string file in Directory.GetFiles(_folder, Prefix + "*"))
                 {
                     if (file.EndsWith(Extension, StringComparison.Ordinal)) paths.Add(file);
-                    else if (file.EndsWith(Extension + ".bak", StringComparison.Ordinal)) paths.Add(file.Substring(0, file.Length - 4));
+                    else if (file.EndsWith(Extension + Before, StringComparison.Ordinal)) paths.Add(file.Substring(0, file.Length - 4));
                 }
                 foreach (string path in paths) _saved.Add(new KeyValuePair<string, string>(path, NameIn(path)));
             });
@@ -733,7 +721,7 @@ namespace ImagineVR
 
         static string NameIn(string path)
         {
-            foreach (string file in new[] { path, path + ".bak" })
+            foreach (string file in new[] { path, path + Before })
             {
                 try
                 {
@@ -801,62 +789,6 @@ namespace ImagineVR
                 case "make": case "sky": case "terrain": case "structure": return 3;
                 default: return 2;
             }
-        }
-
-        /// <summary>One file over another, the old one kept as `.bak`.</summary>
-        static void Move(string from, string to)
-        {
-            if (!File.Exists(to)) { File.Move(from, to); return; }
-            try { File.Replace(from, to, to + ".bak"); }
-            catch (Exception e) when (e is IOException || e is PlatformNotSupportedException)
-            {
-                File.Copy(to, to + ".bak", true);
-                File.Delete(to);
-                File.Move(from, to);
-            }
-        }
-
-        /// <summary>
-        /// The statements in a save, from the file or, if nothing can be read in it, the one before.
-        /// Lines that do not parse, or that are not part of a place, are passed over. `omitted` is what the
-        /// file itself says is not in it, when it is a recovery copy of a place too big for one.
-        /// </summary>
-        List<Statement> Read(string path, out bool damaged, out int omitted)
-        {
-            damaged = false;
-            omitted = 0;
-            foreach (string file in new[] { path, path + ".bak" })
-            {
-                var statements = new List<Statement>();
-                bool hurt = file != path;
-                int missing = 0, place = 0;
-                Guard("read", () =>
-                {
-                    var info = new FileInfo(file);
-                    if (!info.Exists || info.Length > MaxBytes * 2) return;
-                    string[] lines = File.ReadAllText(file, Utf8).Split('\n');
-                    int expected = -1, read = 0;
-                    for (int i = 0; i < lines.Length && place < Ledger.MaxEntries * 2; i++)
-                    {
-                        if (lines[i].Trim().Length == 0) continue;
-                        var fields = MiniJson.ParseObject(lines[i].Trim());
-                        if (fields != null && fields.ContainsKey("imagine_save"))
-                        {
-                            Statement header = Statement.Wrap(fields);
-                            expected = header.Int("count", -1);
-                            if (header.Flag("partial")) missing = Mathf.Max(1, header.Int("omitted", 1));
-                            continue;
-                        }
-                        if (!Statement.TryParse(lines[i], out Statement s)) { hurt = true; continue; }
-                        read++;
-                        if (Ledger.Keeps(s.Op)) place++; else if (s.Op != StateOp) continue;   // a newer version's statements are skipped
-                        statements.Add(s);
-                    }
-                    if (expected < 0 || read < expected) hurt = true;
-                });
-                if (place > 0) { damaged = hurt; omitted = missing; return statements; }
-            }
-            return new List<Statement>();
         }
 
         void Refresh()
