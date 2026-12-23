@@ -172,13 +172,16 @@ namespace ImagineVR.Tests
             return null;
         }
 
-        /// <summary>Is one thing that is written down as `Stood` writes it in the way on a road?</summary>
+        /// <summary>Is one thing that is written down as `Stood` writes it in the way on a road, or of the user?</summary>
         bool InTheWay(string one, AssetDef def)
         {
             string[] v = one.Split(' ');
             if (v.Length != 5) return false;
             float[] n = v.Select(each => float.Parse(each, CultureInfo.InvariantCulture)).ToArray();
-            return OnARoad(new Placement(def.Mesh, new Vector3(n[0], n[1], n[2]), n[3], n[4], Color.white), def);
+            var p = new Placement(def.Mesh, new Vector3(n[0], n[1], n[2]), n[3], n[4], Color.white);
+            Vector3 to = Quaternion.Inverse(p.Rotation) * (_rig.Head.position - p.Position) / n[4];
+            to.y = def.Bounds.center.y;
+            return OnARoad(p, def) || Away(def.Bounds.ClosestPoint(to), to) * n[4] < 0.3f;
         }
 
         /// <summary>
@@ -217,8 +220,12 @@ namespace ImagineVR.Tests
                     if (s.Fields.ContainsKey("_took") && string.IsNullOrEmpty(write))
                     {
                         AssetDef def = Library.Asset(s.Str("asset"));
-                        differs = differs == null || !old.Split(';').Any(each => InTheWay(each, def)) ? "nothing of it stood in the way: " + old : null;
-                        gave.Add(key);
+                        string[] young = stood.Split(';');
+                        List<string> before = old.Split(';').Where(each => each.Split(' ').Length == 5).ToList(), moved = before.FindAll(each => InTheWay(each, def));
+                        // and the rest of it is where it was, but for one or two that the first have taken the place of
+                        int left = before.Count(each => !moved.Contains(each) && !young.Any(one => Differs(each, one) == null));
+                        differs = differs == null || moved.Count == 0 ? "nothing of it stood in the way: " + old : left > moved.Count / 4 ? left + " went that were in nobody's way, with " + moved.Count + " that were\n was " + old + "\n is " + stood : null;
+                        gave.Add(key + " (" + moved.Count + " of " + before.Count + ", " + left + " more)");
                     }
                     if (differs != null) wrong.Add(key + ": " + differs);
                 }

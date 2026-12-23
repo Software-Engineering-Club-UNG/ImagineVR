@@ -98,6 +98,19 @@ def test_each_outcome_is_told_apart_in_the_next_turn(place):
     assert feedback.ADVICE in place.told
 
 
+def test_what_gave_way_to_the_user_is_told_where_it_went(place):
+    """They stood where it was to be, so the headset put it beside them: in a room that is measured from the middle of the room."""
+    out = place.say("a crate on me and a counter in the shop", writes=[
+        {"op": "spawn", "id": "crate", "asset": "crate", "at": [0, 0, 0], "solid": True},
+        {"op": "structure", "id": "home", "at": [40, 0, 40], "rot_y": 90, "rooms": [{"id": "shop"}]},
+        {"op": "spawn", "id": "counter", "asset": "table", "room": "shop", "at": [0, 0, 0], "solid": True}])
+    line = {stmt.get("id"): n for n, stmt in enumerate(out, 1)}
+    place.say("and now?", came("thing:crate", line["crate"], "placed", at=[0, 0, 0.95]), came("thing:counter", line["counter"], "placed", at=[1.25, 0, -0.5]))
+    assert '"at":[0.0,0.0,0.95]' in place.line("crate")
+    assert '"at":[1.25,0.0,-0.5]' in place.line("counter") and '"room":"shop"' in place.line("counter")
+    assert "NOT THERE" not in place.line("crate") + place.line("counter")
+
+
 def test_what_is_there_is_told_from_what_failed_wherever_it_stands(place):
     """The boat is behind them. It was built, so nothing is said of it but where, as before."""
     line = build(place)

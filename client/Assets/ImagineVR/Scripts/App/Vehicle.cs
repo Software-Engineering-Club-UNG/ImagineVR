@@ -146,6 +146,16 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>The room the user takes up where they stand: from their feet to over their head, and as far as `wide` round that. False while they ride: what they are in does that for them.</summary>
+        public bool Standing(out Vector3 feet, out float tall, out float wide)
+        {
+            Vector3 head = _rig.Head.position;
+            feet = new Vector3(head.x, _rig.transform.position.y, head.z);
+            tall = Mathf.Max(head.y - feet.y, 0.3f * _size) + 0.1f * _size;
+            wide = 0.3f * Mathf.Clamp(_size, 0.25f, 6f);
+            return !Riding;
+        }
+
         /// <summary>For a save: where the user stands (their head over the rig's floor), which way the rig faces, and what they are in.</summary>
         public Dictionary<string, object> Whereabouts()
         {

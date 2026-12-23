@@ -73,14 +73,17 @@ namespace ImagineVR
 
         public void Failed(string why) { if (_now != null) { _now.Did = "failed"; _now.Why = why; _now.Used = null; _now.At = null; } }
 
-        /// <summary>Something stands there, or `problem` says why nothing does: see World.Placed. `stand` is how many of a scatter do.</summary>
-        public void Placed(Statement s, string asked, AssetDef used, bool standIn, Vector3 position, string problem, int stand = -1)
+        /// <summary>
+        /// Something stands there, or `problem` says why nothing does: see World.Placed. `stand` is how many of a scatter do. `moved` is
+        /// where it is when it could not be where its statement put it: in the world's own metres, but for what is in a room in the room's.
+        /// </summary>
+        public void Placed(Statement s, string asked, AssetDef used, bool standIn, Vector3 position, string problem, int stand = -1, Vector3? moved = null)
         {
             if (_now == null || _now.Of != s) return;
             if (used == null || problem != null) { Skipped(s, problem ?? "nothing to place"); return; }
             if (standIn || Library.Asset(asked.Trim().ToLowerInvariant().Replace(' ', '_').Replace('-', '_')) == null) { _now.Did = "instead"; _now.Used = used.Id; }
             if (stand >= 0 && stand < s.Int("count", 12) * 0.9f) _now.Stand = stand;     // one or two that found no room are not missed
-            if (Elsewhere(s, position)) _now.At = position;
+            if (moved != null || Elsewhere(s, position)) _now.At = moved ?? position;
             if (_now.Did == null && (_now.At != null || _now.Stand >= 0)) _now.Did = "placed";
         }
 
