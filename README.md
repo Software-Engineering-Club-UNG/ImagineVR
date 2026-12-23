@@ -149,6 +149,10 @@ before a stop stays, and what comes later is ignored. Undo takes back the last t
 the place, all of it, whether the user or the story started it, and puts back what had happened there
 (score, doors, damage, what was held) and what a rule had still to do after a `delay`. It goes back one turn, once, and leaves saved places alone.
 
+A place is saved, loaded, renamed and deleted by saying so ("save this as my castle", "call it ice castle instead",
+"delete my castle", "bring back the deleted castle"); the last 10 deleted are kept. Where you were is kept by itself while
+you play, and offered after a restart: "bring back my last world".
+
 The [held-item expansion](HELD_ITEMS.md) adds 100 built-in item recipes with native trigger/throw behaviors, plus upgrades to existing fishing rods, boomerangs, discs and portable lights.
 
 The headset reads its server URL and token from `imagine.json` in the app's files folder

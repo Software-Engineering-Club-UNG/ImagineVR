@@ -168,7 +168,8 @@ namespace ImagineVR
             return all - lines.Count - state.Count;
         }
 
-        void Put(string folder, string path, byte[] bytes)
+        /// <summary>Writes a file beside the old one and puts it in its place. The old one becomes the one before it, or if `instead` is gone.</summary>
+        void Put(string folder, string path, byte[] bytes, bool instead = false)
         {
             string temporary = path + ".tmp";
             try
@@ -183,7 +184,7 @@ namespace ImagineVR
                     stream.Flush(true);
                 }
                 Step?.Invoke("replace", path);
-                Move(temporary, path);
+                if (instead) Instead(temporary, path); else Move(temporary, path);
             }
             catch (Exception)
             {

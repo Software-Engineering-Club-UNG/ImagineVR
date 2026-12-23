@@ -28,7 +28,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import config, feedback, gen, llm, policy, private, refine, stt, tts, v3
+from . import config, feedback, gen, llm, policy, private, refine, saves, stt, tts, v3
 from .budget import Ledger, Request
 from .catalog import Catalog
 from .deadline import Deadline
@@ -92,6 +92,7 @@ class Caps:
         self.structures = self.wide or CAPABILITY in offered
         self.play = v3.CAPABILITY in offered
         self.gen = self.play and v3.GENERATED in offered
+        self.shelf = self.play and saves.CAPABILITY in offered
 
     def interiors(self) -> str:
         from .structures import PROMPT, PROMPT_V1
@@ -386,7 +387,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         kind = "talk"
     lead = ("director" if kind == "user" else kind,)      # the call the turn stands or falls by
     interiors = caps.interiors()
-    checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen,
+    checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen, shelf=caps.shelf,
                       only=TALK_OPS if kind == "talk" else None)
     playable = Playable(checker, play_state, watching=caps.play and kind != "question")
 
@@ -425,10 +426,15 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         director_model = None
     else:
         modules = modules_for(text, session.world) if caps.play else []
+        answering = caps.play and saves.ASKED in user_state     # "the ice castle": the one they saved, and not one to build
+        if answering:
+            modules = ["saves"]
+        if "saves" in modules and caps.shelf:
+            modules = modules + ["shelf"]
         if caps.play and config.DEPTH == 0:
             modules = modules + ["geometry", "alone"]     # nobody else will model what it names, so it is told how
         system = prompts.director(modules, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
-        examples = "" if kind == "question" else playbook.render(text, config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
+        examples = "" if kind == "question" or answering else playbook.render(text, config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
         content = told(lead[0], system, "\n\n" + QUESTION if kind == "question" else "", examples)
         director_model = None
 

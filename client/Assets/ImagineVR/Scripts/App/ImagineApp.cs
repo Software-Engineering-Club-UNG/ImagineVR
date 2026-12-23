@@ -250,6 +250,7 @@ namespace ImagineVR
             string interior = World.Structures.Context(Rig.Head.position);
             if (interior.Length > 0) parts.Add(interior);
             if (Saves != null && Saves.Summary != null) parts.Add(Saves.Summary);
+            if (Saves != null && Saves.Asking != null) parts.Add(Saves.Asking);
             return string.Join("; ", parts);
         }
 

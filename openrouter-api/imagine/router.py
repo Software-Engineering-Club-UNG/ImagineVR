@@ -44,7 +44,7 @@ _JOINTS = """swing swings rope ropes hinge hinged weld spring springs slider cha
 _AIR = frozenset(_stem(w) for w in """weather wind windy breeze gust gusty gale storm stormy thunder thunderstorm lightning
     hurricane tornado dawn dusk sunrise sunset nightfall daytime cycle timelapse clock hour""".split())
 # keeping a place and coming back to it (prompts/saves.md): asked for by name, and on top of the others
-_SAVES = frozenset(_stem(w) for w in "save saved saves saving load reload restore autosave delete erase forget".split())
+_SAVES = frozenset(_stem(w) for w in "save saved saves saving load reload restore autosave delete deleted undelete erase forget rename".split())
 _RETURN = ("bring back", "go back to", "back to my", "take me back")
 _INDEX = {name: frozenset(_stem(w) for w in text.split()) for name, text in _WORDS.items()}
 # said alone, these ask for somewhere to be and something to do there, whatever it turns out to be

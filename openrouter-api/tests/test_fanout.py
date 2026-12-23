@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = Catalog.load(ROOT / "shared" / "catalog.json")
 PROMPTS = Prompts.load(config.PROMPT_PATH, config.PROMPTS_DIR, CATALOG)
 PLAYBOOK = Playbook.load(ROOT / "shared" / "playbook")
-NEW = "structures-v1,structures-v2,play-v1,gen-v1"
+NEW = "structures-v1,structures-v2,play-v1,saves-v2,gen-v1"
 
 ROUGH_CAR = {"op": "make", "name": "muscle_car", "kind": "vehicle", "parts": [{"shape": "cube", "scale": [1.8, 1.2, 4.4], "color": "#C02020"}],
              "refine": "a 1969 muscle car: long bonnet, fastback, chrome bumpers"}
