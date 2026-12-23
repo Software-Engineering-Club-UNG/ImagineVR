@@ -671,13 +671,17 @@ namespace ImagineVR
 
         const float Blow = 1.2f, Leap = 60f;      // m/s of its end: slower it only touches, and faster than any swing they were put somewhere else
         Prop _swung;
-        Vector3 _endWas;
+        Vector3 _endWas;        // as the user stands, and not in the world
         Hittable _touched;
 
-        /// <summary>What is held against what stands fixed: once each time it comes to it, and not while it lies there.</summary>
+        /// <summary>
+        /// What is held against what stands fixed: once each time it comes to it, and not while it lies there. It is their arm that
+        /// strikes: what they only carry past as they walk or are driven, or as a turn on the spot swings all of them round, does not.
+        /// </summary>
         void Strike()
         {
-            Vector3 grip = TargetPosition, end = grip + TargetRotation * Vector3.up * _held.Length, was = _endWas;
+            Transform whole = _rig.transform;
+            Vector3 grip = TargetPosition, end = grip + TargetRotation * Vector3.up * _held.Length, was = whole.TransformPoint(_endWas);
             float round = 0.04f;
             if (!_held.Def.Tool)
             {
@@ -687,7 +691,7 @@ namespace ImagineVR
             }
             bool begun = _swung == _held && _fly >= 1f;
             _swung = _held;
-            _endWas = end;
+            _endWas = whole.InverseTransformPoint(end);
             if (!begun || Hittable.All.Count == 0) { _touched = null; return; }
             float far = Vector3.Distance(was, end), speed = far / Time.fixedDeltaTime;
             Hittable now = null;

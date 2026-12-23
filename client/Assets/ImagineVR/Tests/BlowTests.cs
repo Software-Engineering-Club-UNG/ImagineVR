@@ -76,6 +76,52 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1, Number("strikes"));
         }
 
+        /// <summary>They walk or are driven past it with something in the hand, which they hold still: the hand goes through the drum and strikes nothing.</summary>
+        [UnityTest]
+        public IEnumerator WhatIsOnlyCarriedPastStrikesNothing([Values(2f, 5f, 15f)] float speed)
+        {
+            yield return Drum("drumstick");
+            Vector3 drum = Hittable.All.Find(h => h.Group == "snare").GetComponent<Collider>().bounds.center;
+            yield return Bring(drum + Vector3.left * 1.2f, drum + new Vector3(-1.2f, 0f, 1f));
+            for (float on = 0f; on < 2.4f; on += speed * Frame) { _rigObject.transform.position += Vector3.right * (speed * Frame); yield return null; }
+            yield return Seconds(0.3f);
+            Assert.Greater(_rig.RightHand.position.x, drum.x + 0.8f, "precondition: it went right through");
+            Assert.AreEqual(0, Number("strikes") + Number("hits"));
+        }
+
+        /// <summary>Nor does the stick turn that swings the whole of them round, hand and all, in one frame.</summary>
+        [UnityTest]
+        public IEnumerator ATurnOnTheSpotStrikesNothing([Values(30f, 45f)] float angle)
+        {
+            yield return Drum("drumstick");
+            Vector3 drum = Hittable.All.Find(h => h.Group == "snare").GetComponent<Collider>().bounds.center, head = _rig.Head.position;
+            Quaternion back = Quaternion.Euler(0f, -angle, 0f);
+            yield return Bring(head + back * (drum - head), head + back * (drum + Vector3.forward - head));
+            Assert.AreEqual(0, Number("strikes") + Number("hits"), "precondition");
+            _rigObject.transform.RotateAround(head, Vector3.up, angle);
+            yield return Seconds(0.5f);
+            Assert.Less(Vector3.Distance(_rig.RightHand.position, drum), 0.2f, "precondition: it is in the drum now");
+            Assert.AreEqual(0, Number("strikes") + Number("hits"));
+        }
+
+        [UnityTest]
+        public IEnumerator ABlowOnTheMoveIsOne()
+        {
+            yield return Drum("drumstick");
+            Bounds drum = Hittable.All.Find(h => h.Group == "snare").GetComponent<Collider>().bounds;
+            Vector3 over = new Vector3(drum.center.x - 0.2f, drum.max.y + 0.4f, drum.center.z - 0.1f);
+            yield return Bring(over, over + Vector3.forward);
+            for (float down = 0f; down < 0.42f; down += 2.5f * Frame)
+            {
+                _rigObject.transform.position += Vector3.right * Frame;
+                over += Vector3.right * Frame;
+                Hand(over + Vector3.down * down, over + Vector3.down * down + Vector3.forward);
+                yield return null;
+            }
+            yield return Seconds(0.5f);
+            Assert.AreEqual(1, Number("strikes"));
+        }
+
         [UnityTest]
         public IEnumerator WhatIsPutSomewhereElseStrikesNothingOnTheWay()
         {
