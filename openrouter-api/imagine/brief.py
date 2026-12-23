@@ -115,13 +115,27 @@ def _about(phrase: str, several: bool = False) -> str:
     return "" if several else _root(said[-1])
 
 
+def noun_of(phrase: str) -> str:
+    """What "the old oak" is about, as the stem of a word."""
+    return _about(re.sub(rf"^{_OWN}\s+", "", phrase, flags=re.I))
+
+
+def takes_away(text: str) -> bool:
+    return bool(_roots(text) & _TAKES)
+
+
+def unquoted(text: str) -> str:
+    """The request with nothing left, but the room it took, of what is only written or said in it."""
+    return _WRITTEN.sub(lambda match: "." * len(match[0]), text or "")
+
+
 def _clean(text: str) -> str:
     return " ".join(text.split())
 
 
 def read(text: str) -> tuple[list[Fact], bool]:
     """What a request says outright; and whether it changes a number without saying of what ("make it five"), so that no older one is sure."""
-    text = _WRITTEN.sub(lambda match: "." * len(match[0]), text or "")
+    text = unquoted(text)
     found: list[tuple[int, Fact]] = []
     taken: list[tuple[int, int]] = []
 
@@ -132,7 +146,7 @@ def read(text: str) -> tuple[list[Fact], bool]:
     for how in _KEEP:
         for match in how.finditer(text):
             for what in re.split(r"\s*(?:,|\band\b)\s*(?:and\s+)?", match["what"]):
-                add(match, Fact("keep", _clean(what), _about(re.sub(rf"^{_OWN}\s+", "", what, flags=re.I))))
+                add(match, Fact("keep", _clean(what), noun_of(what)))
     for match in _NEVER.finditer(text):
         what = match["what"] or match["unwanted"]
         first, before = what.lower().split()[0], text[:match.start()]

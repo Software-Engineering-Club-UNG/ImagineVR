@@ -11,7 +11,8 @@ written:
     the play pass     makes it something to do, and says what that is
     a repair          when what came of it cannot be played (playable.py): only the faults, and only once
 
-A follow-up ("make it night") is still one call. So is every turn of an older headset.
+A follow-up ("make it night") is still one call. So is every turn of an older headset, and a place that was asked for as a
+quick sketch. How much a request is worth (quality.py) is decided as its turn begins and is that turn's own.
 
 All of it, from waiting for the turn before to the last retry, is done by one deadline (deadline.py) and out of one
 allowance (budget.py), which is also the record of what the turn cost. What the director did not finish is a turn that
@@ -28,7 +29,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import config, exact, feedback, gen, llm, prefs, private, refine, saves, stt, style, tts, v3
+from . import config, exact, feedback, gen, llm, prefs, private, quality, refine, saves, stt, style, tts, v3
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -299,9 +300,9 @@ def _craft(prompts: Prompts, rough: dict, brief: str, held: str = "") -> Ask:
     return Ask(prompts.craft(), content, config.CRAFT_MODEL, {"max_tokens": 9000, "temperature": 0.6}, attempts=1)
 
 
-async def _craft_lines(brief: str, ask: Ask, request: Request) -> AsyncIterator[dict]:
+async def _craft_lines(brief: str, depth: int, ask: Ask, request: Request) -> AsyncIterator[dict]:
     """With pictures on and depth 3, it is drawn first and modelled from the drawing."""
-    if config.DEPTH >= 3 and gen.enabled():
+    if depth >= 3 and gen.enabled():
         request.ledger.asked["pictures"] += 1
         sketch = await gen.concept(brief)
         if sketch:
@@ -334,8 +335,8 @@ async def _transcribe(audio: bytes, hint: str, deadline: Deadline, replying: boo
 class _Going:
     """What the statements of a turn set going (statements.Effects), for the real thing."""
 
-    def __init__(self, lines: _Lines, ledger: Ledger, prompts: Prompts, base_url: str, brief: Brief):
-        self.lines, self.ledger, self.prompts, self.base_url, self.brief = lines, ledger, prompts, base_url, brief
+    def __init__(self, lines: _Lines, ledger: Ledger, prompts: Prompts, base_url: str, brief: Brief, depth: int):
+        self.lines, self.ledger, self.prompts, self.base_url, self.brief, self.depth = lines, ledger, prompts, base_url, brief, depth
 
     def voice(self, text: str, voice: str | None) -> str | None:
         if not tts.enabled():
@@ -350,7 +351,7 @@ class _Going:
         return f"{self.base_url}/v1/gen/{gen.start(kind, prompt)}"
 
     def model(self, rough: dict, brief: str, nth: int) -> bool:
-        return self.lines.start(("craft", rough["name"], nth), _craft(self.prompts, rough, brief, self.brief.of(rough["name"], brief)), partial(_craft_lines, brief))
+        return self.lines.start(("craft", rough["name"], nth), _craft(self.prompts, rough, brief, self.brief.of(rough["name"], brief)), partial(_craft_lines, brief, self.depth))
 
     def drop(self, *kind: str) -> None:
         self.lines.drop(*kind)
@@ -370,7 +371,7 @@ def _why(failure: Exception | None, begun: bool) -> str:
 async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, ledger: Ledger, end: dict, *, text: str | None = None,
                     audio: bytes | None = None, base_url: str = "", frame: list | None = None,
                     user_state: str = "", capabilities: str = "", play_state: str = "", talk_to: str = "",
-                    event: str = "", playbook: Playbook | None = None, preferences: str = "") -> AsyncIterator[dict]:
+                    event: str = "", playbook: Playbook | None = None, preferences: str = "", wanted: str = "") -> AsyncIterator[dict]:
     """Everything a turn sends but its `done`: `end` is that, and says it failed until it is known not to have."""
     started = time.perf_counter()
     caps = Caps(capabilities)
@@ -403,7 +404,6 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
 
     if not caps.play:
         catalog = catalog.before(3)     # what an older headset has recipes for, and nothing it has not
-    prompts = system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)
     kind = "user"
     if event:
         kind = "event"
@@ -411,12 +411,14 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         kind = "question"
     elif talking:
         kind = "talk"
-    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to)
+    worth = quality.read(text, session.world, wanted) if kind == "user" and caps.play else quality.Quality()
+    prompts = (system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)).at(worth.depth)
+    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to, worth=worth, depth=worth.depth)
     lead = turn.lead
     brief = Brief(text if kind == "user" else "", session.world, session.asked, small=intent(text, session.world) == "edit",
                   given=prefs.read(preferences) if caps.prefs else prefs.Prefs())
     interiors = caps.interiors()
-    checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen, shelf=caps.shelf, exactly=caps.exactly,
+    checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen and not worth.sketch, shelf=caps.shelf, exactly=caps.exactly,
                       only=TALK_OPS if kind == "talk" else None)
     playable = Playable(checker, play_state, watching=caps.play and kind != "question")
 
@@ -457,7 +459,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             modules = modules + ["shelf"]
         if not caps.exactly:
             modules = [name for name in modules if name != "exact"]
-        if caps.play and config.DEPTH == 0:
+        if worth.kind:
+            modules = modules + (["geometry"] if worth.finer and not turn.depth else []) + [worth.kind]
+        elif caps.play and turn.depth == 0:
             modules = modules + ["geometry", "alone"]     # nobody else will model what it names, so it is told how
         # (not among `modules`: whoever comes after is told what these are, and does not set them)
         own = ["style"] if kind == "user" and not answering and styles(text, brief.small) else []
@@ -466,8 +470,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                 modules = [name for name in modules if name not in ("saves", "shelf")]      # "forget that preference" is of no saved world
             if "saves" not in modules:
                 own.append("prefs")         # and "remember this place" is of nothing else
-        system = prompts.director(modules + own, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
-        examples = "" if kind == "question" or answering else playbook.render(brief.wanted(text), config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
+        system = prompts.director(modules + own, interiors, play=caps.play, helped=caps.play and turn.depth >= 2 and not worth.finer)
+        examples = "" if kind == "question" or answering or worth.finer else playbook.render(brief.wanted(text), config.EXAMPLES, session.world, turn.depth > 0) if caps.play and playbook is not None else ""
         content = told(lead[0], system, "\n\n" + QUESTION if kind == "question" else "", examples)
         director_model = None
 
@@ -475,7 +479,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     ignored = False
     lines = _Lines(deadline, ledger)
     applied = brief.prefs.applied() if kind == "user" and not brief.small and not preferring else None       # shown with the first of what is built by them
-    statements = Statements(turn, session, checker, playable, _Going(lines, ledger, prompts, base_url, brief))
+    statements = Statements(turn, session, checker, playable, _Going(lines, ledger, prompts, base_url, brief, turn.depth))
     waiting = statements.waiting
 
     def make_missing() -> list[dict]:
@@ -497,8 +501,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             # what may yet be needed, and more than a finer model of something is: the modellers leave room for it
             letters = len(system) + len(content)
             ledger.kept["missing"] = (config.MODEL, letters, llm.MAX_TOKENS)
-            if caps.play and config.DEPTH >= 2 and prompts.modular:
-                ledger.kept.update({name: (config.PASS_MODEL, letters, PASS_TOKENS) for name in PASS})
+            if caps.play and turn.depth >= 2 and prompts.modular:
+                ledger.kept.update({name: (config.PASS_MODEL, letters, PASS_TOKENS) for name in turn.passes})
         lines.start(lead, Ask(system, content, director_model, director_options, core=True))
         finished = False                    # the lead has written all it had to
         lost: Exception | None = None       # or what stopped it
@@ -513,13 +517,13 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     for stmt in make_missing():       # before the extras: it is what they asked for
                         yield stmt
                     ledger.kept.pop("missing", None)
-                    if turn.enriching() and turn.placed >= 3:
+                    if turn.enriching() and turn.placed >= (1 if worth.finer else 3):
                         given, spoken = in_world(session.world)
                         given |= waiting.ids()
                         names = Names(given, spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
-                        statements.writers.update({name: Writer(names, name[0]) for name in PASS})
+                        statements.writers.update({name: Writer(names, name[0]) for name in turn.passes})
                         passes = {}
-                        for name in PASS:
+                        for name in turn.passes:
                             instructions = prompts.for_pass(name, modules, interiors)
                             # whoever writes the game is shown the same worked examples the director was
                             passes[name] = Ask(instructions, told(name, instructions, "\n\n" + PASS[name], examples if name == "play" else ""),

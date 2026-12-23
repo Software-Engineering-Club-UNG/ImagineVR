@@ -106,6 +106,15 @@ small edits, questions and characters too. It goes into no session and no world,
 prefer the session remembers only that they did. The log quotes neither; with `IMAGINE_LOG_CONTENT=on` it may quote a line that a
 model wrote and that was dropped, and that can repeat one.
 
+### A quick sketch, or more detail
+
+`IMAGINE_DEPTH` is what a request gets by itself and the most any can get. Somebody who asks for "a quick sketch of a harbour" gets one
+call that writes the ground, the big pieces and the whole game: no modellers, no dressing, no pictures. A client can ask for the same
+beside the words (`X-Quality: sketch`; anything else, or nothing, is what the server does by itself). "Now add detail" then sets the
+modellers and the detail pass to work on what stands: `imagine/policy.py` keeps every thing, id, rule and counter where and as it is,
+and what was made is made finer in place. "More detail on the castle" is that one thing and no dressing. `imagine/quality.py` reads
+this from the words with no model call; it is of that one request, and what is not plainly one of the two is an ordinary request.
+
 ### A world too big to show whole
 
 Each call is shown the world as the statements that built it. When that would go over `IMAGINE_PROMPT_LETTERS`,

@@ -17,11 +17,12 @@ import logging
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from . import config, gen, policy, prefs, private, refine
+from . import config, feedback, gen, policy, prefs, private, refine
 from .fix import name_of
 from .language import Checker, canonical
 from .names import Writer
 from .playable import Playable
+from .quality import Quality
 from .router import asks_for_a_game
 from .waiting import PLACES, Waiting
 
@@ -56,8 +57,11 @@ class Turn:
     caps: object                            # turn.Caps
     modular: bool = True                    # the prompts come in sections, so that there is something to tell each of several calls
     talk_to: str = ""
+    worth: Quality = Quality()              # whether they want a sketch, or more detail on what stands
+    depth: int = field(default_factory=lambda: config.DEPTH)        # how many calls it may set to work: see config.py
     lead: tuple = ()                        # the call the turn stands or falls by
     edits: dict = field(default_factory=dict)       # what had been said of each thing before this turn
+    here: frozenset = frozenset()           # all that stood here before it, by the names feedback.py has for things
     had_rooms: bool = False
     stood: bool = False                     # there was a place here before
 
@@ -78,17 +82,25 @@ class Turn:
     def begun(cls, session, kind: str, text: str, caps, **rest) -> "Turn":
         world = session.world
         rooms = bool(world.structure)
-        return cls(kind, text, caps, lead=("director" if kind == "user" else kind,), edits=dict(world.edits), had_rooms=rooms,
+        return cls(kind, text, caps, lead=("director" if kind == "user" else kind,), edits=dict(world.edits), here=frozenset(feedback.standing(world)), had_rooms=rooms,
                    stood=rooms or bool(world.things or any(key.startswith("road:") for key in world.extras)), **rest)
+
+    @property
+    def passes(self) -> tuple[str, ...]:
+        """The calls that go on from what the director has laid out. A place that is only to have more detail has its game."""
+        return ("detail",) if self.worth.finer else ("detail", "play")
 
     def enriching(self) -> bool:
         """
         Is this a new place, to be dressed and given a game? Where something stood already, laying out is not enough: a road
-        made wider is an edit, and whoever asked for it wants nothing else. There it takes a clear, a large addition, or their asking for a game.
+        made wider is an edit, and whoever asked for it wants nothing else. There it takes a clear, a large addition, or their asking for
+        a game; or for more detail on all of it.
         """
-        if self.stood and not self.cleared and self.added < A_PLACE and not asks_for_a_game(self.text):
+        if not (self.caps.play and self.kind == "user" and self.depth >= 2 and self.modular and not self.loading):
             return False
-        return self.caps.play and self.kind == "user" and config.DEPTH >= 2 and self.laid_out and self.modular and not self.loading
+        if self.worth.finer:
+            return not self.worth.of
+        return self.laid_out and (not self.stood or self.cleared or self.added >= A_PLACE or asks_for_a_game(self.text))
 
 
 class Statements:
@@ -145,6 +157,10 @@ class Statements:
             raw = refine.over(self.crafts[source[1]], raw)
             if raw is None:
                 return None
+        elif op == "make" and self.turn.worth.finer and source == self.turn.lead and (stands := self.session.world.models.get(name_of(raw.get("name")))):
+            if not raw.get("parts") and not (raw.get("refine") and self._has_modellers(who)):
+                return None     # nothing about it would be another
+            raw = refine.finer(stands, raw)
         elif who == "talk" and op == "say":
             raw = {**raw, "op": "speak"}     # a character does not talk through the terminal
         if who == "talk" and op in ("speak", "say") and not raw.get("id"):
@@ -173,7 +189,7 @@ class Statements:
             return None, []
         if writer:
             stmt = writer.resolve(stmt, named=op == "give" or bool(name_of(raw.get("id"))))
-        if not policy.may_play(who, stmt, self.session.world):
+        if not policy.may_play(who, stmt, self.session.world) or self.turn.worth.finer and not policy.only_adds(stmt, self.session.world, self.turn.here, self.turn.worth.takes):
             log.info("%s is not the %s call's to do: %s", op, who, private.content(stmt))
             return None, []
         return stmt, [{"op": "note", "text": checker.remark}] if checker.remark else []
@@ -265,6 +281,11 @@ class Statements:
         turn.placed += 1
         return out + [stmt]
 
+    def _has_modellers(self, who: str) -> bool:
+        """Whether what this call makes can be made in detail by another."""
+        turn = self.turn
+        return turn.caps.play and turn.depth >= 1 and turn.kind == "user" and who not in policy.ONLY and turn.modular and self.modelled < config.CRAFTS
+
     def _modelled(self, raw: dict, stmt: dict, who: str) -> None:
         """An asset that is to be made in detail is sent as it is, and somebody is set to work on a better one."""
         turn = self.turn
@@ -273,7 +294,7 @@ class Statements:
         if "refine" not in stmt:
             return
         brief = stmt.pop("refine")
-        if turn.caps.play and config.DEPTH >= 1 and turn.kind == "user" and who not in policy.ONLY and turn.modular and self.modelled < config.CRAFTS:
+        if self._has_modellers(who):
             rough = {**stmt, "fires": False} if raw.get("fires") is False else stmt      # refused, not forgotten
             if self.effects.model(rough, brief, turn.placed):
                 self.crafts[stmt["name"]] = rough

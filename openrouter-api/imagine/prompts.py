@@ -10,6 +10,8 @@ a request to make it night should not pay for how to write a car chase.
     ride.md         driving and flying, roads, traffic
     story.md        people who speak, stages of a story, the director being called back
     style.md        the colours and finishes a place is built in, by whoever adds to it (style.py)
+    sketch.md       a quick sketch and nothing for show, when that is what they ask for (quality.py)
+    finer.md        more detail on what stands already, which stays where and as it is (quality.py)
     prefs.md        keeping what they prefer of every place, on their headset, when they say so (prefs.py)
     exact.md        changing what stands by exact amounts, for a headset that says it can (exact.py)
     make.md         modelling one asset in detail: the whole prompt of a craft call
@@ -24,14 +26,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import config, v3
+from . import v3
 from .catalog import Catalog
 from .llm import SPLIT
 
 MODULES = ("play", "ride", "story")
 PASSES = ("detail", "play")
 _SLOT = re.compile(r"\{\{([A-Z_]+)\}\}")
-# what a section says when modellers finish what is written, and what it says when nobody does (IMAGINE_DEPTH=0)
+# what a section says when modellers finish what is written, and what it says when nobody does (a sketch, or IMAGINE_DEPTH=0)
 _EITHER = re.compile(r"\{\{IF_MODELLED\}\}(.*?)(?:\{\{ELSE\}\}(.*?))?\{\{END\}\}", re.S)
 
 # lists the prompts quote, taken from the code that checks them so the two cannot drift apart
@@ -80,12 +82,15 @@ class Prompts:
     def modular(self) -> bool:
         return "core" in self.sections
 
+    def at(self, depth: int) -> "Prompts":
+        """The same for a turn of this depth: with none, no section speaks of others who will finish what is written."""
+        return self if depth else Prompts(self.legacy, self.alone)
+
     def _with(self, names, extra: str = "") -> str:
         if not self.modular:
             return self.legacy + extra
-        sections = self.sections if config.DEPTH else self.alone
-        chosen = "\n".join(sections[n] for n in names if n in sections) + extra
-        return sections["core"] + (SPLIT + chosen if chosen.strip() else "")
+        chosen = "\n".join(self.sections[n] for n in names if n in self.sections) + extra
+        return self.sections["core"] + (SPLIT + chosen if chosen.strip() else "")
 
     def director(self, modules: list[str], interiors: str = "", play: bool = True, helped: bool = False) -> str:
         """
