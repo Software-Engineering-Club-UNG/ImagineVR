@@ -34,6 +34,9 @@ namespace ImagineVR.Tests
                 File.WriteAllText(Path.Combine(_player, "worlds", name + ".ndjson"), "{\"imagine_save\":1,\"name\":\"" + name + "\"}\n{\"op\":\"sky\",\"preset\":\"night\"}\n");
             _before = Contents(_player);
             _exit = null;
+            // Kept outside any app. The first one built would otherwise own the sounds, and every
+            // later test that plays one would find them destroyed with it.
+            Sfx.Init(null);
             ImagineApp.Quiet = true;
         }
 
@@ -80,6 +83,7 @@ namespace ImagineVR.Tests
             ImagineApp.DataFolder = _player;
             SnapshotRunner.Isolate(_out, "test");
             new GameObject("ImagineVR").AddComponent<ImagineApp>();
+            StringAssert.StartsWith(_root, SessionLog.Path, "the app was started on a player's own folder");
             _runner = new GameObject("SnapshotRunner");
             SnapshotRunner r = _runner.AddComponent<SnapshotRunner>();
             r.ScriptFiles = scripts;

@@ -44,6 +44,7 @@ namespace ImagineVR.Tests
             ImagineApp.DataFolder = _data;
             _holder = new GameObject("App");
             _app = _holder.AddComponent<ImagineApp>();
+            StringAssert.StartsWith(_data, SessionLog.Path);
             _app.Client.Settings.ServerUrl = _server.Url;
             _app.Client.Settings.AppToken = Secret;
             _app.RecheckSeconds = 0.05f;
