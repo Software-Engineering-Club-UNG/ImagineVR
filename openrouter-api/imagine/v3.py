@@ -286,8 +286,7 @@ class V3:
         # how fast goes by what is meant: the ride takes a factor, a thing on a path metres a second (as its spawn
         # did), anything else up to 6
         name = name_of(raw.get("target") or raw.get("id"))
-        travels = any(t.get("path") and (i == name or i.startswith((name + "_", name + ".")) or t.get("asset") == name)
-                      for i, t in self.world.things.items())
+        travels = any(self.world.things[key].get("path") for key in self.world.targets(name))
         slowest, fastest = (0.2, 4) if name == "ride" else (0.1, 40 if travels else 6)
         for key, lo, hi in (("health", 1, 100000), ("speed", slowest, fastest), ("damage", 0, 1000), ("sight", 1, 200), ("bounce", 0, 1),
                             ("friction", 0, 2), ("mass", 0.01, 5000), ("grip", 0, 1), ("accel", 0.2, 3)):

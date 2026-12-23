@@ -11,7 +11,7 @@ from __future__ import annotations
 import difflib
 import math
 
-from . import air, joints, v3
+from . import air, joints, targets, v3
 from .catalog import Catalog
 from .fix import color, flag, name_of, num, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
 
@@ -175,6 +175,10 @@ def reframe(stmt: dict, frame: list[float] | None) -> dict:
 
 # ---------------------------------------------------------------------------- the world as the server knows it
 
+# what a `modify` says of itself, of a scatter alone, or of a ride alone
+_NOT_OF_A_THING = frozenset(("op", "id", "t", "count", "grip", "accel", "drive"))
+
+
 def _placed_by(merged: dict, stmt: dict, key: str) -> dict:
     """What only one field of a merged statement needs: where the user stood when that field was said, not since."""
     if key in stmt and "frame" not in stmt:
@@ -185,7 +189,8 @@ def _placed_by(merged: dict, stmt: dict, key: str) -> dict:
 class WorldState:
     """What has been built, kept as the statements that built it. This is all the model is shown."""
 
-    def __init__(self):
+    def __init__(self, catalog: Catalog | None = None):
+        self.catalog = catalog                  # the library the headset has, to know what a `modify` names (targets.py)
         self.globals: dict[str, dict] = {}      # sky, terrain, weather, ambience, physics, player, ride
         self.things: dict[str, dict] = {}       # id -> spawn | scatter | give
         self.made: dict[str, dict] = {}         # name -> a one-line summary of a `make`
@@ -215,12 +220,16 @@ class WorldState:
             if candidate not in self.things and candidate not in self.rules and not any(k.endswith(":" + candidate) for k in self.extras):
                 return candidate
 
+    def targets(self, name: str) -> list[str]:
+        """The ids of every thing a `modify` of this name changes."""
+        return targets.targets(name, self.things, self.catalog, self.made)
+
     def apply(self, stmt: dict) -> None:
         op = stmt["op"]
         if op == "clear":
             keep = set(stmt.get("keep", []))
             if stmt.get("everything"):
-                self.__init__()
+                self.__init__(self.catalog)
                 return
             self.globals = {k: v for k, v in self.globals.items() if k in keep or k == "player"}
             self.things = {k: v for k, v in self.things.items() if v["op"] == "give"}
@@ -283,19 +292,21 @@ class WorldState:
         elif op in ("spawn", "scatter", "give"):
             self.things[stmt["id"]] = stmt
         elif op == "modify":
-            target = self.things.get(stmt["id"])
-            if target is not None:
-                changed = {k: v for k, v in stmt.items() if k not in ("op", "id", "t")}
-                if target["op"] == "scatter" and changed.get("count") == 0:
-                    self.things.pop(stmt["id"])
-                else:
-                    # a number on a thing stretched [w,h,d] multiplies it (as the headset does): it keeps its shape
-                    was, to = target.get("scale"), changed.get("scale")
-                    if isinstance(was, list) and len(was) == 3 and isinstance(to, (int, float)):
-                        changed["scale"] = [round(v * to, 3) for v in was]
-                    self.things[stmt["id"]] = {**target, **changed}
-            elif stmt["id"] == "ride" and "ride" in self.globals:
-                self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t")}}
+            if stmt["id"] == "ride":        # always what they ride, never a thing that has the name
+                if "ride" in self.globals:
+                    self.globals["ride"] = {**self.globals["ride"], **{k: v for k, v in stmt.items() if k not in ("op", "id", "t")}}
+                return
+            for key in self.targets(stmt["id"]):
+                thing = self.things[key]
+                changed = {k: v for k, v in stmt.items() if k not in _NOT_OF_A_THING}
+                if "count" in stmt and thing["op"] == "scatter":
+                    if stmt["count"] == 0:
+                        self.things.pop(key)
+                        continue
+                    changed["count"] = stmt["count"]
+                if "scale" in stmt:
+                    changed["scale"] = targets.resized(thing, stmt["scale"])
+                self.things[key] = {**thing, **changed}
         elif op == "remove":
             if self.structure and self.structure["id"] == stmt["id"]:
                 self.structure = None
@@ -355,6 +366,7 @@ class Checker(v3.V3):
                  wide: bool | None = None, play: bool = False, gen: bool = False, only: tuple[str, ...] | None = None):
         self.catalog = catalog
         self.world = world
+        world.catalog = catalog
         self.frame = frame
         self.structures = structures
         self.wide = structures if wide is None else wide   # the client builds the second version of interiors
