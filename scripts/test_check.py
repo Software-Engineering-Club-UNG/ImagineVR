@@ -8,18 +8,22 @@ from __future__ import annotations
 
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import zlib
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+from snapshots import _fault  # noqa: E402
 
 # Plays both the editor and the player it "builds": what it does is chosen by $FAKE.
 FAKE = r'''#!/usr/bin/env python3
-import json, os, signal, subprocess, sys, time
+import json, os, signal, struct, subprocess, sys, time, zlib
 args = sys.argv[1:]
 def arg(name, fallback=""):
     return args[args.index(name) + 1] if name in args else fallback
@@ -61,6 +65,27 @@ out, run = arg("-snapOut"), arg("-snapRun")
 def note(**line):
     with open(os.path.join(out, "manifest.ndjson"), "a") as manifest:
         manifest.write(json.dumps(dict(run=run, **line)) + "\n")
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+def picture(file, stage):
+    """A PNG of 4 by 3 pixels, or the damage $DAMAGE names done to those of one stage."""
+    damage = os.environ.get("DAMAGE", "") if stage == os.environ.get("STAGE") else ""
+    rows = (b"\0" + bytes(12)) * 3
+    if damage == "missing-rows":
+        rows = rows[:13]
+    if damage == "bad-filter":
+        rows = b"\x09" + rows[1:]
+    packed = zlib.compress(rows)
+    if damage == "bad-stream":
+        packed = packed[:2] + b"\xff\xff" + packed[4:]
+    whole = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 3, 8, 2, 0, 0, 0)) + chunk(b"IDAT", packed) + chunk(b"IEND", b"")
+    if damage == "signature":
+        whole = whole[:8]
+    if damage == "cut-short":
+        whole = whole[:-20]
+    if damage == "bad-crc":
+        whole = whole.replace(struct.pack(">I", zlib.crc32(b"IDAT" + packed)), b"\0\0\0\0")
+    open(os.path.join(out, file), "wb").write(whole)
 failed = 0
 for script in arg("-snapScripts").split(";"):
     if not os.path.isfile(script):
@@ -71,7 +96,7 @@ for script in arg("-snapScripts").split(";"):
     for t in moments:
         for yaw in arg("-snapYaws").split(","):
             file = "%s_%s_y%s.png" % (name, t, yaw)
-            open(os.path.join(out, file), "wb").write(b"\x89PNG\r\n\x1a\nfake")
+            picture(file, "final" if t == "final" else "timed")
             note(script=script, time=t, yaw=float(yaw), file=file)
             if mode == "hang":
                 # something of its own, holding the same output, as Unity's workers do
@@ -81,7 +106,7 @@ for script in arg("-snapScripts").split(";"):
     note(script=script, census=True, settled=mode != "unsettled")
     open(os.path.join(out, "census.ndjson"), "a").write('{"scene":"%s"}\n' % name)
 if arg("-snapProbe") == "1":
-    open(os.path.join(out, "probe.png"), "wb").write(b"\x89PNG\r\n\x1a\nfake")
+    picture("probe.png", "probe")
     note(probe=True, file="probe.png")
 note(done=True, code=failed)
 wait_to_be_released()
@@ -284,6 +309,41 @@ class CheckTest(unittest.TestCase):
         code, said = self.check("play", REPORT=report)
         self.assertNotEqual(0, code, said)
         self.assertIn("FAILED A.B", said)
+
+    def test_a_picture_that_cannot_be_decoded_fails_and_is_named(self):
+        for damage in ("signature", "cut-short", "bad-crc", "bad-stream", "missing-rows", "bad-filter"):
+            for kind, stage, named in (("look", "timed", "t=2, yaw 90: "), ("look", "final", "at final, yaw 0: "),
+                                       ("build", "probe", "no instancing probe: ")):
+                code, said = self.check(kind, self.a, DAMAGE=damage, STAGE=stage, SNAP_TIMES="2", SNAP_YAWS="0,90")
+                self.assertNotEqual(0, code, damage + said)
+                self.assertIn(named, said)
+                out = self.root / "out" / kind
+                self.assertIn(str(out / ("probe.png" if stage == "probe" else "a_%s_y" % ("final" if stage == "final" else "2.0"))), said)
+                for kept in ("manifest.ndjson", "census.ndjson"):
+                    self.assertIn(str(out / kept), said)
+
+    def test_every_kind_of_png_and_one_the_size_of_a_capture_is_accepted(self):
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+        def png(width, height, depth, colour, interlace, rows):
+            palette = chunk(b"PLTE", bytes(6)) if colour == 3 else b""
+            packed = zlib.compress(rows)
+            path = self.root / "picture.png"
+            path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth, colour, 0, 0, interlace))
+                             + palette + chunk(b"IDAT", packed[:5]) + chunk(b"IDAT", packed[5:]) + chunk(b"IEND", b""))
+            return path
+
+        for colour, samples, depths in ((0, 1, (1, 2, 4, 8, 16)), (2, 3, (8, 16)), (3, 1, (1, 2, 4, 8)), (4, 2, (8, 16)), (6, 4, (8, 16))):
+            for depth in depths:
+                self.assertIsNone(_fault(png(5, 3, depth, colour, 0, (bytes(1 + (5 * samples * depth + 7) // 8)) * 3)), (colour, depth))
+        # the seven passes of a 3 by 3 picture: two of them are empty
+        self.assertIsNone(_fault(png(3, 3, 8, 0, 1, bytes(2 + 2 + 3 + 2 + 2 + 4))))
+        for colour, samples in ((2, 3), (6, 4)):
+            path = png(1280, 720, 8, colour, 0, (b"\x04" + os.urandom(1280 * samples)) * 720)
+            start = time.time()
+            self.assertIsNone(_fault(path))
+            self.assertLess(time.time() - start, 2)
 
     def test_a_catalog_that_differs_from_the_library_fails(self):
         for name in ("shared/catalog.json", "client/Assets/ImagineVR/Resources/CatalogVersion.txt"):
