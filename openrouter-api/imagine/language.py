@@ -9,6 +9,7 @@ fault in it, and the user watched the terminal say "rejected" while nothing appe
 from __future__ import annotations
 
 import difflib
+import itertools
 import math
 
 from . import air, joints, v3
@@ -137,6 +138,9 @@ def reframe(stmt: dict, frame: list[float] | None) -> dict:
 
 # ---------------------------------------------------------------------------- the world as the server knows it
 
+_EDITS = itertools.count(1)      # one count for all worlds, so that it never starts again under one that is cleared
+
+
 class WorldState:
     """What has been built, kept as the statements that built it. This is all the model is shown."""
 
@@ -149,6 +153,7 @@ class WorldState:
         self.extras: dict[str, dict] = {}       # "road:main", "zone:cup", "var:score", "stage:gate", "fx:fire_1" -> the statement
         self.sounds: dict[str, int] = {}        # name -> layers, of each `sfx` defined
         self.story: dict | None = None
+        self.edits: dict[str, int] = {}         # name -> when a statement last said something of it: larger is later
         self._auto = 0
 
     @property
@@ -171,6 +176,12 @@ class WorldState:
                 return candidate
 
     def apply(self, stmt: dict) -> None:
+        self._apply(stmt)
+        name = stmt.get("id") or stmt.get("name")
+        if name:
+            self.edits[name] = next(_EDITS)
+
+    def _apply(self, stmt: dict) -> None:
         op = stmt["op"]
         if op == "clear":
             keep = set(stmt.get("keep", []))
@@ -264,32 +275,45 @@ class WorldState:
         elif op == "when":
             self.rules[stmt["id"]] = stmt
 
-    def render(self, frame: list[float] | None = None, user_state: str = "", play_state: str = "") -> str:
+    def entries(self, frame: list[float] | None = None) -> list[tuple[str, dict, str]]:
+        """
+        Everything here, in the order it is shown: a key ("thing:car", "when:rule_1"), the statement as seen from where the
+        user stands, and its line. The key is empty for what every call has to know, whatever it is about.
+        """
         import json
 
-        def line(stmt: dict) -> str:
-            return json.dumps(reframe(stmt, frame), separators=(",", ":"))
+        def entry(key: str, stmt: dict) -> tuple[str, dict, str]:
+            seen = reframe(stmt, frame)
+            return key, seen, json.dumps(seen, separators=(",", ":"))
 
-        lines = [line(s) for s in self.globals.values()]
+        out = [entry("", s) for s in self.globals.values()]
         if self.story:
-            lines.append("(the story: " + "; ".join(f"{k}: {v}" for k, v in self.story.items()) + ")")
+            out.append(("", self.story, "(the story: " + "; ".join(f"{k}: {v}" for k, v in self.story.items()) + ")"))
         if self.structure:
-            lines.append(line(self.structure))
-        lines += [line(s) for key, s in self.extras.items() if key.startswith("road:")]
+            out.append(entry("", self.structure))
+        out += [entry(key, s) for key, s in self.extras.items() if key.startswith("road:")]
         for name, info in self.made.items():
-            lines.append(f'(you made "{name}": {info["kind"]}, {info["parts"]} parts{", fires" if info["fires"] else ""})')
+            out.append(("made:" + name, {"op": "make", **info},
+                        f'(you made "{name}": {info["kind"]}, {info["parts"]} parts{", fires" if info["fires"] else ""})'))
         for name in self.sounds:
-            lines.append(f'(you defined the sound "{name}")')
-        lines += [line(s) for s in self.things.values()]
-        lines += [line(s) for key, s in self.extras.items() if not key.startswith("road:")]
-        lines += [line(s) for s in self.rules.values()]
-        if not lines:
-            lines = ["(empty: the dark room)"]
+            out.append(("sound:" + name, {"op": "sfx"}, f'(you defined the sound "{name}")'))
+        out += [entry("thing:" + key, s) for key, s in self.things.items()]
+        out += [entry(key, s) for key, s in self.extras.items() if not key.startswith("road:")]
+        out += [entry("when:" + key, s) for key, s in self.rules.items()]
+        return out
+
+    @staticmethod
+    def page(lines: list[str], user_state: str = "", play_state: str = "") -> str:
+        lines = lines or ["(empty: the dark room)"]
         if user_state:
-            lines.append("USER RIGHT NOW: " + user_state)
+            lines = [*lines, "USER RIGHT NOW: " + user_state]
         if play_state:
-            lines.append("PLAY RIGHT NOW: " + play_state)
+            lines = [*lines, "PLAY RIGHT NOW: " + play_state]
         return "\n".join(lines)
+
+    def render(self, frame: list[float] | None = None, user_state: str = "", play_state: str = "") -> str:
+        """All of it. What a call is shown when that is too much is focus.py's to say."""
+        return self.page([line for _, _, line in self.entries(frame)], user_state, play_state)
 
 
 # ---------------------------------------------------------------------------- statements
