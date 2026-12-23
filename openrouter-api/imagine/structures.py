@@ -1,6 +1,7 @@
 """Bounded, deterministic room plans. Unity builds geometry, not model-authored walls."""
 from __future__ import annotations
 
+import itertools
 import math
 
 CAPABILITY = "structures-v1"
@@ -61,6 +62,31 @@ def _sides(value, free: list[str]) -> list[str]:
     return [side for side in free if side in wanted]
 
 
+def _ways(rooms: list[dict], gap: float) -> list[float]:
+    """
+    How long the way to each room off the middle one of a hub is: `gap`, but where two neighbours are so large that they would
+    meet at the corner between them one of the two stands further out, past the other's wall. Of all the ways to do that, the one
+    with the least walking.
+    """
+    middle, wings = rooms[0]["size"], [room["size"] for room in rooms[1:]]
+
+    def beyond(i: int, j: int, clear: float) -> float:
+        """The way to wing i that puts it `clear` of the near side of wing j."""
+        axis = 0 if i % 2 else 2        # north, east, south, west
+        return (wings[j][axis] - middle[axis]) / 2 + clear
+
+    # the headset allows a shared centimetre (`Build` in StructureSystem.cs); wings moved apart stand a wall's thickness apart
+    corners = [(i, (i + 1) % 4) for i in range(4) if max(i, (i + 1) % 4) < len(wings)]
+    meet = [(i, j) for i, j in corners if gap < beyond(i, j, -0.01) and gap < beyond(j, i, -0.01)]
+    choices = []
+    for moved in itertools.product(*((pair, pair[::-1]) for pair in meet)):
+        ways = [gap] * len(wings)
+        for i, j in moved:
+            ways[i] = max(ways[i], beyond(i, j, 0.4))
+        choices.append(ways)
+    return min(choices, key=lambda ways: round(sum(ways), 4))
+
+
 def normalize(raw: dict, frame=None, wide: bool = True) -> dict:
     # Import here to avoid a language <-> structures module cycle.
     from .language import color, name_of, num, pick, vec, flag
@@ -101,12 +127,14 @@ def normalize(raw: dict, frame=None, wide: bool = True) -> dict:
 
     vectors = {"north": (0, 1), "east": (1, 0), "south": (0, -1), "west": (-1, 0)}
     opposite = {"north": "south", "south": "north", "east": "west", "west": "east"}
+    gap = 4 if halls else 0.4   # a corridor, or only the thickness of the wall the two rooms share
+    ways = _ways(rooms, gap) if layout == "hub" else [gap] * (len(rooms) - 1)
     for i in range(1, len(rooms)):
         a, b = rooms[0 if layout == "hub" else i - 1], rooms[i]
         side = ("north", "east", "south", "west")[i - 1] if layout == "hub" else "north"
         dx, dz = vectors[side]
         axis = 0 if dx else 2
-        gap = 4 if halls else 0.4   # a corridor, or only the thickness of the wall the two rooms share
+        gap = ways[i - 1]
         distance = (a["size"][axis] + b["size"][axis]) / 2 + gap
         b["center"] = [a["center"][0] + dx * distance, 0, a["center"][2] + dz * distance]
         door_id = f"{identity[:16]}_door_{i}_{b['id'][:12]}"

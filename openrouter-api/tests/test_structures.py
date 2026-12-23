@@ -1,11 +1,22 @@
+import json
 import math
+import random
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))      # run by hand, the package is not on it
+
+import pytest
+
+import rooms_as_they_were
 from imagine.catalog import Catalog
 from imagine.language import Checker, WorldState, reframe
 from imagine.structures import normalize
 
-CATALOG = Catalog.load(Path(__file__).resolve().parents[2] / "shared" / "catalog.json")
+ROOT = Path(__file__).resolve().parents[2]
+CATALOG = Catalog.load(ROOT / "shared" / "catalog.json")
+# what is built and walked through in Unity (RoomPlanTests.cs); run this file with python to write it again
+KEPT = ROOT / "client" / "Assets" / "ImagineVR" / "Tests" / "RoomsSent.txt"
 
 
 def checker(frame=None):
@@ -30,13 +41,86 @@ def test_dimensions_limits_and_unique_room_names():
     assert normalize({"rooms": [{"id": "room_2_1"}, {"id": "room_2_1"}, {"id": "room_2_1"}]})
 
 
+def overlapping(plan):
+    """The pairs the headset will not build (`Build` in StructureSystem.cs): they share more than a centimetre of floor both ways."""
+    return [(a["id"], b["id"]) for i, a in enumerate(plan["zones"]) for b in plan["zones"][i + 1:]
+            if all(abs(a["center"][k] - b["center"][k]) < (a["size"][k] + b["size"][k]) / 2 - 0.01 for k in (0, 2))]
+
+
+def unreached(plan):
+    """The rooms with no way in, as the headset finds them (`Connected` in StructureSystem.cs): side by side, in line, an opening in each."""
+    sides = {(0, 1): ("east", "west"), (0, -1): ("west", "east"), (2, 1): ("north", "south"), (2, -1): ("south", "north")}
+
+    def joined(a, b):
+        for k, other in ((0, 2), (2, 0)):
+            apart = b["center"][k] - a["center"][k]
+            if abs(abs(apart) - (a["size"][k] + b["size"][k]) / 2) < 0.02 and abs(a["center"][other] - b["center"][other]) <= 0.01:
+                out, back = sides[k, 1 if apart > 0 else -1]
+                return any(o["side"] == out for o in a["openings"]) and any(o["side"] == back for o in b["openings"])
+        return False
+
+    reached = [plan["zones"][0]]
+    for a in reached:
+        reached += [b for b in plan["zones"] if b not in reached and joined(a, b)]
+    return [z["id"] for z in plan["zones"] if z not in reached]
+
+
 def test_hub_rooms_do_not_overlap():
     plan = normalize({"layout": "hub", "rooms": [{"size": [16, 16]}] * 8})
     assert len(plan["rooms"]) == 5 and len(plan["zones"]) == 9
-    for i, a in enumerate(plan["zones"]):
-        for b in plan["zones"][i + 1:]:
-            assert (abs(a["center"][0] - b["center"][0]) >= (a["size"][0] + b["size"][0]) / 2 or
-                    abs(a["center"][2] - b["center"][2]) >= (a["size"][2] + b["size"][2]) / 2)
+    assert not overlapping(plan) and not unreached(plan)
+
+
+LOBBY = {"id": "hotel", "layout": "hub", "enter": "east_wing",
+         "rooms": [{"id": "lobby", "size": [4, 4]}, {"id": "north_wing", "size": [20, 20]}, {"id": "east_wing", "size": [20, 20]}]}
+UNEQUAL = {"id": "museum", "layout": "hub", "rooms": [
+    {"id": "foyer", "size": [5, 3]}, {"id": "whale", "size": [26, 14]}, {"id": "maps", "size": [6, 22]},
+    {"id": "armour", "size": [18, 9]}, {"id": "shop", "size": [12, 30], "door": False}]}
+
+
+@pytest.mark.parametrize("wide", [True, False])
+@pytest.mark.parametrize("asked", [LOBBY, UNEQUAL, {**LOBBY, "halls": False}, {**UNEQUAL, "halls": False}])
+def test_large_wings_round_a_small_middle_room_stand_clear_of_each_other(asked, wide):
+    assert overlapping(rooms_as_they_were.normalize(asked, wide=wide)), "or this shows nothing"
+    plan = normalize(asked, wide=wide)
+    assert not overlapping(plan) and not unreached(plan)
+    assert plan == normalize(asked, wide=wide) == normalize(plan, wide=wide), "the same every time, and when it is written back"
+    # nothing but the ways between has changed: who is where, how big, which doors, and where they stand first
+    old = rooms_as_they_were.normalize(asked, wide=wide)
+    assert [(r["id"], r["size"], r["openings"]) for r in plan["rooms"]] == [(r["id"], r["size"], r["openings"]) for r in old["rooms"]]
+    assert plan["doors"] == old["doors"] and plan["entry"] == old["entry"] and plan["enter"] == old["enter"]
+
+
+def test_a_way_is_made_longer_only_where_two_wings_would_meet():
+    plan = normalize(LOBBY)
+    ways = {z["id"]: z["size"] for z in plan["zones"][3:]}
+    assert ways == {"corridor_1": [2, 3, 8.4], "corridor_2": [4, 3, 2]}, "one of the two moves out, just past the other's wall"
+    assert sorted(max(z["size"][0], z["size"][2]) for z in normalize({**LOBBY, "halls": False})["zones"][3:]) == [2, 8.4]
+
+
+def asked_at_random(rng, layout):
+    def size():
+        return [rng.choice((2, 2.5, 3, 4, 5.5, 8, 12, 20, 30)), rng.choice((2, 3.25, 4, 6, 10, 16, 24, 30))]
+    raw = {"id": "place", "layout": layout, "rooms": [{"id": f"r{i}", "size": size()} for i in range(rng.randint(1, 8))]}
+    for key, values in (("halls", (False,)), ("windows", (True, ["north", "east"])), ("rot_y", (30, -90, 200)), ("altitude", (40,)), ("height", (2.4, 5)),
+                        ("ceiling", ("vault",)), ("at", ([20, 0, 35], [-90, 0, 60], [100, 0, 100])), ("enter", (True, "r1")), ("exit", (False,))):
+        if rng.random() < 0.35:
+            raw[key] = rng.choice(values)
+    return raw
+
+
+def test_a_hub_that_fitted_is_the_hub_it_was():
+    rng, same, mended = random.Random(253), 0, 0
+    for _ in range(1500):
+        raw, wide = asked_at_random(rng, "hub"), rng.random() < 0.7
+        was, now = rooms_as_they_were.normalize(raw, wide=wide), normalize(raw, wide=wide)
+        assert not overlapping(now) and not unreached(now), raw
+        if overlapping(was):
+            mended += 1
+        else:
+            same += 1
+            assert [json.dumps(z) for z in now["zones"]] == [json.dumps(z) for z in was["zones"]], raw
+    assert same > 300 and mended > 100
 
 
 def test_world_bounds_respect_user_frame():
@@ -177,3 +261,28 @@ def test_rows_in_the_open_and_what_a_first_version_client_is_sent():
     old.check({"op": "structure", "id": "keep"})
     sent = old.check({"op": "scatter", "asset": "table", "count": 4, "room": "entry", "arrange": "rows"})
     assert "room" not in sent and "arrange" not in sent
+
+
+# title -> where the user stands, and what is written: each is sent to a headset that has nothing yet
+SENT = {
+    "a small lobby and two large wings": (None, [LOBBY]),
+    "a small lobby and two large wings, no halls": (None, [{**LOBBY, "halls": False}]),
+    "four unequal wings": ([12, -20, 40], [{**UNEQUAL, "theme": "house"}]),
+    "four unequal wings, no halls": (None, [{**UNEQUAL, "halls": False}]),
+}
+
+
+def kept():
+    lines = []
+    for title, (frame, written) in SENT.items():
+        c = Checker(CATALOG, WorldState(), frame, structures=True, play=True)
+        lines += ["# " + title, *(json.dumps(c.check({"op": "structure", **raw}), separators=(",", ":")) for raw in written)]
+    return "\n".join(lines) + "\n"
+
+
+def test_unity_walks_through_the_rooms_that_are_sent_today():
+    assert KEPT.read_text(encoding="utf-8") == kept(), "python tests/test_structures.py writes it again"
+
+
+if __name__ == "__main__":
+    KEPT.write_text(kept(), encoding="utf-8")
