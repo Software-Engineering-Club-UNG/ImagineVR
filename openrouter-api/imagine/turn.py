@@ -9,6 +9,7 @@ written:
                       which replaces the rough one where it stands
     the detail pass   dresses the place once the director has laid it out
     the play pass     makes it something to do, and says what that is
+    a repair          when what came of it cannot be played (playable.py): only the faults, and only once
 
 A follow-up ("make it night") is still one call. So is every turn of an older headset.
 
@@ -35,6 +36,7 @@ from .fix import name_of
 from .focus import Look
 from .language import Checker, canonical, parse_line
 from .names import Names, Writer, in_world
+from .playable import TOKENS, Playable
 from .playbook import Playbook
 from .prompts import Prompts
 from .router import modules_for
@@ -352,6 +354,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     interiors = caps.interiors()
     checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen,
                       only=TALK_OPS if kind == "talk" else None)
+    playable = Playable(checker, play_state, watching=caps.play)
 
     cleared = False                         # what the headset said of the user was said in a place that is gone
     edits = dict(session.world.edits)       # what had been said of each thing before this turn
@@ -481,6 +484,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             if stmt["act"] == "load" and not loading:
                 # the place as it was is what stands if the load fails, so nothing written for it may still turn up
                 loading = True
+                playable.watching = False
                 waiting.cleared(everything=True)
                 lines.drop("craft")
             said.append("(%s %s)" % (stmt["act"], stmt.get("name") or "the world"))
@@ -492,6 +496,9 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                 return []
             if who == "play":
                 last_say = stmt
+                return []
+            if held := playable.held(fallback_say, stmt):
+                fallback_say = held
                 return []
             said.append(stmt["text"])
             return [speak(stmt)]
@@ -606,8 +613,25 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             log.warning("turn %.8s: the %s call did not finish: %s", session.id, lead[0], lost or "out of time")
             yield _sorry(_why(lost, changed or bool(said)))
             return
-        closing = last_say or fallback_say
-        if closing is not None:
+        # everything is written, so now it shows whether the game can be played
+        for stmt in playable.mend():
+            yield stmt
+        if kind != "talk" and (also := playable.ask()):
+            instructions = prompts.for_pass("play", modules, interiors)
+            if lines.start(("repair",), Ask(instructions, told("repair", instructions, "\n\n" + also), config.PASS_MODEL, {"max_tokens": TOKENS}, attempts=1)):
+                yield {"op": "note", "text": "part of the game can't work the way it is written, putting it right"}
+                written = []
+                while (item := await lines.next()) is not None:
+                    if item[1] is not None:
+                        written.append(item[1])
+                    elif item[2] is not None:
+                        log.warning("the repair call failed: %s", item[2])
+                for stmt in playable.mend(written):
+                    yield stmt
+        closing = playable.told(last_say or fallback_say)
+        if closing is not None and kind == "talk":
+            yield {"op": "note", "text": closing["text"]}      # the terminal does not talk over a character
+        elif closing is not None:
             said.append(closing["text"])
             yield speak(closing)
     finally:

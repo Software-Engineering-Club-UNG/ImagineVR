@@ -47,6 +47,8 @@ PLAY = [
 
 
 def who_is_asked(content: str) -> str:
+    if "CANNOT BE PLAYED AS IT IS" in content:
+        return "repair"
     if "MODEL THIS" in content:
         return "craft"
     if "follow THE DETAIL PASS" in content:

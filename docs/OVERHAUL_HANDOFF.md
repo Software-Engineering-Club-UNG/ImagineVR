@@ -62,6 +62,7 @@ user turn, play-v1 client:
   all lines go through one queue into Checker.check -> NDJSON. Deadline IMAGINE_TURN_SECONDS (70).
   a world that does not fit in IMAGINE_PROMPT_LETTERS is shown to each call by what bears on the request (focus.py), the rest summed up by id.
   every model call starts in _Lines.start, which sets aside what it could write at most (budget.py) and refuses what there is no room for.
+  when all is written, playable.py looks at the whole game for what can never happen, mends it or asks the model once, and the closing words say what is left.
   the director's `say` is held; the play pass's `say` is used if there is one. `refine` never reaches the headset.
 ```
 
