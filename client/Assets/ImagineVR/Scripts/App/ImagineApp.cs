@@ -217,7 +217,8 @@ namespace ImagineVR
             Transform speaker = World.Play.Speaker(id);
             if (voice != null && voice.StartsWith("url:")) { Conductor.SpeakAs(speaker, voice.Substring(4)); return; }
             if (Quiet) return;
-            StartCoroutine(Client.Voice(text, voice, url => { if (url != null) Conductor.SpeakAs(speaker, url); else if (speaker != null) Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f)); }));
+            string session = Client.SessionId;
+            StartCoroutine(Client.Voice(text, voice, url => { if (session != Client.SessionId) return; if (url != null) Conductor.SpeakAs(speaker, url); else if (speaker != null) Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f)); }));
         }
 
         /// <summary>The headset's own account of the user, which the model is told to trust over its memory of what it gave them.</summary>

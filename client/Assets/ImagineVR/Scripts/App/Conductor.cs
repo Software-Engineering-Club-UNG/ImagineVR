@@ -36,6 +36,7 @@ namespace ImagineVR
             if (_current != null) _current.Closed = true;
             foreach (Turn turn in _turns) turn.Closed = true;
             _turns.Clear(); _current = null; _nextAt = 0;
+            _event = null;   // a story that was waiting went with its turn: the next place may ask at once
         }
 
         /// <summary>A turn finished. True when it changed the world.</summary>
@@ -85,12 +86,11 @@ namespace ImagineVR
         /// </summary>
         public void SubmitEvent(string note)
         {
-            if (string.IsNullOrEmpty(note) || _eventWaiting) return;
-            _eventWaiting = true;
-            Turn turn = Client.SendEvent(note);
-            Enqueue(turn);
+            if (string.IsNullOrEmpty(note) || _event != null) return;
+            _event = Client.SendEvent(note);
+            Enqueue(_event);
         }
-        bool _eventWaiting;
+        Turn _event;   // the one story turn waiting or playing
 
         /// <summary>A character speaks: their voice comes from where they stand, or, for the narrator, from close by.</summary>
         public void SpeakAs(Transform speaker, string url)
@@ -203,7 +203,7 @@ namespace ImagineVR
                     if (Rig != null) Rig.Haptic(true, 0.6f, 0.15f);
                     return;
                 case "done":
-                    if (_current != null && _current.IsEvent) _eventWaiting = false;
+                    if (_current == _event) _event = null;   // before the turn is ended: its rules may ask again
                     World.EndTurn();
                     if (Saves != null) Saves.TurnEnded();
                     if (!_problem)
