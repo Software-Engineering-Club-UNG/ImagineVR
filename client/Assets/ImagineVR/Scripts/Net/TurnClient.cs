@@ -65,6 +65,8 @@ namespace ImagineVR
         public Func<string> UserState;
         /// <summary>The game as the headset keeps it ("score 3; stage wave_2; health 80"), for the model. Sent with every turn.</summary>
         public Func<string> PlayState;
+        /// <summary>What became here of what the server sent before the request of this number, in this session (see Outcomes). Sent with every turn; none waits for it.</summary>
+        public Func<int, string, string> Outcomes;
         /// <summary>The id of the character the user is facing and close to, whom what they say is addressed to; null for the builder.</summary>
         public Func<string> TalkTo;
 
@@ -195,7 +197,7 @@ namespace ImagineVR
                 Lines++;
                 bool ok = Statement.TryParse(line, out Statement s);
                 SessionLog.Write("recv", "turn", Number, "line", line, "understood", ok);
-                if (ok) _turn.Push(s);
+                if (ok) { s.Turn = Number; s.Line = Lines; _turn.Push(s); }
             }
         }
 
@@ -249,6 +251,8 @@ namespace ImagineVR
                 string play = PlayState != null ? PlayState() : null;
                 if (!string.IsNullOrEmpty(play)) request.SetRequestHeader("X-Play-State", Ascii(play));
                 if (!string.IsNullOrEmpty(turn.Recipient)) request.SetRequestHeader("X-Talk-To", turn.Recipient);
+                string outcomes = Outcomes?.Invoke(handler.Number, session);
+                if (!string.IsNullOrEmpty(outcomes)) request.SetRequestHeader("X-Outcomes", outcomes);
                 if (Built != null && Built()) request.SetRequestHeader("X-Session-Expected", "yes");
                 SessionLog.Write("send", "turn", handler.Number, "type", contentType, "bytes", body.Length, "pose", pose,
                     "text", contentType == "application/json" ? Encoding.UTF8.GetString(body) : null, "session", session);

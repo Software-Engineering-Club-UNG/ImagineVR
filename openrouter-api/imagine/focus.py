@@ -83,7 +83,7 @@ def view(world, room: int | None, frame=None, user_state: str = "", play_state: 
         if len(line) < left:
             chosen.add(key)
             left -= len(line) + 1
-    rest = _summed([e for e in ranked if e[0] not in chosen], left + kept_back)
+    rest = _summed([e for e in ranked if e[0] not in chosen], left + kept_back, {key for key, came in world.came.items() if came.missing})
     text = world.page([line for key, _, line in entries if not key or key in chosen] + [HEAD, *rest], user_state, play_state)
     return View(text, len(chosen), of, max(len(text) - room, 0), tuple(sorted(k.split(":", 1)[1] for k in wanted - chosen)))
 
@@ -188,6 +188,7 @@ def _steps(world, entries, user_state: str, play_state: str, look: Look) -> tupl
             start(called.get(word, set()), base)
             if base == HELD:        # what is in their hands is told by its asset
                 start({key for key, stmt in things.items() if stmt["op"] == "give" and stmt.get("asset") == word}, base)
+    start({key for key in world.came if key in things}, LAST_TIME)      # what did not turn out as asked is what they are likely to speak of
     for age, name in enumerate(sorted(world.edits, key=world.edits.get, reverse=True)):
         if name in look.lately:
             start(stand_for(name), NEW)
@@ -249,13 +250,15 @@ def _ids(found: list[str]) -> str:
     return ", ".join(out)
 
 
-def _group(entry, cell: float) -> tuple:
+def _group(entry, cell: float, missing: set[str]) -> tuple:
     """What a statement is summed up with: others of its kind, and in the same part of the world."""
     key, stmt, _ = entry
     kind = key.split(":", 1)[0]
     label = str(stmt.get("asset")) if kind == "thing" else {"when": "rule", "made": "asset you made"}.get(kind, kind)
     if stmt["op"] == "scatter":
         label = "scatter of " + label
+    if key in missing:
+        label += " NOT THERE"
     if stmt.get("room"):
         return label, f"in {stmt['room']}", None
     at = _spot(stmt)
@@ -272,14 +275,14 @@ def _line(label: str, where: str, part, members: list, whole: bool) -> str:
     return f"({head}: {_ids([key.split(':', 1)[1] for key, _, _ in members])})" if whole else f"({head})"
 
 
-def _summed(rest: list, room: int) -> list[str]:
+def _summed(rest: list, room: int, missing: set[str] = frozenset()) -> list[str]:
     """Lines for what is not shown, no longer than `room` together: by kind and district, as fine as fits, else the nearest and a count."""
     if not rest:
         return []
     for cell in (80.0, 400.0, 0.0):
         groups: dict[tuple, list] = defaultdict(list)
         for entry in rest:
-            groups[_group(entry, cell)].append(entry)
+            groups[_group(entry, cell, missing)].append(entry)
         lines = [_line(*what, members, True) for what, members in groups.items()]
         if sum(len(line) + 1 for line in lines) <= room:
             return lines

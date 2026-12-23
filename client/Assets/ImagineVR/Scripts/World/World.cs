@@ -70,6 +70,9 @@ namespace ImagineVR
         /// <summary>The world went back to the dark room with nothing left in it.</summary>
         public event Action Emptied;
 
+        /// <summary>What became of the statements given to `Apply`, for the server to be told.</summary>
+        public readonly Outcomes Outcomes = new Outcomes();
+
         /// <summary>A saved world is going back up: things are being put where they were, so no rule fires and nobody is hurt.</summary>
         public bool Restoring;
 
@@ -100,6 +103,7 @@ namespace ImagineVR
                 "stand_in", standIn, "at", position, "metres_from_user", Math.Round(distance, 2), "degrees_from_gaze", Math.Round(bearing, 1),
                 "in_view", Mathf.Abs(bearing) < 45f && distance < 60f, "problem", problem,
                 "still", still < 0 ? (object)null : still, "alive", alive < 0 ? (object)null : alive, "made", used != null && used.Made);
+            Outcomes.Placed(s, asked, used, standIn, position, problem);
         }
 
         /// <summary>True until the first sky statement brings light into the dark room.</summary>
@@ -146,12 +150,15 @@ namespace ImagineVR
         /// </summary>
         public void Apply(Statement s)
         {
+            object outer = Outcomes.Begin(s);
             try { ApplyOne(s); }
             catch (Exception e)
             {
+                Outcomes.Failed(e.GetType().Name + ": " + e.Message);
                 SessionLog.Write("fault", "op", s.Op, "error", e.GetType().Name, "message", e.Message, "at", e.StackTrace != null && e.StackTrace.Length > 300 ? e.StackTrace.Substring(0, 300) : e.StackTrace);
                 Debug.LogException(e);
             }
+            finally { Outcomes.End(outer); }
         }
 
         void ApplyOne(Statement s)
@@ -437,6 +444,7 @@ namespace ImagineVR
             ResetToDark(seconds);
             Props.ClearAll();
             Library.ForgetMade();
+            Outcomes.Clear();
             SessionLog.Write("reset", "what", "world");
             Emptied?.Invoke();
         }
