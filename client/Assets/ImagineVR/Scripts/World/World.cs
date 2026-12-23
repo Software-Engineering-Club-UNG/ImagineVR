@@ -21,6 +21,23 @@ namespace ImagineVR
             return float.IsNaN(floor) ? Terrain.HeightAt(x, z) : floor;
         }
 
+        /// <summary>How far up something can go from where it stands without having to be lifted.</summary>
+        public const float Step = 0.6f;
+
+        /// <summary>
+        /// What something with its feet at this height stands on: the deck of a raised road, when that is
+        /// under its feet or no more than `step` above them, or else `ground`. So what is on a bridge is
+        /// held up by it, and what is under one stays there.
+        /// </summary>
+        public float Footing(Vector3 feet, float ground, float step = Step) =>
+            Roads != null && Roads.HasDecks && Roads.Deck(feet.x, feet.z, feet.y + step, out float deck, out _) && deck > ground ? deck : ground;
+
+        /// <summary>What the ground is here, `point` being on it or a little over it: a road, or the ground's own material.</summary>
+        public string MaterialAt(Vector3 point, float reach = 0.5f) => (Roads != null ? Roads.Surface(point, reach) : null) ?? Terrain.MaterialAt(point.x, point.z);
+
+        /// <summary>A route through points written in a `path`: along a road, when they are on one.</summary>
+        public Route RouteThrough(List<Vector3> points, bool loop) => Roads != null ? Roads.Along(points, loop) : new Route(points, loop);
+
         public static World Instance { get; private set; }
 
         public SkySystem Sky { get; private set; }
@@ -114,6 +131,7 @@ namespace ImagineVR
 
         void OnGroundChanged()
         {
+            if (Roads != null) Roads.Relay();
             Objects.Resettle();
         }
 
@@ -218,7 +236,7 @@ namespace ImagineVR
             {
                 AssetDef def = Library.FindAsset(group.Asset);
                 Placement p = Objects.Take(group, index);
-                Vector3 at = new Vector3(p.Position.x, SurfaceHeight(p.Position.x, p.Position.z), p.Position.z);
+                Vector3 at = new Vector3(p.Position.x, SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
                 Vehicle.Board(def, group.Tint, at, p.Rotation.eulerAngles.y);
                 return true;
             }

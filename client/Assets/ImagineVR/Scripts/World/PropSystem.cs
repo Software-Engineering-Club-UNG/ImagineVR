@@ -372,8 +372,9 @@ namespace ImagineVR
             Color tint = s.TryColor("tint", out Color c) ? c : Color.white;
             foreach (Pose copy in copies)
             {
-                float ground = _world.SurfaceHeight(copy.position.x, copy.position.z);
-                Create(def, id, new Vector3(copy.position.x, ground + copy.position.y + 0.05f, copy.position.z), copy.rotation, scale, tint);
+                var at = new Vector3(copy.position.x, _world.SurfaceHeight(copy.position.x, copy.position.z) + copy.position.y, copy.position.z);
+                at.y = _world.Footing(at, at.y) + 0.05f;       // (put on a bridge, it is not put inside it)
+                Create(def, id, at, copy.rotation, scale, tint);
             }
         }
 

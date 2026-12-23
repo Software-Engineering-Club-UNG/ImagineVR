@@ -172,6 +172,7 @@ namespace ImagineVR
                 }
                 _altitude = s.Num("alt");
                 _height = at.y;
+                _footing = at.y - _seat - _altitude;
                 _speed = 0f;
                 _lastYaw = _rig.transform.eulerAngles.y;
                 Physics.SyncTransforms();
@@ -206,7 +207,7 @@ namespace ImagineVR
             if (!s.Has("path") && _world.Roads != null && _world.Roads.TakeStart(out Vector3 roadStart, out float roadYaw)) PlaceAt(roadStart, roadYaw);
             Mount(def, s.TryColor("tint", out Color tint) ? tint : Color.white, Mathf.Clamp(s.Num("speed", 1f), 0.2f, 4f), s.Str("drive"));
             // on rails: a roller coaster, a guided tour, a boat ride. The route does the steering.
-            _route = s.TryPath("path", out System.Collections.Generic.List<Vector3> points) ? new Route(points, s.Flag("loop", true)) : null;
+            _route = s.TryPath("path", out System.Collections.Generic.List<Vector3> points) ? _world.RouteThrough(points, s.Flag("loop", true)) : null;
             if (_route != null) _model = null;
             if (_model != null && s.Has("grip")) _model.Tune(Statement.Make("modify", "grip", (double)s.Num("grip")));
             if (_model != null && s.Has("altitude")) _model.StartAloft(s.Num("altitude"));
@@ -307,10 +308,13 @@ namespace ImagineVR
             if (park && _visual != null && _def != null && _world != null && _world.Objects != null)
             {
                 Transform rig = _rig.transform;
-                _world.Objects.Park(_def, rig.position, rig.eulerAngles.y, _tint);
+                _world.Objects.Park(_def, rig.position, rig.eulerAngles.y, _tint, _onDeck ? _footing - _world.SurfaceHeight(rig.position.x, rig.position.z) : 0f);
                 float aside = Mathf.Clamp(_def.Bounds.extents.x, 0.4f, 4f) + 0.7f;
                 Vector3 old = rig.position;
+                if (_onDeck && !DeckBy(-aside) && DeckBy(aside)) aside = -aside;     // not over the side of a bridge
                 rig.position -= rig.right * aside;
+                // (sitting low, their feet are down inside it)
+                if (_onDeck && DeckBy(0f)) rig.position += Vector3.up * Mathf.Max(0f, _footing - rig.position.y);
                 _terminal?.Carry(rig.position - old, 0f, rig.position);
                 Sfx.Play("release", rig.position, 0.5f, 0.7f);
                 SessionLog.Write("park", "asset", _def.Id, "at", old);
@@ -380,7 +384,8 @@ namespace ImagineVR
             if (step.sqrMagnitude < 1e-8f || _altitude + _hoist > 3f) return step;
             float radius = Riding ? Mathf.Clamp(_def.Bounds.extents.x, 0.5f, 1.4f) : 0.3f;
             Vector3 body = Riding ? rigPosition : new Vector3(_rig.Head.position.x, rigPosition.y, _rig.Head.position.z);
-            body.y = _world.Terrain.HeightAt(body.x, body.z) + radius + 0.45f;
+            if (Riding && TooLow(rigPosition, step)) return Vector3.zero;
+            body.y = Below(body, _world.Terrain.HeightAt(body.x, body.z)) + radius + 0.45f;
             if (!Hit(body, radius, step, out Vector3 normal)) return step;
             normal.y = 0f;
             if (normal.sqrMagnitude < 1e-6f) return Vector3.zero;
@@ -435,7 +440,11 @@ namespace ImagineVR
                 turn = Mathf.DeltaAngle(0f, rig.eulerAngles.y - _lastYaw);
                 p = new Vector3(at.x, p.y, at.z);
                 _railHeight = at.y;
-                if (!_route.Loop && _travelled >= _route.Length) _route = null;   // end of the line: the controls come back
+                if (!_route.Loop && _travelled >= _route.Length)
+                {
+                    if (_route.Laid) _railHeight = 0f;     // (that was a height in the world: it is on the road now, not over it)
+                    _route = null;   // end of the line: the controls come back
+                }
             }
             else if (_model != null)
             {
@@ -448,7 +457,7 @@ namespace ImagineVR
                 {
                     string surface = Surfaces.At(_world, p + Vector3.up * 0.5f - Vector3.up * _seat, 1.5f);
                     grip = GripOf(surface);
-                    float ahead = _world.SurfaceHeight(p.x + fwd.x * 1.5f, p.z + fwd.z * 1.5f), behind = _world.SurfaceHeight(p.x - fwd.x * 1.5f, p.z - fwd.z * 1.5f);
+                    float ahead = Below(p + fwd * 1.5f), behind = Below(p - fwd * 1.5f);
                     slope = Mathf.Clamp((ahead - behind) / 3f, -1f, 1f);
                     if (_world.Weather.IsActive) grip *= 0.9f;      // wet or snowy air: a little less grip
                 }
@@ -551,6 +560,7 @@ namespace ImagineVR
             // cruising height rises with what stands there, checked now and then: above the rooftops, with
             // the tallest towers still reaching up past the user, and not so high the streets are lost in haze.
             if (Time.time >= _skylineAt) { _skylineAt = Time.time + 1.5f; _cruise = Mathf.Clamp(_world.Objects.Skyline() * 0.6f + 8f, Cruise, 60f); }
+            target = Stand(p, target, new Vector2(p.x - turned.x, p.z - turned.z).magnitude);
             if (_model != null && _route == null) _altitude = _model.Altitude;
             else _altitude = Mathf.MoveTowards(_altitude, Riding && _def.FliesRidden ? _cruise : 0f, Mathf.Max(4f, _cruise / 8f) * dt);
             if (_route == null) _railHeight = Mathf.MoveTowards(_railHeight, 0f, 6f * dt);
@@ -688,7 +698,7 @@ namespace ImagineVR
             rig.RotateAround(_rig.Head.position, Vector3.up, turn);
             Vector3 head = _rig.Head.position;
             rig.position += new Vector3(feet.x - head.x, feet.y - rig.position.y, feet.z - head.z);
-            _height = rig.position.y; falling = 0; _speed = 0;
+            _height = _footing = rig.position.y; falling = 0; _speed = 0;
             _terminal?.Carry(rig.position - old, turn, feet);
             _world.Props.Carry(old, rig.position, Quaternion.Euler(0, turn, 0));
             Physics.SyncTransforms();
@@ -740,7 +750,7 @@ namespace ImagineVR
             // `player.jump`: the right stick clicked (desktop: J); `player.fly`: the right hand points, the trigger carries them
             var keys = Keyboard.current;
             bool jump = _canJump && (_rig.XrActive ? _rig.StickClicked : keys != null && !ImagineApp.Typing && keys.jKey.wasPressedThisFrame);
-            if (jump && (_footed || rig.position.y <= _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z) + 0.1f)) { falling = 5.2f; _jumpUntil = Time.time + 0.2f; Sfx.Play("whoosh", rig.position, 0.3f, 1.4f); }
+            if (jump && (_footed || rig.position.y <= Underfoot() + 0.1f)) { falling = 5.2f; _jumpUntil = Time.time + 0.2f; Sfx.Play("whoosh", rig.position, 0.3f, 1.4f); }
             bool flyingNow = _canFly && (_rig.XrActive ? _rig.Trigger(true) > 0.5f && (_rig.RightGrabber == null || _rig.RightGrabber.Held == null) : keys != null && !ImagineApp.Typing && keys.leftShiftKey.isPressed);
             if (flyingNow)
             {
@@ -760,10 +770,10 @@ namespace ImagineVR
             walker.height = Mathf.Clamp(localHead.y, 0.6f, 3f * Mathf.Max(1, _size));
             walker.radius = Mathf.Min(0.3f * Mathf.Clamp(_size, 0.25f, 6), walker.height / 2 - 0.02f);
             walker.center = new Vector3(localHead.x, walker.height / 2 + 0.01f, localHead.z);
-            walker.stepOffset = Mathf.Min(0.15f, walker.height / 3);
+            walker.stepOffset = Mathf.Min(KerbAhead(movement) ? World.Step : 0.15f, walker.height / 3);
             walker.enabled = true;
             if (_world.Terrain.Unsettled) _world.Terrain.PassThrough(walker);
-            float ground = _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z);
+            float ground = Underfoot();
             // Water with nothing said of it is walked on. In a zone of `water` it is not: they swim down through
             // it, and coming out of the zone's side below the surface they rise to it, and are not thrown up to it.
             float water = _world.Terrain.WaterY;
@@ -794,7 +804,7 @@ namespace ImagineVR
             // moved by something other than their own stick: a fall, a fling, a lift
             _carried = (_drift + _current).magnitude + (falling < -3f || pull < 0f ? Mathf.Abs(falling) : 0f);
             // Terrain is also an analytic surface when no terrain collider has finished generating.
-            ground = _world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z);
+            ground = Underfoot();
             if (!float.IsNaN(water)) ground = Mathf.Max(ground, water);
             if (rig.position.y < ground) { rig.position += Vector3.up * (ground - rig.position.y); falling = 0; }
             // ground being lowered under them takes them down with it: the old collider would hold them, then drop them
@@ -810,7 +820,8 @@ namespace ImagineVR
             Vector3 headNow = _rig.Head.position;
             Vector2 edge = new Vector2(headNow.x, headNow.z);
             if (edge.magnitude > World.Radius - 8) { Vector2 safe = edge.normalized * (World.Radius - 8); rig.position += new Vector3(safe.x - headNow.x, 0, safe.y - headNow.z); }
-            _height = rig.position.y;
+            _height = _footing = rig.position.y;
+            _onDeck = false;
             // hauled along by their own hands is not being moved: no steps, no wind, no narrowed view
             _speed = dt > 0 && !_climbing ? new Vector2(rig.position.x - turned.x, rig.position.z - turned.z).magnitude / dt : 0;
             if (_terminal != null && (rig.position != before || turn != 0)) _terminal.Carry(rig.position - turned, turn, pivot + rig.position - turned);
@@ -936,7 +947,7 @@ namespace ImagineVR
                 _dustDue = 0.06f;
                 Bounds b = _def.Bounds;
                 float wide = Mathf.Clamp(b.extents.x, 0.4f, 1.6f);
-                float ground = _world.Terrain.HeightAt(rig.position.x, rig.position.z), water = _world.Terrain.WaterY;
+                float ground = Below(rig.position, _world.Terrain.HeightAt(rig.position.x, rig.position.z)), water = _world.Terrain.WaterY;
                 bool afloat = !float.IsNaN(water) && water > ground;
                 Vector3 back = rig.position - rig.forward * (b.extents.z * 0.8f) + rig.right * Random.Range(-wide, wide) * 0.8f;
                 back.y = (afloat ? water : ground) + 0.15f;

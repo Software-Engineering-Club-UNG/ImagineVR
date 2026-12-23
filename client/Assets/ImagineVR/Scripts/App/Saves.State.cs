@@ -222,7 +222,7 @@ namespace ImagineVR
             {
                 AssetDef def = Library.FindAsset(s.Str("asset", ""));
                 if (def == null || !s.Fields.TryGetValue("park", out object v) || !(v is List<object> at) || at.Count < 4) return;
-                _world.Objects.Park(def, Place(at), N(at, 3), s.TryColor("tint", out Color paint) ? paint : Color.white);
+                _world.Objects.Park(def, Place(at), N(at, 3), s.TryColor("tint", out Color paint) ? paint : Color.white, Place(at).y);
                 return;
             }
 
