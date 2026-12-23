@@ -1,5 +1,5 @@
 {"playbook":"an escape room","ask":"an escape room in a locked library","tags":["escape","room","puzzle","locked","lock","code","clue","clues","riddle","library","mystery","detective","mansion","murder","investigate","secret","vault","heist","safe"]}
-{"op":"think","text":"Two rooms: a study with three levers to set and a clue on the wall, and a locked vault beyond with the way out."}
+{"op":"think","text":"A study with three levers and a clue, then a locked vault with the key out."}
 {"op":"clear"}
 {"op":"sky","preset":"night_stars"}
 {"op":"structure","id":"manor","theme":"house","wall":"#5A3E30","floor":"#3A2A20","light":"#FFC878","brightness":0.4,"windows":["east"],"enter":true,"rooms":[{"id":"study","size":[7,8]},{"id":"vault","size":[4,5]}]}

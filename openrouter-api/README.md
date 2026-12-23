@@ -30,7 +30,9 @@ text; headset session logs also include what the user said. Tokens are not logge
 
 From `openrouter-api`, run `python scripts/smoke.py` with `IMAGINE_URL` and
 `IMAGINE_APP_TOKEN` set. It is the acceptance check for the model and the prompt together
-(depth of a first build, a city to drive, made things, rules); live execution incurs
+(depth of a first build, a city to drive, made things, rules, controls, characters, story
+events). It sends the shipping app's capability header (`modern`) and, for a few cases, an
+older app's (`legacy`), checks every turn and names the one that failed; live execution incurs
 model usage, and it exits 1 if the server has no key. Test a real audio upload
 and the Unity/headset path separately; the smoke script tests text turns.
 

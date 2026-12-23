@@ -24,7 +24,7 @@ A part: `{"shape","position":[x,y,z],"scale":[x,y,z],"rotation":[x,y,z],"color":
 - `"role":"wheel"` rolls as the thing moves, and the front pair steer. Model a wheel lying on its side (`"rotation":[0,0,90]`), tyre and rim as two parts, both with the role.
 - `"role":"spinner"` spins about its own Y axis (the axis a cylinder or lathe is built round): propellers, rotors, fans, drills. `"role":"steer"` is the steering wheel, handlebar or yoke the driver grips. `"role":"lamp"` is a headlight. `"role":"seat"` marks where they sit. `"role":"thruster"` trails exhaust. `"role":"gun"` is a barrel: shots leave its front end. `"role":"turret"`, on every part that turns to aim (dome, hatch, sight), swings towards where the rider aims, and the `gun` parts reaching out of it turn too and tilt; model it facing +Z. Several turrets: name each on all its parts, `"turret":"fore"`. `"role":"flap"` beats: a wing, a fin, an ear. Give a flap or a door a `pivot` [x,y,z]: the hinge it turns on.
 - `"anim":{"spin":[0,0,90]}` turns any part for ever (degrees a second about X, Y, Z through its `pivot` or its middle); `{"swing":[0,25,0],"every":2}` rocks it; `"when":"moving"` only while it travels.
-- On the make itself: `"seat":[x,y,z]` is where the driver's EYES are; `"drive"` ({{DRIVES}}) is how it handles; `"fires":{...}` is copied from the rough version if it had one.
+- On the make itself: `"seat":[x,y,z]` is where the driver's EYES are; `"drive"` ({{DRIVES}}) is how it handles. Whatever WHAT IT DOES already settles is kept: do not write it again, build to suit it (the cockpit round the seat, the barrel out to the muzzle).
 
 # How to model
 
