@@ -22,6 +22,10 @@ _HALLUCINATIONS = {
     "", "you", "thank you", "thanks", "thank you.", "thanks for watching", "thanks for watching!",
     "bye", "bye.", ".", "uh", "um", "so", "okay", "ok",
 }
+# Of those, what people do say to somebody who has just spoken to them. It is an answer only when it was surely speech:
+# these are still the first words Whisper finds in a noise.
+_REPLIES = {"thank you", "thanks", "bye", "okay", "ok"}
+_SURELY = 0.4       # the most a reply's no_speech_prob may be; 0.7 for anything else
 
 # Bias the decoder towards the words people actually say here.
 _PROMPT = ("ImagineVR voice commands: put me in a city at night. Give me a new gun. Put a ray gun in front of my face. "
@@ -104,7 +108,11 @@ def warm_up() -> None:
         _load_model()
 
 
-def _transcribe_local(wav: bytes, hint: str = "") -> str:
+def _bare(text: str) -> str:
+    return text.lower().strip(" .!?")
+
+
+def _transcribe_local(wav: bytes, hint: str = "", replying: bool = False) -> str:
     model = _load_model()
     segments, _info = model.transcribe(
         wav_to_samples(wav),
@@ -116,21 +124,22 @@ def _transcribe_local(wav: bytes, hint: str = "") -> str:
         condition_on_previous_text=False,
         without_timestamps=True,
     )
-    parts = [s.text.strip() for s in segments if s.no_speech_prob < 0.7]
+    parts = [s.text.strip() for s in segments if s.no_speech_prob < (_SURELY if replying and _bare(s.text) in _REPLIES else 0.7)]
     return " ".join(p for p in parts if p).strip()
 
 
-async def transcribe(wav: bytes, hint: str = "") -> str:
+async def transcribe(wav: bytes, hint: str = "", replying: bool = False) -> str:
     """Return what was said, or an empty string when nothing intelligible was heard.
 
     `hint` is a sentence naming what the user is likely to talk about (what is in their world):
     Whisper leans towards words it has just read, so "the cheap" comes out as "the sheep".
+    `replying`: it is said to a character, who is told an "OK" or a "thanks" that the builder is spared.
     """
     started = time.perf_counter()
     if config.STT != "local":
         raise RuntimeError("Only local Whisper transcription is supported")
-    text = await asyncio.to_thread(_transcribe_local, wav, hint)
+    text = await asyncio.to_thread(_transcribe_local, wav, hint, replying)
     log.info("transcribed %.1fs of audio in %.2fs", wav_seconds(wav), time.perf_counter() - started)
-    if text.lower().strip(" .!?") in _HALLUCINATIONS:
+    if _bare(text) in _HALLUCINATIONS and not (replying and _bare(text) in _REPLIES):
         return ""
     return text

@@ -562,6 +562,10 @@ class Checker(v3.V3):
         if stmt is None:
             return None
         stmt = {"op": op, **{k: v for k, v in stmt.items() if v is not None}}
+        if op == "modify" and not stmt.keys() - {"op", "id"}:
+            # nothing in it is something an edit can set: played, it would change nothing and still use up the user's one undo
+            self.problem = f'Nothing changed on "{stmt["id"]}": that is not something I can change about it.'
+            return None
         t = num(raw.get("t"), 0.2, 120 if op == "sky" else 6)
         if t is not None and op in ("sky", "terrain", "clear", "spawn", "scatter", "remove", "modify"):
             stmt["t"] = t

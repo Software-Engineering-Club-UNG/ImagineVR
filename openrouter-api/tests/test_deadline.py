@@ -91,7 +91,7 @@ def test_a_model_that_goes_on_and_on_is_stopped(monkeypatch):
 # ---------------------------------------------------------------------------- what comes before the model
 
 def hears(monkeypatch, seconds, text="a town"):
-    async def transcribe(audio, hint=""):
+    async def transcribe(audio, hint="", replying=False):
         await asyncio.sleep(seconds)
         return text
     monkeypatch.setattr(stt, "transcribe", transcribe)
@@ -114,7 +114,7 @@ def test_a_recogniser_nobody_waits_for_any_more_still_has_its_slot(monkeypatch):
     """With a real thread, which nothing can stop."""
     let_go, running, most = threading.Event(), [], []
 
-    def listen(audio, hint):
+    def listen(audio, hint, replying):
         running.append(audio)
         most.append(len(running))
         if audio == b"slow":
