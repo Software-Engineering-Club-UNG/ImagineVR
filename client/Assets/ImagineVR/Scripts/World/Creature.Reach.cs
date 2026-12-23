@@ -4,7 +4,7 @@ namespace ImagineVR
 {
     /// <summary>
     /// Whether a blow lands. Who fights whom, and from how near, is settled on the map (Creature.Fight); a floor or a
-    /// wall between two who are close there is seen only here, at the moment the arm comes down.
+    /// wall between two who are close there is seen only here, at the moment the arm comes down. And whether it is seen.
     /// </summary>
     public sealed partial class Creature
     {
@@ -30,6 +30,13 @@ namespace ImagineVR
             for (int i = 0; i < 3; i++)
                 if (Clear(from, new Vector3(at.x, Mathf.Lerp(foot, top, i == 0 ? 0.6f : i == 1 ? 0.9f : 0.3f), at.z))) return true;
             return false;
+        }
+
+        /// <summary>Is it in plain sight from there? Over a counter, or under an awning, its face or its middle is enough.</summary>
+        public bool Seen(Vector3 from)
+        {
+            Vector3 foot = transform.position;
+            return Clear(from, foot + Vector3.up * (_height * 0.8f)) || Clear(from, foot + Vector3.up * (_height * 0.45f));
         }
 
         /// <summary>Nothing that stays where it is stands between. Living things, the user and what lies about loose are no cover.</summary>

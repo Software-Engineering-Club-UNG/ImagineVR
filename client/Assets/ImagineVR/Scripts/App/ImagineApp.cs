@@ -201,7 +201,8 @@ namespace ImagineVR
 
         /// <summary>
         /// The character the user is speaking to, if any: someone with a persona or a name, within five
-        /// metres, that they are looking at. What they say goes to that character and not to the builder.
+        /// metres, that they are looking at and can see: nobody hears through a wall or a closed door. What
+        /// they say goes to that character and not to the builder.
         /// </summary>
         string Addressed()
         {
@@ -209,6 +210,7 @@ namespace ImagineVR
             if (head == null) return null;
             string best = null;
             float bestScore = float.MaxValue;
+            Physics.SyncTransforms();       // a door that has just swung
             foreach (Creature c in Creature.All)
             {
                 if (c == null || !c.Up || string.IsNullOrEmpty(c.GroupId) || !c.Talks) continue;
@@ -218,7 +220,7 @@ namespace ImagineVR
                 float angle = Vector3.Angle(head.forward, to);
                 if (angle > 28f) continue;
                 float score = d + angle * 0.08f;
-                if (score < bestScore) { bestScore = score; best = c.GroupId; }
+                if (score < bestScore && c.Seen(head.position)) { bestScore = score; best = c.GroupId; }
             }
             return best;
         }
