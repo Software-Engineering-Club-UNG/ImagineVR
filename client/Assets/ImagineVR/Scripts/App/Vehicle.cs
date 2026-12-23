@@ -201,10 +201,11 @@ namespace ImagineVR
             AssetDef def = name == "none" ? null : Library.FindAsset(name);
             if (def == null) { Dismount(true); return; }
             _world.Placed(s, name, def, false, _rig.transform.position, null);
-            if (s.TryVec3("seat", out Vector3 seat)) def.SeatAt(seat);
             // a ride written just after a road starts on it, facing along it
             if (!s.Has("path") && _world.Roads != null && _world.Roads.TakeStart(out Vector3 roadStart, out float roadYaw)) PlaceAt(roadStart, roadYaw);
-            Mount(def, s.TryColor("tint", out Color tint) ? tint : Color.white, Mathf.Clamp(s.Num("speed", 1f), 0.2f, 4f), s.Str("drive"));
+            // a seat asked for is this ride's alone: the definition is the library's, and every later ride of it reads the same one
+            Vector3? seat = s.TryVec3("seat", out Vector3 asked) ? asked : (Vector3?)null;
+            Mount(def, s.TryColor("tint", out Color tint) ? tint : Color.white, Mathf.Clamp(s.Num("speed", 1f), 0.2f, 4f), s.Str("drive"), seat);
             // on rails: a roller coaster, a guided tour, a boat ride. The route does the steering.
             _route = s.TryPath("path", out System.Collections.Generic.List<Vector3> points) ? new Route(points, s.Flag("loop", true)) : null;
             if (_route != null) _model = null;
@@ -224,7 +225,7 @@ namespace ImagineVR
             if (_terminal != null) _terminal.Recenter(false);
         }
 
-        void Mount(AssetDef def, Color tint, float speed, string drive = null)
+        void Mount(AssetDef def, Color tint, float speed, string drive = null, Vector3? seatOverride = null)
         {
             walker.enabled = false;
             Dismount();
@@ -245,8 +246,8 @@ namespace ImagineVR
             _model = NewModel(drive, def, speed);
             // where the driver sits: the seat it says, else behind the wheel (left of centre in a car), else on top
             Vector3 seatAt = new Vector3(b.center.x, top - 0.25f, b.center.z - b.extents.z * (enclosed ? 0.12f : 0.2f));
-            bool seated = def.HasSeat;
-            if (seated) seatAt = def.Seat;
+            bool seated = seatOverride.HasValue || def.HasSeat;
+            if (seated) seatAt = seatOverride ?? def.Seat;
             else if (_model != null && (_model.Kind == "car" || _model.Kind == "tank") && b.size.x > 1.3f && top < 4f) { seatAt.x = b.center.x - b.extents.x * 0.32f; seatAt.y = Mathf.Min(top - 0.2f, 1.1f); seatAt.z = b.center.z - b.extents.z * 0.1f; seated = true; }
             // something invented says little or nothing about where a head goes: see that they can look out of it
             bool made = def.Made && enclosed;

@@ -36,6 +36,8 @@ namespace ImagineVR
             if (_current != null) _current.Closed = true;
             foreach (Turn turn in _turns) turn.Closed = true;
             _turns.Clear(); _current = null; _nextAt = 0;
+            _event = null;   // a story that was waiting went with its turn: the next place may ask at once
+            ShowWaiting();
         }
 
         /// <summary>A turn finished. True when it changed the world.</summary>
@@ -69,6 +71,7 @@ namespace ImagineVR
             if (text.Length == 0) return;
             Turn turn = Client.SendText(text);
             turn.PromptHandle = Terminal.Prompt(text);
+            Addressee(turn);
             Enqueue(turn);
         }
 
@@ -76,7 +79,29 @@ namespace ImagineVR
         {
             Turn turn = Client.SendAudio(wav);
             turn.PromptHandle = Terminal.Prompt(Terminal.Ellipsis);
+            Addressee(turn);
             Enqueue(turn);
+        }
+
+        /// <summary>Under what they said, who it is for: always when that is a character, and for the builder when it has to wait.</summary>
+        void Addressee(Turn turn)
+        {
+            bool waits = Busy;
+            if (turn.Recipient == null && !waits) return;
+            Terminal.Note((waits ? "waiting its turn, " : "") + "to " + (turn.Recipient == null ? "the builder" : TurnClient.NameOf(turn.Recipient)));
+        }
+
+        /// <summary>The status line says who the next thing waiting is for, however far the prompt has scrolled.</summary>
+        void ShowWaiting()
+        {
+            string next = null;
+            foreach (Turn turn in _turns)
+            {
+                if (!turn.FromUser) continue;
+                next = turn.Recipient == null ? "builder" : TurnClient.NameOf(turn.Recipient);
+                break;
+            }
+            Terminal.Waiting = next;
         }
 
         /// <summary>
@@ -85,12 +110,11 @@ namespace ImagineVR
         /// </summary>
         public void SubmitEvent(string note)
         {
-            if (string.IsNullOrEmpty(note) || _eventWaiting) return;
-            _eventWaiting = true;
-            Turn turn = Client.SendEvent(note);
-            Enqueue(turn);
+            if (string.IsNullOrEmpty(note) || _event != null) return;
+            _event = Client.SendEvent(note);
+            Enqueue(_event);
         }
-        bool _eventWaiting;
+        Turn _event;   // the one story turn waiting or playing
 
         /// <summary>A character speaks: their voice comes from where they stand, or, for the narrator, from close by.</summary>
         public void SpeakAs(Transform speaker, string url)
@@ -143,6 +167,7 @@ namespace ImagineVR
         void Enqueue(Turn turn)
         {
             _turns.Enqueue(turn);
+            if (_current != null || _turns.Count > 1) ShowWaiting();
             if (_current == null && Terminal.State != TerminalState.Listening) Terminal.SetState(TerminalState.Thinking);
         }
 
@@ -155,6 +180,7 @@ namespace ImagineVR
             {
                 if (_turns.Count == 0) return;
                 _current = _turns.Dequeue();
+                ShowWaiting();
                 _problem = false;
                 _worldStatements = 0;
                 if (Terminal.State != TerminalState.Listening) Terminal.SetState(TerminalState.Thinking);
@@ -203,7 +229,7 @@ namespace ImagineVR
                     if (Rig != null) Rig.Haptic(true, 0.6f, 0.15f);
                     return;
                 case "done":
-                    if (_current != null && _current.IsEvent) _eventWaiting = false;
+                    if (_current == _event) _event = null;   // before the turn is ended: its rules may ask again
                     World.EndTurn();
                     if (Saves != null) Saves.TurnEnded();
                     if (!_problem)

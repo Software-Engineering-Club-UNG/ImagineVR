@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from imagine import config, gen
+from imagine.catalog import Catalog
 from imagine.turn import Caps
 
 from test_turn import run
@@ -146,3 +147,38 @@ def test_finish_sizes_each_kind_for_a_headset():
     for kind, most in (("sky", (2048, 1024)), ("picture", (1024, 1024)), ("concept", (512, 512))):
         made = image_module.open(io.BytesIO(gen.finish(kind, raw.getvalue())))
         assert made.format == "JPEG" and made.width <= most[0] and made.height <= most[1]
+
+
+ROBOT = {"op": "make", "name": "tin_robot", "kind": "thing", "parts": [{"shape": "cube", "scale": [1, 1, 1]}]}
+
+
+@pytest.mark.parametrize("statement", [
+    {"op": "spawn", "asset": "pine_tree", "at": [0, 0, 6], "image": "a poster"},
+    {"op": "scatter", "asset": "pine_tree", "count": 5, "image": "a poster"},
+    {"op": "spawn", "asset": "tin_robot", "at": [0, 0, 6], "image": "a poster"},
+], ids=["a tree", "a wood of them", "a thing just made"])
+def test_no_picture_is_paid_for_that_the_headset_would_throw_away(api, monkeypatch, statement):
+    out, _, _ = run(monkeypatch, [[ROBOT, statement]], capabilities="play-v1,gen-v1", base_url="https://ours.example")
+    assert any(s["op"] == statement["op"] for s in out), "the thing itself is still there"
+    assert not any("image_url" in s for s in out)
+    assert not gen._jobs and not api.posts
+
+
+def test_a_picture_on_a_plain_shape_and_the_sky_is_made_once(api, monkeypatch):
+    lines = [
+        {"op": "sky", "preset": "dusk", "image": "snow peaks"},
+        {"op": "spawn", "asset": "cube", "at": [0, 0, 4], "image": "a poster"},
+        {"op": "scatter", "asset": "cube", "count": 3, "image": "a poster"},
+        # a name nobody has is stood in for by a cube, which takes the picture
+        {"op": "spawn", "asset": "zzqx", "at": [3, 0, 4], "image": "a poster"},
+    ]
+    out, _, _ = run(monkeypatch, [lines, []], capabilities="play-v1,gen-v1", base_url="https://ours.example")
+    urls = [s["image_url"] for s in out if "image_url" in s]
+    assert len(urls) == 4 and len(set(urls)) == 2 and len(gen._jobs) == 2
+
+
+def test_what_takes_a_picture_is_what_the_catalog_calls_a_plain_shape():
+    catalog = Catalog.load(config.CATALOG_PATH)
+    assert catalog.primitives and all(gen.takes_a_picture(catalog, p, False) for p in catalog.primitives)
+    assert not gen.takes_a_picture(catalog, "pine_tree", False)
+    assert not gen.takes_a_picture(catalog, "tin_robot", True)

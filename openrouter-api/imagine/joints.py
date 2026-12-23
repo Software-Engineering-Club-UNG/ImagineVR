@@ -47,7 +47,7 @@ def joint(checker, raw: dict) -> dict | None:
     kind = _kind(raw.get("kind", raw.get("type"))) or _kind(op) or ("rope" if raw.get("length") is not None else "weld")
     limit = checker.limit
     ident = name_of(raw.get("id")) or checker.world.next_id("joint_")
-    if ident in checker.world.things:
+    if checker.called(ident) in checker.world.things:
         ident = f"{ident}_{kind}"[:40]      # `remove` of the joint must not take the thing with it
 
     out = {"id": ident, "kind": kind, "a": a, "at": vec(raw.get("at", raw.get("pivot", raw.get("anchor"))), 3, -limit, limit)}

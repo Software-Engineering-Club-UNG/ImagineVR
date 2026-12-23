@@ -37,6 +37,21 @@ SOUNDS = ("gunshot", "zap", "boom", "pop", "whoosh", "sparkle", "bell", "drum", 
 MAX_PARTS = 48
 OPS = frozenset(("say", "think", "sky", "fog", "light", "terrain", "weather", "ambience", "physics", "player", "clear", "make",
                  "structure", "door", "spawn", "scatter", "give", "ride", "modify", "remove", "when"))
+OP_ALIASES = {"blueprint": "make", "rule": "when", "sound": "ambience", "gravity": "physics", "delete": "remove", "change": "modify"}
+
+
+def canonical(op, play: bool) -> str | None:
+    """
+    The statement a written `op` means to this headset, however the model spelt it, or None when it means none.
+    Whoever decides anything by the kind of a statement asks here first: the checker, and each rule about who may write what.
+    """
+    op = str(op or "").strip().lower()
+    op = OP_ALIASES.get(op, op)
+    if play:
+        op = v3.OP_ALIASES.get(op, op)
+    # only what is a statement (`_part`, `_action` and the like are helpers, not things the model may call by name), and
+    # nothing of the third version for a headset from before it, which would not know what to do with it
+    return op if op in OPS or play and op in v3.OPS else None
 
 
 def to_frame(header: str | None) -> list[float] | None:
@@ -404,6 +419,7 @@ class Checker(v3.V3):
         self.problem: str | None = None
         self.missing: list[str] = []      # asset names used that neither the catalog nor a `make` provides
         self.made_now: set[str] = set()
+        self.called = lambda name: name   # what the world calls a thing that whoever is writing calls this (names.py)
 
     @property
     def limit(self) -> float:
@@ -439,15 +455,26 @@ class Checker(v3.V3):
     # ---- one statement
 
     def check(self, raw: dict, strict: bool = True) -> dict | None:
-        """The repaired statement, or None when it cannot be played (or must wait for a missing asset)."""
-        op = str(raw.get("op", "")).strip().lower()
-        op = {"blueprint": "make", "rule": "when", "sound": "ambience", "gravity": "physics", "delete": "remove", "change": "modify"}.get(op, op)
-        if self.play:
-            op = v3.OP_ALIASES.get(op, op)
-        elif op in v3.OPS:
-            return None     # a headset from before the third version would not know what to do with it
-        # only what is a statement: `_part`, `_action` and the like are helpers, not things the model may call by name
-        if op not in OPS and not (self.play and op in v3.OPS):
+        """The repaired statement, taken as played, or None when it cannot be played (or must wait for a missing asset)."""
+        stmt = self.repair(raw, strict)
+        if stmt is not None:
+            self.commit(stmt)
+        return stmt
+
+    def commit(self, stmt: dict) -> None:
+        """A repaired statement is on its way to the headset: the world remembers it."""
+        if stmt["op"] == "clear" and stmt.get("everything"):
+            self.made_now.clear()     # the headset forgets what was made, and so must whoever is asked if it is there
+        self.world.apply(stmt)
+        if stmt["op"] == "clear":
+            # Either kind of clear brings the user back to the middle of the world, facing along it (`Vehicle.Home`,
+            # from `World.Clear` and `ResetToDark`): what this turn writes from here on is written from there.
+            self.frame = None
+
+    def repair(self, raw: dict, strict: bool = True) -> dict | None:
+        """The repaired statement, with the world left as it was: what is not going to be played is not to be remembered."""
+        op = canonical(raw.get("op"), self.play)
+        if op is None:
             return None
         if self.only is not None and op not in self.only:
             return None
@@ -467,11 +494,6 @@ class Checker(v3.V3):
             stmt["frame"] = self.frame
         if self.frame and "wind_dir" in stmt:       # written as the user faces; the headset has no frame for a wind
             stmt["wind_dir"] = _heading(stmt["wind_dir"] + self.frame[2])
-        self.world.apply(stmt)
-        if op == "clear":
-            # Either kind of clear brings the user back to the middle of the world, facing along it (`Vehicle.Home`,
-            # from `World.Clear` and `ResetToDark`): what this turn writes from here on is written from there.
-            self.frame = None
         return stmt
 
     @staticmethod
