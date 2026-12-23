@@ -66,6 +66,11 @@ model calls at once (a director, modellers, a detail pass, a play pass), shown w
 requests like the one made (`shared/playbook`). The reference is `openrouter-api/imagine/v3.py`
 and `openrouter-api/imagine/prompts/`. Older headsets get the language above, unchanged.
 
+Every worked example is played by the tests, from its lines to the turn after it. A new one needs a
+row in `shared/playbook-cases.json` (what it comes to, and what is said next) and somebody to play
+it in `PlaybookTests.Plays.cs`; until it has both, the tests fail and say so. After changing one,
+run `python tests/test_playbooks.py` in `openrouter-api`: it writes what Unity plays.
+
 ## Lessons from the first version (read before changing how things work)
 
 1. **Check a build, not the editor.** Scenery was drawn with GPU instancing from materials
