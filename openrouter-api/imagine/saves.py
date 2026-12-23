@@ -88,9 +88,12 @@ def restore(session, body: bytes, catalog=None, before=None) -> int:
     world.source = dict.fromkeys(world.source, feedback.AS_TOLD)
     # taken before anything of this session's is replaced, as `before` may be this session
     said, was = (list(before.history), before.world) if before is not None else ([], None)
+    # how many of something there were to be may have been said in the very request that was stopped or undone
+    asked = tuple(fact for fact in before.asked if fact.kind != "count") if before is not None else ()
     session.world = world
     session.history.clear()     # what was last said was about the place that was left
     session.history.extend(said)
+    session.asked = asked
     if was is not None:
         for who, talk in was.talk.items():
             if same_person(was.things.get(who), world.things.get(who)):

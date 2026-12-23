@@ -29,6 +29,7 @@ from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
 from . import config, exact, feedback, gen, llm, private, refine, saves, stt, tts, v3
+from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
 from .deadline import Deadline
@@ -36,7 +37,7 @@ from .focus import Look
 from .language import Checker, parse_line
 from .names import Names, Writer, in_world
 from .playable import TOKENS, Playable
-from .playbook import Playbook, only_asks
+from .playbook import Playbook, intent, only_asks
 from .prompts import Prompts
 from .router import modules_for
 from .session import Session
@@ -54,7 +55,7 @@ Hold each to "Making things": real proportions, 12 to 30 parts, colour doing hal
 
 CRAFT = """MODEL THIS: "{name}" (kind: {kind})
 WHAT IT IS: {brief}
-{does}
+{held}{does}
 THE ROUGH VERSION IT REPLACES. Keep its overall size, where its feet or wheels stand, and which way it faces:
 {blockout}
 
@@ -288,10 +289,10 @@ class _Lines:
             await asyncio.wait(self.tasks, timeout=STOP_SECONDS)      # one that will not hang up is left to it: nobody reads what it writes
 
 
-def _craft(prompts: Prompts, rough: dict, brief: str) -> Ask:
-    """One asset to be modelled in detail."""
+def _craft(prompts: Prompts, rough: dict, brief: str, held: str = "") -> Ask:
+    """One asset to be modelled in detail. `held` is what the whole build is held to, as far as it is about this."""
     does = refine.does(rough)
-    content = CRAFT.format(name=rough["name"], kind=rough["kind"], brief=brief, does=DOES.format(does=does) if does else "",
+    content = CRAFT.format(name=rough["name"], kind=rough["kind"], brief=brief, held=held, does=DOES.format(does=does) if does else "",
                            blockout=json.dumps(rough["parts"], separators=(",", ":")))
     return Ask(prompts.craft(), content, config.CRAFT_MODEL, {"max_tokens": 9000, "temperature": 0.6}, attempts=1)
 
@@ -331,8 +332,8 @@ async def _transcribe(audio: bytes, hint: str, deadline: Deadline, replying: boo
 class _Going:
     """What the statements of a turn set going (statements.Effects), for the real thing."""
 
-    def __init__(self, lines: _Lines, ledger: Ledger, prompts: Prompts, base_url: str):
-        self.lines, self.ledger, self.prompts, self.base_url = lines, ledger, prompts, base_url
+    def __init__(self, lines: _Lines, ledger: Ledger, prompts: Prompts, base_url: str, brief: Brief):
+        self.lines, self.ledger, self.prompts, self.base_url, self.brief = lines, ledger, prompts, base_url, brief
 
     def voice(self, text: str, voice: str | None) -> str | None:
         if not tts.enabled():
@@ -347,7 +348,7 @@ class _Going:
         return f"{self.base_url}/v1/gen/{gen.start(kind, prompt)}"
 
     def model(self, rough: dict, brief: str, nth: int) -> bool:
-        return self.lines.start(("craft", rough["name"], nth), _craft(self.prompts, rough, brief), partial(_craft_lines, brief))
+        return self.lines.start(("craft", rough["name"], nth), _craft(self.prompts, rough, brief, self.brief.of(rough["name"], brief)), partial(_craft_lines, brief))
 
     def drop(self, *kind: str) -> None:
         self.lines.drop(*kind)
@@ -409,13 +410,16 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         kind = "talk"
     turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to)
     lead = turn.lead
+    brief = Brief(text if kind == "user" else "", session.world, session.asked, small=intent(text, session.world) == "edit")
     interiors = caps.interiors()
     checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen, shelf=caps.shelf, exactly=caps.exactly,
                       only=TALK_OPS if kind == "talk" else None)
     playable = Playable(checker, play_state, watching=caps.play and kind != "question")
 
     def told(who: str, instructions: str, also: str = "", examples: str = "") -> str:
-        """What a call is told beside its instructions: the world, or what bears on this of one too big to show, then the request."""
+        """What a call is told beside its instructions: the world, or what bears on this of one too big to show, then the request and what it holds them to."""
+        if caps.play and turn.modular:
+            also = brief.tell(who, turn) + also
         state = ("", "") if turn.cleared else (user_state, play_state if caps.play else "")
         most = max(config.PROMPT_LETTERS - len(instructions) - len(also), 1) if config.PROMPT_LETTERS else 0
         about = f"{text} {talk_to}" if kind == "talk" else text
@@ -452,14 +456,14 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         if caps.play and config.DEPTH == 0:
             modules = modules + ["geometry", "alone"]     # nobody else will model what it names, so it is told how
         system = prompts.director(modules, interiors, play=caps.play, helped=caps.play and config.DEPTH >= 2)
-        examples = "" if kind == "question" or answering else playbook.render(text, config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
+        examples = "" if kind == "question" or answering else playbook.render(brief.wanted(text), config.EXAMPLES, session.world) if caps.play and playbook is not None else ""
         content = told(lead[0], system, "\n\n" + QUESTION if kind == "question" else "", examples)
         director_model = None
 
     sought: set[str] = set()                # the missing assets the model has been asked to make
     ignored = False
     lines = _Lines(deadline, ledger)
-    statements = Statements(turn, session, checker, playable, _Going(lines, ledger, prompts, base_url))
+    statements = Statements(turn, session, checker, playable, _Going(lines, ledger, prompts, base_url, brief))
     waiting = statements.waiting
 
     def make_missing() -> list[dict]:
@@ -584,6 +588,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             return
         yield {"op": "say", "text": "I couldn't work out how to build that. Try saying it another way."}
         turn.said.append("")
+    if kind == "user" and not turn.loading:
+        session.asked = brief.after(turn.cleared)
     if kind != "talk":
         session.history.append((("(it happened) " if kind == "event" else "") + text, " ".join(turn.said)[:300]))
     session.touch()

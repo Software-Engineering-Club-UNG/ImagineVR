@@ -7,6 +7,7 @@ import time
 from collections import deque
 
 from . import config
+from .brief import Fact
 from .language import WorldState
 
 
@@ -15,6 +16,7 @@ class Session:
         self.id = session_id
         self.world = WorldState()
         self.history: deque[tuple[str, str]] = deque(maxlen=6)  # (user text, assistant reply)
+        self.asked: tuple[Fact, ...] = ()   # what they said outright of this place that is still so (brief.py)
         self.lock = asyncio.Lock()  # one turn at a time
         self.last_active = time.monotonic()
         self.heard = 0      # the last request whose account of what became of things was taken (feedback.py), by the headset's count
@@ -60,6 +62,7 @@ class Session:
     def reset(self) -> None:
         self.world = WorldState()
         self.history.clear()
+        self.asked = ()
 
 
 class SessionStore:
