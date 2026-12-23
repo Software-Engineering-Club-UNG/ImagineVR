@@ -25,13 +25,13 @@ A new interior is: `clear`, `sky`, `structure` with `enter:true`, things in its 
 PROMPT = """
 # Interiors: being INSIDE anything
 When they ask to be inside something (a room, a building, a vehicle's cabin or cockpit, a ship, a cave, a tent, a station: anything with walls round it), use `structure`: rooms with real floors, ceilings, solid walls, windows and doors. Never build walls from plain shapes, `make` or `scatter`. Being inside is not `ride`: use `ride` only when they ask to drive, fly or steer it.
-{"op":"structure","id":"place","theme":"plain","wall":"#D8DCE2","floor":"#3A3F48","light":"#FFF4E0","brightness":0.7,"windows":true,"enter":true,"rooms":[{"id":"front","size":[5,6]},{"id":"back","size":[4,10],"height":2.6}]}
+{"op":"structure","id":"place","theme":"plain","wall":"#D8DCE2","floor":"#3A3F48","light":"#FFF4E0","brightness":0.7,"windows":true,"enter":true,"rooms":[{"id":"front","size":[5,6]},{"id":"back","size":[4,10],"height":2.6,"wall":"#5A4632","light":"#FFC080"}]}
 - Shape it like the real thing. A room is `size` [width,depth] in metres, 2..30, at its true size: a cabin is narrow, a hall is long, a hangar is huge, a cupboard is tiny. `height` 2.2..12 (default 3), for the structure or for one room. One room is often right: do not add rooms the thing does not have.
 - `layout`: `chain` (rooms in a line running ahead, up to 8) or `hub` (a middle room with up to 4 off it: ahead, right, behind, left). `halls:false` joins the rooms wall to wall; otherwise a short corridor runs between them. A room with `"door":false` has an open doorway. `exit:false` leaves no door to the outside.
 - `windows`: `true` (every outside wall) or a list of sides, on the structure or on one room. Sides are `north` (ahead as they enter), `east` (their right), `south`, `west`. Through a window they see the sky and whatever you build outside, so build an outside worth seeing: a `sky`, things in the sky or on the ground around.
 - `altitude` (0..80 m) lifts the floor into the air, for anything that flies, floats or stands high: then the windows look out over the clouds or down on the land.
 - `ceiling`: `flat` or `vault` (an arched roof: a fuselage, a tunnel, a cellar, a tent, a chapel).
-- Look: `theme` is only wall texture: `plain` (smooth), `dungeon` (rough brick, torches), `house` (wood and plaster), `sci_fi` (metal panels). The place itself is `wall`, `floor` and `light` colours and `brightness` (0 pitch dark .. 1 daylight). Choose them for THIS place every time.
+- Look: `theme` is only wall texture: `plain` (smooth), `dungeon` (rough brick, torches), `house` (wood and plaster), `sci_fi` (metal panels). The place itself is `wall`, `floor` and `light` colours and `brightness` (0 pitch dark .. 1 daylight). Choose them for THIS place every time. A room may have its own of these four, over the structure's: give them to rooms with different purposes (a warm library, a cool observatory).
 - `enter:true` puts them in the first room looking ahead; `"enter":"<room id>"` in that room. Optional `at` [x,0,z], `rot_y`, `seed`. One structure at a time; a new one replaces it.
 
 Furnishing a room. Positions are measured from the middle of that room's floor: x to the east, z to the north, y up.
@@ -113,7 +113,7 @@ def _row(rooms: list[dict], gap: float, limit: float, told: list[str]) -> float:
             most = math.floor(left / many * 100) / 100
             for room in rooms:
                 room["size"][2] = min(room["size"][2], most)
-            changes.append(f"none of them is more than {most:g} m deep")
+            changes.append(f"no room is more than {most:g} m deep")
             break
         left -= depth
     told.append(f"Those rooms in a row would be {long:.0f} m, too long for ground {2 * limit:.0f} m across, so " + " and ".join(changes) + ".")
@@ -142,13 +142,22 @@ def _within(zones: list[dict], x: float, z: float, turn: float, limit: float) ->
     return near
 
 
+def _look(raw: dict) -> dict:
+    """What a statement, or one room of it, says of its colours and its light. What is no colour and no brightness is not said."""
+    from .language import color, num
+
+    look = {key: color(raw.get(key)) for key in ("wall", "floor", "light")}
+    look["brightness"] = num(raw.get("brightness"), 0, 1)
+    return {key: value for key, value in look.items() if value is not None}
+
+
 def normalize(raw: dict, frame=None, wide: bool = True, limit: float = 110, told: list[str] | None = None) -> dict:
     """
     The plan of an interior, laid out. No corner of it is further than `limit` from the middle of the world; what had to be made
     smaller for that is said in `told`.
     """
     # Import here to avoid a language <-> structures module cycle.
-    from .language import color, name_of, num, pick, vec, flag
+    from .language import name_of, num, pick, vec, flag
 
     identity = name_of(raw.get("id"), "interior")
     theme = pick(raw.get("theme"), THEMES if wide else THEMES[1:], "plain" if wide else "dungeon")
@@ -180,6 +189,8 @@ def normalize(raw: dict, frame=None, wide: bool = True, limit: float = 110, told
             tall = num(value.get("height"), low_h, high_h, height)
         size = vec(raw_size, 2, low, high) or [6, 8]
         room = {"id": name, "center": [0, 0, 0], "size": [size[0], tall, size[1]], "openings": []}
+        if wide:
+            room.update(_look(value))       # over the structure's own, which a room that says nothing has
         if wide and "door" in value and (value["door"] is False or str(value["door"]).strip().lower() in ("false", "none", "open")):
             doorless.add(name)
         rooms.append(room)
@@ -256,8 +267,7 @@ def normalize(raw: dict, frame=None, wide: bool = True, limit: float = 110, told
             at = [wx, 0, wz]
     # A theme is a starting look. Any of these, given, replaces its part of it: the interior of
     # anything at all is a theme plus its own colours and light.
-    look = {key: color(raw.get(key)) for key in ("wall", "floor", "light")}
-    look["brightness"] = num(raw.get("brightness"), 0, 1)
+    look = _look(raw)
     # `enter` may name the room to stand in; said plainly, it is the first.
     entry = name_of(raw.get("enter")) if isinstance(raw.get("enter"), str) else ""
     entry = entry if wide and entry in used else str(raw.get("entry") or "")
@@ -272,7 +282,7 @@ def normalize(raw: dict, frame=None, wide: bool = True, limit: float = 110, told
     return {"id": identity, "theme": theme, "layout": layout, "height": height,
             "seed": int(num(raw.get("seed"), 0, 99999, 0)), "at": at, "rot_y": yaw,
             "enter": bool(enter), "entry": entry, "rooms": rooms,
-            "zones": zones, "doors": doors, **{k: v for k, v in {**look, **extra}.items() if v is not None}}
+            "zones": zones, "doors": doors, **look, **{k: v for k, v in extra.items() if v is not None}}
 
 
 def room_of(structure: dict | None, name: str, hint: str = "") -> dict | None:

@@ -105,7 +105,8 @@ def asked_at_random(rng, layout):
         return [rng.choice((2, 2.5, 3, 4, 5.5, 8, 12, 20, 30)), rng.choice((2, 3.25, 4, 6, 10, 16, 24, 30))]
     raw = {"id": "place", "layout": layout, "rooms": [{"id": f"r{i}", "size": size()} for i in range(rng.randint(1, 8))]}
     for key, values in (("halls", (False,)), ("windows", (True, ["north", "east"])), ("rot_y", (30, -90, 200)), ("altitude", (40,)), ("height", (2.4, 5)),
-                        ("ceiling", ("vault",)), ("at", ([20, 0, 35], [-90, 0, 60], [100, 0, 100])), ("enter", (True, "r1")), ("exit", (False,))):
+                        ("ceiling", ("vault",)), ("theme", ("dungeon", "house", "castle")), ("wall", ("#102030", "blue")), ("floor", ("#FED",)),
+                        ("light", ("#FFB060",)), ("brightness", (0, 0.4, 7)), ("at", ([20, 0, 35], [-90, 0, 60], [100, 0, 100])), ("enter", (True, "r1")), ("exit", (False,))):
         if rng.random() < 0.35:
             raw[key] = rng.choice(values)
     return raw
@@ -178,7 +179,7 @@ def test_a_row_too_long_for_the_ground_is_made_to_fit_it(frame, more):
     assert {z["size"][2] for z in plan["zones"][8:]} == {2}, "the halls give way first"
     assert [r["size"] for r in plan["rooms"]] == [[30, 3, 25.49]] * 8, "and then only as much as is needed of the rooms"
     assert remark == ("Those rooms in a row would be 268 m, too long for ground 220 m across, so the halls between them are 2 m long "
-                      "and none of them is more than 25.49 m deep.")
+                      "and no room is more than 25.49 m deep.")
     again, _ = row_on("normal", frame, **{**more, "rooms": plan["rooms"], "at": plan["at"]})
     assert [z["size"] for z in again["zones"]] == [z["size"] for z in plan["zones"]], "written back, it is not made smaller again"
 
@@ -375,6 +376,36 @@ def test_rows_in_the_open_and_what_a_first_version_client_is_sent():
     assert "room" not in sent and "arrange" not in sent
 
 
+CLUB = {"id": "club", "theme": "house", "wall": "#C8C4BC", "floor": "#8A8478", "light": "#FFF4E0", "brightness": 0.5, "rooms": [
+    {"id": "library", "size": [6, 8], "wall": "#7A4A2A", "floor": "#4A2A1A", "light": "#FFA050", "brightness": 0.35},
+    {"id": "passage", "size": [3, 4], "door": False},
+    {"id": "observatory", "size": [8, 8], "door": False, "wall": "#24406A", "floor": "#1A2A4A", "light": "#60A0FF", "brightness": 0.2}]}
+
+
+def test_a_room_may_look_like_no_other():
+    c = checker()
+    plan = c.check({"op": "structure", **CLUB})
+    library, passage, observatory = plan["rooms"]
+    own = ("wall", "floor", "light", "brightness")
+    for room, asked in ((library, CLUB["rooms"][0]), (observatory, CLUB["rooms"][2])):
+        assert {key: room[key] for key in own} == {key: asked[key] for key in own}
+    for zone in (passage, *plan["zones"][3:]):
+        assert not any(key in zone for key in own), "what a room does not say is the interior's to say, and so are the ways between"
+    assert {key: plan[key] for key in own} == {key: CLUB[key] for key in own}
+    assert [z for z in plan["zones"] if z["id"] in ("library", "observatory")] == [library, observatory], "the headset builds from the zones"
+    assert normalize(plan) == {k: v for k, v in plan.items() if k != "op"}, "written back, it is as it was"
+    assert '"wall":"#24406A"' in c.world.render(), "and whoever is asked to change it is shown it"
+
+
+def test_what_is_no_colour_leaves_a_room_as_the_interior_is():
+    odd = {"wall": "bluish", "floor": 7, "light": ["#FFFFFF"], "brightness": "dim"}
+    plan = normalize({**CLUB, "rooms": [{"id": "library", "size": [6, 8], **odd}, {"id": "attic", "size": [6, 8], **odd, "wall": "#abc", "brightness": 9}]})
+    assert plan["rooms"][0].keys() == {"id", "center", "size", "openings"}
+    assert plan["rooms"][1]["wall"] == "#AABBCC" and plan["rooms"][1]["brightness"] == 1 and "floor" not in plan["rooms"][1]
+    # and all of one house is as a headset of the first version knows it
+    assert all(room.keys() == {"id", "center", "size", "openings"} for room in normalize(CLUB, wide=False)["zones"])
+
+
 GROUND = {size: {"op": "terrain", "type": "flat", "height": 0.1, "size": size} for size in ("normal", "wide")}
 
 # title -> where the user stands, and what is written: each is sent to a headset that has nothing yet
@@ -387,6 +418,7 @@ SENT = {
     "eight long rooms by the edge": (NEAR_NORMAL, [GROUND["normal"], {**ROW, "at": [10, 0, 20], "rot_y": 35, "enter": True}]),
     "eight long rooms on wide ground": (None, [GROUND["wide"], {**ROW, "theme": "dungeon"}]),
     "eight long rooms by the edge of wide ground": (NEAR_WIDE, [GROUND["wide"], {**ROW, "theme": "house", "at": [10, 0, 20], "rot_y": 35, "enter": True}]),
+    "a library and an observatory": (None, [CLUB]),
 }
 
 

@@ -107,7 +107,7 @@ float4 _ImInteriorHalf;
 float4 _ImRoomCenters[15];
 float4 _ImRoomHalves[15];
 float4 _ImRoomLights[30];
-float4 _ImRoomLightColor;
+float4 _ImRoomLightColors[15];   // rgb: the lamps of that room, w: how much they flicker
 half3 ImInteriorBase(half3 albedo, float3 normalWS, float3 worldPosition)
 {
     if (_ImRoomCount == 0) return ImLight(albedo, normalWS);
@@ -120,14 +120,15 @@ half3 ImInteriorBase(half3 albedo, float3 normalWS, float3 worldPosition)
         if (all(abs(p - _ImRoomCenters[i].xyz) <= _ImRoomHalves[i].xyz))
         {
             half3 illumination = _ImRoomCenters[i].www;
+            float4 glow = _ImRoomLightColors[i];
             [unroll] for (int j = 0; j < 2; j++)
             {
                 float4 lamp = _ImRoomLights[i * 2 + j];
                 float3 delta = lamp.xyz - p;
                 float d = length(delta);
                 float attenuation = saturate(1 - d / lamp.w);
-                float flicker = lerp(1, 0.9 + 0.1 * sin(_Time.y * 8 + i * 7 + j), _ImRoomLightColor.w);
-                illumination += _ImRoomLightColor.rgb * attenuation * attenuation * max(0.12, dot(n, delta / max(d, 0.001))) * flicker * 2;
+                float flicker = lerp(1, 0.9 + 0.1 * sin(_Time.y * 8 + i * 7 + j), glow.w);
+                illumination += glow.rgb * attenuation * attenuation * max(0.12, dot(n, delta / max(d, 0.001))) * flicker * 2;
             }
             return albedo * illumination;
         }

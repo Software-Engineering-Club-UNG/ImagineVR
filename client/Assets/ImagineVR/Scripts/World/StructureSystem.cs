@@ -20,14 +20,14 @@ namespace ImagineVR
         readonly HashSet<string> furnishingIds = new HashSet<string>();
         readonly List<Mesh> meshes = new List<Mesh>();
         readonly Vector4[] centres = new Vector4[MaxZones], halves = new Vector4[MaxZones];
-        readonly Vector4[] lights = new Vector4[MaxZones * 2];
+        readonly Vector4[] lights = new Vector4[MaxZones * 2], glows = new Vector4[MaxZones];
         Material material;
         Collider[] colliders = new Collider[0];
         string theme, entry;
         // How it looks. A theme is only a starting point: any of these may be given outright, so an
         // interior can be a school, a castle, a cave or a sweet shop and not just the three themes.
-        Color wallColor, floorColor, lampColor;
-        float ambient, flicker;
+        // And so may any of its rooms: what a room does not say of itself is as the interior has it.
+        float flicker;
         public string Id { get; private set; }
         public bool Active => root != null;
         public int ZoneCount => zones.Count;
@@ -37,6 +37,9 @@ namespace ImagineVR
         {
             public string Id;
             public Vector3 Center, Size;
+            public Color Wall, Floor, Glow;     // (Glow is the colour of its lamps)
+            public float Ambient;
+            public bool LooksLike(Room o) => Wall == o.Wall && Glow == o.Glow && Mathf.Approximately(Ambient, o.Ambient);
             public readonly HashSet<string> OpenSides = new HashSet<string>();
             public readonly HashSet<string> Windows = new HashSet<string>();
             public bool Corridor;   // a way between rooms, not a room: nothing is furnished into it
@@ -76,7 +79,7 @@ namespace ImagineVR
                 Color newWall = s.TryColor("wall", out Color givenWall) ? givenWall : Pal.Hex(dungeon ? "#77756C" : house ? "#C6B79B" : plain ? "#D6D2C8" : "#738899");
                 Color newFloor = s.TryColor("floor", out Color givenFloor) ? givenFloor : Pal.Hex(dungeon ? "#55534B" : house ? "#84603C" : plain ? "#8A8478" : "#495E70");
                 Color newLamp = s.TryColor("light", out Color givenLamp) ? givenLamp : dungeon ? new Color(1.1f, 0.55f, 0.16f) : plain || house ? new Color(1f, 0.93f, 0.8f) : new Color(0.65f, 0.85f, 1f);
-                float newAmbient = s.Has("brightness") ? Mathf.Lerp(0.02f, 0.6f, Mathf.Clamp01(s.Num("brightness"))) : dungeon ? 0.035f : plain ? 0.3f : 0.22f;
+                float newAmbient = Ambience(s, dungeon ? 0.035f : plain ? 0.3f : 0.22f);
                 bool vault = s.Str("ceiling", "flat") == "vault";
                 float altitude = Mathf.Clamp(s.Num("altitude"), 0, 80);
                 var roomIds = new HashSet<string>();
@@ -98,6 +101,10 @@ namespace ImagineVR
                         if (Mathf.Abs(existing.Center.x - centre.x) < (existing.Size.x + size.x) / 2 - 0.01f && Mathf.Abs(existing.Center.z - centre.z) < (existing.Size.z + size.z) / 2 - 0.01f)
                             throw new ArgumentException("Rooms overlap.");
                     var room = new Room { Id = z.Str("id"), Center = centre, Size = size, Corridor = roomIds.Count > 0 && !roomIds.Contains(z.Str("id", "")) };
+                    room.Wall = z.TryColor("wall", out Color ownWall) ? ownWall : newWall;
+                    room.Floor = z.TryColor("floor", out Color ownFloor) ? ownFloor : newFloor;
+                    room.Glow = z.TryColor("light", out Color ownLamp) ? ownLamp : newLamp;
+                    room.Ambient = Ambience(z, newAmbient);
                     room.Vault = vault && Mathf.Min(size.x, size.z) >= 1.2f;
                     room.VaultAlongX = s.Str("layout", "chain") == "hub" && size.x > size.z;
                     foreach (string side in z.StrList("windows")) room.Windows.Add(side);
@@ -124,8 +131,8 @@ namespace ImagineVR
                 candidate.transform.SetPositionAndRotation(new Vector3(origin.x, floor, origin.z), rotation);
                 if (material == null) material = new Material(world.Objects.LitMaterial) { name = "Interior", enableInstancing = false };
                 for (int i = 0; i < source.Count; i++)
-                    BuildRoom(candidate.transform, newZones[i], Statement.Wrap(source[i]), newTheme, newWall, newFloor, s.Int("seed"), newMeshes, newDoors, altitude > 0.5f);
-                foreach (Room room in newZones) if (Mathf.Min(room.Size.x, room.Size.z) >= 1.2f) AddLampVisuals(room, candidate.transform, newTheme, newLamp, newMeshes);
+                    BuildRoom(candidate.transform, newZones[i], newZones, Statement.Wrap(source[i]), newTheme, s.Int("seed"), newMeshes, newDoors, altitude > 0.5f);
+                foreach (Room room in newZones) if (Mathf.Min(room.Size.x, room.Size.z) >= 1.2f) AddLampVisuals(room, candidate.transform, newTheme, newMeshes);
                 if (!newZones.Exists(r => r.Id == s.Str("entry"))) throw new ArgumentException("Missing entry room.");
                 if (newDoors.Count != s.ObjList("doors").Count) throw new ArgumentException("Door plan does not match openings.");
                 var checkedDoors = new HashSet<string>();
@@ -148,7 +155,7 @@ namespace ImagineVR
                     throw new ArgumentException("The player is too tall for this ceiling; resize the player or increase room height.");
                 Clear();
                 root = candidate; Id = s.Str("id", "interior"); theme = newTheme; entry = s.Str("entry");
-                wallColor = newWall; floorColor = newFloor; lampColor = newLamp; ambient = newAmbient; flicker = dungeon ? 1f : 0f;
+                flicker = dungeon ? 1f : 0f;
                 zones.AddRange(newZones); meshes.AddRange(newMeshes);
                 foreach (var d in newDoors) doors.Add(d.Key, d.Value);
                 root.SetActive(true);
@@ -170,6 +177,13 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>The light there is without a lamp, from the `brightness` something has: 0 is pitch dark. What is no brightness is not one.</summary>
+        static float Ambience(Statement s, float otherwise)
+        {
+            float brightness = s.Num("brightness", float.NaN);
+            return float.IsNaN(brightness) ? otherwise : Mathf.Lerp(0.02f, 0.6f, Mathf.Clamp01(brightness));
+        }
+
         static bool Finite(Vector3 p) => !float.IsNaN(p.x + p.y + p.z) && !float.IsInfinity(p.x + p.y + p.z);
         static bool Touches(Room a, Room b) =>
             (Mathf.Abs(Mathf.Abs(a.Center.x - b.Center.x) - (a.Size.x + b.Size.x) / 2) < 0.02f && Mathf.Abs(a.Center.z - b.Center.z) < (a.Size.z + b.Size.z) / 2) ||
@@ -185,8 +199,9 @@ namespace ImagineVR
             return a.OpenSides.Contains(side) && b.OpenSides.Contains(opposite);
         }
 
-        void BuildRoom(Transform parent, Room r, Statement plan, string style, Color wall, Color ground, int seed, List<Mesh> owned, Dictionary<string, StructureDoor> builtDoors, bool aloft)
+        void BuildRoom(Transform parent, Room r, List<Room> all, Statement plan, string style, int seed, List<Mesh> owned, Dictionary<string, StructureDoor> builtDoors, bool aloft)
         {
+            Color wall = r.Wall, ground = r.Floor;
             var go = new GameObject("Room_" + r.Id); go.transform.SetParent(parent, false); go.transform.localPosition = r.Center;
             var mb = new MeshBuilder();
             // Floor/ceiling subdivisions keep vertex lighting useful at room scale.
@@ -207,10 +222,15 @@ namespace ImagineVR
                 var parts = new List<Vector2>();
                 if (opening == null) parts.Add(new Vector2(0, width));
                 else { parts.Add(new Vector2(-(width + 1.2f) / 4, (width - 1.2f) / 2)); parts.Add(new Vector2((width + 1.2f) / 4, (width - 1.2f) / 2)); }
+                // The way between two rooms has its end walls where the rooms have theirs. Where they are not the same to look at,
+                // its own is a thin one laid over the room's (and past where the room's lamps reach: `halves` in PublishLighting),
+                // so that each is seen from its own side.
+                bool over = opening != null && r.Corridor && all.Exists(o => Connected(r, o) && Vector3.Dot(o.Center - r.Center, wallOrigin) > 0 && !r.LooksLike(o));
+                Vector3 seenAt = over ? wallOrigin - q * new Vector3(0, 0, 0.133f) : wallOrigin, flat = over ? new Vector3(1, 1, 0.2f) : Vector3.one;
                 bool windowed = opening == null && r.Windows.Contains(side) && width >= 1.4f;
                 foreach (Vector2 part in parts)
                 {
-                    mb.Push(wallOrigin, new Vector3(0, angle, 0));
+                    mb.Push(seenAt, new Vector3(0, angle, 0), flat);
                     if (windowed) WindowWall(mb, part.y, tall, wall, style, seed);
                     else if (part.y > 0.02f) Wall(mb, part.x, part.y, tall, wall, style, seed);
                     mb.Pop();
@@ -219,7 +239,7 @@ namespace ImagineVR
                 }
                 if (opening != null)
                 {
-                    mb.Push(wallOrigin, new Vector3(0, angle, 0)).Col(wall).Box(new Vector3(0, (tall + 2.2f) / 2, 0), new Vector3(1.2f, Mathf.Max(tall - 2.2f, 0.02f), 0.2f)).Pop();
+                    mb.Push(seenAt, new Vector3(0, angle, 0), flat).Col(wall).Box(new Vector3(0, (tall + 2.2f) / 2, 0), new Vector3(1.2f, Mathf.Max(tall - 2.2f, 0.02f), 0.2f)).Pop();
                     ColliderBox(go.transform, "Lintel", wallOrigin + Vector3.up * ((r.Size.y + 2.2f) / 2), new Vector3(1.2f, Mathf.Max(r.Size.y - 2.2f, 0.02f), 0.2f), q);
                     string doorId = Statement.Wrap(opening).Str("door");
                     if (!string.IsNullOrEmpty(doorId))
@@ -343,8 +363,9 @@ namespace ImagineVR
             return go.AddComponent<BoxCollider>().WithSize(size);
         }
 
-        void AddLampVisuals(Room r, Transform parent, string style, Color glow, List<Mesh> owned)
+        void AddLampVisuals(Room r, Transform parent, string style, List<Mesh> owned)
         {
+            Color glow = r.Glow;
             bool torch = style == "dungeon";
             for (int i = 0; i < 2; i++)
             {
@@ -486,9 +507,10 @@ namespace ImagineVR
             for (int i = 0; i < zones.Count; i++)
             {
                 // a room with windows has daylight in it as well as its lamps
-                Room r = zones[i]; centres[i] = new Vector4(r.Center.x, r.Size.y / 2, r.Center.z, ambient + (r.Windows.Count > 0 ? 0.12f : 0f));
+                Room r = zones[i]; centres[i] = new Vector4(r.Center.x, r.Size.y / 2, r.Center.z, r.Ambient + (r.Windows.Count > 0 ? 0.12f : 0f));
                 bounds.Encapsulate(new Bounds(r.Center + Vector3.up * (r.Size.y / 2), r.Size));
                 halves[i] = new Vector4(r.Size.x / 2 + 0.13f, r.Size.y / 2 + 0.13f, r.Size.z / 2 + 0.13f, 0);
+                glows[i] = new Vector4(r.Glow.r, r.Glow.g, r.Glow.b, flicker);
                 for (int j = 0; j < 2; j++) { Vector3 lamp = r.Lamp(j, theme == "dungeon"); lights[i * 2 + j] = new Vector4(lamp.x, lamp.y, lamp.z, r.LampReach); }
             }
             Shader.SetGlobalMatrix("_ImInteriorInverse", root.transform.worldToLocalMatrix);
@@ -496,8 +518,7 @@ namespace ImagineVR
             Shader.SetGlobalVector("_ImInteriorHalf", bounds.extents + Vector3.one * 0.15f);
             Shader.SetGlobalInt("_ImRoomCount", zones.Count);
             Shader.SetGlobalVectorArray("_ImRoomCenters", centres); Shader.SetGlobalVectorArray("_ImRoomHalves", halves);
-            Shader.SetGlobalVectorArray("_ImRoomLights", lights);
-            Shader.SetGlobalVector("_ImRoomLightColor", new Vector4(lampColor.r, lampColor.g, lampColor.b, flicker));
+            Shader.SetGlobalVectorArray("_ImRoomLights", lights); Shader.SetGlobalVectorArray("_ImRoomLightColors", glows);
         }
 
         public void Remove(string id) { if (id == Id) Clear(); }
