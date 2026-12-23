@@ -49,6 +49,8 @@ def restore(session, body: bytes, catalog=None) -> int:
             probe = WorldState()
             probe.apply(stmt)
             probe.render([0.125, 0.0, 33.0])    # a place no statement was made from, so that each is moved
+            if not all(isinstance(name, str) for known in (probe.things, probe.made, probe.rules, probe.sounds) for name in known):
+                raise ValueError("a name that is not text: nothing could ever speak of it, and looking for others would trip on it")
             world.apply(stmt)
         except Exception:  # noqa: BLE001 - a damaged line costs itself and nothing else
             log.info("saved line left out: %.200s", line)
