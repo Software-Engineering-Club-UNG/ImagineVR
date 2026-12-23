@@ -177,7 +177,7 @@ def _holds(case: list[tuple], look: Look) -> bool:
 
 def _numeral(text: str) -> bool:
     try:
-        return math.isfinite(float(text or 0))
+        return math.isfinite(float(text))
     except ValueError:
         return False
 

@@ -20,7 +20,7 @@ import logging
 import re
 from typing import Iterable, NamedTuple
 
-from . import expr, names, policy, targets
+from . import expr, names, policy, targets, v3
 from .possible import ANY, INF, YES_OR_NO, Span, only, possible, value
 
 log = logging.getLogger("imagine.playable")
@@ -73,6 +73,7 @@ class Now:
 
     def __init__(self, world=None, play_state: str = ""):
         self.old = statements(world) if world else {}
+        self.brought = set(world.brought) if world else set()
         self.values: dict[str, float | str] = {}
         self.stage = ""
         self.health = 0.0
@@ -161,7 +162,8 @@ class Game:
         self.doors = {door["id"] for door in (world.structure or {}).get("doors", [])}
         self.things = self._things()
         self.library = targets.library_of(world.catalog) if world.catalog is not None else None
-        self._from: dict[str, set[str] | None] = {}
+        self._called: list[tuple[str, str, str]] | None = None      # id, asset and who brings it, of each thing: worked out when first asked
+        self._from: dict[str, set[str]] = {}
         self._trees: dict[str, tuple | None] = {}
         self.open = TALK if world.cast() else CLOSED
         self.alive = self.grown()
@@ -183,6 +185,11 @@ class Game:
         """Everything that is there or may be put there: id -> (what is known of it, who puts it there or "")."""
         world = self.world
         out = {key: (thing, "") for key, thing in (*world.brought.items(), *world.things.items())}
+        for owner in filter(self.fresh, self.does):     # an old rule may have run already; what this turn's bring is there once they do
+            for key, thing in v3.brought({"do": self.does[owner]}).items():
+                if key not in world.things and key not in self.now.brought:
+                    out.pop(key, None)
+                    out[f"{owner}/{key}"] = (thing, owner)
         if "ride" in world.globals:
             out["ride"] = (world.globals["ride"], "")
         ground = world.globals.get("terrain", {})
@@ -206,10 +213,12 @@ class Game:
     def from_whom(self, name: str) -> set[str]:
         """Who puts something of this name in the world: "" for what is there already."""
         if name not in self._from:
+            if self._called is None:
+                self._called = [(key.rsplit("/", 1)[-1], self.library.stands_as({"id": key, **thing}, self.world.made) if self.library else str(thing.get("asset")), owner)
+                                for key, (thing, owner) in self.things.items()]
             whole = name.split(".", 1)[0]       # a piece of something: `robot.head`
             meant = self.library.meant(whole, self.world.made) if self.library else None
-            self._from[name] = {owner for key, (thing, owner) in self.things.items() if targets.names(
-                whole, key.rsplit("/", 1)[-1], self.library.stands_as({"id": key, **thing}, self.world.made) if self.library else str(thing.get("asset")), meant)}
+            self._from[name] = {owner for group, asset, owner in self._called if targets.names(whole, group, asset, meant)}
         return self._from[name]
 
     def grown(self, given: Iterable[str] = ()) -> set[str]:
@@ -248,7 +257,8 @@ class Game:
             if owner not in self.alive and (trouble := all_of_it.trouble(owner)):
                 found += trouble
                 given.add(owner)
-        while left := [owner for owner in self.does if owner not in (alive := self.grown(given))]:
+        while len(alive := self.grown(given)) < len(self.does):
+            left = [owner for owner in self.does if owner not in alive]
             first = next((owner for owner in left if owner.startswith("stage:")), left[0])
             found += Facts(self, alive).trouble(first)
             given.add(first)
@@ -474,7 +484,7 @@ class Facts:
         wanted, look = self._conditions(owner), self._look(self._when(owner))
         if not possible(wanted, look):
             found += self._why(owner, wanted, look)
-        elif rule["event"] == "becomes" and not stage and not possible([(wanted[0][0], False)], self._look(early=True)):
+        elif rule["event"] == "becomes" and not stage and wanted and not possible([(wanted[0][0], False)], self._look(early=True)):
             found.append(Fault(owner, "always", rule["test"], f"`{rule['test']}` is always true, and `becomes` fires only when it turns true",
                                "it waits for something to change that is so from the start"))
         return found
@@ -664,16 +674,15 @@ class Playable:
         """
         better = self._rewritten(written) if written and self.faults() else []
         out = self._tried(better) or [stmt for alone in better for stmt in self._tried([alone])]
-        again = True
-        while again:
-            again = False
-            for fault in self.faults():
+        for _ in range(MOST):       # each trial looks at the whole game again, and other turns are waiting
+            for fault in self.faults()[:MOST]:
                 fixed = next(filter(None, map(self._tried, self._fixes(fault))), None)
                 if fixed:
                     log.info("put right: %s", fault)
                     out += fixed
-                    again = True
                     break
+            else:
+                break
         return out
 
     def ask(self) -> str:
