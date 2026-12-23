@@ -14,6 +14,7 @@ import uvicorn
 
 from imagine import config, llm, main, stt
 from test_fanout import NEW
+from test_game_check import CROWN
 
 SKY = {"op": "sky", "preset": "dusk"}
 STREET = {"op": "spawn", "id": "street", "asset": "crate", "at": [0, 0, 8]}
@@ -41,15 +42,18 @@ def until(met, seconds=8):
         time.sleep(0.01)
 
 
-@pytest.mark.parametrize("stage", ["hearing", "planning", "building", "modelling"])
+@pytest.mark.parametrize("stage", ["hearing", "planning", "building", "modelling", "repairing"])
 def test_a_headset_that_hangs_up_ends_the_turn(monkeypatch, server, stage):
     begun, ended = threading.Event(), threading.Event()
 
     async def model(system, content, model=None):
         try:
-            if stage in ("building", "modelling"):
+            if stage in ("building", "modelling", "repairing"):
                 yield json.dumps(SKY)
                 yield json.dumps(STREET)
+            if stage == "repairing" and "CANNOT BE PLAYED" not in content:
+                yield json.dumps(CROWN)
+                return
             if stage == "modelling":
                 yield json.dumps({"op": "make", "name": "kiosk", "parts": [{"shape": "cube"}], "refine": "a kiosk"})
                 if "MODEL THIS" not in content:
@@ -74,7 +78,7 @@ def test_a_headset_that_hangs_up_ends_the_turn(monkeypatch, server, stage):
     with httpx.Client(base_url=server, timeout=10) as headset:
         with headset.stream("POST", "/v1/turn", **sent) as reply:
             lines = reply.iter_lines()
-            if stage in ("building", "modelling"):
+            if stage in ("building", "modelling", "repairing"):
                 while "street" not in got:
                     got += [json.loads(line).get("id") for line in [next(lines)] if line.strip()]
             until(begun.is_set)
@@ -84,7 +88,7 @@ def test_a_headset_that_hangs_up_ends_the_turn(monkeypatch, server, stage):
             until(ended.is_set)
 
         # it knows of what it sent, whether or not that was played, and of no answer
-        assert set(session.world.things) == ({"street"} if stage in ("building", "modelling") else set())
+        assert set(session.world.things) == ({"street"} if stage in ("building", "modelling", "repairing") else set())
         assert not session.history
 
         # and is there for the next one, which is not mistaken for part of the last
