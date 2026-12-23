@@ -94,6 +94,7 @@ def restore(session, body: bytes, catalog=None, before=None) -> int:
     session.history.clear()     # what was last said was about the place that was left
     session.history.extend(said)
     session.asked = asked
+    session.choice = before.choice if before is not None else None      # the answer to it is held against what is here now
     if was is not None:
         for who, talk in was.talk.items():
             if same_person(was.things.get(who), world.things.get(who)):

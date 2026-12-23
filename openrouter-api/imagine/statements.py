@@ -25,6 +25,7 @@ from .playable import Playable
 from .quality import Quality
 from .router import asks_for_a_game
 from .waiting import PLACES, Waiting
+from .which import Bound
 
 log = logging.getLogger("imagine.turn")
 
@@ -59,6 +60,7 @@ class Turn:
     talk_to: str = ""
     worth: Quality = Quality()              # whether they want a sketch, or more detail on what stands
     depth: int = field(default_factory=lambda: config.DEPTH)        # how many calls it may set to work: see config.py
+    bound: Bound | None = None              # of several things they could have meant, the one that may go
     lead: tuple = ()                        # the call the turn stands or falls by
     edits: dict = field(default_factory=dict)       # what had been said of each thing before this turn
     here: frozenset = frozenset()           # all that stood here before it, by the names feedback.py has for things
@@ -192,6 +194,11 @@ class Statements:
         if not policy.may_play(who, stmt, self.session.world) or self.turn.worth.finer and not policy.only_adds(stmt, self.session.world, self.turn.here, self.turn.worth.takes):
             log.info("%s is not the %s call's to do: %s", op, who, private.content(stmt))
             return None, []
+        if self.turn.bound:
+            stmt = self.turn.bound.allowed(stmt, self.session.world)
+            if stmt is None:
+                log.info("%s would take away what they did not choose: %s", op, private.content(raw))
+                return None, []
         return stmt, [{"op": "note", "text": checker.remark}] if checker.remark else []
 
     # ---- and from here on it stands

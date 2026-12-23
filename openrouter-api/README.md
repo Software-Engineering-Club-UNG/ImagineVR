@@ -106,6 +106,16 @@ small edits, questions and characters too. It goes into no session and no world,
 prefer the session remembers only that they did. The log quotes neither; with `IMAGINE_LOG_CONTENT=on` it may quote a line that a
 model wrote and that was dropped, and that can repeat one.
 
+### Which one is meant
+
+"Remove the tower" where there are two is answered with a question before any model is asked (`imagine/which.py`): "Which tower do you
+mean: the one 7 m ahead on your left or the one 15 m behind you on the right?" Nothing is changed, so there is nothing to undo. What they
+answer is held to the ids of those that were read out, as they stood then; if one has gone, moved or changed since, or two minutes have
+passed, or they have spoken of something else, they are asked again. In the turn that follows only the one they chose can go, whatever the
+model writes, and an answer that is none takes away neither. It is asked only of one single thing that is to go or to be replaced, by a
+name that several have. "The red tower", "the tower on the left", "both towers" and "tower 2" say which, and go on as they came, as does
+whatever lives, moves or lies loose: nobody here knows where that is by now.
+
 ### A quick sketch, or more detail
 
 `IMAGINE_DEPTH` is what a request gets by itself and the most any can get. Somebody who asks for "a quick sketch of a harbour" gets one

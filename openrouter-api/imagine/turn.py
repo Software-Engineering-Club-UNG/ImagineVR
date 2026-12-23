@@ -29,7 +29,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import config, exact, feedback, gen, llm, prefs, private, quality, refine, saves, stt, style, tts, v3
+from . import config, exact, feedback, gen, llm, prefs, private, quality, refine, saves, stt, style, tts, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -332,6 +332,13 @@ async def _transcribe(audio: bytes, hint: str, deadline: Deadline, replying: boo
     return await deadline.wait(asyncio.shield(job))
 
 
+def _voice(ledger: Ledger, base_url: str, text: str, voice: str | None) -> str | None:
+    if not tts.enabled():
+        return None
+    ledger.asked["voices"] += 1
+    return f"{base_url}/v1/audio/{tts.start(text, voice)}"
+
+
 class _Going:
     """What the statements of a turn set going (statements.Effects), for the real thing."""
 
@@ -339,10 +346,7 @@ class _Going:
         self.lines, self.ledger, self.prompts, self.base_url, self.brief, self.depth = lines, ledger, prompts, base_url, brief, depth
 
     def voice(self, text: str, voice: str | None) -> str | None:
-        if not tts.enabled():
-            return None
-        self.ledger.asked["voices"] += 1
-        return f"{self.base_url}/v1/audio/{tts.start(text, voice)}"
+        return _voice(self.ledger, self.base_url, text, voice)
 
     def picture(self, kind: str, prompt: str) -> str | None:
         if not gen.enabled():
@@ -411,21 +415,35 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         kind = "question"
     elif talking:
         kind = "talk"
+    interiors = caps.interiors()
+    checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen, shelf=caps.shelf, exactly=caps.exactly,
+                      only=TALK_OPS if kind == "talk" else None)
+    heard, bound = text, None
+    if kind == "user":          # a question, or a word to a character, is neither an answer nor anything that takes away
+        step = which.hear(session.choice, text, checker) if saves.ASKED not in user_state else which.Step()
+        session.choice = step.choice
+        if step.say:
+            session.history.append((heard, step.say))
+            address = _voice(ledger, base_url, step.say, "narrator")
+            yield {"op": "say", "text": step.say, **({"audio": address} if address else {})}
+            end["outcome"] = "answered"
+            return
+        text, bound = step.text or text, step.bound
     worth = quality.read(text, session.world, wanted) if kind == "user" and caps.play else quality.Quality()
     prompts = (system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)).at(worth.depth)
-    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to, worth=worth, depth=worth.depth)
+    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to, worth=worth, depth=worth.depth, bound=bound)
+    checker.gen = checker.gen and not worth.sketch
     lead = turn.lead
     brief = Brief(text if kind == "user" else "", session.world, session.asked, small=intent(text, session.world) == "edit",
                   given=prefs.read(preferences) if caps.prefs else prefs.Prefs())
-    interiors = caps.interiors()
-    checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen and not worth.sketch, shelf=caps.shelf, exactly=caps.exactly,
-                      only=TALK_OPS if kind == "talk" else None)
     playable = Playable(checker, play_state, watching=caps.play and kind != "question")
 
     def told(who: str, instructions: str, also: str = "", examples: str = "") -> str:
         """What a call is told beside its instructions: the world, or what bears on this of one too big to show, then the request and what it holds them to."""
         if caps.play and turn.modular:
             also = brief.tell(who, turn) + also
+        if bound:
+            also = bound.tell() + also
         state = ("", "") if turn.cleared else (user_state, play_state if caps.play else "")
         most = max(config.PROMPT_LETTERS - len(instructions) - len(also), 1) if config.PROMPT_LETTERS else 0
         about = f"{text} {talk_to}" if kind == "talk" else text
@@ -614,7 +632,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     elif kind == "user" and not turn.loading:
         session.asked = brief.after(turn.cleared)
     if kind != "talk" and not turn.preferring:
-        session.history.append((("(it happened) " if kind == "event" else "") + text, " ".join(turn.said)[:300]))
+        session.history.append((("(it happened) " if kind == "event" else "") + heard, " ".join(turn.said)[:300]))
     session.touch()
     log.info("turn done: kind=%s changed=%s statements=%d crafts=%d, %.2fs", kind, turn.changed, turn.placed, statements.modelled, time.perf_counter() - started)
     end["outcome"] = "world_changed" if turn.changed else "answered"

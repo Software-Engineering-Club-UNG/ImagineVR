@@ -56,6 +56,12 @@ _WORD = r"[^\W_]+(?:['’-][^\W_]+)*"
 _BREAK = rf"(?!(?:{'|'.join(_BREAKS.split())}|\d+|{_ONES.replace(' ', '|')}){_END})"
 _PHRASE = rf"{_BREAK}{_WORD}(?:\s+{_BREAK}{_WORD}){{0,6}}"
 
+# where somebody asks for something to be done: at the start of it, or of a part of it. "How do I ..." and "make him ..." are none
+_POLITE = r"(?:(?:please|ok|okay|hey|now|so|um|well|actually|just|then|and|first|quickly|can\s+you|could\s+you|would\s+you|let['’]?s|i\s+want\s+you\s+to)\s+)*"
+START = rf"(?:^|[.!?;,]|\b(?:and|then)\b)\s*{_POLITE}"
+# and what is to be done then, and not now
+LATER = re.compile(r"\b(?:when|whenever|if|until|unless|before|after|once|while|(?:every|each|next)\s+time)\b", re.I)
+
 _COUNT = re.compile(rf"(?<![\w.,:#'’-])(?P<number>(?:{_LIMIT}\s+)?{_NUMBER}){_END}(?:\s+(?P<more>more|extra|additional|other|fewer|less){_END})?(?:\s+(?P<what>{_PHRASE}))?", re.I)
 _ALONE = re.compile(rf"\b(?P<number>(?:only|just|exactly)\s+one|a\s+single)\s+(?P<what>{_PHRASE})", re.I)
 _ONE = re.compile(rf"\ban?\s+(?P<what>{_PHRASE})", re.I)

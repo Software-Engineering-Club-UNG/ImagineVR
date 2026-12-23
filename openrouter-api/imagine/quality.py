@@ -38,13 +38,11 @@ class Quality(NamedTuple):
         return 0 if self.sketch else config.DEPTH
 
 
-_POLITE = r"(?:(?:please|ok|okay|hey|now|so|um|well|just|then|and|first|quickly|can\s+you|could\s+you|would\s+you|let['’]?s|i\s+want\s+you\s+to)\s+)*"
-_START = rf"(?:^|[.!?;,]|\b(?:and|then)\b)\s*{_POLITE}"
 _ROUGH = r"(?:quick|rough|fast|simple|basic|bare|crude|blocky)"
 _DRAFT = r"(?:sketch|draft|layout|mock-?\s?up|block-?\s?out)"
 _SKETCH = tuple(re.compile(how, re.I) for how in (
     rf"\ban?\s+(?:very\s+|really\s+)?{_ROUGH}(?:(?:\s+and\s+|\s*,\s*|\s+){_ROUGH})?\s+(?:little\s+|first\s+)?{_DRAFT}\b(?!\s+of\s+(?:(?:cold|fresh|icy|the|an?)\s+)*(?:wind|air|beer|ale|letter|story|speech|script|book|poem))",
-    rf"{_START}(?:sketch\s+(?:me|us|out|up)|(?:block|rough)\s+(?:me\s+)?out|mock\s+up)\s+(?:an?|some)\s",
+    rf"{brief.START}(?:sketch\s+(?:me|us|out|up)|(?:block|rough)\s+(?:me\s+)?out|mock\s+up)\s+(?:an?|some)\s",
     r"\bjust\s+(?:the|an?)\s+(?:layout|bare\s+bones|rough\s+shapes?|basic\s+shapes?|block-?\s?out)\b",
     r"\b(?:no|without(?:\s+any)?|don['’]?t\s+(?:add|bother\s+with)(?:\s+any|\s+the)?)\s+(?:fine\s+|extra\s+)?details?\s+(?:yet|for\s+now|at\s+first)\b"))
 # a sketch somebody drew, one that is there already, and one they say it is not to be
@@ -59,18 +57,17 @@ _SOME = r"(?:(?:some|more|an?\s+(?:bit|little|lot)|lots|of|much|the|fine|finer|e
 # after "detail" the sentence is over, or goes on to say where: "details about the murder" are something else
 _OVER = r"(?=\s*(?:$|[.!?;,]|(?:please|now|and|then|everywhere|here|there|again|too)\b))"
 _FINER = tuple(re.compile(how, re.I) for how in (
-    rf"{_START}(?:add|put(?:\s+in)?|fill\s+in)\s+(?:in\s+)?{_SOME}details?(?:\s+in\b)?(?:\s+(?:to|on|onto|in)\s+(?P<what>{_WHAT}))?{_OVER}",
-    rf"{_START}give\s+(?P<what>{_WHAT})\s+{_SOME}details?{_OVER}",
-    rf"{_START}(?P<what>{_WHAT})\s+(?:needs?|could\s+use)\s+{_SOME}details?{_OVER}",
-    rf"{_START}(?:i\s+(?:want|need)\s+)?(?:some\s+|an?\s+(?:bit|little|lot)\s+)?more\s+detail{_OVER}",       # (more "details" are to be told)
-    rf"{_START}make\s+(?P<what>{_WHAT})\s+(?:an?\s+(?:bit|little|lot)\s+|much\s+|even\s+|far\s+)?(?:more|fully|properly)\s+detailed{_OVER}",
-    rf"{_START}flesh\s+(?:(?P<what>{_WHAT})\s+out|out\s+(?P<other>{_WHAT})){_OVER}",
-    rf"{_START}detail\s+(?P<what>{_WHAT}){_OVER}",
-    rf"{_START}(?:finish|complete|refine)\s+(?P<what>{_THE}\s+(?:{_ROUGH}\s+)?{_DRAFT}){_OVER}",
-    rf"{_START}turn\s+(?P<what>{_THE}\s+(?:{_ROUGH}\s+)?{_DRAFT})\s+into\s+(?:the|an?)\s+(?:real|full|finished|proper|detailed|final)\b"))
+    rf"{brief.START}(?:add|put(?:\s+in)?|fill\s+in)\s+(?:in\s+)?{_SOME}details?(?:\s+in\b)?(?:\s+(?:to|on|onto|in)\s+(?P<what>{_WHAT}))?{_OVER}",
+    rf"{brief.START}give\s+(?P<what>{_WHAT})\s+{_SOME}details?{_OVER}",
+    rf"{brief.START}(?P<what>{_WHAT})\s+(?:needs?|could\s+use)\s+{_SOME}details?{_OVER}",
+    rf"{brief.START}(?:i\s+(?:want|need)\s+)?(?:some\s+|an?\s+(?:bit|little|lot)\s+)?more\s+detail{_OVER}",       # (more "details" are to be told)
+    rf"{brief.START}make\s+(?P<what>{_WHAT})\s+(?:an?\s+(?:bit|little|lot)\s+|much\s+|even\s+|far\s+)?(?:more|fully|properly)\s+detailed{_OVER}",
+    rf"{brief.START}flesh\s+(?:(?P<what>{_WHAT})\s+out|out\s+(?P<other>{_WHAT})){_OVER}",
+    rf"{brief.START}detail\s+(?P<what>{_WHAT}){_OVER}",
+    rf"{brief.START}(?:finish|complete|refine)\s+(?P<what>{_THE}\s+(?:{_ROUGH}\s+)?{_DRAFT}){_OVER}",
+    rf"{brief.START}turn\s+(?P<what>{_THE}\s+(?:{_ROUGH}\s+)?{_DRAFT})\s+into\s+(?:the|an?)\s+(?:real|full|finished|proper|detailed|final)\b"))
 # told, and not built
 _WORDS = frozenset("story plot quest rules rule conversation dialogue persona backstory instructions explanation sign note clue map name question answer".split())
-_LATER = re.compile(r"\b(?:when|whenever|if|until|unless|before|after|once|while|every\s+time)\b", re.I)
 
 
 def _found(patterns, text: str) -> re.Match | None:
@@ -81,7 +78,7 @@ def read(text: str, world, header: str = "") -> Quality:
     """What a request asks for. More detail is only for what is there; and what they say goes before what is said with it."""
     text = brief.unquoted(text)
     standing = bool(world.things or world.structure or world.extras)
-    match = _found(_FINER, text) if standing and not _LATER.search(text) else None
+    match = _found(_FINER, text) if standing and not brief.LATER.search(text) else None
     if match:
         said = match.groupdict()
         what = said.get("what") or said.get("other") or ""

@@ -185,6 +185,17 @@ def at(world, thing: dict) -> list[float]:
     return here if thing.get("room") else _to_world(thing.get("frame"), here)
 
 
+def spot(world, thing: dict) -> list[float]:
+    """Where a spawn stands in the world's own metres, in a room too."""
+    from .language import _to_world
+    here, inside = at(world, thing), world.structure
+    room = next((r for r in (inside or {}).get("rooms", []) if r["id"] == thing.get("room")), None)
+    if room is None:
+        return here
+    middle = _to_world(inside.get("frame"), inside.get("at") or [0.0, 0.0, 0.0])
+    return _to_world([middle[0], middle[2], _room(world)], [here[0] + room["center"][0], here[1], here[2] + room["center"][2]])
+
+
 def _under(world, thing: dict) -> dict | None:
     """What it stands on, as that stands now, if that is here."""
     name = thing.get("on")
