@@ -22,8 +22,11 @@ namespace ImagineVR
         /// <summary>Why it was not kept, or null. The file there was before is then as it was.</summary>
         public Exception Error { get; internal set; }
         public bool Kept => Settled && Error == null;
+        /// <summary>How many of its lines did not fit into the file; more than none only for a recovery copy, which says so itself.</summary>
+        public int Omitted { get; internal set; }
 
         internal string Path;
+        internal bool Hurt;         // a fault kept some of what has happened there out of it
         internal int Place;         // which place it is of: see Saves._place
         internal Task Work;
     }
@@ -32,6 +35,10 @@ namespace ImagineVR
     /// The writing of files, off the main thread and one after the other. Only a file that is whole and
     /// in its place is a save: the name, the list and what the user is told follow from that, and a write
     /// that fails leaves all of them, and the file there was, as they were.
+    ///
+    /// One file holds so many statements and so many bytes. A place that is more than that is never
+    /// written over a whole one, not by name and not by itself: the user is told, and what fits of it
+    /// goes into a recovery copy beside the headset's own whole one, marked as a part of a place.
     /// </summary>
     public sealed partial class Saves
     {
@@ -45,37 +52,107 @@ namespace ImagineVR
         readonly List<KeyValuePair<string, string>> _saved = new List<KeyValuePair<string, string>>();     // the saves there are: path and name
         int _place;             // goes up whenever this stops being the place it was, by a load or by starting over
         string _wanted;         // the name last asked for here that nothing has been kept under yet: "save it" means that one
-        bool _closing, _toldOfCopies;
+        bool _closing, _toldOfCopies, _toldTooBig;
 
-        /// <summary>
-        /// The words are put together now, from the world as it is; the file is written on another
-        /// thread, one write after the other, beside the old file and then put in its place, so there
-        /// is always a whole one.
-        /// </summary>
-        SaveWrite Write(string path, string name, bool named)
+        /// <summary>A place put into words, as it is at that moment.</summary>
+        sealed class Words
         {
-            List<string> lines = Ledger.Lines();
-            List<string> state = State();
+            public string Name, Saved;
+            public List<string> Lines, State;
+            public bool Hurt;
+            /// <summary>Why one file does not hold all of it, for the user; null when it does.</summary>
+            public string TooBig;
+        }
+
+        Words InWords(string name)
+        {
+            var words = new Words { Name = name, Saved = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), Lines = Ledger.Lines() };
+            words.State = State(out words.Hurt);
+            int size = Size(Header(words, 0));
+            foreach (string line in words.Lines) size += Size(line);
+            foreach (string line in words.State) size += Size(line);
+            if (words.Lines.Count > Ledger.MaxEntries) words.TooBig = "it has " + words.Lines.Count + " parts, and a save holds " + Ledger.MaxEntries;
+            else if (size > MaxBytes) words.TooBig = "it comes to " + (size + 1023) / 1024 + " KB, and a save holds " + MaxBytes / 1024;
+            return words;
+        }
+
+        static int Size(string line) => Utf8.GetByteCount(line) + 1;
+
+        static string Header(Words words, int omitted)
+        {
             var header = new Dictionary<string, object>
             {
-                ["imagine_save"] = Version, ["name"] = name, ["saved"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture),
+                ["imagine_save"] = Version, ["name"] = words.Name, ["saved"] = words.Saved, ["count"] = words.Lines.Count + words.State.Count,
             };
-            Fit(lines, state, MaxBytes - 256);
-            header["count"] = lines.Count + state.Count;
-            var text = new StringBuilder();
-            text.Append(MiniJson.Serialize(header)).Append('\n');
-            foreach (string line in lines) text.Append(line).Append('\n');
-            foreach (string line in state) text.Append(line).Append('\n');
-            byte[] bytes = Utf8.GetBytes(text.ToString());
+            if (omitted > 0) { header["partial"] = true; header["omitted"] = omitted; }
+            return MiniJson.Serialize(header);
+        }
+
+        /// <summary>
+        /// The headset's own copy of the place (`_auto`, `_last`). A place too big for one file does not go
+        /// over the last whole copy: what fits of it goes beside that, and is there only while it is the newer.
+        /// </summary>
+        SaveWrite Keep(string file, Words words) =>
+            words.TooBig == null ? Write(PathOf(file), words, false, PathOf(file + Part)) : Write(PathOf(file + Part), words, false);
+
+        /// <summary>
+        /// The words are what the world is now; the file is written on another thread, one write after
+        /// the other, beside the old file and then put in its place, so there is always a whole one.
+        /// Once it is there, `outdated` goes.
+        /// </summary>
+        SaveWrite Write(string path, Words words, bool named, string outdated = null)
+        {
             string folder = _folder;
-            var write = new SaveWrite { Name = name, Named = named, Path = path, Place = _place };
+            var write = new SaveWrite { Name = words.Name, Named = named, Path = path, Place = _place, Hurt = words.Hurt };
             write.Work = _writing = _writing.ContinueWith(_ =>
             {
-                try { Put(folder, path, bytes); }
+                try
+                {
+                    if (words.TooBig != null)
+                    {
+                        int all = words.Lines.Count + words.State.Count;
+                        write.Omitted = Fit(words.Lines, words.State, MaxBytes - Size(Header(words, all)));
+                    }
+                    var text = new StringBuilder();
+                    text.Append(Header(words, write.Omitted)).Append('\n');
+                    foreach (string line in words.Lines) text.Append(line).Append('\n');
+                    foreach (string line in words.State) text.Append(line).Append('\n');
+                    Put(folder, path, Utf8.GetBytes(text.ToString()));
+                    if (outdated != null) Guard("outdated", () => Erase(outdated));
+                }
                 catch (Exception e) { write.Error = e; }
             }, TaskScheduler.Default);
             _writes.Enqueue(write);
             return write;
+        }
+
+        /// <summary>
+        /// Cuts a place that is too big down to one file, leaving out what matters least: the noises and
+        /// the weather, then the latest changes; then as much of what happened since it was built as there
+        /// is still room for, from the start of its list. Returns how many lines went.
+        /// </summary>
+        static int Fit(List<string> lines, List<string> state, int room)
+        {
+            int all = lines.Count + state.Count, size = 0;
+            foreach (string line in lines) size += Size(line);
+            for (int rank = 0; rank <= 3 && (size > room || lines.Count > Ledger.MaxEntries); rank++)
+                for (int i = lines.Count - 1; i >= 0 && (size > room || lines.Count > Ledger.MaxEntries); i--)
+                {
+                    if (Worth(lines[i]) != rank) continue;
+                    size -= Size(lines[i]);
+                    lines.RemoveAt(i);
+                }
+            var kept = new List<string>(state.Count);
+            foreach (string line in state)
+            {
+                int n = Size(line);
+                if (size + n > room) continue;
+                size += n;
+                kept.Add(line);
+            }
+            state.Clear();
+            state.AddRange(kept);
+            return all - lines.Count - state.Count;
         }
 
         void Put(string folder, string path, byte[] bytes)
@@ -128,7 +205,7 @@ namespace ImagineVR
                 Current = write.Name;
                 if (Key(_wanted) == Key(write.Name)) _wanted = null;
             }
-            Tell("saved as \"" + write.Name + "\"");
+            Tell("saved as \"" + write.Name + "\"" + (write.Hurt ? ", but not all of what has happened here since it was built" : ""));
         }
 
         void Failed(SaveWrite write)
@@ -137,13 +214,22 @@ namespace ImagineVR
             if (write.Place == _place) _dirty = true;       // the next turn's end tries again
             if (write.Named)
                 Tell("could not save \"" + write.Name + "\": the headset would not write the file. " +
-                    (File.Exists(write.Path) || File.Exists(write.Path + ".bak") ? "What was saved under that name before is still there" : "Nothing is kept under that name yet") +
+                    (There(write.Path) ? "What was saved under that name before is still there" : "Nothing is kept under that name yet") +
                     ". Ask again to try once more");
-            else if (!_toldOfCopies && write.Place == _place && write.Path == PathOf(AutoFile))
+            else if (!_toldOfCopies && write.Place == _place && !Loading)
             {
                 _toldOfCopies = true;       // once, and not after every turn of a full disk
                 Tell("could not keep this place by itself: the headset would not write the file. It is tried again after every turn; until it works, a restart loses what is new here");
             }
+        }
+
+        /// <summary>This stops being the place it was.</summary>
+        void Left(string name)
+        {
+            _place++;
+            Current = name;
+            _wanted = _refused = null;
+            _toldTooBig = false;
         }
 
         void Tell(string text) { if (!_closing && _world != null) _world.Note(text); }

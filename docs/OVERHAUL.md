@@ -77,7 +77,7 @@ Old headsets (no `play-v1` in `X-Client-Capabilities`) get exactly the old promp
 ## 4. Known gaps (deliberately not done, or not verifiable here)
 
 - **Generated pictures** (off unless `IMAGINE_IMAGES=on`; each costs money) show as the sky or on the largest face of a plain shape, at most 12 at once. Not on other assets, though the server still makes one for them. No real picture has been fetched yet.
-- **Saved worlds**: at most 30, of 512 KB each. The server must be as new as the headset (`POST /v1/session/restore`).
+- **Saved worlds**: at most 30, of 512 KB and 600 statements each. A bigger place is not saved over a whole one: the user is told, and what fits of it is kept as a recovery copy (`_auto_part`, `_last_part`). The server must be as new as the headset (`POST /v1/session/restore`).
 - **Sculpted ground** is solid on a 2.5 m grid, coarser than it is drawn, so things may float or sink a little in a small crater. `vast` ground gets no craters from explosions.
 - **Joints** do not hold creatures or things on a path. 24 pieces to a chain, 64 links in all.
 - **The clock** (`sky` with `cycle`) replaces the sky's own colours while it runs.

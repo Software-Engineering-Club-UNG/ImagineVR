@@ -19,11 +19,11 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ writing
 
-        /// <summary>A fault here costs what has happened, never the save.</summary>
-        List<string> State()
+        /// <summary>A fault here costs what has happened, never the save; `hurt` when there was one.</summary>
+        List<string> State(out bool hurt)
         {
             var lines = new List<string>();
-            Guard("state", () =>
+            hurt = !Guard("state", () =>
             {
                 Dictionary<string, object> game = _world.Play.Progress();
                 foreach (var pair in _world.Rules.History()) game[pair.Key] = pair.Value;

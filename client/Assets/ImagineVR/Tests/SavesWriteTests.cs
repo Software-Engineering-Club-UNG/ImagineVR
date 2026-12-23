@@ -9,7 +9,7 @@ using Object = UnityEngine.Object;
 
 namespace ImagineVR.Tests
 {
-    /// <summary>What is said about a save is what became of its file.</summary>
+    /// <summary>What is said about a save is what became of its file, and a whole file is never written over with part of a place.</summary>
     public class SavesWriteTests
     {
         GameObject _head, _root;
@@ -65,6 +65,7 @@ namespace ImagineVR.Tests
 
         string PathOf(string file) => Path.Combine(_folder, file + ".ndjson");
         int Said(string what) => _notes.Count(n => n.Contains(what));
+        int Announced => _notes.Count(n => n.StartsWith("saved as"));
 
         IEnumerator Loaded()
         {
@@ -90,7 +91,7 @@ namespace ImagineVR.Tests
             _saves.Save("castle");
             _saves.Flush();
             yield return null;
-            Assert.AreEqual(0, Said("saved as"), string.Join("\n", _notes));
+            Assert.AreEqual(0, Announced, string.Join("\n", _notes));
             Assert.AreEqual(1, Said("could not save"), string.Join("\n", _notes));
             Assert.AreEqual("castle", _saves.Current);
             Assert.AreEqual(good, File.ReadAllText(PathOf("w-castle")));
@@ -99,7 +100,7 @@ namespace ImagineVR.Tests
             _saves.Save("village");
             _saves.Flush();
             yield return null;
-            Assert.AreEqual(0, Said("saved as"), string.Join("\n", _notes));
+            Assert.AreEqual(0, Announced, string.Join("\n", _notes));
             Assert.AreEqual(1, Said("could not save"), string.Join("\n", _notes));
             Assert.AreEqual("castle", _saves.Current, "still the save it was");
             CollectionAssert.AreEquivalent(new[] { "castle" }, _saves.Names());
@@ -247,6 +248,186 @@ namespace ImagineVR.Tests
             _saves.TurnEnded();         // nothing has changed since, and it is still owed
             _saves.Flush();
             StringAssert.Contains("tower", File.ReadAllText(PathOf("_auto")));
+        }
+
+        // ------------------------------------------------------------------ #60: a place too big to be kept whole
+
+        static Statement Zone(int n, string note) => Statement.Make("zone", "id", "z" + n, "note", note);
+
+        [UnityTest]
+        public IEnumerator APlaceOfTooManyPartsDoesNotGoOverTheWholeSave()
+        {
+            Build();
+            for (int i = _saves.Ledger.Count; i < Ledger.MaxEntries; i++) _saves.Record(Zone(i, "\u57ce"));
+            Assert.IsTrue(_saves.Save("castle"), "exactly as many as a save holds");
+            _saves.TurnEnded();
+            _saves.Flush();
+            string whole = File.ReadAllText(PathOf("w-castle")), auto = File.ReadAllText(PathOf("_auto"));
+            Assert.Greater(whole.Split('\n').Length, Ledger.MaxEntries);
+
+            _saves.Record(Zone(9999, "one too many"));
+            _notes.Clear();
+            Assert.IsFalse(_saves.Save("castle"));
+            _saves.TurnEnded();
+            _saves.Flush();
+            yield return null;
+            Assert.AreEqual(0, Announced, string.Join("\n", _notes));
+            Assert.AreEqual(1, _notes.Count(n => n.Contains("601") && n.Contains("600")), string.Join("\n", _notes));
+            Assert.AreEqual(whole, File.ReadAllText(PathOf("w-castle")));
+            Assert.AreEqual(auto, File.ReadAllText(PathOf("_auto")), "nor by itself, at the end of a turn");
+
+            // one taken away again, and it is whole: nothing was forgotten while there were too many
+            _saves.Record(Statement.Make("remove", "id", "z10"));
+            Assert.IsTrue(_saves.Save("castle"));
+            _saves.Flush();
+            StringAssert.Contains("one too many", File.ReadAllText(PathOf("w-castle")));
+        }
+
+        [UnityTest]
+        public IEnumerator APlaceOfTooManyWordsDoesNotGoOverTheWholeSave()
+        {
+            Build();
+            Assert.IsTrue(_saves.Save("castle"));
+            _saves.TurnEnded();
+            _saves.Flush();
+            string whole = File.ReadAllText(PathOf("w-castle")), auto = File.ReadAllText(PathOf("_auto"));
+            string filler = new string('\u57ce', 1000);      // three bytes each on the disk
+            for (int i = 0; i < 200; i++) _saves.Record(Zone(i, filler));
+            _notes.Clear();
+            Assert.IsFalse(_saves.Save("castle"));
+            _saves.TurnEnded();
+            _saves.Flush();
+            yield return null;
+            Assert.AreEqual(0, Announced, string.Join("\n", _notes));
+            Assert.AreEqual(1, Said("not saved"), string.Join("\n", _notes));
+            Assert.AreEqual(whole, File.ReadAllText(PathOf("w-castle")));
+            Assert.AreEqual(auto, File.ReadAllText(PathOf("_auto")));
+        }
+
+        /// <summary>A place that comes to exactly this many bytes, under this name, give or take none.</summary>
+        void Fill(string name, int bytes)
+        {
+            _saves.Record(Zone(1, new string('x', 1000)));
+            Assert.IsTrue(_saves.Save(name));
+            _saves.Flush();
+            int more = bytes - (int)new FileInfo(PathOf(Saves.FileName(Saves.Key(name)))).Length;
+            // most of it in letters of three bytes, the rest in ones of one
+            _saves.Record(Zone(1, new string('x', 1000 + more % 3) + new string('\u57ce', more / 3)));
+        }
+
+        [Test]
+        public void ASaveHoldsExactlyAsManyBytesAsItMay()
+        {
+            // no frame goes by in here: the clock of the place, which is in the file, stands still
+            const string name = "\u57ce\u306e\u5bb6";
+            string path = PathOf(Saves.FileName(Saves.Key(name)));
+            Build();
+            Play("{\"op\":\"var\",\"name\":\"coins\",\"value\":0}");
+            var deeds = new List<object>();
+            for (int i = 0; i < 400; i++) deeds.Add(new Dictionary<string, object> { ["act"] = "banner", ["text"] = "rule " + i });
+            _saves.Record(Statement.Make("when", "id", "long", "event", "start", "do", deeds));
+            foreach (int spare in new[] { 1, 0 })
+            {
+                Fill(name, Saves.MaxBytes - spare);
+                Assert.IsTrue(_saves.Save(name), spare + " to spare");
+                _saves.Flush();
+                Assert.AreEqual(Saves.MaxBytes - spare, new FileInfo(path).Length);
+            }
+            byte[] full = File.ReadAllBytes(path);
+            // one more digit of what has happened, and nothing else
+            _world.Play.Set("coins", 10.0);
+            _notes.Clear();
+            Assert.IsFalse(_saves.Save(name));
+            _saves.Flush();
+            CollectionAssert.AreEqual(full, File.ReadAllBytes(path));
+            Assert.AreEqual(1, _notes.Count);
+            StringAssert.Contains("513 KB", _notes[0]);
+            StringAssert.Contains("Take something away", _notes[0]);
+            _world.Play.Set("coins", 7.0);
+            Assert.IsTrue(_saves.Save(name));
+        }
+
+        [UnityTest]
+        public IEnumerator AFullSaveComesBackWhole()
+        {
+            Build();
+            for (int i = _saves.Ledger.Count; i < Ledger.MaxEntries; i++) _saves.Record(Zone(i, "\u57ce"));
+            Assert.IsTrue(_saves.Save("castle"));
+            yield return null;
+            _saves.Flush();
+            _notes.Clear();
+            string before = string.Join("\n", _saves.Ledger.Lines());
+            Assert.IsTrue(_saves.Load("castle"));
+            yield return Loaded();
+            Assert.AreEqual(0, Said("damaged"), string.Join("\n", _notes));
+            Assert.AreEqual(Ledger.MaxEntries, _saves.Ledger.Count);
+            foreach (string line in before.Split('\n')) if (line.Contains("\"zone\"")) CollectionAssert.Contains(_saves.Ledger.Lines(), line);
+        }
+
+        [UnityTest]
+        public IEnumerator WhatFitsOfAPlaceTooBigIsKeptBesideTheWholeOneAndSaysThatItIsAPart()
+        {
+            Build();
+            _saves.TurnEnded();
+            _saves.Flush();
+            for (int i = 0; i < Ledger.MaxEntries; i++) _saves.Record(Zone(i, "note"));
+            _notes.Clear();
+            for (int i = 0; i < 3; i++) { _saves.Record(Zone(0, "again " + i)); _saves.TurnEnded(); }
+            _saves.Flush();
+            Assert.AreEqual(1, Said("too big to keep whole"), string.Join("\n", _notes));
+            string part = File.ReadAllText(PathOf("_auto_part"));
+            Dictionary<string, object> header = MiniJson.ParseObject(part.Substring(0, part.IndexOf('\n')));
+            Assert.AreEqual(true, header["partial"]);
+            Assert.AreEqual(3.0, header["omitted"]);
+            StringAssert.Contains("again 2", part);
+            StringAssert.Contains("tower", part);
+            StringAssert.DoesNotContain("zone", File.ReadAllText(PathOf("_auto")));
+
+            // after a restart both are there, and are told apart
+            Object.DestroyImmediate(_saves);
+            _world.ResetEverything(0.2f);
+            Start();
+            _notes.Clear();
+            _saves.Offer();
+            Assert.AreEqual(1, Said("part of where you were"), string.Join("\n", _notes));
+            Assert.IsTrue(_saves.Load("last"));
+            yield return Loaded();
+            Assert.AreEqual(1, Said("3 of its parts are missing"), string.Join("\n", _notes));
+            Assert.AreEqual(1, Said("my last whole world"));
+            Assert.AreEqual(Ledger.MaxEntries, _saves.Ledger.Count);
+            _saves.Flush();
+            Assert.IsNull(_saves.Current, "a part is not the save it came from");
+
+            _world.ResetEverything(0.2f);
+            yield return null;
+            _notes.Clear();
+            Assert.IsTrue(_saves.Load("my last whole world"));
+            yield return Loaded();
+            Assert.AreEqual(3, _saves.Ledger.Count);
+            Assert.AreEqual(0, Said("missing"), string.Join("\n", _notes));
+            _saves.Flush();
+            Assert.IsFalse(File.Exists(PathOf("_auto_part")), "a whole copy has been made since");
+        }
+
+        [UnityTest]
+        public IEnumerator APlaceTooBigToKeepIsNotLostToALoadUnlessAskedTwice()
+        {
+            Build();
+            Assert.IsTrue(_saves.Save("world"));
+            for (int i = 0; i < Ledger.MaxEntries; i++) _saves.Record(Zone(i, "note"));
+            _notes.Clear();
+            Assert.IsFalse(_saves.Load("world"));
+            Assert.AreEqual(1, Said("was not loaded"), string.Join("\n", _notes));
+            Assert.AreEqual(Ledger.MaxEntries + 3, _saves.Ledger.Count);
+            Assert.IsTrue(_saves.Load("world"));
+            yield return Loaded();
+            Assert.AreEqual(3, _saves.Ledger.Count);
+            Assert.IsFalse(File.Exists(PathOf("_last")));
+            StringAssert.Contains("\"partial\":true", File.ReadAllText(PathOf("_last_part")));
+            // "last world" is where they were, though something is saved as "world"
+            Assert.IsTrue(_saves.Load("my last world"));
+            yield return Loaded();
+            Assert.AreEqual(Ledger.MaxEntries, _saves.Ledger.Count);
         }
     }
 }

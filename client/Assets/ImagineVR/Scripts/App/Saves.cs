@@ -15,6 +15,7 @@ namespace ImagineVR
     /// </summary>
     public sealed class Ledger
     {
+        /// <summary>As many as one save holds. There may be more here: nothing is forgotten, so that a place cut back to this many is whole again.</summary>
         public const int MaxEntries = 600;
 
         struct Entry { public string Key, Op; public Dictionary<string, object> Fields; }
@@ -240,11 +241,7 @@ namespace ImagineVR
         void Put(string key, string op, Dictionary<string, object> fields, bool merge)
         {
             int i = Find(key);
-            if (i < 0)
-            {
-                if (_entries.Count < MaxEntries) _entries.Add(new Entry { Key = key, Op = op, Fields = fields });
-                return;
-            }
+            if (i < 0) { _entries.Add(new Entry { Key = key, Op = op, Fields = fields }); return; }
             if (merge)
             {
                 var merged = new Dictionary<string, object>(_entries[i].Fields);
@@ -294,7 +291,7 @@ namespace ImagineVR
         public const int Version = 1;
         public const int MaxSaves = 30;
         public const int MaxBytes = 512 * 1024;
-        const string Extension = ".ndjson", Prefix = "w-", AutoFile = "_auto", LastFile = "_last";
+        const string Extension = ".ndjson", Prefix = "w-", AutoFile = "_auto", LastFile = "_last", Part = "_part";
         static readonly Encoding Utf8 = new UTF8Encoding(false);
 
         public readonly Ledger Ledger = new Ledger();
@@ -318,7 +315,11 @@ namespace ImagineVR
             _folder = folder;
             _world.Emptied += OnEmptied;
             // what was autosaved before this start is set aside, so that building something new does not write over it
-            Guard("start", () => { if (File.Exists(PathOf(AutoFile))) Move(PathOf(AutoFile), PathOf(LastFile)); });
+            Guard("start", () =>
+            {
+                if (File.Exists(PathOf(AutoFile))) { Move(PathOf(AutoFile), PathOf(LastFile)); Erase(PathOf(LastFile + Part)); }
+                if (File.Exists(PathOf(AutoFile + Part))) Move(PathOf(AutoFile + Part), PathOf(LastFile + Part));
+            });
             Look();
             Refresh();
         }
@@ -343,7 +344,8 @@ namespace ImagineVR
         /// <summary>Said once at the start: what can be brought back.</summary>
         public void Offer()
         {
-            if (File.Exists(PathOf(LastFile))) _world.Note("where you were last time is kept: say \"bring back my last world\"");
+            if (There(PathOf(LastFile + Part))) _world.Note("part of where you were last time is kept, as it was too big to keep whole: say \"bring back my last world\"");
+            else if (There(PathOf(LastFile))) _world.Note("where you were last time is kept: say \"bring back my last world\"");
             List<string> names = Names();
             if (names.Count > 0) _world.Note("saved: " + string.Join(", ", names));
         }
@@ -396,7 +398,14 @@ namespace ImagineVR
                 path = FreePath(Key(name));
             }
             _wanted = found ?? name;
-            Write(path, _wanted, true);
+            Words words = InWords(_wanted);
+            if (words.TooBig != null)
+            {
+                _toldTooBig = true;
+                _world.Note("\"" + _wanted + "\" was not saved: " + words.TooBig + ". Take something away and save it again" + (There(path) ? "; what was saved as \"" + _wanted + "\" before is still there" : ""));
+                return false;
+            }
+            Write(path, words, true);
             return true;
         }
 
@@ -406,7 +415,7 @@ namespace ImagineVR
             Flush();        // one still being written must not come back after it
             string path = Find(name, false, out string found);
             if (path == null) { _world.Note(Key(name).Length == 0 ? "say which one to delete" : "nothing is saved as \"" + name + "\""); return false; }
-            bool gone = Guard("delete", () => { File.Delete(path); File.Delete(path + ".bak"); File.Delete(path + ".tmp"); });
+            bool gone = Guard("delete", () => Erase(path));
             if (gone && Key(Current) == Key(found)) Current = null;
             Look();
             Refresh();
@@ -418,37 +427,47 @@ namespace ImagineVR
         {
             if (Loading) return false;
             Flush();
-            string path = Find(name, true, out string found);
             string key = Key(name);
-            bool last = false;
-            if (path == null && (key == "last" || key == "last world" || key == "last place" || key == "autosave"))
-            {
-                // where they were before a restart or a load; failing that, the place as last written down
-                path = File.Exists(PathOf(LastFile)) ? PathOf(LastFile) : PathOf(AutoFile);
-                last = true;
-            }
+            bool whole = key == "last whole" || key == "last whole world" || key == "last whole place";
+            bool last = whole || key == "last" || key == "last world" || key == "last place" || key == "autosave";
+            string path = Find(name, !last, out string found);      // a save called "world" is not what "last world" means
+            if (path != null) last = false;
+            else if (last) path = Newest(whole);
             bool damaged = false;
-            List<Statement> statements = path != null ? Read(path, out damaged) : null;
+            int omitted = 0;
+            List<Statement> statements = path != null ? Read(path, out damaged, out omitted) : null;
             if (statements == null || statements.Count == 0)
             {
-                _world.Note(path == null || !File.Exists(path) && !File.Exists(path + ".bak")
+                _world.Note(path == null || !There(path)
                     ? "nothing is saved as \"" + name + "\"" : "that save is too damaged to read");
                 return false;
             }
-            if (damaged) _world.Note("part of that save was damaged: bringing back the rest");
+            string label = last ? "where you were" : "\"" + found + "\"";
             bool sure = _refused == path;
             _refused = null;
+            Words here = Ledger.HasPlace ? InWords(Current ?? "last") : null;
+            if (here != null && here.TooBig != null && !sure)
+            {
+                _refused = path;
+                _world.Note(label + " was not loaded: the place you are in is too big to keep whole (" + here.TooBig + "), and part of it would have been lost. Take something away first, or ask again to load it anyway");
+                return false;
+            }
+            if (damaged) _world.Note("part of that save was damaged: bringing back the rest");
+            if (omitted > 0)
+                _world.Note("that place was too big to keep whole, and " + omitted + " of its parts are missing" +
+                    (last && There(Newest(true)) ? ". The one before it that is whole is \"my last whole world\"" : ""));
             Loading = true;
-            _loading = StartCoroutine(Replay(statements, last ? "where you were" : "\"" + found + "\"", last ? null : found, sure ? null : path));
+            _loading = StartCoroutine(Replay(statements, label, last ? null : found, here, sure ? null : path));
             return true;
         }
 
-        IEnumerator Replay(List<Statement> statements, string label, string name, string unsure)
+        /// <summary>Puts a place up in place of the one that is `here`. `unsure` is the file it came from, while its user has not been told what may be lost by it.</summary>
+        IEnumerator Replay(List<Statement> statements, string label, string name, Words here, string unsure)
         {
-            if (Ledger.HasPlace)
+            if (here != null)
             {
                 // what is here now can be had back as "last", and is not taken down before it can be
-                SaveWrite kept = Write(PathOf(LastFile), Current ?? "last", false);
+                SaveWrite kept = Keep(LastFile, here);
                 while (!kept.Settled) yield return null;
                 if (!kept.Kept && unsure != null)
                 {
@@ -459,9 +478,7 @@ namespace ImagineVR
                     yield break;
                 }
             }
-            _place++;
-            _wanted = null;
-            Current = name;
+            Left(name);
             var left = statements.FindAll(s => s.Op == StateOp);
             statements.RemoveAll(s => s.Op == StateOp);
             var renamed = new Dictionary<string, string>();
@@ -515,8 +532,7 @@ namespace ImagineVR
             _loading = null;
             Loading = false;
             _world.Restoring = false;
-            _place++;
-            Current = _wanted = _refused = null;
+            Left(null);
             Ledger.Clear();
             _dirty = false;
         }
@@ -524,8 +540,12 @@ namespace ImagineVR
         void Autosave()
         {
             if (!_dirty || Loading || _folder == null || !Ledger.HasPlace) return;
-            Write(PathOf(AutoFile), Current ?? "last", false);
+            Words words = InWords(Current ?? "last");
+            Keep(AutoFile, words);
             _dirty = false;
+            if (words.TooBig != null && !_toldTooBig)
+                _world.Note("this place is too big to keep whole: " + words.TooBig + ". After a restart only part of it would come back. Take something away to keep all of it");
+            _toldTooBig = words.TooBig != null;     // once, until it fits again
         }
 
         // ------------------------------------------------------------------ names and files
@@ -565,12 +585,28 @@ namespace ImagineVR
 
         string PathOf(string file) => Path.Combine(_folder, file + Extension);
 
+        /// <summary>Is there something to read in this file, or in the one before it?</summary>
+        static bool There(string path) => File.Exists(path) || File.Exists(path + ".bak");
+
+        static void Erase(string path) { File.Delete(path + ".bak"); File.Delete(path); File.Delete(path + ".tmp"); }
+
+        /// <summary>Where they were before a restart or a load; failing that, the place as last written down. A part that is kept beside a whole one is the newer of the two.</summary>
+        string Newest(bool whole)
+        {
+            foreach (string file in new[] { LastFile, AutoFile })
+            {
+                if (!whole && There(PathOf(file + Part))) return PathOf(file + Part);
+                if (There(PathOf(file))) return PathOf(file);
+            }
+            return PathOf(AutoFile);
+        }
+
         /// <summary>A file for a new name that no other save is in, or is about to be.</summary>
         string FreePath(string key)
         {
             string file = FileName(key), path = PathOf(file);
             List<KeyValuePair<string, string>> all = All(true);
-            for (int n = 2; File.Exists(path) || File.Exists(path + ".bak") || all.Exists(save => save.Key == path); n++) path = PathOf(file + "_" + n);
+            for (int n = 2; There(path) || all.Exists(save => save.Key == path); n++) path = PathOf(file + "_" + n);
             return path;
         }
 
@@ -665,34 +701,7 @@ namespace ImagineVR
             return name;
         }
 
-        /// <summary>
-        /// Keeps a save inside its limit by leaving out what matters least: what happened since it was
-        /// built from the end of its list, then the noises and the weather, then the latest changes.
-        /// </summary>
-        static void Fit(List<string> lines, List<string> state, int room)
-        {
-            int size = 0;
-            foreach (string line in lines) size += Utf8.GetByteCount(line) + 1;
-            var kept = new List<string>(state.Count);
-            int used = size;
-            foreach (string line in state)
-            {
-                int n = Utf8.GetByteCount(line) + 1;
-                if (used + n > room) continue;
-                used += n;
-                kept.Add(line);
-            }
-            state.Clear();
-            state.AddRange(kept);
-            for (int rank = 0; rank <= 3 && size > room; rank++)
-                for (int i = lines.Count - 1; i >= 0 && size > room; i--)
-                {
-                    if (Worth(lines[i]) != rank) continue;
-                    size -= Utf8.GetByteCount(lines[i]) + 1;
-                    lines.RemoveAt(i);
-                }
-        }
-
+        /// <summary>How much of the place goes with a line, from least to most: what is left out first when it cannot all be kept.</summary>
         static int Worth(string line)
         {
             var fields = MiniJson.ParseObject(line);
@@ -720,37 +729,43 @@ namespace ImagineVR
 
         /// <summary>
         /// The statements in a save, from the file or, if nothing can be read in it, the one before.
-        /// Lines that do not parse, or that are not part of a place, are passed over.
+        /// Lines that do not parse, or that are not part of a place, are passed over. `omitted` is what the
+        /// file itself says is not in it, when it is a recovery copy of a place too big for one.
         /// </summary>
-        List<Statement> Read(string path, out bool damaged)
+        List<Statement> Read(string path, out bool damaged, out int omitted)
         {
             damaged = false;
+            omitted = 0;
             foreach (string file in new[] { path, path + ".bak" })
             {
                 var statements = new List<Statement>();
                 bool hurt = file != path;
+                int missing = 0, place = 0;
                 Guard("read", () =>
                 {
                     var info = new FileInfo(file);
                     if (!info.Exists || info.Length > MaxBytes * 2) return;
                     string[] lines = File.ReadAllText(file, Utf8).Split('\n');
                     int expected = -1, read = 0;
-                    for (int i = 0; i < lines.Length && statements.Count < Ledger.MaxEntries * 2; i++)
+                    for (int i = 0; i < lines.Length && place < Ledger.MaxEntries * 2; i++)
                     {
                         if (lines[i].Trim().Length == 0) continue;
                         var fields = MiniJson.ParseObject(lines[i].Trim());
                         if (fields != null && fields.ContainsKey("imagine_save"))
                         {
-                            expected = Statement.Wrap(fields).Int("count", -1);
+                            Statement header = Statement.Wrap(fields);
+                            expected = header.Int("count", -1);
+                            if (header.Flag("partial")) missing = Mathf.Max(1, header.Int("omitted", 1));
                             continue;
                         }
                         if (!Statement.TryParse(lines[i], out Statement s)) { hurt = true; continue; }
                         read++;
-                        if (Ledger.Keeps(s.Op) || s.Op == StateOp) statements.Add(s);   // a newer version's statements are skipped
+                        if (Ledger.Keeps(s.Op)) place++; else if (s.Op != StateOp) continue;   // a newer version's statements are skipped
+                        statements.Add(s);
                     }
                     if (expected < 0 || read < expected) hurt = true;
                 });
-                if (statements.Exists(s => s.Op != StateOp)) { damaged = hurt; return statements; }
+                if (place > 0) { damaged = hurt; omitted = missing; return statements; }
             }
             return new List<Statement>();
         }
