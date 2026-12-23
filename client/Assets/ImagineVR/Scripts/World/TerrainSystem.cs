@@ -659,7 +659,15 @@ namespace ImagineVR
                 return layer != null && layer.Data != null && layer.Data.Shape != TerrainShape.None;
             }
         }
-        public float WaterY => _current != null && _current.Data != null ? _current.Data.WaterY : float.NaN;
+        /// <summary>The water's level on the same ground as `HeightAt`, also while that is still spreading out from the user: what is planted then must keep out of it too.</summary>
+        public float WaterY
+        {
+            get
+            {
+                Layer layer = _pending ?? _current;
+                return layer != null && layer.Data != null ? layer.Data.WaterY : float.NaN;
+            }
+        }
         public bool Busy => _job != null || _ring >= 0f;
         public bool Generating => _job != null;
         public string TypeId => _type != null ? _type.Id : null;

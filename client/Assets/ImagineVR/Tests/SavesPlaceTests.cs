@@ -190,6 +190,51 @@ namespace ImagineVR.Tests
             Assert.AreEqual(120f, World.Radius, 0.01f);
         }
 
+        [Test]
+        public void RegionsAreKeptWhereTheyWereSaidWhateverIsSaidOfTheGroundAfter()
+        {
+            var ledger = new Ledger();
+            void Say(string line) { Assert.IsTrue(Statement.TryParse(line, out Statement s), line); ledger.Record(s); }
+            Say("{\"op\":\"terrain\",\"type\":\"hills\",\"regions\":[{\"at\":[0,0,5],\"radius\":4}],\"frame\":[10,20,90]}");
+            Say("{\"op\":\"terrain\",\"type\":\"hills\",\"material\":\"snow\"}");
+            string line = ledger.Lines().Single();
+            StringAssert.Contains("\"regions\"", line);
+            StringAssert.Contains("\"frame\":[10,20,90]", line);
+            Say("{\"op\":\"terrain\",\"type\":\"hills\",\"regions\":[{\"at\":[0,0,9],\"radius\":4}]}");
+            line = ledger.Lines().Single();
+            StringAssert.Contains("[0,0,9]", line);
+            StringAssert.DoesNotContain("frame", line);
+        }
+
+        [UnityTest]
+        public IEnumerator WhatWasScatteredByTheWaterIsInTheSamePlacesWhenLoaded()
+        {
+            Play("{\"op\":\"terrain\",\"type\":\"hills\",\"features\":[\"river\",\"pond\"],\"seed\":4711,\"t\":0.2}");
+            yield return Made();
+            Play("{\"op\":\"scatter\",\"id\":\"trees\",\"asset\":\"pine_tree\",\"count\":80,\"radius\":60}");
+            yield return Seconds(0.2f);
+            float water = _world.Terrain.WaterY;
+            Assert.IsFalse(float.IsNaN(water));
+            Vector3[] left = _world.Objects.Get("trees").Items.Select(p => p.Position).ToArray();
+            Assert.Greater(left.Length, 20);
+            foreach (Vector3 at in left) Assert.Greater(_world.Terrain.HeightAt(at.x, at.z), water, "none of them in the water");
+            Assert.IsTrue(_saves.Save("valley"));
+            _saves.Flush();
+            Stop();
+            yield return null;
+            Start();
+            // the ground is still spreading out from the user when they are planted again
+            Assert.IsTrue(_saves.Load("valley"));
+            for (int i = 0; i < 4000 && (_world.Terrain.Generating || !_world.Terrain.HasGround); i++) yield return null;
+            Assert.IsTrue(_world.Terrain.Busy);
+            float spreading = _world.Terrain.WaterY;
+            for (int i = 0; i < 4000 && _saves.Loading; i++) yield return null;
+            Vector3[] back = _world.Objects.Get("trees").Items.Select(p => p.Position).ToArray();
+            Assert.AreEqual(left.Length, back.Length);
+            for (int i = 0; i < left.Length; i++) Assert.Less(Vector3.Distance(left[i], back[i]), 0.01f, "tree " + i);
+            Assert.AreEqual(water, spreading, 0.01f, "there is water as soon as there are heights");
+        }
+
         // ------------------------------------------------------------------ #63: which of them was hurt
 
         static List<Hittable> Bodies(string id) => Hittable.All.Where(h => h != null && h.Group == id).OrderBy(h => h.transform.position.y).ThenBy(h => h.transform.position.x).ToList();

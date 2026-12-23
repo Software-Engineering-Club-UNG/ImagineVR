@@ -78,6 +78,8 @@ namespace ImagineVR
                 case "terrain":
                 {
                     int old = Find("terrain");
+                    // regions are placed as the user stood when they were said, and not as they stood for the ones before
+                    if (old >= 0 && fields.ContainsKey("regions") && !fields.ContainsKey("frame")) _entries[old].Fields.Remove("frame");
                     // the kind it is already: as in the world, only what is said about it changes
                     if (s.Has("type") && !(old >= 0 && Field(_entries[old], "type") == s.Str("type")))
                     {
