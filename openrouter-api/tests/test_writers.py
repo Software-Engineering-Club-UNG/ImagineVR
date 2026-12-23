@@ -294,7 +294,7 @@ def test_names_are_new_even_where_an_earlier_turn_used_the_same_ones(monkeypatch
     session = Session("t")
     detail = [{"op": "spawn", "id": "d_lamp", "asset": "cube"}, {"op": "spawn", "id": "d_lamp_2", "asset": "cube"}]
     run(monkeypatch, {"director": PLACE, "detail": detail}, session=session)
-    out, _, _ = run(monkeypatch, {"director": [{"op": "road", "id": "lane"}] + PLACE[1:], "detail": detail}, session=session)
+    out, _, _ = run(monkeypatch, {"director": [{"op": "road", "id": "lane"}] + PLACE[1:], "detail": detail}, text="now make it a game", session=session)
     old, new = ["d_lamp", "d_lamp_2"], [s["id"] for s in only(out, "spawn")[2:]]
     assert set(session.world.things) == {"car", "tower", *old, *new} and len(new) == 2 and not set(old) & set(new)
     assert not any(means(o, {"id": n}) or means(n, {"id": o}) for o in old for n in new)
