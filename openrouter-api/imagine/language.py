@@ -234,6 +234,9 @@ class WorldState:
         self.story: dict | None = None
         # with each character: (what the user said, what they answered). It lasts as long as they do.
         self.talk: dict[str, deque[tuple[str, str]]] = {}
+        # what the headset may have beyond the statements above, for whoever asks if a game can still be played (playable.py)
+        self.brought: dict[str, dict] = {}      # id -> what a rule or a stage may have put there, even one replaced since
+        self.went: set[str] = set()             # stages the game was sent to
         self._auto = 0
 
     @property
@@ -269,6 +272,8 @@ class WorldState:
 
     def _apply(self, stmt: dict) -> None:
         op = stmt["op"]
+        if op in ("when", "stage"):
+            self.brought.update(v3.brought(stmt))
         if op == "clear":
             keep = set(stmt.get("keep", []))
             if stmt.get("everything"):
@@ -280,6 +285,8 @@ class WorldState:
             self.structure = None
             self.extras = {}
             self.story = None
+            self.brought = {k: v for k, v in self.brought.items() if v["op"] == "give"}
+            self.went = set()
         elif op in ("sky", "terrain"):
             merged = {**self.globals.get(op, {}), **stmt} if not stmt.get("preset" if op == "sky" else "type") else stmt
             if op == "terrain" and "size" not in merged and self.globals.get(op, {}).get("size"):
@@ -304,6 +311,8 @@ class WorldState:
         elif op == "stage":
             if "id" in stmt:
                 self.extras[f"stage:{stmt['id']}"] = stmt
+            if "go" in stmt or stmt.get("first"):
+                self.went.add(stmt.get("go") or stmt["id"])
         elif op == "hud":
             kept = _placed_by({k: v for k, v in {**self.globals.get("hud", {}), **stmt}.items() if k not in ("banner", "seconds")}, stmt, "board")
             if stmt.get("hide"):

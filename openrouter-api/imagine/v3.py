@@ -87,6 +87,18 @@ def climb_of(raw: dict) -> bool | None:
 _CHORD = re.compile(r"^[A-G][#b]?(m|maj|min|dim|aug|sus2|sus4)?(6|7|9|maj7|m7)?$")
 
 
+def brought(stmt: dict) -> dict[str, dict]:
+    """What the actions of a repaired rule or stage may put in the world, under the ids the headset gives them (Spawn and `give` in Rules.cs)."""
+    out = {}
+    for action in stmt.get("do", []) + stmt.get("enter", []):
+        if action["act"] == "spawn":
+            name = action.get("id") or "rule_spawn"
+            out[name if "id" in action and action.get("count", 1) == 1 else f"{name}_{action['asset']}"] = {"op": "spawn", "asset": action["asset"]}
+        elif action["act"] == "give":
+            out[action["asset"] + "_given"] = {"op": "give", "asset": action["asset"]}
+    return out
+
+
 def reach_of(size: str | None) -> float:
     """How far from the middle of the world things may stand, for a terrain of this size."""
     return REACH.get(size or "normal", REACH["normal"])
