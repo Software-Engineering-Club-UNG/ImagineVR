@@ -78,8 +78,6 @@ namespace ImagineVR
                 case "terrain":
                 {
                     int old = Find("terrain");
-                    // regions are placed as the user stood when they were said, and not as they stood for the ones before
-                    if (old >= 0 && fields.ContainsKey("regions") && !fields.ContainsKey("frame")) _entries[old].Fields.Remove("frame");
                     // the kind it is already: as in the world, only what is said about it changes
                     if (s.Has("type") && !(old >= 0 && Field(_entries[old], "type") == s.Str("type")))
                     {
@@ -251,6 +249,8 @@ namespace ImagineVR
             {
                 var merged = new Dictionary<string, object>(_entries[i].Fields);
                 foreach (KeyValuePair<string, object> pair in fields) merged[pair.Key] = pair.Value;
+                // a place said without a frame was said from home, and not from where the one before it was
+                if (!fields.ContainsKey("frame") && (fields.ContainsKey("regions") || fields.ContainsKey("board"))) merged.Remove("frame");
                 fields = merged;
             }
             _entries[i] = new Entry { Key = key, Op = op, Fields = fields };

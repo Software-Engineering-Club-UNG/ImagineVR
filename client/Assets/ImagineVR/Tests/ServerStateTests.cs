@@ -18,7 +18,7 @@ namespace ImagineVR.Tests
         GameObject _holder;
         ImagineApp _app;
         FakeServer _server;
-        volatile bool _down, _refuse, _noModel, _slow, _lost;
+        volatile bool _down, _refuse, _noModel;
 
         [SetUp]
         public void SetUp()
@@ -138,6 +138,8 @@ namespace ImagineVR.Tests
             Assert.IsNotNull(_app.World.Objects.Get("kept"));
             Assert.AreEqual(1, _server.To("/v1/session/reset").Count, "made to forget only when the app started, if ever");
         }
+
+        volatile bool _slow, _lost;     // the first question is left waiting; or a place told to the server does not get there
 
         /// <summary>The place has been put up by the headset itself, as a load does it.</summary>
         void PutUp(string id)
