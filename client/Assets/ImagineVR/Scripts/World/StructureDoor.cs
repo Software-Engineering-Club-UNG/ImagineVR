@@ -9,6 +9,9 @@ namespace ImagineVR
         public bool Open => angle > 45;
         public bool WantsOpen { get; private set; }
         float angle, highlightedAt = -10;
+        bool lit;
+        /// <summary>How many times any door has asked physics whether its way is clear: a settled one should not.</summary>
+        internal static int Checks;
         BoxCollider box;
         Mesh mesh;
         MeshRenderer visual;
@@ -24,6 +27,7 @@ namespace ImagineVR
             mesh = mb.Build("Door"); gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
             visual = gameObject.AddComponent<MeshRenderer>(); visual.sharedMaterial = material;
             box = gameObject.AddComponent<BoxCollider>(); box.center = new Vector3(0.6f, 1.08f, 0); box.size = new Vector3(1.16f, 2.16f, 0.12f);
+            Paint();
         }
         public void Set(string state)
         {
@@ -40,10 +44,14 @@ namespace ImagineVR
         public void Highlight() { highlightedAt = Time.time; }
         public bool Advance(float dt)
         {
-            float next = Mathf.MoveTowards(angle, WantsOpen ? 90 : 0, dt * 120);
+            float target = WantsOpen ? 90 : 0;
+            // where it was asked to be: nothing moves, so there is nothing to be in the way of
+            if (angle == target) return true;
+            float next = Mathf.MoveTowards(angle, target, dt * 120);
             Quaternion baseRotation = transform.parent.rotation * Quaternion.Euler(0, baseYaw, 0);
             Quaternion q = baseRotation * Quaternion.Euler(0, -next, 0);
             Vector3 centre = transform.position + q * box.center;
+            Checks++;
             Physics.SyncTransforms();
             int n = Physics.OverlapBoxNonAlloc(centre, box.size / 2 + Vector3.one * 0.04f, blockers, q, ~0, QueryTriggerInteraction.Ignore);
             bool blocked = n == blockers.Length;
@@ -56,7 +64,11 @@ namespace ImagineVR
         void Update()
         {
             Advance(Time.deltaTime);
-            properties.SetColor("_Tint", Time.time - highlightedAt < 0.1f ? new Color(1.25f, 1.15f, 0.75f) : Color.white);
+            if (lit != Time.time - highlightedAt < 0.1f) { lit = !lit; Paint(); }
+        }
+        void Paint()
+        {
+            properties.SetColor("_Tint", lit ? new Color(1.25f, 1.15f, 0.75f) : Color.white);
             properties.SetFloat("_Appear", 1); properties.SetFloat("_Sway", 0); visual.SetPropertyBlock(properties);
         }
         void OnDestroy() { if (mesh != null) Destroy(mesh); }
