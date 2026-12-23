@@ -154,6 +154,10 @@ What is asked for while something is being built waits its turn at the foot of t
 those can be taken back before it is sent, and nothing else changes: press its number (**1** to **9**), or in a headset point
 an empty hand at it and pull the trigger. One that has started is stopped like any other.
 
+The terminal can be read back while the building goes on: **Page Up** and **Page Down**, or in a headset the right stick up and
+down while on foot (hold it to go on turning). The lines stay where they are while more come in, and the terminal says how many;
+**End** or **C**, or **Y** in a headset, goes to the latest. The last 300 lines are kept.
+
 A place is saved, loaded, renamed and deleted by saying so ("save this as my castle", "call it ice castle instead",
 "delete my castle", "bring back the deleted castle"); the last 10 deleted are kept. Where you were is kept by itself while
 you play, and offered after a restart: "bring back my last world".

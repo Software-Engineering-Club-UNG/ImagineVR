@@ -111,6 +111,8 @@ namespace ImagineVR
             Halt = gameObject.AddComponent<Halt>();
             Halt.Init(Rig, Terminal, Conductor, Saves);
 
+            gameObject.AddComponent<ReadBack>().Init(Rig, Terminal, World);
+
             Voice = gameObject.AddComponent<Voice>();
             Voice.Rig = Rig;
             Voice.Terminal = Terminal;
@@ -149,7 +151,8 @@ namespace ImagineVR
         // user starts doing something. The strip is where listening and thinking show, so talking
         // does not bring the window back; the first line of a reply does. In the dark room there
         // is nothing else to look at and it stays open. The fold button still works: what the user
-        // chooses with it stands until the next reply has come and gone.
+        // chooses with it stands until the next reply has come and gone. While they read back in it
+        // (ReadBack) it stays, and that button takes them to the latest line first.
 
         const float ReadSeconds = 4f;
         float _foldAt = -1f, _endedAt;
@@ -170,6 +173,13 @@ namespace ImagineVR
 
         void AutoFold()
         {
+            if (Terminal.Reading)
+            {
+                if (Rig.FoldPressed) Terminal.Latest();
+                _endedAt = Time.time;       // the time to read what has just ended begins when they are back
+                if (_foldAt >= 0f) _foldAt = _endedAt + ReadSeconds;
+                return;
+            }
             if (Rig.FoldPressed && !Typing)
             {
                 Terminal.Toggle();
@@ -383,6 +393,7 @@ namespace ImagineVR
                              Terminal.Tag(Terminal.Text, "hold X") + Terminal.Tag(d, " starts over"), 56);
                 Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "menu") + Terminal.Tag(d, " stops the building") + "    " +
                              Terminal.Tag(Terminal.Text, "hold menu") + Terminal.Tag(d, " undoes the last change"), 61);
+                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "right stick up") + Terminal.Tag(d, " reads back what has gone by"), 44);
             }
             else
             {
@@ -394,7 +405,8 @@ namespace ImagineVR
                              Terminal.Tag(Terminal.Text, "C") + Terminal.Tag(d, " tuck away") + "   " +
                              Terminal.Tag(Terminal.Text, "F12") + Terminal.Tag(d, " start over"), 56);
                 Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "Esc") + Terminal.Tag(d, " stop building") + "   " +
-                             Terminal.Tag(Terminal.Text, "U") + Terminal.Tag(d, " undo the last change"), 44);
+                             Terminal.Tag(Terminal.Text, "U") + Terminal.Tag(d, " undo the last change") + "   " +
+                             Terminal.Tag(Terminal.Text, "PgUp") + Terminal.Tag(d, " read back"), 61);
             }
             Terminal.SetHint(Voice.HintText());
         }

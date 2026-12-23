@@ -25,6 +25,7 @@ namespace ImagineVR
     ///   take back what     point an empty hand at it   its number, 1 to 9
     ///     still waits      in the terminal + trigger
     ///   tuck terminal away Y (left)                    C
+    ///   read back in it    right thumbstick up / down  Page Up / Page Down (End or C: the latest)
     ///   walk / strafe      left thumbstick             W A S D
     ///   turn 45 degrees    right thumbstick
     ///   open nearby door   point + free-hand trigger   F (look at door)
@@ -58,7 +59,7 @@ namespace ImagineVR
         internal void OnGrabbed(Prop prop, bool right) { Grabbed?.Invoke(prop, right); }
         internal void OnReleased(Prop prop, bool right) { Released?.Invoke(prop, right); }
 
-        InputAction _talk, _alt, _menu, _fold, _halt, _undo, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
+        InputAction _talk, _alt, _menu, _fold, _halt, _undo, _earlier, _later, _latest, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
         InputAction _posL, _rotL, _posR, _rotR, _aimL, _aimR, _look, _lookHold;
         TrackedPoseDriver _headDriver;
         float _yaw, _pitch;
@@ -79,6 +80,18 @@ namespace ImagineVR
         public bool HaltPressed => !Blocked && _halt.WasPressedThisFrame();
         public bool HaltHeld => !Blocked && _halt.IsPressed();
         public bool UndoPressed => !Blocked && _undo.WasPressedThisFrame();
+        public bool LatestPressed => !Blocked && _latest.WasPressedThisFrame();
+        /// <summary>Which way to turn the pages of the terminal: 1 to earlier lines, -1 to later ones. A stick pushed aside turns the user, and no page.</summary>
+        public int Paging
+        {
+            get
+            {
+                if (Blocked) return 0;
+                if (_earlier.IsPressed() || _later.IsPressed()) return _earlier.IsPressed() ? 1 : -1;
+                Vector2 s = Stick;
+                return Mathf.Abs(s.y) > 0.7f && Mathf.Abs(s.y) > 1.5f * Mathf.Abs(s.x) ? s.y > 0f ? 1 : -1 : 0;
+            }
+        }
         public Vector2 Stick => _stickR.ReadValue<Vector2>();
         public Vector2 MoveStick => Blocked ? Vector2.zero : _stickL.ReadValue<Vector2>();
         public Vector2 TurnStick => Blocked ? Vector2.zero : _stickR.ReadValue<Vector2>();
@@ -128,6 +141,9 @@ namespace ImagineVR
             _fold = Button("Fold", "<XRController>{LeftHand}/secondaryButton", "<Keyboard>/c");
             _halt = Button("Halt", "<XRController>{LeftHand}/menu", "<Keyboard>/escape");
             _undo = Button("Undo", "<Keyboard>/u", null);
+            _earlier = Button("Earlier", "<Keyboard>/pageUp", null);
+            _later = Button("Later", "<Keyboard>/pageDown", null);
+            _latest = Button("Latest", "<Keyboard>/end", null);
             _gripR = Axis("GripR", "<XRController>{RightHand}/grip", "<Keyboard>/e");
             _gripL = Axis("GripL", "<XRController>{LeftHand}/grip", "<Keyboard>/q");
             _triggerR = Axis("TriggerR", "<XRController>{RightHand}/trigger", "<Mouse>/leftButton");
@@ -239,7 +255,7 @@ namespace ImagineVR
                 DesktopLook();
             }
             UpdateHandPoses();
-            if (Stick.magnitude > 0.5f || MoveStick.magnitude > 0.5f) ActedAt = Time.time;
+            if (Mathf.Abs(Stick.x) > 0.5f || MoveStick.magnitude > 0.5f) ActedAt = Time.time;     // (up and down reads the terminal)
 
             // every press goes in the session log, so a test can be replayed from it
             if (TalkPressed) SessionLog.Write("press", "button", "talk");
