@@ -53,7 +53,7 @@ namespace ImagineVR
             }
 
             Beside(("HOST ONLY", "The Mac processes the world, speech and requests. Viewing and desktop interaction are off."),
-                ("FROM YOUR QUEST 3S", "Open Nearby computers, select this Mac and enter the six digits. Choose Enter on the headset when ready."),
+                ("FROM YOUR QUEST 3S", "Open Nearby computers, select this Mac and enter the six digits. Join the world on the headset when ready."),
                 ("CONNECTION", "Use the same private Wi-Fi on both devices. If discovery is blocked, check Local Network permission for ImagineVR in Mac System Settings."));
             _qrCard = HostLook.Block(At, "Pairing QR", 696f, 16f, 428f, 474f, Pal.Hex("#0B0D12"));
             _qr = HostLook.Place(_qrCard.transform, "QR symbol", 0f, 20f, 0f, 0f).gameObject.AddComponent<RawImage>();
