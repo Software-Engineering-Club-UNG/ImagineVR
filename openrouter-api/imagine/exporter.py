@@ -11,7 +11,6 @@ import datetime
 import errno
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
@@ -22,11 +21,10 @@ from collections import Counter
 from pathlib import Path
 
 from . import private, retention
+from .joined import clean_details
 
 _ID = re.compile(r"[0-9a-f]{16}")
-_CODE = re.compile(r"[a-z0-9_]{1,24}")
 _DATE = re.compile(r"[0-9]{8}")
-_PRESSURE = {f"{category}_{measure}" for category in ("ordered", "presence", "motion") for measure in ("bytes", "ms")}
 _TRACE_FILE = re.compile(r"trace-([0-9a-f]{16})-(headset|host|service)-[0-9a-f]{16}\.ndjson")
 _ARCHIVE = re.compile(r"ImagineVR-Feedback-[0-9a-f]{16}-[0-9]{8}\.zip")
 _USAGE_KEYS = ("requests", "in", "out", "confirmed", "calculated", "estimated", "unpriced")
@@ -121,24 +119,6 @@ def _discover(data: Path, session_id: str) -> dict:
     }
 
 
-def _clean_details(details) -> dict:
-    if not isinstance(details, dict):
-        return {}
-    clean = {}
-    for key, value in details.items():
-        if not isinstance(key, str) or _CODE.fullmatch(key) is None:
-            continue
-        if value is None or type(value) is bool:
-            clean[key] = value
-        elif type(value) in (int, float) and math.isfinite(value):
-            clean[key] = value
-        elif isinstance(value, str) and (_CODE.fullmatch(value) or (key == "to" and _ID.fullmatch(value))):
-            clean[key] = value
-        elif key in ("headset_queue", "world_queue") and isinstance(value, dict) and set(value) == _PRESSURE and all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in value.values()):
-            clean[key] = dict(value)
-    return clean
-
-
 def _parse_lines(raw: bytes, allowed_keys: set[str], text_key: str | None = None, *, sanitize_details: bool = False) -> tuple[list[dict], int]:
     rows: list[dict] = []
     unreadable = 0
@@ -161,7 +141,7 @@ def _parse_lines(raw: bytes, allowed_keys: set[str], text_key: str | None = None
                 if not isinstance(value, str) or _ID.fullmatch(value) is None:
                     continue
             if key == "details" and sanitize_details:
-                clean[key] = _clean_details(value)
+                clean[key] = clean_details(value)
                 continue
             clean[key] = value
         if text_key is not None and isinstance(item.get(text_key), str):
