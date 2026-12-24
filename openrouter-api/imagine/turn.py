@@ -196,7 +196,7 @@ async def _model_lines(ask: Ask, request: Request) -> AsyncIterator[dict]:
     """Statements from the model. It is asked once more if that may be done and may help (provider.py), and there is the time and the room for it."""
     model = ask.model or config.MODEL
     while True:
-        wrote = False
+        wrote, noted = False, provider.known        # what this key turns out to be good for
         try:
             with request:
                 if config.OFFLINE:      # the key was taken away while this was on its way
@@ -214,11 +214,11 @@ async def _model_lines(ask: Ask, request: Request) -> AsyncIterator[dict]:
                         wrote = True
                         yield stmt
             if request.first is not None:
-                provider.known.worked(model)
+                noted.worked(model)
             return
         except llm.LLMError as exc:
             log.warning("model failed (attempt %d, %s, %s): %s", request.attempt, "partway" if wrote else "before writing", exc.kind.name, private.failure(exc))
-            provider.known.failed(model, exc.kind)
+            noted.failed(model, exc.kind)
             wait = provider.again_in(exc) if request.attempt < ask.attempts else None
             again = None if wait is None else request.again(wait)
             if again is None:

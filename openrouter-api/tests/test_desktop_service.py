@@ -1,5 +1,8 @@
 """The service as a desktop app starts it: the real process, spoken to only as docs/desktop-service.md says (#275)."""
 
+import asyncio
+import errno
+import io
 import json
 import logging
 import os
@@ -16,8 +19,8 @@ import wave
 import httpx
 import pytest
 
-from desktop import FILES, LAUNCHER, SECRET, SERVER, App, Outside, alive, answers, cached, until, writes
-from imagine import LANGUAGE_VERSION, offered, provider, service, stt, weights
+from desktop import FILES, LAUNCHER, SECRET, SERVER, SIZE, WEIGHTS, App, Outside, alive, answers, cached, until, weighs, writes
+from imagine import LANGUAGE_VERSION, config, offered, provider, service, stt, weights
 
 SAY = {"op": "say", "text": "Here you are."}
 unix = pytest.mark.skipif(sys.platform == "win32", reason="signals and process groups of Unix")
@@ -133,14 +136,27 @@ def test_it_can_be_typed_to_while_speech_loads_and_says_which_is_which(start):
     assert now["speech"]["code"] is None and now["generation"]["state"] == "not_ready", "it runs, and nothing can be built: those are two things"
 
 
-@pytest.mark.parametrize("speech,weights,state,code", [("ready", False, "missing", "no_weights"), ("broken", True, "failed", "load_failed")])
+@pytest.mark.parametrize("speech,weights,state,code", [
+    ("ready", False, "missing", "no_weights"), ("broken", True, "failed", "load_failed"), ("deaf", True, "failed", "not_heard"), ("gone", True, "failed", "library")])
 def test_without_speech_it_works_and_says_what_is_wrong(start, speech, weights, state, code):
     app = start(speech=speech, weights=weights)
     now = app.reaches("degraded")
     assert (now["speech"]["state"], now["speech"]["code"]) == (state, code)
-    sound = b"RIFF" + (36 + 32000).to_bytes(4, "little") + b"WAVEfmt " + (16).to_bytes(4, "little") + b"\1\0\1\0" + (16000).to_bytes(4, "little") + (32000).to_bytes(4, "little") + b"\2\0\x10\0data" + (32000).to_bytes(4, "little") + bytes(32000)
-    said = [json.loads(line) for line in app.client.post("/v1/turn", headers={"X-Session-Id": "s", "Content-Type": "audio/wav"}, content=sound).text.splitlines() if line]
-    assert next(line for line in said if line["op"] == "error")["kind"] == "speech_not_ready" and "marker-of-what-was-said" not in app.log()
+    assert now["speech"]["message"].endswith(".") and _says(app)[-2]["kind"] == "speech_not_ready" and "marker-of-what-was-said" not in app.log()
+
+
+def _says(app) -> list[dict]:
+    """What comes back when somebody speaks."""
+    with io.BytesIO() as file:
+        with wave.open(file, "wb") as sound:
+            sound.setparams((1, 2, 16000, 0, "NONE", ""))
+            sound.writeframes(bytes(32000))
+        answer = app.client.post("/v1/turn", headers={"X-Session-Id": "s", "Content-Type": "audio/wav"}, content=file.getvalue())
+    return [json.loads(line) for line in answer.text.splitlines() if line]
+
+
+def _heard(app) -> str:
+    return next(line for line in _says(app) if line["op"] == "transcript")["text"]
 
 
 def test_only_the_app_is_answered(start):
@@ -375,6 +391,358 @@ def test_what_is_chosen_is_kept_and_what_is_wrong_is_told_field_by_field(start, 
     assert again.post("models/refresh")["catalogue"]["state"] == "stale"
 
 
+# ---------------------------------------------------------------------------- the key (#276)
+
+KEY, OTHER = "sk-or-v1-0123456789abcdef", "sk-or-v1-marker-of-a-file"        # neither is one
+
+
+def _asks(app, text="a red ball", who="s") -> list[dict]:
+    answer = app.client.post("/v1/turn", headers={"X-Session-Id": who}, json={"text": text})
+    return [json.loads(line) for line in answer.text.splitlines() if line]
+
+
+def _keys(outside, path="/chat/completions") -> list[str]:
+    return [headers["Authorization"].removeprefix("Bearer ") for _, _, headers, _ in outside.asks(path)]
+
+
+def test_a_key_is_put_in_replaced_and_forgotten(start, outside):
+    outside.routes["/chat/completions"] = writes(SAY)
+    app = start(stand_in={"provider": outside.url})
+    assert app.get("status")["generation"]["key"] == "none" and _asks(app)[-1]["outcome"] == "failed"
+    now = app.post("key", {"key": f"  {KEY}\n"})
+    assert (now["key"], now["state"], now["why"]) == ("set", "unknown", "not_asked") and not outside.asked, "putting it in asks nobody"
+    _asks(app)
+    assert set(_keys(outside)) == {KEY} and app.get("status")["generation"]["state"] == "ready"
+    assert app.post("key", {"key": OTHER})["state"] == "unknown", "what the last one could do says nothing of this one"
+    outside.asked.clear()
+    _asks(app)
+    assert set(_keys(outside)) == {OTHER}
+    now = app.post("key/forget")
+    assert (now["key"], now["why"]) == ("none", "no_key") and now == app.get("status")["generation"]
+    outside.asked.clear()
+    assert _asks(app)[-1]["outcome"] == "failed" and not outside.asked
+    app.close()
+    assert start(stand_in={"provider": outside.url}).get("status")["generation"]["key"] == "none", "and it was never kept"
+
+
+def test_what_is_no_key_is_not_taken_and_not_repeated(start):
+    app = start(stand_in={"key": "sk-or-test"})
+    for said in ({}, {"key": ""}, {"key": 5}, {"key": None}, {"key": "marker"}, {"key": "marker with a space"}, {"key": "marker\nX-Evil: 1"}, {"key": "m\u00e4rker-m\u00e4rker"}, {"key": "marker" * 60}):
+        refused = app.post("key", said, 422)
+        assert refused["code"] == "not_a_key" and "arker" not in json.dumps(refused) and app.get("status")["generation"]["key"] == "set", "and the one there was stays"
+
+
+def test_a_key_that_is_forgotten_stops_what_was_still_to_be_sent(start, outside):
+    outside.routes["/chat/completions"] = (503, {}, {"error": {"message": "busy"}})
+    app = start(stand_in={"provider": outside.url, "key": KEY})
+    thread, said = _turn(app)
+    until(lambda: outside.asked)
+    app.post("key/forget")
+    thread.join(20)
+    assert len(outside.asked) == 1 and any('"kind":"no_key"' in line for line in said), "it would have been asked again a second later"
+
+
+def test_what_the_last_key_was_still_told_is_not_held_against_the_new_one(start, outside):
+    go = threading.Event()
+    outside.routes["/chat/completions"] = lambda _handler: go.wait(20) and (401, {}, {"error": {"message": "no"}})
+    app = start(stand_in={"provider": outside.url, "key": KEY})
+    thread, _ = _turn(app)
+    until(lambda: outside.asked)
+    app.post("key", {"key": OTHER})
+    go.set()
+    thread.join(20)
+    assert _keys(outside) == [KEY] and app.get("status")["generation"]["why"] == "not_asked"
+    _asks(app, who="another")
+    assert app.get("status")["generation"]["why"] == "key_rejected", "until it is told so itself"
+
+
+LOOKED = [
+    ((200, {}, {"data": {"label": "sk-or-v1-012...def", "limit": 20, "limit_remaining": 12.5, "limit_reset": "monthly", "usage": 7.5}}), "accepted", ("unknown", "key_accepted"), {"limit": 20, "left": 12.5, "resets": "monthly"}),
+    ((200, {}, {"data": {"label": "marker", "limit": None, "limit_remaining": None, "limit_reset": "marker"}}), "accepted", ("unknown", "key_accepted"), {"limit": None, "left": None, "resets": None}),
+    ((200, {}, {"data": {"limit": 5, "limit_remaining": -0.01}}), "out_of_credit", ("not_ready", "out_of_credit"), {"limit": 5, "left": 0, "resets": None}),
+    ((401, {}, {"error": {"message": "marker"}}), "key_rejected", ("not_ready", "key_rejected"), None), ((402, {}, {}), "out_of_credit", ("not_ready", "out_of_credit"), None),
+    ((429, {"Retry-After": "5"}, {}), "busy", ("unknown", "not_asked"), None), ((500, {}, {}), "provider_down", ("unknown", "not_asked"), None), ((404, {}, {}), "provider_down", ("unknown", "not_asked"), None),
+    ((200, {}, b"<html>marker"), "provider_down", ("unknown", "not_asked"), None), ((200, {}, {"data": ["marker"]}), "provider_down", ("unknown", "not_asked"), None),
+    (None, "no_network", ("not_ready", "no_network"), None),
+]
+
+
+def test_a_key_is_looked_at_when_the_app_says_so_and_only_its_kind_is_told(start, outside):
+    app = start(stand_in={"provider": outside.url})
+    for answer, result, state, budget in LOOKED:
+        if answer is None:
+            outside.close()         # nobody is there any more
+        outside.routes["/key"] = answer
+        outside.asked.clear()
+        app.post("key", {"key": KEY})
+        assert not outside.asked
+        found = app.post("key/check")
+        assert (found["result"], found["budget"], (found["generation"]["state"], found["generation"]["why"])) == (result, budget, state) and found["message"].endswith("."), answer
+        assert [(method, path) for method, path, _, _ in outside.asked] == ([("GET", "/key")] if answer else []), "one question, and free"
+        assert not re.search(r"marker|sk-or|012\.\.\.def", json.dumps(found) + app.log())
+
+
+def test_looking_at_no_key_asks_nobody_and_one_that_was_replaced_meanwhile_tells_nothing(start, outside):
+    app = start(stand_in={"provider": outside.url})
+    assert app.post("key/check")["result"] == "no_key" and not outside.asked
+    go, found = threading.Event(), []
+    outside.routes["/key"] = lambda _handler: go.wait(20) and (401, {}, {})
+    app.post("key", {"key": KEY})
+    thread = threading.Thread(target=lambda: found.append(httpx.post(f"{app.client.base_url}/control/key/check", headers={"X-App-Token": SECRET}, timeout=30, trust_env=False)))
+    thread.start()
+    until(lambda: outside.asked)
+    app.post("key", {"key": OTHER})
+    go.set()
+    thread.join(20)
+    assert found[0].status_code == 409 and found[0].json()["code"] == "changed_since" and app.get("status")["generation"]["why"] == "not_asked"
+
+
+# ---------------------------------------------------------------------------- the weights (#276)
+
+def _over(app, seconds=15) -> dict:
+    """How speech is once the download is over."""
+    return until(lambda: (now := app.get("status")["speech"])["download"]["state"] not in ("running", "checking") and now, seconds)
+
+
+def _coming(app) -> int:
+    return app.get("status")["speech"]["download"]["done"]
+
+
+def test_weights_are_fetched_when_the_app_says_so_and_then_used_without_a_network(start, outside):
+    """As the publisher does it: each file is sent on to an address that is signed, and good for whoever has it."""
+    outside.routes.update({path.replace("/weights/", "/signed/"): answer for path, answer in weighs().items()})
+    outside.routes.update({"/weights/" + name: (302, {"Location": f"/signed/{name}?Signature=marker"}, b"") for name in WEIGHTS})
+    app = start(weights=False, stand_in={"provider": outside.url})
+    now = app.reaches("degraded")["speech"]
+    assert (now["state"], now["code"], now["copy"]) == ("missing", "no_weights", None) and now["download"] | {"lacking": 0} == {
+        "state": "none", "code": None, "message": None, "from": "huggingface.co", "licence": "MIT", "size": SIZE, "done": 0, "lacking": 0}, "all this is known beforehand"
+    assert not outside.asked and _says(app)[-2]["kind"] == "speech_not_ready"
+    assert app.post("speech/download")["download"]["state"] in ("running", "checking", "none")
+    now = _over(app)
+    assert (now["state"], now["copy"], now["download"]["state"], now["download"]["code"]) == ("ready", "app", "none", None) and app.get("status")["state"] == "ready"
+    assert _heard(app) == "put a red ball in front of me"
+    assert sorted(path for _, path, _, _ in outside.asked if path.startswith("/weights/")) == sorted("/weights/" + name for name in WEIGHTS) and "marker" not in app.log() and not [1 for _, _, headers, _ in outside.asked if "Authorization" in headers]
+    assert app.post("speech/download", status=409)["code"] == "already_there"
+    app.close()
+    outside.asked.clear()
+    assert start(weights=False).reaches("ready")["speech"]["copy"] == "app" and not outside.asked
+
+
+@pytest.mark.parametrize("ranges", [True, False])
+def test_a_line_that_breaks_is_gone_on_with(start, outside, ranges):
+    outside.routes.update(weighs(100_000, ranges=ranges))
+    app = start(weights=False, stand_in={"provider": outside.url})
+    app.post("speech/download")
+    assert _over(app)["copy"] == "app"
+    first, second = [headers.get("Range") for _, path, headers, _ in outside.asked if path.endswith("model.bin")]
+    assert first is None and second == "bytes=100000-"
+
+
+def test_a_download_that_the_app_was_closed_on_is_gone_on_with(start, outside):
+    go = threading.Event()
+    outside.routes.update(weighs(100_000, then="wait", go=go))
+    app = start(weights=False, stand_in={"provider": outside.url})
+    app.post("speech/download")
+    until(lambda: _coming(app) == 100_005)
+    app.close()
+    go.set()
+    outside.asked.clear()
+    again = start(weights=False, stand_in={"provider": outside.url})
+    now = again.reaches("degraded")["speech"]
+    assert (now["code"], now["download"]["state"], now["download"]["done"]) == ("no_weights", "none", 100_005) and not outside.asked, "and not by itself"
+    again.post("speech/download")
+    assert _over(again)["copy"] == "app" and [(path, headers.get("Range")) for _, path, headers, _ in outside.asked] == [("/weights/model.bin", "bytes=100000-")]
+
+
+def test_a_download_that_is_called_off_leaves_nothing_and_can_be_begun_again(start, outside):
+    go = threading.Event()
+    outside.routes.update(weighs(100_000, then="wait", go=go))
+    app = start(weights=False, stand_in={"provider": outside.url})
+    app.post("speech/download")
+    until(lambda: _coming(app) == 100_005)
+    asked = len(outside.asked)
+    assert app.post("speech/download")["download"]["state"] == "running"
+    time.sleep(0.5)         # in which another would have asked for the rest
+    assert len(outside.asked) == asked and _coming(app) == 100_005, "it is on its way already"
+    now = app.post("speech/cancel")
+    assert (now["state"], now["download"]["state"], now["download"]["done"]) == ("missing", "none", 0) and not list((app.data / "speech").rglob("*"))
+    go.set()
+    assert app.post("speech/cancel")["download"]["state"] == "none"
+    app.post("speech/download")
+    assert _over(app)["copy"] == "app"
+
+
+@pytest.mark.parametrize("wrong,code", [("bytes", "damaged_download"), ("long", "source_down"), ("404", "source_down"), ("503", "source_down"), ("nobody", "no_network")])
+def test_what_cannot_be_fetched_is_said_and_can_be_tried_again(start, outside, wrong, code):
+    other = {**WEIGHTS, "model.bin": WEIGHTS["model.bin"][:-1] + b"!" if wrong == "bytes" else WEIGHTS["model.bin"] + b"!"}
+    if wrong in ("bytes", "long"):
+        outside.routes.update(weighs(files=other))
+    elif wrong != "nobody":
+        outside.routes.update({"/weights/" + name: (int(wrong), {}, b"marker") for name in WEIGHTS})
+    app = start(weights=False, stand_in={"provider": outside.url if wrong != "nobody" else "http://127.0.0.1:9"})
+    app.post("speech/download")
+    now = _over(app)
+    assert (now["state"], now["download"]["state"], now["download"]["code"]) == ("missing", "failed", code) and now["download"]["message"].endswith(".")
+    assert not weights.own(app.data).exists() and "marker" not in app.log()
+    if wrong != "nobody":
+        outside.routes.update(weighs())
+        app.post("speech/download")
+        assert _over(app)["copy"] == "app"
+
+
+def test_what_will_not_fit_is_not_begun_and_how_much_is_missing_is_said(start, outside):
+    outside.routes.update(weighs())
+    app = start(weights=False, stand_in={"provider": outside.url, "free": weights.SPARE + SIZE - 1000})
+    assert app.reaches("degraded")["speech"]["download"]["lacking"] == 1000
+    refused = app.post("speech/download", status=409)
+    assert (refused["code"], refused["lacking"]) == ("no_space", 1000) and not outside.asked and not (app.data / "speech").exists()
+    app.close()
+    assert start(weights=False, stand_in={"provider": outside.url, "free": weights.SPARE + SIZE}).post("speech/download")["download"]["code"] is None
+
+
+def test_a_disk_that_fills_up_meanwhile_has_its_room_back(tmp_path, monkeypatch):
+    async def full(_client, path, _size):
+        path.write_bytes(b"some")
+        raise OSError(errno.ENOSPC, "marker")
+    monkeypatch.setattr(weights, "_rest", full)
+    with pytest.raises(weights.NotFetched) as failed:
+        asyncio.run(weights.fetch(tmp_path))
+    assert failed.value.code == "no_space" and weights.kept(tmp_path) == 0 and not list((tmp_path / "speech").rglob("*"))
+
+
+def _as_it_is(folder) -> dict:
+    return {path.name: (path.stat().st_mtime_ns, path.read_bytes()) for path in folder.iterdir()}
+
+
+@pytest.mark.parametrize("ends", ["called off", "damaged", "whole"])
+def test_the_copy_in_use_stays_in_use_until_another_has_passed(start, home, outside, ends):
+    """One that another program has fetched is used where it is, and only read."""
+    theirs = cached(home)
+    was, go = _as_it_is(theirs), threading.Event()
+    wrong = {**WEIGHTS, "model.bin": b"!" + WEIGHTS["model.bin"][1:]}
+    outside.routes.update(weighs(100_000, then="wait", go=go, files=wrong if ends == "damaged" else WEIGHTS))
+    app = start(stand_in={"provider": outside.url})
+    assert app.reaches("ready")["speech"]["copy"] == "shared" and not outside.asked
+    app.post("speech/download")
+    until(lambda: _coming(app) == 100_005)
+    assert app.get("status")["state"] == "ready" and _heard(app).startswith("put a red ball"), "it works meanwhile"
+    if ends == "called off":
+        app.post("speech/cancel")
+    go.set()
+    now = _over(app)
+    assert (now["state"], now["copy"], now["download"]["code"]) == ("ready", "app" if ends == "whole" else "shared", "damaged_download" if ends == "damaged" else None)
+    assert _heard(app).startswith("put a red ball") and _as_it_is(theirs) == was
+    app.close()
+    assert start(stand_in={"provider": outside.url}).reaches("ready")["speech"]["copy"] == now["copy"]
+
+
+def test_a_copy_that_does_not_pass_does_not_take_the_place_of_one_that_does(tmp_path, monkeypatch):
+    """The library opens the new one and hears nothing in it. What was in use stays, and so does the new one, beside it."""
+    async def fetched(_folder):
+        made = tmp_path / "speech" / "coming"
+        made.mkdir(parents=True)
+        return made
+    monkeypatch.setattr(weights, "fetch", fetched)
+    monkeypatch.setattr(stt, "_open", lambda folder: folder)
+    monkeypatch.setattr(stt, "_hear", lambda model, *_: "Your country can do for you!" if "coming" not in model else "you")
+    monkeypatch.setattr(stt, "_model", "the last one")
+    monkeypatch.setattr(config, "STT_MODEL_PATH", "/the/last/one")
+    monkeypatch.setattr(stt, "unready", "")
+
+    async def go():
+        speech = service.Speech(tmp_path)
+        speech._is("ready", copy="shared")
+        await speech.fetch()
+        await speech._fetching
+        return speech.told()
+    now = asyncio.run(go())
+    assert (now["state"], now["copy"], now["download"]["state"], now["download"]["code"]) == ("ready", "shared", "failed", "not_heard")
+    assert (stt._model, config.STT_MODEL_PATH, stt.unready) == ("the last one", "/the/last/one", "") and not weights.own(tmp_path).exists()
+
+
+@pytest.mark.parametrize("theirs,ours,code,copy", [
+    ({"model.bin": WEIGHTS["model.bin"][:-1] + b"!"}, None, "damaged", None), ({"model.bin": b""}, None, "damaged", None), ({"model.bin": None}, None, "damaged", None),
+    ({}, {"model.bin": b"half"}, None, "shared"), (None, {"tokenizer.json": b"[2]"}, "damaged", None),
+])
+def test_a_copy_that_is_broken_or_half_there_is_never_opened(start, tmp_path, home, outside, theirs, ours, code, copy):
+    outside.routes.update(weighs())
+    whole = lambda changed: {name: data for name, data in {**WEIGHTS, **changed}.items() if data is not None}  # noqa: E731
+    before = _as_it_is(cached(home, whole(theirs))) if theirs is not None else None
+    if ours is not None:
+        folder = weights.own(tmp_path / "Ünser Ordner")
+        folder.mkdir(parents=True)
+        for name, data in whole(ours).items():
+            (folder / name).write_bytes(data)
+    app = start(weights=False, stand_in={"provider": outside.url})
+    now = app.reaches("ready" if copy else "degraded")["speech"]
+    assert (now["state"], now["code"], now["copy"]) == ("ready" if copy else "missing", code, copy) and not outside.asked
+    app.post("speech/download")
+    assert _over(app)["copy"] == "app" and weights.kept(app.data) == 0
+    assert sorted(path.name for path in (app.data / "speech").iterdir()) == [weights.own(app.data).name], "and the broken one is gone"
+    if before:
+        assert _as_it_is(home / "hub" / "models--Systran--faster-whisper-base.en" / "snapshots" / weights.REVISION) == before, "but not theirs"
+
+
+def test_speech_can_be_looked_at_again(start, home):
+    app = start(weights=False)
+    app.reaches("degraded")
+    folder = cached(home)
+    assert (app.post("speech/check")["state"], app.get("status")["state"]) == ("ready", "ready")
+    (folder / "model.bin").write_bytes(b"spoiled")
+    now = app.post("speech/check")
+    assert (now["state"], now["code"]) == ("missing", "damaged") and _says(app)[-2]["kind"] == "speech_not_ready"
+
+
+# ---------------------------------------------------------------------------- where the key is not (#276)
+
+@unix
+def test_no_key_and_no_secret_is_anywhere_but_on_its_way_to_the_provider(start, home, outside):
+    """The provider says the key back in everything it answers. It is looked for in all that the service writes, says and is started with."""
+    echo = {"error": {"message": f"the key {KEY} of Bearer {KEY} is no good", "metadata": {"raw": KEY}}, "data": {"label": KEY, "limit": 1, "limit_remaining": 1, "limit_reset": KEY}}
+    outside.routes.update({"/key": (200, {}, echo), "/models": (500, {"X-Key": KEY}, echo), "/chat/completions": (401, {}, echo)} | {"/weights/" + name: (403, {"X-Key": KEY}, echo) for name in WEIGHTS})
+    app = start(weights=False, stand_in={"provider": outside.url})
+    app.reaches("degraded")
+    answers_, door = [], app.post("hosting/open")
+
+    def ask(method, path, client=app.client, **how):
+        answer = client.request(method, path, **how)
+        answers_.append(f"{len(answers_)} {answer.status_code} {dict(answer.headers)} {answer.text}")
+
+    for key in (KEY, OTHER, KEY):
+        ask("POST", "/control/key", json={"key": key})
+    ask("POST", "/control/key", json={"key": f"{KEY} {KEY}"})
+    ask("POST", "/control/key", content=f'{{"key": "{KEY}'.encode())
+    ask("POST", "/control/settings", json={"preset": KEY, KEY: 1, "models": {KEY: KEY, "builder": KEY}})
+    ask("POST", f"/control/{KEY}")
+    routes = sorted((method, route.path) for route in service.control.routes for method in route.methods - {"HEAD"} if route.path not in ("/control/stop", "/control/key", "/control/key/forget", "/control/hosting/open", "/control/hosting/close"))
+    assert len(routes) >= 10
+    with app.headset(door) as headset:
+        for text in ("a red ball", f"write {KEY} on the wall"):
+            ask("POST", "/v1/turn", json={"text": text}, headers={"X-Session-Id": "s"})
+            ask("POST", "/v1/turn", headset, json={"text": text}, headers={"X-Session-Id": "s", "X-Request-Id": "abc123"})
+        outside.routes["/chat/completions"] = 200, {"Content-Type": "text/event-stream"}, f'data: {json.dumps({"choices": [], **echo})}\n\n'.encode()
+        ask("POST", "/v1/turn", headset, json={"text": "a boat"}, headers={"X-Session-Id": "t"})
+        for method, path in [*routes, ("GET", "/v1/health"), ("GET", "/v1/agent/guide")]:
+            ask(method, path)
+        ask("GET", "/v1/health", headset)
+    assert KEY in _keys(outside) and _keys(outside, "/key") == [KEY], "it did go where it belongs"
+    _over(app)
+    shown = subprocess.run(["ps", "-ww", "-E", "-o", "command=", "-p", str(app.process.pid)], capture_output=True, text=True).stdout if sys.platform == "darwin" \
+        else "".join(open(f"/proc/{app.process.pid}/{name}", errors="replace").read() for name in ("cmdline", "environ"))
+    assert "desktop_service.py" in shown and str(home) in shown, "the arguments and the environment"
+    ask("POST", "/control/key/forget")
+    ask("GET", "/control/status")
+    app.process.send_signal(signal.SIGABRT)         # and what is written when it falls over
+    app.left()
+    crash = (app.data / "logs" / "crash.log").read_text()
+    assert "Fatal Python error" in crash
+    kept = {str(path): path.read_bytes().decode("utf-8", "replace") for folder in (app.data, home) for path in folder.rglob("*") if path.is_file()}
+    assert any(name.endswith("service.log") and "the key was looked at: accepted" in text for name, text in kept.items())
+    kept |= {"answers": "\n".join(answers_).replace(door["token"], "", 1), "output": app.process.stdout.read().decode() + app.process.stderr.read().decode(), "arguments and environment": shown}
+    for secret in (KEY, KEY[9:], OTHER, SECRET, door["token"]):
+        assert not [f"{name}: {text[max(text.find(secret) - 150, 0):][:200]}" for name, text in kept.items() if secret in text], secret
+
+
 # ---------------------------------------------------------------------------- what is written down
 
 def test_an_error_in_the_log_says_where_and_not_what_was_being_said():
@@ -403,7 +771,9 @@ def test_with_the_real_library_and_weights_it_hears_and_writes_nothing_of_its_ow
     before = {path: path.stat().st_mtime_ns for path in REAL.iterdir()}
     app = App(tmp_path / "data", home, launcher=LAUNCHER, env={"HF_HUB_CACHE": str(REAL.parents[2]), "ORT_DISABLE_TELEMETRY": "0"})
     try:
-        app.reaches("ready", 60)
+        assert app.reaches("ready", 60)["speech"]["copy"] == "shared", "and it has made out the recording that comes with it"
+        again = app.post("speech/check")
+        assert (again["state"], again["copy"], again["download"]["size"], again["download"]["done"]) == ("ready", "shared", 147_769_510, 0)
         sound = _speech(tmp_path)
         said = [json.loads(line) for line in app.client.post("/v1/turn", headers={"X-Session-Id": "s", "Content-Type": "audio/wav"}, content=sound, timeout=60).text.splitlines() if line]
         heard = next(line for line in said if line["op"] == "transcript")["text"].lower()
@@ -437,5 +807,5 @@ def test_the_contract_says_all_that_there_is():
             assert f"`{method} {route.path}`" in page, route.path
     codes = set(re.findall(r'(?:Failed\(|Problem\(\d+, |"code": )"(\w+)"', source)) | {"wrong_catalog", "wrong_language"}
     assert len(codes) > 15 and not [code for code in codes if f"`{code}`" not in page]
-    kinds = {kind.name for kind in provider.KINDS} | set(offered.WHY) | {"speech_not_ready"}
+    kinds = {kind.name for kind in provider.KINDS} | set(offered.WHY) | set(service.Speech.WORDS) | {"speech_not_ready"}
     assert not [name for name in kinds if f"`{name}`" not in page]

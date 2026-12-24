@@ -34,7 +34,7 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from . import LANGUAGE_VERSION, config, llm, main as server, offered, private, provider, settings, spending, stt, weights
+from . import LANGUAGE_VERSION, account, config, llm, main as server, offered, private, provider, settings, spending, stt, weights
 from .turn import reset_stt_slots
 
 log = logging.getLogger("imagine.service")
@@ -44,6 +44,7 @@ HELLO_SECONDS = 15.0        # how long the first line of the input may take
 LEAVING_SECONDS = 8.0       # by then it is gone, whatever still runs
 WAIT_SECONDS = 2.0          # how long a start waits for the one before it to let go of the folder; LEAVING_SECONDS when that is on its way out
 MOST_BODY = 64_000
+_KEY = re.compile(r"[\x21-\x7e]{8,300}")      # whatever they look like next year, it is one word
 _SECRET = re.compile(r"[A-Za-z0-9_-]{32,200}")
 # what a headset needs, and nothing that is for tools or for the app
 HOSTED = {("GET", "/v1/health"), ("POST", "/v1/turn"), ("POST", "/v1/speak"), ("POST", "/v1/session/reset"), ("POST", "/v1/session/restore")}
@@ -188,6 +189,7 @@ def _log_to(folder: Path) -> None:
     handler = RotatingFileHandler(folder / "service.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")
     handler.setFormatter(_Plain("%(asctime)s %(name)s %(levelname)s %(message)s"))
     logging.root.handlers[:] = [handler]
+    logging.getLogger("httpx").setLevel(logging.WARNING)        # it writes down every address in full, and those of a download are signed
     sys.excepthook = lambda kind, exc, trace: log.critical("it broke: %s", private.failure(exc))
     threading.excepthook = lambda args: log.critical("a thread broke: %s", private.failure(args.exc_value))
 
@@ -287,36 +289,119 @@ def _listen(address: str, port: int) -> socket.socket:
 # ---------------------------------------------------------------------------- speech
 
 class Speech:
-    """The recogniser: `missing`, `loading`, `ready` or `failed`. Without it everything can be typed."""
+    """
+    The recogniser: `loading`, `ready`, `missing` (there is no copy of its weights that can be used) or `failed` (there is, and it does not
+    work). It is ready when it has made out a recording of which it is known what it says. Without it everything can be typed.
+
+    Beside that a copy of the weights may be on its way, `running` or `checking`, which changes nothing of what is in use until it is
+    there and has passed the same test.
+    """
 
     NOT_YET = "Speech recognition isn't set up on the computer yet. Set it up there, or type it, then try again."
     BROKEN = "Speech recognition doesn't work on the computer. Look at it there, or type it, then try again."
+    WORDS = {
+        "no_weights": "The files for speech recognition are not on this computer yet.",
+        "damaged": "The files for speech recognition on this computer are damaged or not all there. Download them again.",
+        "library": "A part of ImagineVR that speech recognition needs is missing. Install ImagineVR again.",
+        "load_failed": "Speech recognition can't be started on this computer.",
+        "not_heard": "Speech recognition starts, but it didn't make out a test recording.",
+        "no_space": "There isn't enough room on the disk for the speech recognition files.",
+        "cannot_write": "ImagineVR can't write the speech recognition files to its folder.",
+        "no_network": "The speech recognition files can't be reached. Check the internet connection, then try again.",
+        "source_down": "The download of the speech recognition files broke off. Try again to go on from there.",
+        "damaged_download": "The speech recognition files arrived damaged. Try again.",
+    }
 
     def __init__(self, data: Path):
         self.data = data
-        self.state, self.code = "missing", None
+        self.state, self.code, self.copy = "loading", None, None
+        self.download, self.failure = "none", None
+        self._fetching: asyncio.Task | None = None
+        self._checking: asyncio.Task | None = None
+        self._one = asyncio.Lock()      # what opens weights and says how it is: one at a time, or the slower would have the last word
 
-    async def load(self) -> None:
-        """Loads what there is. It never fetches anything."""
-        if self.state == "loading":
-            return
-        found = await asyncio.to_thread(weights.find, self.data)
-        if found is None:
-            self.state, self.code, stt.unready = "missing", "no_weights", self.NOT_YET
-            log.info("speech: there are no weights on this machine")
-            return
-        self.state, self.code, stt.unready = "loading", None, ""        # whoever speaks now is heard when it is there
-        stt.use(str(found))
+    def _is(self, state: str, code: str | None = None, copy: str | None = None) -> None:
+        self.state, self.code, self.copy = state, code, copy
+        stt.unready = {"missing": self.NOT_YET, "failed": self.BROKEN}.get(state, "")
+
+    async def _take(self, folder: Path, settle=None) -> str | None:
+        """Why the weights in that folder cannot be used, or None: they are."""
         try:
-            await asyncio.to_thread(stt.warm_up)
+            await asyncio.to_thread(stt.take, folder, settle)
+            return None
         except Exception as exc:  # noqa: BLE001 - whatever is wrong with it, they can still type
-            log.error("speech could not be loaded: %s", private.failure(exc))
-            self.state, self.code, stt.unready = "failed", "library" if isinstance(exc, ImportError) else "load_failed", self.BROKEN
-        else:
-            self.state = "ready"
+            log.error("speech does not work: %s", private.failure(exc))
+            return exc.code if isinstance(exc, weights.NotFetched) else "library" if isinstance(exc, ImportError) else "not_heard" if isinstance(exc, stt.Deaf) else "load_failed"
+
+    # ---- what there is
+
+    async def check(self) -> None:
+        """Looks for a copy, reads all of it, opens it and has it hear the recording. Whoever asks while that goes on waits for the same."""
+        if self._checking is None or self._checking.done():
+            self._checking = asyncio.create_task(self._check())
+        await asyncio.shield(self._checking)
+
+    async def _check(self) -> None:
+        async with self._one:
+            if self.state != "ready":
+                self._is("loading")         # whoever speaks now is heard when it is there
+            folder, found = await asyncio.to_thread(weights.find, self.data)
+            if folder is None:
+                self._is("missing", "damaged" if found == "damaged" else "no_weights")
+            elif code := await self._take(folder):
+                self._is("failed", code, found)
+            else:
+                self._is("ready", copy=found)
+            log.info("speech: %s %s", self.state, self.code or self.copy)
+
+    # ---- and what is on its way
+
+    async def fetch(self) -> None:
+        """Begins to fetch a copy for the app, or goes on with the one that was begun. It takes nobody's word but the app's for it."""
+        whole = await asyncio.to_thread(weights.look, weights.own(self.data)) == "whole"
+        if self.download in ("running", "checking"):
+            return
+        if whole:
+            raise Problem(409, "already_there", "The files for speech recognition are there and whole.")
+        if lacking := weights.lacking(self.data):
+            raise Problem(409, "no_space", self.WORDS["no_space"], lacking=lacking)
+        self.download, self.failure = "running", None
+        self._fetching = asyncio.create_task(self._fetch())
+
+    async def _fetch(self) -> None:
+        try:
+            folder = await weights.fetch(self.data)
+            self.download = "checking"
+            async with self._one:
+                code = await self._take(folder, lambda: weights.install(self.data))
+                if code is None:
+                    self._is("ready", copy="app")
+        except weights.NotFetched as exc:
+            code = exc.code
+        except Exception as exc:  # noqa: BLE001 - it is over, and that has to be seen
+            log.error("the download broke: %s", private.failure(exc))
+            code = "source_down"
+        self.download, self.failure = "failed" if code else "none", code
+        log.info("speech: the download is over: %s", code or "it is in use")
+
+    async def call_off(self) -> None:
+        """Stops the download and removes what came of it. One that is all there and being checked is let finish."""
+        if self.download == "running":
+            self._fetching.cancel()
+            await asyncio.gather(self._fetching, return_exceptions=True)
+            self.download = "none"
+        if self.download != "checking":
+            self.download, self.failure = "none", None
+            await asyncio.to_thread(weights.drop, self.data)
 
     def told(self) -> dict:
-        return {"state": self.state, "code": self.code, "model": config.STT_MODEL}
+        try:
+            lacking = weights.lacking(self.data) if self.copy != "app" else 0
+        except OSError:
+            lacking = 0
+        return {"state": self.state, "code": self.code, "message": self.WORDS.get(self.code), "model": config.STT_MODEL, "copy": self.copy,
+                "download": {"state": self.download, "code": self.failure, "message": self.WORDS.get(self.failure), "from": "huggingface.co", "licence": "MIT",
+                             "size": weights.size(), "done": weights.kept(self.data), "lacking": lacking}}
 
 
 # ---------------------------------------------------------------------------- the service
@@ -342,7 +427,7 @@ class Service:
         self.local = Door(listener, self.hello.secret, self._route, lambda _method, path: path.startswith(("/control/", "/v1/")))
         await self.local.open()
         say({"event": "listening", "contract": CONTRACT, "port": self.local.port, "pid": os.getpid(), "instance": self.instance})
-        self.begin(self.speech.load())
+        self.begin(self.speech.check())
         while not self.leaving.is_set():
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.leaving.wait(), 1)
@@ -395,14 +480,18 @@ class Service:
     def state(self) -> str:
         return "stopping" if self.leaving.is_set() else {"ready": "ready", "loading": "loading_speech"}.get(self.speech.state, "degraded")
 
+    def generation(self) -> dict:
+        chosen = settings.now()
+        return {"key": "set" if config.OPENROUTER_API_KEY else "none", "model": chosen.model, "preset": chosen.preset, "revision": chosen.revision,
+                **provider.known.tell(chosen.model, not config.OFFLINE)}
+
     def status(self) -> dict:
-        chosen, door = settings.now(), self.hosting if self.hosting and not self.hosting.broken else None
+        door = self.hosting if self.hosting and not self.hosting.broken else None
         return {
             "contract": CONTRACT, "instance": self.instance, "pid": os.getpid(), "state": self.state(),
             "catalog": server.state.files.catalog.version, "language": LANGUAGE_VERSION,
             "speech": self.speech.told(),
-            "generation": {"key": "none" if not config.OPENROUTER_API_KEY else "set", "model": chosen.model, "preset": chosen.preset, "revision": chosen.revision,
-                           **provider.known.tell(chosen.model, not config.OFFLINE)},
+            "generation": self.generation(),
             "hosting": {"state": "open" if door else "closed", "port": door.port if door else None,
                         "headset_seen": round(time.monotonic() - door.seen, 1) if door and door.seen is not None else None},
         }
@@ -458,6 +547,53 @@ async def status(request: Request):
 async def stop(request: Request):
     _service(request).leave("the app said so")
     return {"state": "stopping"}
+
+
+@control.post("/control/key")
+async def set_key(request: Request):
+    """The first or another. It is held in memory, here and nowhere else, and is never told to anybody but the provider."""
+    key = (await _said(request)).get("key")
+    if not isinstance(key, str) or not _KEY.fullmatch(key.strip()):
+        raise Problem(422, "not_a_key", "That doesn't look like a key. Copy it from OpenRouter once more.")
+    config.use_key(key.strip())
+    provider.anew()
+    log.info("there is a key")
+    return _service(request).generation()
+
+
+@control.post("/control/key/forget")
+async def forget_key(request: Request):
+    config.use_key("")
+    provider.anew()
+    log.info("the key is forgotten")
+    return _service(request).generation()
+
+
+@control.post("/control/key/check")
+async def check_key(request: Request):
+    try:
+        found = await account.check()
+    except account.Changed:
+        raise Problem(409, "changed_since", "The key was changed while it was being checked.") from None
+    return {**found, "generation": _service(request).generation()}
+
+
+@control.post("/control/speech/check")
+async def check_speech(request: Request):
+    await _service(request).speech.check()
+    return _service(request).speech.told()
+
+
+@control.post("/control/speech/download")
+async def download_speech(request: Request):
+    await _service(request).speech.fetch()
+    return _service(request).speech.told()
+
+
+@control.post("/control/speech/cancel")
+async def cancel_speech(request: Request):
+    await _service(request).speech.call_off()
+    return _service(request).speech.told()
 
 
 @control.get("/control/settings")

@@ -9,6 +9,8 @@ import threading
 import time
 import io
 import wave
+from pathlib import Path
+from typing import Callable
 
 from . import config
 
@@ -26,6 +28,9 @@ _HALLUCINATIONS = {
 # Of those, what people do say to somebody who has just spoken to them. It is an answer only when it was surely speech:
 # these are still the first words Whisper finds in a noise.
 _REPLIES = {"thank you", "thanks", "bye", "okay", "ok"}
+# A few seconds of a speech that everybody may use (Kennedy's inaugural address, 1961, a work of the US government), as the 16 kHz
+# samples and nothing else, and what is said in it. Not a .wav: those are in Git LFS here, and a checkout without that would have none.
+_KNOWN, _KNOWN_WORDS = Path(__file__).with_name("known.pcm"), "your country can do for you"
 _SURELY = 0.4       # the most a reply's no_speech_prob may be; 0.7 for anything else
 
 # Bias the decoder towards the words people actually say here.
@@ -45,6 +50,12 @@ def wav_seconds(data: bytes) -> float:
             return frames / 16000
     except (wave.Error, EOFError, ValueError):
         return 0.0
+
+
+def _samples(pcm: bytes):
+    import numpy as np
+
+    return np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
 
 
 def wav_to_samples(data: bytes):
@@ -87,27 +98,43 @@ def wav_to_samples(data: bytes):
     return samples
 
 
+def _open(folder: str | None):
+    from faster_whisper import WhisperModel
+
+    started = time.perf_counter()
+    model = WhisperModel(
+        folder or config.STT_MODEL,
+        device="cpu", compute_type="int8", cpu_threads=4, num_workers=1,
+        download_root=config.STT_CACHE, local_files_only=bool(folder),
+    )
+    log.info("whisper %s loaded in %.1fs", config.STT_MODEL, time.perf_counter() - started)
+    return model
+
+
 def _load_model():
     global _model
     with _model_lock:
         if _model is None:
-            from faster_whisper import WhisperModel
-
-            started = time.perf_counter()
-            _model = WhisperModel(
-                config.STT_MODEL_PATH or config.STT_MODEL,
-                device="cpu", compute_type="int8", cpu_threads=4, num_workers=1,
-                download_root=config.STT_CACHE, local_files_only=bool(config.STT_MODEL_PATH),
-            )
-            log.info("whisper %s loaded in %.1fs", config.STT_MODEL, time.perf_counter() - started)
+            _model = _open(config.STT_MODEL_PATH)
     return _model
 
 
-def use(folder: str) -> None:
-    """Weights that have turned up while the server runs. The next to need them loads them."""
+class Deaf(RuntimeError):
+    """It opens, and does not make out what everybody can."""
+
+
+def take(folder: Path, settle: Callable[[], Path] | None = None) -> None:
+    """
+    Puts the weights in that folder to use, once the recogniser has opened with them and made out the recording that comes with
+    the server. If it does not, this raises, and what was in use stays. `settle` moves them to where they are to stay before they
+    are used. It asks nobody, and whoever speaks meanwhile is heard when it is done.
+    """
     global _model
     with _model_lock:
-        config.STT_MODEL_PATH, _model = folder, None
+        model = _open(str(folder))
+        if _KNOWN_WORDS not in _bare(_hear(model, _samples(_KNOWN.read_bytes()))):
+            raise Deaf("it did not make out the recording that it was given")
+        config.STT_MODEL_PATH, _model = str(settle() if settle else folder), model
 
 
 def warm_up() -> None:
@@ -121,9 +148,12 @@ def _bare(text: str) -> str:
 
 
 def _transcribe_local(wav: bytes, hint: str = "", replying: bool = False) -> str:
-    model = _load_model()
+    return _hear(_load_model(), wav_to_samples(wav), hint, replying)
+
+
+def _hear(model, samples, hint: str = "", replying: bool = False) -> str:
     segments, _info = model.transcribe(
-        wav_to_samples(wav),
+        samples,
         language="en",
         beam_size=config.STT_BEAM,
         vad_filter=True,

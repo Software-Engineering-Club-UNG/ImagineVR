@@ -50,7 +50,7 @@ other than 0, it crashed.
 - `retry: false`: show the message, offer **Quit**, and do not start it again by yourself.
 - `retry: true`, or a crash: start it again after 1, 2, 4 and 8 seconds, then stop and offer **Try again** and **Quit**. Begin counting anew when it has been up for a minute.
 - `already_running`: another window of the app has it. Bring that one to the front, or say so. The service has waited for one that was on its way out already.
-- Every start is a new service: another secret, port and `instance`, the headset's door shut, no worlds, no spending counted, and no key. **Nothing that was asked for before is asked
+- Every start is a new service: another secret, port and `instance`, the headset's door shut, no worlds, no spending counted, and no key: give it the key again (below). **Nothing that was asked for before is asked
   for again**, and the app must not ask again by itself either: it may have been paid for.
 
 ## Ending it
@@ -72,6 +72,12 @@ An error is `{"code": "…", "message": "…"}`, with a sentence that can be sho
 |---|---|
 | `GET /control/status` | how it is (below). It costs nothing: ask once a second while something is happening |
 | `POST /control/stop` | `{"state": "stopping"}`, and it goes |
+| `POST /control/key` | puts in a key, the first or another: `{"key": "…"}`. Answers with `generation` as in the status |
+| `POST /control/key/forget` | forgets it. The same answer |
+| `POST /control/key/check` | asks OpenRouter whether it takes the key. Free, and only when this is asked |
+| `POST /control/speech/check` | looks for the weights again, opens them and has them hear a test recording. Answers with `speech` when that is over: a few seconds, allow 60 |
+| `POST /control/speech/download` | begins to fetch the weights, or goes on with it. Answers at once |
+| `POST /control/speech/cancel` | stops that and removes what came |
 | `GET /control/settings` | what is chosen (below) |
 | `POST /control/settings` | the same after a change |
 | `GET /control/models` | the last list of models that was fetched. Asks nobody |
@@ -84,7 +90,8 @@ An error is `{"code": "…", "message": "…"}`, with a sentence that can be sho
 
 ```json
 {"contract": 1, "instance": "1567546f20ed65b6", "pid": 89715, "state": "ready", "catalog": "1.416.1f600467", "language": 3,
- "speech": {"state": "ready", "code": null, "model": "base.en"},
+ "speech": {"state": "ready", "code": null, "message": null, "model": "base.en", "copy": "app",
+            "download": {"state": "none", "code": null, "message": null, "from": "huggingface.co", "licence": "MIT", "size": 147769510, "done": 0, "lacking": 0}},
  "generation": {"key": "set", "model": "anthropic/claude-haiku-5.5", "preset": "balanced", "revision": 0,
                 "state": "unknown", "why": "not_asked", "message": "Nothing has been asked of the AI yet.", "seconds": null},
  "hosting": {"state": "open", "port": 53792, "headset_seen": 0.4}}
@@ -95,7 +102,7 @@ Four things are ready or not, each by itself. **Never make one light of them.**
 | Of | Field | Values |
 |---|---|---|
 | the service | `state` | `loading_speech` (it can be typed to already), `ready`, `degraded` (it works, and nothing that is said is heard), `stopping`. *Starting* and *failed* are before and instead of the `listening` line |
-| speech | `speech.state` | `missing` (`no_weights`), `loading`, `ready`, `failed` (`library`, `load_failed`), with `code` |
+| speech | `speech.state` | `loading`, `ready` (it has made out a test recording since it was opened), `missing`, `failed`: below |
 | building | `generation.state` | `ready`: the last request was built. `not_ready`: it will not be, and `why` and `message` say what to do. `unknown`: nobody can say yet |
 | the headset | `hosting` | `closed` or `open`; `headset_seen` is how many seconds ago one with the right token last asked something, or `null` |
 
@@ -107,6 +114,59 @@ Four things are ready or not, each by itself. **Never make one light of them.**
 - None of it asks the provider anything. It is what the last answers said, `seconds` ago.
 - Compare `instance` with the `listening` line before believing an answer.
 - Setup, settings and pairing work in every state but `stopping`.
+
+### The key
+
+The service holds the key in memory and nowhere else. It is in no file, log, answer, argument or environment, and it is gone when the service is. **Keeping it is the app's part**, and the Keychain is the only place for it.
+
+`POST /control/key` asks nobody anything: afterwards `generation` has `"key": "set"`, `"state": "unknown"`, `"why": "not_asked"`. What has no shape of a key is a 422 `not_a_key`, and the one that was there stays. A key that is
+replaced or forgotten counts from the next request that is sent, also for a turn under way; what had been sent already goes on and may be paid for.
+
+`POST /control/key/check` answers
+
+```json
+{"result": "accepted", "message": "Key accepted, model selected.", "budget": {"limit": 20, "left": 12.5, "resets": "monthly"}, "generation": {}}
+```
+
+- `result` is `accepted`, `no_key`, `key_rejected`, `out_of_credit`, `busy`, `provider_down`, `no_network`, `too_slow` or `broke_off`. Nothing else that OpenRouter said is passed on. 409 `changed_since`: there was another key before it had answered.
+- `budget` is in US dollars and **of that key**, not of the account: say "This key may still spend $12.50 this month." `limit: null`: the key has no limit of its own. What is left on the account is not known here, and only a management
+  key could ask. Never ask for one. Do not keep the amounts.
+- `accepted` is not "Ready to build". Offer this as a button; never do it on opening, on a timer, or by yourself after a key was put in without saying so.
+
+What the app has to do:
+
+1. Before the key is typed, say where things go: what is said is made out on this computer, and the text of it, with what stands in the world, goes to OpenRouter and the maker of the chosen model.
+2. Take it in a masked field. Offer **Use for this session** and **Remember on this Mac**. Send it with `POST /control/key`, then clear the field. Never put it into `PlayerPrefs`, a log, an event, a crash report or the clipboard.
+3. To remember it, write **one** generic password to the user's Keychain with the Security framework (`SecItemAdd`, `SecItemUpdate`, `SecItemCopyMatching`, `SecItemDelete`), called from a native plugin: service = the bundle identifier followed by `.openrouter`,
+   account = `openrouter`, not synchronized (`kSecAttrSynchronizable` false), and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` where the app has the data protection keychain (that takes a signature with a team; without one it is the login keychain, which has no such setting). Not with the `security` command: its arguments can be read by every program of the user.
+4. Read it after `listening`, at every start and after every restart, and send it. `errSecItemNotFound` (-25300) is no error: there is none.
+5. If the Keychain is locked, refuses or is not there, say so and offer to use the key for this session. **Never write it anywhere else instead.** An app that is signed anew for each build is another app to the Keychain and is asked about again.
+6. **Replace**: `POST /control/key`, then `SecItemUpdate`. **Forget**: `POST /control/key/forget` first, so that it stops at once, then `SecItemDelete`; if that fails, say that it is still kept.
+7. Show that there is a key, never the key: not its beginning or its end either.
+
+### Speech
+
+What is said is only ever made out on this computer. Without the weights there is no hearing, and nothing takes its place by itself: everything can be typed. A turn with a recording is answered with an `error` of the `kind` `speech_not_ready` then.
+
+| `speech.state` | `code` | Offer |
+|---|---|---|
+| `loading` | | wait. What is said now is made out when it is there |
+| `ready` | | nothing. `copy` is `app`, or `shared`: another program had fetched the same files, and they are used where they are and only read |
+| `missing` | `no_weights` | **Download** with `size`, or type |
+| `missing` | `damaged` | the same: there are files, and they are spoiled or not all there |
+| `failed` | `library` | install ImagineVR again |
+| `failed` | `load_failed`, `not_heard` | **Try again** (`check`). The files are whole, so another download is no help |
+
+The weights come from Hugging Face (`Systran/faster-whisper-base.en`, MIT licence, one fixed revision) and are fetched **only** after `download`. Before that show `from`, `size` (bytes), and `lacking` if it is not 0: that much room has to be made first, 50 MB to spare included.
+Say that Hugging Face sees the address of this computer, as with any download.
+
+- `download.state` is `none`, `running` (`done` of `size`: ask for the status about once a second), `checking` (all there, being tried; it cannot be stopped now) or `failed` with a `code`. When it has worked it is `none` again and `speech` is `ready` with `copy: "app"`.
+- `download` may be asked again at any time. Running, it changes nothing. After a failure or a restart it goes on from `done`, which may be more than 0 in the state `none` too: offer **Go on** and **Remove**. It never begins or goes on by itself.
+- 409 `already_there`: the app has its own whole copy. 409 `no_space`: nothing was begun, and `lacking` is how many bytes are missing.
+- `download.code`: `no_network`, `source_down` (it broke off, or they answered with an error), `damaged_download` (every byte is held against what it should be; it begins anew), `no_space` (the disk filled up meanwhile; what had come was
+  removed), `cannot_write`, and `library`, `load_failed`, `not_heard` when it came whole and did not pass.
+- `check` also finds out whether the files in use have been spoiled since: speech that was `ready` is `missing` then, with `damaged`, and can be downloaded.
+- Whatever was in use before stays in use until the new copy has opened and made out the test recording. Speech that is `ready` stays so while something is fetched, is stopped or fails.
 
 ### What is chosen
 
@@ -174,7 +234,8 @@ Shut until it is opened, on a port of its own, with a token of its own.
 ## What it writes
 
 In `data`: `settings.json` (what was chosen), `models.json` (the list), `service.lock` and `service.json` (which process has the folder; the lock is given back by the system however the process ends),
-`logs/service.log` (at most 3 MB, two old ones included) and `logs/crash.log` (since the last start). The logs quote nothing that was said or written, and have no key and no secret.
+`logs/service.log` (at most 3 MB, two old ones included) and `logs/crash.log` (since the last start), and `speech/` (the weights, 148 MB, and one unfinished download). The logs quote nothing that was said or written, and have no key and no secret.
+The file `settings.json` has no key either. Everything here may be put into a report by the user, but leave out `speech/`.
 
 ## Packing it (for whoever does that)
 
@@ -183,9 +244,9 @@ Found out from the running process; nothing has been packed yet.
 - **Python 3.13** and what `openrouter-api/requirements.txt` brings, resolved and pinned. These have native code: `ctranslate2`, `onnxruntime` (83 MB, the largest), `av` with the FFmpeg libraries in `av/.dylibs`, `numpy`,
   `tokenizers`, `pydantic_core`, `PIL`, and small ones like `ujson`, `yaml`, `hf_xet` and `google.protobuf` that came along; a packing tool that follows imports misses `faster_whisper`, which is only imported when speech is loaded.
 - **Data files that are not Python**: `faster_whisper/assets/silero_vad_v6.onnx` (without it speech loads, and fails at the first recording), `certifi/cacert.pem`, `tzdata` if the system has none.
-- **Ours**: `desktop_service.py`, `imagine/` with `prompt.md` and `prompts/*.md`, and beside `imagine/` a folder `shared/` with `catalog.json` and `playbook/*.ndjson`. (`config.py` looks for `shared/` next to `imagine/` first.)
+- **Ours**: `desktop_service.py`, `imagine/` with `prompt.md`, `prompts/*.md` and `known.pcm` (the test recording: 4.7 seconds of President Kennedy's inaugural address of 1961, a work of the US government; without it speech is never `ready`), and beside `imagine/` a folder `shared/` with `catalog.json` and `playbook/*.ndjson`. (`config.py` looks for `shared/` next to `imagine/` first.)
   Not `tests/`, `evals/`, `scripts/` or any `.env`.
-- The weights of the speech recogniser are not needed in it.
+- The weights of the speech recogniser are not needed in it. They are looked for in `data`, then in the user's Hugging Face cache.
 - `onnxruntime` counts its use for Microsoft by default, also on macOS. The service sets `ORT_DISABLE_TELEMETRY=1` before it is loaded, and with that it writes and sends nothing. Leave that in, and look
   again when its version changes.
 - Sign the native libraries before the app around them. Nothing is written into the installation, not even compiled Python, so a signature stays whole; compile it beforehand for a quicker start.

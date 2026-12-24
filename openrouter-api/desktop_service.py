@@ -13,7 +13,7 @@ import sys
 
 def main() -> None:
     sys.dont_write_bytecode = True      # the installation may be read-only, and is signed
-    for name in [name for name in os.environ if name.startswith(("IMAGINE_", "OPENROUTER_", "ELEVENLABS_"))]:
+    for name in [name for name in os.environ if name.startswith(("IMAGINE_", "OPENROUTER_", "ELEVENLABS_", "FASTAPI_", "OTEL_"))]:
         del os.environ[name]
     os.environ["PYTHON_DOTENV_DISABLED"] = "1"
     os.environ["ORT_DISABLE_TELEMETRY"] = "1"   # config.py says why; here nobody can have it otherwise

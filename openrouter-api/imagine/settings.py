@@ -131,7 +131,7 @@ def _checked(wanted: dict, was: Chosen, listed: bool = True) -> Chosen:
     if not isinstance(wanted, dict):
         raise Refused([{"field": "", "code": "not_settings", "message": "These are not settings."}])
     for field in wanted.keys() - {"preset", "models", "ceiling", "revision"}:
-        wrong(str(field)[:40], "unknown_field", "There is no such setting.")
+        wrong(private.without_keys(str(field))[:40], "unknown_field", "There is no such setting.")
     preset = wanted.get("preset", was.preset) or BALANCED
     if not isinstance(preset, str) or preset not in PRESETS:
         wrong("preset", "unknown_preset", "The presets are " + ", ".join(PRESETS) + ".")
@@ -146,7 +146,7 @@ def _checked(wanted: dict, was: Chosen, listed: bool = True) -> Chosen:
         asked = {}
     for role, model in asked.items():
         if role not in ROLES:
-            wrong(f"models.{str(role)[:40]}", "unknown_role", "A model can be chosen for " + ", ".join(ROLES) + ".")
+            wrong(f"models.{private.without_keys(str(role))[:40]}", "unknown_role", "A model can be chosen for " + ", ".join(ROLES) + ".")
         elif model is None:
             picked.pop(role, None)
         elif not isinstance(model, str) or len(model) > 120 or not _ID.fullmatch(model):
