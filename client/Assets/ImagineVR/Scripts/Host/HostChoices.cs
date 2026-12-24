@@ -18,7 +18,7 @@ namespace ImagineVR
         static readonly (string Id, string Name)[] Presets = { ("fast", "Fast"), ("balanced", "Balanced"), ("quality", "Quality") };
 
         readonly Notice _state, _said;
-        readonly TextMeshProUGUI _heading;
+        readonly TextMeshProUGUI _heading, _else;
         readonly HostButton[] _presets, _models;
         readonly HostButton _instead, _others, _back;
         bool _open, _busy;
@@ -34,6 +34,7 @@ namespace ImagineVR
             _models = Roles.Select(each => Button(each.Name, Wide, () => Host.Models(each.Role), Low)).ToArray();
             _instead = Button("Use another", Wide, () => Choose("models", new Dictionary<string, object> { ["builder"] = _suggested }));
             _others = Button("Other models", Wide, () => _open = !_open);
+            _else = Text("Else", 14.5f, HostLook.Dim);
             _back = Button("Back", 160f, Host.Back);
         }
 
@@ -75,6 +76,7 @@ namespace ImagineVR
             {
                 Waiting = true;
                 _said.Put(_kind, null, Pad, y, Wide);
+                Say(_else, null, 0f, 0f, 0f, 0f);
                 Put(_back, Pad, y);
                 return y + High;
             }
@@ -88,7 +90,7 @@ namespace ImagineVR
                 if (chosen) First = _presets[i];
                 left += high + 10f;
             }
-            left = _said.Put(_kind, _words ?? Wrong(at, ""), Pad, left + 4f, Wide, 12f);
+            left = _said.Put(_kind, _words ?? Wrong(at, ""), Pad, left, Wide, 8f);
 
             string wrong = Wrong(at, "models.builder");
             _models[0].Label.text = Terminal.Plain(HostWords.Cut(Name(builder), 44));
@@ -101,13 +103,13 @@ namespace ImagineVR
             {
                 _instead.Label.text = Terminal.Plain("Use " + HostWords.Cut(Name(instead), 36));
                 object dearer = instead.Get("dearer");
-                next = _instead.Explain(Terminal.Plain((dearer is true ? "It is dearer. " : dearer is false ? "It is no dearer. " : "Whether it is dearer isn't known. ") + HostWords.Prices(instead.Under("price"))));
+                next = _instead.Explain(Terminal.Plain((dearer is true ? "It is dearer. " : dearer is false ? "It is no dearer. " : "It may be dearer. ") + HostWords.Prices(instead.Under("price"))));
                 Put(_instead, Right, right, true);
                 right += next + 8f;
             }
             bool any = Roles.Skip(1).Any(each => models.Under(each.Role).Yes("chosen"));
             _others.Label.text = (_open ? "[-] " : "[+] ") + "Other models";
-            next = _others.Explain(_open ? "Each is as the one above until you choose." : any ? "Some parts of the work are done by other models." : "For parts of the work. The one above does all of it now.");
+            next = _others.Explain(_open ? "" : any ? "Some parts of the work are done by other models." : "For parts of the work. The one above does all of it now.");
             Put(_others, Right, right);
             right += next + 8f;
             for (int i = 1; _open && i < Roles.Length; i++)
@@ -116,8 +118,14 @@ namespace ImagineVR
                 bool own = model.Yes("chosen"), bad = own && Wrong(at, "models." + Roles[i].Role) != null;
                 _models[i].Label.text = Terminal.Plain(Roles[i].Name.PadRight(12) + (bad ? "! " : "") + (own ? HostWords.Cut(Name(model), bad ? 29 : 31) : "as above"));
                 Put(_models[i], Right, right);
-                right += Low + 6f;
+                right += Low + 4f;
             }
+            // what else would send something out: nothing here turns it on, and if something has, that is said
+            Dictionary<string, object> optional = at.Under("optional");
+            bool pictures = optional.Yes("pictures"), voices = optional.Yes("paid_voices");
+            string more = pictures || voices ? "! " + (pictures && voices ? "Pictures and voices are" : pictures ? "Pictures are" : "Voices are") + " made by other services too, which are sent what they are to make and may charge for it." :
+                _open ? null : "Nothing goes to other services: pictures and voices made by them are off.";
+            right = Say(_else, more, Right, right, Wide, 0f);
             Put(_back, Pad, left);
             return Mathf.Max(left + High, right);
         }
@@ -126,14 +134,14 @@ namespace ImagineVR
     /// <summary>All the models that OpenRouter offers, of which one is chosen for one kind of work. The list is one that was fetched before, unless somebody has another fetched.</summary>
     public sealed class ModelsSheet : HostSheet
     {
-        const float Tall = 308f, Aside = 704f, Wide = 400f;
+        const float Tall = 268f, Aside = 704f, Wide = 400f;
         const int Letters = 40;
 
         readonly Notice _state, _compared, _said;
         readonly HostField _search;
         readonly HostList _list;
         readonly HostButton _use, _as, _fetch, _back;
-        readonly TextMeshProUGUI _heads, _age, _none, _name, _about;
+        readonly TextMeshProUGUI _heads, _columns, _age, _none, _name, _about;
 
         string _role = "builder";
         string[] _words = new string[0];
@@ -155,7 +163,9 @@ namespace ImagineVR
             _state = new Notice(At, "State", 17f);
             _search = Field("Search", "Search by name", false, () => Host.Select(_shown.Count > 0 ? _list : (HostButton)_search));
             _search.Changed = () => { _sought = false; Again(); };
-            _heads = Text("Heads", 14f, HostLook.Dim);
+            _heads = Text("Heads", 14.5f, HostLook.Dim);
+            // over what is on the side of each row (Fill)
+            _columns = HostLook.Write(At, "Columns", 0f, 0f, 0f, 0f, 14.5f, HostLook.Dim, "size".PadLeft(6) + "read".PadLeft(9) + "write".PadLeft(9), TextAlignmentOptions.TopRight);
             _list = Made(HostList.Make(At, "The list", 0f, 0f, Main, Tall, 14.5f, () => Use(Marked)));
             _list.Fill = Fill;
             _list.Moved = () => { _told = null; Again(); };
@@ -235,8 +245,9 @@ namespace ImagineVR
         {
             HostModel model = _shown[i];
             bool can = model.For(_role);
-            row.Mark.text = Current(model) ? "✓" : can ? "" : "✗";
-            row.Name.text = Terminal.Plain(HostWords.Cut(model.Name, Letters));
+            bool current = Current(model);
+            row.Mark.text = can ? "" : "✗";
+            row.Name.text = (current ? "✓ " : "") + Terminal.Plain(HostWords.Cut(model.Name, current ? Letters - 2 : Letters));
             row.Name.color = can ? HostLook.Text : HostLook.Dim;
             row.Side.text = HostWords.Reads(model.Context).PadLeft(6) + (!can ? "can't be used".PadLeft(18) :
                 model.In == null || model.Out == null ? "price not known".PadLeft(18) : HostWords.Price(model.In).PadLeft(9) + HostWords.Price(model.Out).PadLeft(9));
@@ -259,6 +270,7 @@ namespace ImagineVR
             y = _state.Put(any ? Told.Kind.Wrong : Told.Kind.Waiting, !up ? NotUp : any ? null : "There is no list of models here yet. Fetching it is free and takes no key.", Pad, y, Main);
             float top = y;
             _heads.gameObject.SetActive(any);
+            _columns.gameObject.SetActive(any);
             _none.gameObject.SetActive(false);
             _name.gameObject.SetActive(false);
             _about.gameObject.SetActive(false);
@@ -267,9 +279,10 @@ namespace ImagineVR
             if (any)
             {
                 Put(_search, Pad, y, false, Main);
-                y += High + 8f;
-                Say(_heads, "Prices are for a million tokens".PadRight(41) + "reads       in      out", Pad + 12f, y, Main, 0f);
-                y += 22f;
+                y += High + 9f;
+                Say(_heads, "Prices are for a million tokens", Pad + 12f, y, 300f, 0f);
+                HostLook.Move(_columns.rectTransform, Pad + Main - 246f, y, 220f, 22f);
+                y += 27f;
                 if (_shown.Count > 0) Put(_list, Pad, y);
                 else Say(_none, "No model has all of these words in its name.", Pad + 12f, y + 12f, Main - 24f, 0f);
                 y += Tall + 12f;
@@ -284,7 +297,9 @@ namespace ImagineVR
 
             Put(_back, Pad, y);
             if (up) Put(_fetch, Pad + 176f, y, !any);
-            Say(_age, up ? HostWords.Age(list.Text("fetched"), list.Text("state")) : null, Pad + 408f, y + 6f, any ? Main - 408f : 600f, 0f);
+            string age = up ? HostWords.Age(list.Text("fetched"), list.Text("state")) : null;
+            float wide = any ? Main - 408f : 600f, high = Say(_age, age, Pad + 408f, y, wide, 0f) - y;
+            Say(_age, age, Pad + 408f, y + (High - high) * 0.5f, wide, 0f);
             return y + High;
         }
 
@@ -318,7 +333,7 @@ namespace ImagineVR
         const float Often = 3f;
 
         readonly Notice _state, _limit, _said;
-        readonly TextMeshProUGUI _since, _last, _label;
+        readonly TextMeshProUGUI _since, _last;
         readonly TextMeshProUGUI[] _what = new TextMeshProUGUI[4], _much = new TextMeshProUGUI[4];
         readonly HostField _field;
         readonly HostButton _set, _none, _back;
@@ -330,7 +345,7 @@ namespace ImagineVR
         public SpendingSheet(HostScreens host) : base(host, HostPage.Spending, "Spending")
         {
             Beside(("Where these come from", "Most are what OpenRouter says that a request cost. Where it didn't say, it is worked out from its prices, and where a request broke off it is a guess. They are kept apart, and the bill is OpenRouter's."),
-                ("The limit", "It is ImagineVR's own, and counts from when it was opened. A request that could go over it isn't sent, so it stops a little short. With it, no model is asked whose price isn't known."),
+                ("The limit", "It is ImagineVR's own, and counts what is shown here. A request that could go over it isn't sent, so it stops a little short. With it, no model is asked whose price isn't known."),
                 ("To be sure", "Only a limit that you set for the key at openrouter.ai holds for the key itself."));
             _state = new Notice(At, "State", 17f);
             _since = Text("Since", 15.5f, HostLook.Text);
@@ -341,8 +356,7 @@ namespace ImagineVR
             }
             _last = Text("Last", 14.5f, HostLook.Dim);
             _limit = new Notice(At, "Limit");
-            _label = Text("Label", 15.5f, HostLook.Text);
-            _field = Field("Limit in dollars", "2.50", false, Set);
+            _field = Field("Limit in dollars", "in US dollars", false, Set);
             _field.Changed = () => { _words = null; Again(); };
             _set = Button("Set the limit", 214f, Set);
             _none = Button("No limit", 160f, () => Choose(null));
@@ -414,20 +428,20 @@ namespace ImagineVR
             }
             string line = last == null ? "Nothing has been asked for yet." : "The last thing you asked for: " + Kinds(last) + ".";
             if ((way.Number("requests") ?? 0.0) > 0.0) line += " " + Requests(way.Number("requests")) + " under way, for " + HostWords.Dollars(way.Number("at_most") ?? 0.0) + " at most" + ((way.Number("unpriced") ?? 0.0) > 0.0 ? ", and some without a known price." : ".");
-            y = Say(_last, up ? line : null, Pad, y + 6f, Main, 14f);
+            y = Say(_last, up ? line : null, Pad, y + 4f, Main, 10f);
 
             double? limit = up ? spent.Number("ceiling") : null, left = spent.Number("left");
             bool near = limit != null && left <= limit * 0.2;
             y = _limit.Put(limit == null ? Told.Kind.Absent : near ? Told.Kind.Setup : Told.Kind.Waiting, !up ? null : limit == null ? "There is no limit." :
-                "The limit is " + HostWords.Dollars(limit.Value) + ", and " + HostWords.Dollars(left ?? 0.0) + " of it is left." + (near ? " It is nearly reached: what could go over it isn't built." : ""), Pad, y, Main, 10f);
-            _label.gameObject.SetActive(false);
+                left <= 0.0 ? "The limit of " + HostWords.Dollars(limit.Value) + " is reached. Raise it to go on building." :
+                near ? "Only " + HostWords.Dollars(left ?? 0.0) + " is left of the limit of " + HostWords.Dollars(limit.Value) + ". What could go over it isn't built." :
+                "The limit is " + HostWords.Dollars(limit.Value) + ", and " + HostWords.Dollars(left ?? 0.0) + " of it is left.", Pad, y, Main, 10f);
             if (up)
             {
-                y = Say(_label, "A limit in US dollars", Pad, y, Main, 6f);
                 Put(_field, Pad, y, false, limit == null ? Main - 230f : Main - 406f);
                 Put(_set, Pad + Main - (limit == null ? 214f : 390f), y);
                 if (limit != null) Put(_none, Pad + Main - 160f, y);
-                y += High + 10f;
+                y += High + 14f;
             }
             y = _said.Put(_kind, up ? _words ?? ChoicesSheet.Wrong(Service.Choices, "ceiling") : null, Pad, y, Main, 10f);
             Put(_back, Pad, y);

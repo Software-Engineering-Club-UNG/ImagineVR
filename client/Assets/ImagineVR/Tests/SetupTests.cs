@@ -318,6 +318,8 @@ namespace ImagineVR.Tests
                 Assert.AreEqual(++pressed, Posted("/control/key/check"));
                 StringAssert.DoesNotContain("Ready to build", Read());
                 if (budget == "null") StringAssert.DoesNotContain("spend $", Read());
+                Assert.AreEqual(result == "key_rejected", Button("Replace").Leads, "another check of the same key is no help");
+                Assert.AreEqual(result == "out_of_credit" || result == "no_network", Button("Check the key").Leads);
             }
             Screens.Go(HostPage.Home);
             yield return UntilRead("The AI can't be reached");

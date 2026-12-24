@@ -222,6 +222,9 @@ namespace ImagineVR
         TextMeshProUGUI _mark;
         bool _leads;
 
+        /// <summary>It has no mark of its own to show that a key would press it: what is in it has.</summary>
+        protected void Unmarked() { _mark.gameObject.SetActive(false); }
+
         public TextMeshProUGUI Label { get; private set; }
         /// <summary>A line or more under what it says, where there is something to add.</summary>
         public TextMeshProUGUI Note { get; private set; }
@@ -293,6 +296,7 @@ namespace ImagineVR
             float x = label.anchoredPosition.x;
             if (Note == null) Note = HostLook.Write(at, "Note", x, 0f, at.sizeDelta.x - x - 24f, 0f, 14.5f, HostLook.Dim);
             Note.text = note;
+            Note.color = _leads ? HostLook.Ink : HostLook.Dim;
             float high = HostLook.Needs(Note), top = 14f;
             HostLook.Move(label, x, top, label.sizeDelta.x, label.sizeDelta.y);
             HostLook.Move(_mark.rectTransform, _mark.rectTransform.anchoredPosition.x, top, _mark.rectTransform.sizeDelta.x, _mark.rectTransform.sizeDelta.y);
@@ -309,6 +313,7 @@ namespace ImagineVR
             bool marked = state == SelectionState.Selected || state == SelectionState.Pressed && UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject == gameObject;
             bool over = state == SelectionState.Highlighted;
             _ring.gameObject.SetActive(marked);
+            if (Note != null) Note.color = _leads ? HostLook.Ink : HostLook.Dim;
             if (_leads)
             {
                 _box.Set(state == SelectionState.Pressed ? Pal.Hex("#D8703A") : over || marked ? Pal.Hex("#FF9D68") : HostLook.Accent, Color.clear, 0f, 7f);

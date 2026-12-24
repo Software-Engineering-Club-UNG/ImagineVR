@@ -172,6 +172,10 @@ namespace ImagineVR.Tests
                 foreach (var each in taken) Assert.IsFalse(each.At.Overlaps(at), where + button.name + " is on top of " + each.Name);
                 taken.Add((button.name, at));
             }
+            Box sheet = _host.GetComponentsInChildren<Box>().SingleOrDefault(box => box.name == "Sheet");
+            if (sheet != null)
+                foreach (TextMeshProUGUI text in _host.GetComponentsInChildren<TextMeshProUGUI>())
+                    if (text.enabled && text.text != "" && !text.transform.IsChildOf(sheet.transform)) Assert.IsFalse(On(_host.Camera, sheet.rectTransform).Overlaps(Written(_host.Camera, text)), where + "the page goes over " + text.text);
             var words = new List<(string Name, Rect At)>();
             foreach (TextMeshProUGUI text in _host.GetComponentsInChildren<TextMeshProUGUI>())
             {

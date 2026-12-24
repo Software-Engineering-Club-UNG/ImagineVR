@@ -21,11 +21,10 @@ namespace ImagineVR
             public string Speech = "\"state\":\"ready\",\"copy\":\"app\"", Download = "\"state\":\"none\",\"done\":0,\"lacking\":0";
             public string Building = "\"key\":\"none\",\"state\":\"not_ready\",\"why\":\"no_key\",\"message\":\"There is no key for the AI provider.\"";
             public string Builder = Haiku, Detail = Haiku, Ceiling = "null", Wrong = "";
-            public string Checked, Refused;
+            public string Checked, Refused, Preset = "balanced";
             public string List = "\"state\":\"fresh\",\"fetched\":\"2026-12-24T09:30:00+00:00\",\"count\":400", Models = Many();
             public string Spent = "\"session\":{\"requests\":0,\"confirmed\":0,\"calculated\":0,\"estimated\":0,\"unpriced\":0},\"last_turn\":null,\"under_way\":{\"requests\":0,\"at_most\":0,\"unpriced\":0},\"unresolved_at_most\":0,\"ceiling\":null,\"left\":null";
             public KeyAnswer Keychain = KeyAnswer.NotThere;
-            public string Hold;     // what is not answered
 
             public string Said => "{\"event\":\"listening\",\"contract\":" + HostService.Contract + ",\"port\":1,\"pid\":1,\"instance\":\"played\"}";
             public int? Ended { get; private set; }
@@ -47,7 +46,7 @@ namespace ImagineVR
                     case "speech": case "/control/speech/download": case "/control/speech/cancel": case "/control/speech/check": return "{" + Speech + ",\"download\":{\"from\":\"huggingface.co\",\"licence\":\"MIT\",\"size\":147769510," + Download + "}}";
                     case "/control/key": Building = "\"key\":\"set\",\"state\":\"unknown\",\"why\":\"not_asked\",\"message\":\"Nothing has been asked of the AI yet.\""; return "{" + Building + "}";
                     case "/control/key/check": return "{" + Checked + ",\"generation\":{" + Building + "}}";
-                    case "/control/settings": return "{\"revision\":1,\"preset\":\"balanced\",\"ceiling\":" + Ceiling + ",\"models\":{\"builder\":" + Builder + ",\"modelling\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") +
+                    case "/control/settings": return "{\"revision\":1,\"preset\":\"" + Preset + "\",\"ceiling\":" + Ceiling + ",\"models\":{\"builder\":" + Builder + ",\"modelling\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") +
                         ",\"detail\":" + Detail + ",\"characters\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") + "},\"problems\":[" + Wrong + "]" + Problems;
                     case "/control/models": case "/control/models/refresh": return "{\"catalogue\":{" + List + "},\"models\":[" + Models + "]}";
                     case "/control/spending": return "{" + Spent + "}";
@@ -57,7 +56,7 @@ namespace ImagineVR
 
             public void Ask(string path, bool post, string body, float seconds, Action<ServiceAnswer> then)
             {
-                if (path == Hold) return;
+                if (post && path == "/control/settings") Preset = MiniJson.ParseObject(body).Text("preset") ?? Preset;
                 if (post && path == "/control/settings" && Refused != null) then(new ServiceAnswer(422, MiniJson.ParseObject("{\"code\":\"refused\",\"message\":\"Nothing was changed.\",\"problems\":[" + Refused + "]}")));
                 else then(new ServiceAnswer(200, MiniJson.ParseObject(Of(path))));
             }
@@ -155,14 +154,16 @@ namespace ImagineVR
             new Setup("choices-price-unknown", HostPage.Choices, p => { p.Ceiling = "5"; p.Builder = PlayedOne.Haiku.Replace("{\"in\":0.1,\"out\":0.5,\"above\":[]}", "null"); p.Wrong = "{\"field\":\"models.builder\",\"code\":\"price_unknown\",\"message\":\"Nobody has said what this model costs, so with a spending limit it is not asked.\"}"; }),
             new Setup("models", HostPage.Models, Keyed),
             new Setup("models-dearer", HostPage.Models, Keyed, Types("remarkably"), Goes("The list")),
-            new Setup("models-price-unknown", HostPage.Models, Keyed, Types("scholar"), Goes("The list"), screens => ((ModelsSheet)screens.Sheet(HostPage.Models)).List.Set(50, 3)),
+            new Setup("models-price-unknown", HostPage.Models, Keyed, Types("lantern swift 1.4"), Goes("The list")),
             new Setup("models-cannot-be-used", HostPage.Models, Keyed, Types("harbour scholar 1.0"), Goes("The list")),
+            new Setup("models-many", HostPage.Models, Keyed, Types("scholar"), Goes("The list")),
             new Setup("models-nothing-found", HostPage.Models, Keyed, Types("no such model")),
             new Setup("models-gone", HostPage.Models, p => { p.Builder = Gone; p.List = p.List.Replace("fresh", "stale").Replace("12-24", "12-19"); p.Wrong = "{\"field\":\"models.builder\",\"code\":\"not_offered\",\"message\":\"OpenRouter doesn't offer this model any more.\"}"; }),
             new Setup("models-none", HostPage.Models, p => { p.List = "\"state\":\"none\",\"fetched\":null,\"count\":0"; p.Models = ""; }, Presses("Fetch the list")),
             new Setup("spending-nothing-yet", HostPage.Spending, Keyed),
             new Setup("spending", HostPage.Spending, p => p.Spent = Money + "\"ceiling\":5,\"left\":4.8003"),
             new Setup("spending-limit-near", HostPage.Spending, p => p.Spent = Money + "\"ceiling\":0.25,\"left\":0.0372"),
+            new Setup("spending-limit-reached", HostPage.Spending, p => p.Spent = Money + "\"ceiling\":0.2,\"left\":0"),
             new Setup("spending-refused", HostPage.Spending, p => { p.Spent = Money + "\"ceiling\":null,\"left\":null"; p.Refused = "{\"field\":\"ceiling\",\"code\":\"not_an_amount\",\"message\":\"The limit is an amount in US dollars, at most 10000, or none.\"}"; }, Types("20000"), Presses("Set the limit")),
         };
 

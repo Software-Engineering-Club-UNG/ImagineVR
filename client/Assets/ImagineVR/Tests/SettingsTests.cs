@@ -144,6 +144,16 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator WhatElseWouldSendSomethingOutIsSaid()
+        {
+            yield return At(HostPage.Choices);
+            StringAssert.Contains("Nothing goes to other services", Read());
+            _choices["optional"] = Of("{\"pictures\":true,\"paid_voices\":false,\"thinks_first\":false}");
+            yield return At(HostPage.Choices);
+            StringAssert.Contains("! Pictures are made by other services too", Read());
+        }
+
+        [UnityTest]
         public IEnumerator WhatWasChangedElsewhereIsReadAgainAndNothingIsOverwritten()
         {
             yield return At(HostPage.Choices);
@@ -223,6 +233,7 @@ namespace ImagineVR.Tests
             Assert.AreEqual(400, List.Count);
             Assert.LessOrEqual(List.Made, 9, "rows only for what is seen");
             Assert.AreSame(Field, Screens.Focus);
+            StringAssert.Contains("✓ Plain One", Read());
             Assert.AreEqual("Plain One", ((ModelsSheet)Screens.Sheet(HostPage.Models)).Marked.Name);
             StringAssert.Contains("Fetched 2 hours ago", Read());
             StringAssert.Contains("This one is chosen", Read());
@@ -285,8 +296,8 @@ namespace ImagineVR.Tests
             Assert.AreSame(List, Screens.Focus);
             yield return Press(Key.PageUp);
             yield return Settle();
-            Assert.AreEqual("Many 387", sheet.Marked.Name);
-            StringAssert.Contains("Many 387", Shown());
+            Assert.AreEqual("Many 388", sheet.Marked.Name);
+            StringAssert.Contains("Many 388", Shown());
             yield return Press(Key.Home);
             yield return Settle();
             Assert.AreEqual("Plain One", sheet.Marked.Name);
@@ -386,9 +397,11 @@ namespace ImagineVR.Tests
             yield return Press(Key.Enter);
             yield return UntilRead(@"The limit is \$2\.50, and \$2\.50 of it is left.*applies to the next");
             Assert.AreEqual("{\"ceiling\":2.5,\"revision\":3}", LastAsked);
-            StringAssert.DoesNotContain("nearly reached", Read());
+            StringAssert.DoesNotContain("Only $", Read());
             _played.Now(() => _spent["left"] = 0.4);
-            yield return UntilRead(@"\$0\.40 of it is left. It is nearly reached");
+            yield return UntilRead(@"Only \$0\.40 is left of the limit of \$2\.50. What could go over it isn't built");
+            _played.Now(() => _spent["left"] = 0.0);
+            yield return UntilRead(@"The limit of \$2\.50 is reached. Raise it to go on building");
             yield return Choose("No limit");
             yield return UntilRead("There is no limit");
             Assert.AreEqual("{\"ceiling\":null,\"revision\":4}", LastAsked);

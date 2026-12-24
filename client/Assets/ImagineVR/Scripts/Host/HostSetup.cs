@@ -16,14 +16,14 @@ namespace ImagineVR
         readonly TextMeshProUGUI _label, _builds, _note;
         readonly HostButton _get;
 
-        bool _replacing, _sure, _busy;
+        bool _replacing, _sure, _busy, _rejected;
         Told.Kind _kind;
         string _words, _budget;
 
         public KeySheet(HostScreens host) : base(host, HostPage.Key, "AI key")
         {
             Beside(("Stays on this Mac", "What is said is turned into text here. The sound isn't sent anywhere."),
-                ("Goes to OpenRouter and the maker of the model", "That text, and what stands in the world. It is sent when you ask for something to be built, and only then."),
+                ("Goes to OpenRouter and the maker of the model", "That text, and what stands in the world. It is sent when you ask for something to be built, or talk to a character."),
                 ("What it costs", "You need a key of your own from openrouter.ai, and what you build is paid for with your credit there. Setting it up is free: nothing on these screens builds anything."));
             _state = new Notice(At, "State", 17f);
             _builds = Text("Builds with", 14.5f, HostLook.Dim);
@@ -51,7 +51,7 @@ namespace ImagineVR
         public override void Opened()
         {
             base.Opened();
-            _replacing = _sure = false;
+            _replacing = _sure = _rejected = false;
             _field.Set("");
             Say(Told.Kind.Absent, null);
         }
@@ -79,7 +79,7 @@ namespace ImagineVR
             {
                 _busy = false;
                 if (!answer.Good) { Say(Told.Kind.Wrong, answer.Message); Host.Select(_field); return; }
-                _replacing = false;
+                _replacing = _rejected = false;
                 if (kept == null || kept == KeyAnswer.Done) Say(Told.Kind.Good, "The key is in use. Whether OpenRouter takes it is not known until you check it.");
                 else Say(Told.Kind.Setup, Why(kept.Value) + " The key is used until ImagineVR is closed, and is kept nowhere.");
             });
@@ -94,6 +94,7 @@ namespace ImagineVR
             {
                 _busy = false;
                 bool good = answer.Said.Text("result") == "accepted";
+                _rejected = answer.Said.Text("result") == "key_rejected";
                 Say(good ? Told.Kind.Good : Told.Kind.Wrong, answer.Message, Budget(answer.Said.Under("budget")));
             });
         }
@@ -139,8 +140,9 @@ namespace ImagineVR
             bool asking = up && !has && Service.Key == KeyPlace.None || _replacing && has;
             string words = !up ? NotUp : Service.Key == KeyPlace.Reading ? "Waiting for this Mac's Keychain. It may be asking you something." :
                 Service.Key == KeyPlace.Keychain ? "There is a key, and it is remembered on this Mac." : Service.Key == KeyPlace.Session ? "There is a key. It is used until ImagineVR is closed." : "There is no key yet.";
-            y = _state.Put(!up ? Told.Kind.Waiting : Service.Key == KeyPlace.Reading ? Told.Kind.Busy : has ? Told.Kind.Good : Told.Kind.Setup, words, Pad, y, Main, 10f);
-            y = Say(_builds, has && !_replacing ? Builds() : null, Pad + 26f, y - 4f, Main - 26f, 14f);
+            y = _state.Put(!up ? Told.Kind.Waiting : Service.Key == KeyPlace.Reading ? Told.Kind.Busy : has ? Told.Kind.Good : Told.Kind.Setup, words, Pad, y, Main, 14f);
+            string builds = has && !_replacing ? Builds() : null;
+            y = Say(_builds, builds, Pad + 26f, builds != null ? y - 8f : y, Main - 26f, 14f);
 
             // what of the Keychain is in the way, or is there beside what is in use
             bool barred = up && !has && Service.Kept != KeyAnswer.NotThere && !kept;
@@ -174,8 +176,8 @@ namespace ImagineVR
             }
             else if (has)
             {
-                Put(_check, Pad, y, Service.Building.Text("why") == "not_asked" && _kind != Told.Kind.Good || _kind == Told.Kind.Wrong);
-                Put(_replace, Pad + 328f, y);
+                Put(_check, Pad, y, !_rejected && (Service.Building.Text("why") == "not_asked" && _kind != Told.Kind.Good || _kind == Told.Kind.Wrong));
+                Put(_replace, Pad + 328f, y, _rejected);
                 Put(_forget, Pad + 328f + 162f, y);
                 y += High + 8f;
                 y = Say(_note, "Checking asks OpenRouter whether it takes the key. That is free.", Pad, y, Main, 14f);
@@ -274,7 +276,7 @@ namespace ImagineVR
                 _done.rectTransform.sizeDelta = new Vector2(Mathf.Max(6f, Main * so), 14f);
                 y += 14f + 10f;
             }
-            y = Say(_note, bar ? HostWords.Of(fetching == "checking" ? size : done, size) + (under ? "" : " are here already.") :
+            y = Say(_note, fetching == "checking" ? HostWords.Megabytes(size) : bar ? HostWords.Of(done, size) + (under ? "" : " are here already.") :
                 missing ? "It is a download of " + HostWords.Megabytes(size) + ". Nothing is fetched until you say so." : null, Pad, y, Main, 14f);
             y = _coming.Put(Told.Kind.Wrong, fetching == "failed" ? coming.Text("message") : null, Pad, y, Main);
 

@@ -162,7 +162,7 @@ namespace ImagineVR
             Label.text = Empty ? _hint : shown;
             float x = at.anchoredPosition.x, top = -at.anchoredPosition.y;
             HostLook.Move(_chosen.rectTransform, x - 2f, top, shown.Length * letter + 4f, _size * 1.3f);
-            HostLook.Move(_caret.rectTransform, x + shown.Length * letter + 1f, top + 1f, 2f, _size * 1.2f);
+            HostLook.Move(_caret.rectTransform, x + (Empty ? -4f : shown.Length * letter + 1f), top + 1f, 2f, _size * 1.2f);
             _chosen.enabled = _all && !Empty;
             Dress(currentSelectionState);
         }

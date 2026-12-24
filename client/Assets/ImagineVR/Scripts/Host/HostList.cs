@@ -46,6 +46,7 @@ namespace ImagineVR
         {
             HostList list = Make<HostList>(parent, name, x, y, width, height, size, chosen, false, false);
             list.Label.gameObject.SetActive(false);
+            list.Unmarked();
             list._tall = height;
             list._view = HostLook.Place(list.transform, "View", 2f, 2f, width - 4f, height - 4f);
             list._view.gameObject.AddComponent<RectMask2D>();
@@ -145,7 +146,8 @@ namespace ImagineVR
             _again = false;
             float all = Count * High, seen = _tall - 8f;
             _bar.enabled = End > 0f;
-            if (End > 0f) HostLook.Move(_bar.rectTransform, _bar.rectTransform.anchoredPosition.x, 4f + (seen - seen * seen / all) * (_scroll / End), 4f, seen * seen / all);
+            float bar = Mathf.Max(24f, seen * seen / Mathf.Max(all, 1f));
+            if (End > 0f) HostLook.Move(_bar.rectTransform, _bar.rectTransform.anchoredPosition.x, 4f + (seen - bar) * (_scroll / End), 4f, bar);
         }
 
         protected override void Dress(SelectionState state)
