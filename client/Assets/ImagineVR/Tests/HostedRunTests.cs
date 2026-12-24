@@ -600,6 +600,8 @@ namespace ImagineVR.Tests
             Assert.IsFalse(Open(mac), "precondition: the door is still to open");
             yield return Until(LinkState.Playing);
             yield return Until(() => Open(mac), "the door does not open");
+            // (on this floor it would roll for minutes, and the headset sees it where it was a tenth of a second ago)
+            ball.Body.linearVelocity = ball.Body.angularVelocity = Vector3.zero;
             yield return Same("after the goal");
             Assert.AreSame(shown, _follower.World, "it was sent all of it again");
             foreach (ImagineVR.World world in new[] { mac, shown })
