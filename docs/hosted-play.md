@@ -61,16 +61,17 @@ S keeps it. Every deadline is measured on S's clock, which goes on while the Mac
 | `pairing` | `waiting` | the panel is closed, or nobody came | 30 min |
 | `waiting`, `pairing` | `connected` | a device was admitted. The code and the QR are void from then on | |
 | `connected` | `active` | `enter`, and H and W are in step | 30 s after `enter`, else it stays `connected` and H gets `no` `too_slow` |
-| `connected`, `active`, `recovering` | `suspended` | the connection closed; a beat says `ready: false` (only from `active`, `recovering`); no fresh beat for **5 s**; W is gone; the Mac slept | at once |
+| `connected`, `active`, `recovering` | `suspended` | the connection closed; no fresh beat for **5 s** | at once |
+| `active`, `recovering` | `suspended` | a beat says `ready: false`; W is gone; the Mac slept | at once |
 | `suspended` | `recovering` | the same device is admitted again, or sends `enter` on the connection it still has | **60 s** after it was suspended |
 | `suspended` | `connected` | instead, if the wearer had never entered | the same 60 s |
 | `recovering` | `active` | H has what W has (`applied`) | the same 60 s: they are not begun anew |
 | `active` | `recovering` | a new generation, or `resync` | 60 s |
-| any with the seat taken | `ending` | `leave`; the app ends it; the device is forgotten; the 60 s are over; W is gone for 5 s; the service stops | |
+| any with the seat taken | `ending` | `leave`; the app ends it; the device is forgotten; the 60 s are over; the service stops; the wearer had entered, and W is gone for 5 s | |
 | `ending` | `waiting` | the last save has been handed over (later, #283), or there is none | 10 s |
 
-- **Beats.** H sends one a second, whatever else is said or done. It is fresh if its `e` is the current one and its `n` is greater than the last. Any other is ignored and extends nothing. What counts is when S read it. S reads everything that has arrived before it looks at a deadline. After 5 s of silence S also closes the connection (`silent`); H does the same after 5 s without an answer to its beats, and connects again.
-- **Suspended** counts from the loss, and for a silence from the last fresh beat + 5 s, also when S notices later: after ten minutes of sleep the seat is free at once. If S finds its own look at the clock more than 2 s late, the Mac slept or hung: a room that is `active` is `suspended`.
+- **Beats.** H sends one a second, whatever else is said or done. It is fresh if its `e` is the current one and its `n` is greater than the last. Any other is ignored and extends nothing. What counts is when S read it. S reads everything that has arrived before it looks at a deadline: when it was late itself, it reads for half a second first. After 5 s of silence S also closes the connection (`silent`); H does the same after 5 s without an answer to its beats, and connects again.
+- **Suspended** counts from the loss, and for a silence from the last fresh beat + 5 s, also when S notices later: after ten minutes of sleep the seat is free at once. **The Mac slept** if the clock that goes on in sleep has moved over 2 s further, since S last looked, than the one that stands still in it (`CLOCK_UPTIME_RAW`). Then a room that is `active` is `suspended`. If both have moved on alike S was only busy, and that is nobody's loss.
 - **Coming back** is a new admission, or, if the connection held (the headset was taken off, the Mac slept), an `enter` on it. Then `room` `recovering` is the first message of the new epoch, with a new `pass`; the old one is void and `n` begins anew.
 - **One seat.** The device that has it and connects again gets the same `participant` and a new epoch, and its old connection is closed with `replaced`; in `active` that is a loss and a return. Any other device is told `occupied`.
 - Reset, undo, load, silence of the voice and a new builder session are none of them reasons to leave.
@@ -95,6 +96,8 @@ When it is over, by a message or by itself:
 - Time that went by is never made up. The clock of the world is its `tick`, which counts steps really taken, 90 a second at normal speed.
 
 A missing lease never needs a reason: a service that hangs stops the world within a second.
+
+So S must not be late because it is busy. The room, the pairing and both doors have a thread and a loop of their own, apart from the one that builds and transcribes, and W has a port of its own.
 
 ## The headset's door
 
@@ -139,7 +142,7 @@ Do **not** use `ClientWebSocket` on the headset: in 6000.3 its `RemoteCertificat
 
 ### The spare
 
-The same messages, if the WebSocket cannot be had. Nothing else on this page changes.
+The same messages, if the WebSocket cannot be had. Nothing else on this page changes. Not built.
 
 - `POST /v1/hosted/line`, body: H's `hello`. The answer is streamed, one message a line; the first line is `{"line":"<32 bytes>"}`, then S's `hello`. A binary message is `{"b":"<base64>"}`.
 - `POST /v1/hosted/line/up` with `X-Imagine-Line` and `X-Imagine-Part: 1, 2, 3 …`, body: messages, one a line. One request at a time. If its answer is lost it is sent again under the same number, and taken once.
@@ -194,8 +197,8 @@ They belong to version 1; none of them is negotiated.
 | `motion` | 30 a second, at least 20 while something moves | the older are dropped |
 | commits | one a tick; W gathers for up to 33 ms unless one answers an action | |
 | actions | 100 a second | `bye` `too_fast` |
-| actions without an outcome | 32 | H does nothing more until one has come |
-| ordered messages that wait for H | 256, or 1 MB | S throws them away and sends `resync` |
+| actions without an outcome | 32 | H does nothing more until one has come. `bye` `too_fast` |
+| ordered messages that wait for H | 256, or 1 MB | S throws away the commits and outcomes among them and sends `resync` |
 | ordered messages that wait for W, or for S from W | 256, or 4 MB | the world stands until they are through |
 | commits that S keeps to repair a gap | 1024, or 4 MB, of this generation | a snapshot instead |
 | outcomes that W keeps | 256 of the participant | `too_old` |
@@ -275,13 +278,13 @@ A commit has to fit into a message. What does not goes on in the next one, with 
 
 ### A gap
 
-H has 41 and gets 43. It keeps 43 (up to 64 of them) and sends `{"k":"want","g":3,"from":42}` once. S sends 42 again, as a new message with the old `rev`, and everything after it that H may lack; H applies 42, 43, and drops what it has. If S has 42 no more, or it has not come within 2 s, S sends `resync`. Until the gap is closed H sends no action but `release`.
+H has 41 and gets 43. It keeps 43 (up to 64 of them) and sends `{"k":"want","g":3,"from":42}` once. S sends 42 again, as a new message with the old `rev`, and everything after it that H may lack; H applies 42, 43, and drops what it has. If S has 42 no more it sends `resync`; H asks for that itself, with `"from":0`, if 42 has not come within 2 s. Until the gap is closed H sends no action but `release`.
 
 ### Coming into step
 
 The one way for entering, for coming back, after `resync` and for a new world:
 
-1. H sends `enter` with the `g` and `rev` it has (0, 0 for nothing) and `holding`: `{"l":null,"r":1007}`, what each hand still squeezes. The first `enter` is the wearer's own choice. The others H sends when the head is tracked again.
+1. H sends `enter` with the `g` and `rev` it has (0, 0 for nothing, or if it wants a snapshot) and `holding`: `{"l":null,"r":1007}`, what each hand still squeezes. The first `enter` is the wearer's own choice. The others H sends when the head is tracked again.
 2. S looks: the connection is the current one, the last beat is fresh and `ready`, a pose with a tracked head came in the last second, W is there. Else `no` with `not_ready`, `not_tracked` or `world_not_ready`.
 3. S sends W `{"k":"prepare","holding":{…},"snapshot":true}`; `snapshot` is false if S has every commit since H's `rev` in this `g`. **This allows commits, and no step.** W sends the commits it kept, then puts down, and never throws, what H does not hold any more (what H says it holds and W knows nothing of, it does not get), and sends `{"k":"ready","g":3,"rev":43,"tick":90431,"snapshot":"<id>"}`, or null for the last.
 4. H gets the commits it lacks, or `snapshot`, and answers `{"k":"applied","g":3,"rev":43}`.
@@ -436,14 +439,15 @@ V is the SHA-256 of the 25 bytes `a certificate stands here`, in place of a cert
 {"k":"hello","v":1,"build":"1.0.0","random":"ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8"}
 ```
 
-We computed these ourselves, and OpenSSL gives the same. They have not been compared with the specification's own example of f1; that goes into the fixture.
+We computed these ourselves, and OpenSSL gives the same. The specification has a sample for inputs of 192 bits, which our f1 gives too; it is in the fixture. (Written down from memory. It should be in Vol 2, Part G, Sample Data, but the text that we could get breaks off before it, so we have no section to cite.)
 
 ### Attempts
 
 - A code and a proof hold for **5 minutes**, and one new pair takes their place by itself while the panel is open. A code whose rounds have begun may finish them.
-- **A code is used up with the first message of round 1**, whatever comes of it, because each round gives away a bit. Then there is another code on the screen. A guess is right once in a million.
-- **H never begins the rounds twice with the same code**, whatever Mac it is for: it says "That code wasn't right" and wants another. A false Mac gets about two bits out of each try, and after ten tries with one code it would have the code. The real Mac knows nothing of such a try and still shows the old code, so the panel has a button "New code", which is `pairing/open` again.
-- After the 3rd attempt that failed since the panel was opened, S takes no code for 10 s, then 20, 40 … up to 5 minutes (`wait`, with `wait_ms`). **The QR is not affected**, and neither are remembered devices, so nobody can lock the owner out.
+- **A code is used up with the first message of round 1**, whatever comes of it, because each round gives away a bit. Then there is another code on the screen; the proof in the QR stays. A guess is right once in a million.
+- **H never begins the rounds twice with the same code**, whatever Mac it is for: it says "That code wasn't right" and wants another. A false Mac gets about two bits out of each try, and after ten tries with one code it would have the code. The real Mac knows nothing of such a try and still shows the old code, so H tells it.
+- **`"spent": true`** in `{"k":"pair","way":"code","spent":true}` says so. H sends it when its own check failed or the connection ended in the middle of the rounds: at once, so that the Mac shows another code before the wearer looks. And when the wearer types a code that H has used already. S puts another code in the place of the one it shows, counts a failed attempt, with the waits that belong to that, and answers `wrong_code`. Rounds that another connection has under way go on with the code they began with. Anybody can send this, and anybody can use up a code by beginning round 1: it gives nothing away. The panel has a button "New code" too (`pairing/open` again), which nobody has to press.
+- After the 3rd attempt that failed since the panel was opened, S takes no code for 10 s, then 20, 40 … up to 5 minutes. Whoever comes meanwhile gets `wait`, with `wait_ms`, which counts for nothing. **The QR is not affected**, and neither are remembered devices, so nobody can lock the owner out.
 - A proof is used up when it is taken. A wrong one uses up nothing, but closes the connection.
 - One at a time goes through the rounds: another is told `busy` and tries again after a second. Rounds may take 30 s in all, one message 5 s.
 - Before admission S does nothing but this. `hello` has to come within 5 s of the connection. 8 connections may wait, for 3 minutes; a ninth closes the oldest that is not in its rounds.
@@ -451,8 +455,8 @@ We computed these ourselves, and OpenSSL gives the same. They have not been comp
 ### Remembering and forgetting
 
 - By itself nothing is remembered: `device` and `secret` hold until the room ends, for coming back within the 60 s. When the wearer says so, H sends `remember`, S writes the device down and answers `remembered`, and only then does H keep it.
-- **H keeps** `host`, `alias`, the last address and port, `device`, `secret`, in the app's own private folder (`Context.getNoBackupFilesDir()`). Not in `Application.persistentDataPath`: on a Quest anyone with a cable can read that. Not in `imagine.json`, which pairing never touches.
-- **S keeps** in `data/hosted/`, a folder with mode 0700: `devices.json` (0600) with `device`, `label`, the day it was paired and last seen, and the **SHA-256** of `secret`: whoever reads it cannot come in with it. At most 16; the one not seen for longest goes. And `host.pem` (0600), the Mac's key and certificate. Whoever reads *that* can pass for this Mac, as with the key of an SSH server. Neither goes into a report or a trace.
+- **H keeps** `host`, `alias`, the last address and port, `device`, `secret`, in the app's own private folder (`Context.getNoBackupFilesDir()`). Not in `Application.persistentDataPath`: on a Quest anyone with a cable can read that. (Of a *development build* the private folder can be read too, with `adb shell run-as`: such a build is for testers who know it.) Not in `imagine.json`, which pairing never touches.
+- **S keeps** in `data/hosted/`, a folder with mode 0700: `devices.json` (0600) with `device`, `label`, the day it was paired and last seen, and the **SHA-256** of `secret`: whoever reads it cannot come in with it. At most 16; the one not seen for longest goes. And `host.pem` (0600), the Mac's key and certificate. Whoever reads *that* can pass for this Mac, as with the key of an SSH server. Later: the Keychain. Neither goes into a report or a trace.
 - If `host.pem` is gone or damaged, S makes another and empties `devices.json`.
 - **Another `host` at a known alias or address**: H closes before it has said anything, tells the wearer, and pairs anew if they want to. It never takes the new one by itself.
 - **Forgetting**, on the Mac or by `forget` from H: the record goes first, then the connection gets `bye` `forgotten`, its `pass` is void and the room ends. That holds within a second, also in the middle of a game, and for every later attempt: `unknown_device`.
@@ -476,7 +480,7 @@ macOS asks the user once whether ImagineVR may find devices on the local network
 
 ## What the app asks
 
-All behind the app's own door (`docs/desktop-service.md`), on the loopback address, with `X-App-Token`. That door is never opened to the network. These routes take the place of `/control/hosting/open` and `/control/hosting/close`, and `room` the place of `hosting` in the status: contract version 2 of that page. No client uses the old ones yet, and they are plain HTTP.
+All behind the app's own door (`docs/desktop-service.md`), on the loopback address, with `X-App-Token`. That door is never opened to the network. These routes take the place of `/control/hosting/open` and `/control/hosting/close`, and `room` the place of `hosting` in the status: contract version 2 of that page, and an app that says 1 gets `wrong_contract`. No client uses the old ones yet, and they are plain HTTP.
 
 | Route | |
 |---|---|
@@ -489,8 +493,6 @@ All behind the app's own door (`docs/desktop-service.md`), on the loopback addre
 | `GET /control/pairing` | `{"code": "042137", "qr": ["1111111011…", …37 rows], "left_ms": 211000, "asking": ["M4T9"]}`, or 409 `not_pairing`. **Both are secrets**: never in a window's title, a log, an event or a picture for a report |
 | `GET /control/devices` | `[{"device", "label", "paired", "seen", "here"}]` |
 | `POST /control/devices/forget` | `{"device": "…"}` |
-| `PUT /control/world/snapshot/<id>` | the snapshot W announced |
-| `GET /control/world` | becomes the WebSocket of W |
 
 ```json
 {"state": "suspended", "why": "silent", "left_ms": 41200, "alias": "ImagineVR K7Q2", "address": "192.168.1.20", "port": 53792, "label": "M4T9",
@@ -499,8 +501,8 @@ All behind the app's own door (`docs/desktop-service.md`), on the loopback addre
 
 `advertised`: `on`, `off`, `denied`, `failed`. `world`: W is there. `why` as in `room`: `silent`, `closed`, `not_ready`, `slept`, `world_lost`, `resync`, `new_world`; and for the last end `left`, `ended`, `forgotten`, `too_late`, `world_gone`, `stopping`.
 
-**W** connects to `ws://127.0.0.1:<port>/control/world` and sends `{"k":"hello","authority":"<16 hex>","g":1,"rev":0}`; S answers with `{"k":"hello","instance":"…","g":1,"rev":0}`, the last it has of this `authority` (0, 0 for none), and a `room`. `rev` from W is the last it made. `authority` is made with the world, in memory. One W at a time: another is told `busy`.
-If W's connection breaks the room is suspended. The same `authority` with the same `g` within 5 s goes on, if W still has every commit after the `rev` that S has: H is sent `resync`, and W sends them after `prepare`. Anything else is another world, and the room ends.
+**W** connects to `ws://127.0.0.1:<world>/control/world`, where `world` is the port in the `listening` line, with `X-App-Token` too, and sends `{"k":"hello","authority":"<16 hex>","g":1,"rev":0}`; S answers with `{"k":"hello","instance":"…","g":1,"rev":0}`, the last it has of this `authority` (0, 0 for none), and a `room`. `rev` from W is the last it made. `authority` is made with the world, in memory. One W at a time: another is told `busy`. That port has nothing else but `PUT /control/world/snapshot/<id>`, for the snapshot that W is about to announce: 204, or 413 `too_big`.
+If W's connection breaks while the wearer is in the world, the room is suspended. The same `authority` with the same `g` within 5 s goes on, if W still has every commit after the `rev` that S has: H is sent `resync`, and W sends them after `prepare`. Anything else is another world, and the room ends. A wearer in the lobby notices nothing of either.
 
 ## Codes
 
