@@ -221,7 +221,8 @@ namespace ImagineVR.Tests
         void Room(double e, string state, string participant = "aaaa1111bbbb2222", double has = 0)
         {
             _service.Says("k", "room", "e", e, "state", state, "participant", participant, "g", (double)_stand.Generation, "rev", has);
-            Until(() => _world.RoomState == state && _world.Participant == participant, "the room is " + state);
+            // (it asks for a lease at once: so it knows of this one, and not only of the one before)
+            Until(() => _world.RoomState == state && _world.Participant == participant && (state != "active" || _service.Said("renew").Any(said => said.Number("e") == e)), "the room is " + state);
         }
 
         [Test]
@@ -314,7 +315,7 @@ namespace ImagineVR.Tests
 
             // the service had the first commit of the two, and nothing of the end of the wish
             Enters(3, "recovering", has: 1);
-            Assert.AreEqual((1.0, 2.0), (_service.Said("hello", 2)[0].Number("g"), _service.Said("hello", 2)[0].Number("rev")));
+            Hosted.Has(_service.Said("hello", 2)[0], "g", 1.0, "rev", 2.0);
             Assert.AreEqual(_service.Said("hello", 1)[0].Text("authority"), _service.Said("hello", 2)[0].Text("authority"), "it is the same world");
             _service.Says("k", "wish", "request", First, "to", null);
             _service.Says("k", "prepare", "e", 3.0, "holding", Hosted.Said("l", null, "r", 1007.0), "snapshot", false);
