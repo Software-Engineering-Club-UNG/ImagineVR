@@ -360,6 +360,148 @@ To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked,
 
 Example, from the specification. The wearer grips ball B (1007), which lies beside ball A (1006), at revision 40. `a` 12, `grab`: commit 41, and its outcome is lost with the connection. H is back within the 60 s, has 41, sends 12 again: `done`, `rev` 41, `again`. `a` 13, `release`: 42. The goal fires: 43, with `vars` `score` 1. If 43 comes first, H wants 42 and plays both. The score went up once.
 
+## Saying and building
+
+What the wearer says or types is a **wish**. One wish is one turn of the builder, and a provider is asked for it once, whatever the network does. Agreed, and not built yet (#282, #302).
+
+W goes on asking for turns as it does today: `POST /v1/turn` at the app's door, with all that it knows of the world, and it plays the answer. New is only where the words come from, and who hears what.
+
+```
+H ── the words ──────────▶ S  claims them    ── wish ───────────────▶ W  puts it in its queue
+                           S ◀─ POST /v1/turn {"wish":true} ───────── W  when its turn has come
+                           S  makes out what was said, asks the provider
+                           S ── the answer, line by line ───────────▶ W  plays it: commits, as ever
+H ◀── turn, told ───────── S ◀─ played: so far, or to the end ─────── W
+```
+
+What was said stays with S. H gets it back in words, the provider gets the words, and W gets neither.
+
+### The words
+
+`POST /v1/hosted/wish/<participant>/<request>` at the headset's door, with a body that is all there is to it, and a `Content-Length`.
+
+| Header | |
+|---|---|
+| `X-Imagine-Pass` | as for everything at this door |
+| `Content-Type` | `audio/wav`: as today, 16 kHz, mono, 16 bits, 30 s at most. Or `application/json`: `{"text":"…"}`, of which 600 characters count |
+| `X-Talk-To` | the `id` of the character that it was said to, by what H showed when it was said; left out for the builder |
+| `X-Preferences` | as today. It goes to the builder, and W never sees it |
+
+| Answer | | H |
+|---|---|---|
+| 200 | the fields of `turn`, below: how it is with this wish now | |
+| 401 | the pass is not that of the current epoch | sends it again with the new one |
+| 409 `not_now` | the room is not `active`. Nothing was kept | sends it again when it is |
+| 409 `full` | eight are not over yet, those on their way counted | "Wait until something is built, or take one back." |
+| 409 `reused` | that `request` had other words, or was said to somebody else | a fault of ours |
+| 409 `unknown` | the participant in the address is not the one of the pass | never sends that wish again: see "Not known" |
+| 400 `nothing_said`, `bad_sound`; 413 `sound_too_long` | nothing was kept | says so |
+
+- **S claims a wish in one step**, when all of the body is there: it looks at the pass and the room once more, writes down `request` with the SHA-256 of type, body and `X-Talk-To`, and tells W. What breaks off before that has never been. The same again gets the state that it is in, however often and by whatever connection it comes, also twice at the same moment.
+- So H sends a wish again, a second apart, until it has an answer, for as long as it has the same `participant`. It sends the next one only after that, so that they are in the order in which they were said.
+- Whether there is a key, speech or money makes no difference here. That is found out in the turn, and told as its end.
+
+### The turn
+
+S tells W `{"k":"wish","request":"…","to":"rosa"}`, `to` null for the builder. W puts it into the queue that it has, and asks for it when its turn has come and it holds a lease: `POST /v1/turn` with the headers of today, `X-Request-Id` the `request`, and `{"wish":true}` for a body. S puts the words, the preferences and what both H and W can play in their places.
+
+- **It has begun when the answer is a 200**, and it begins once. Before that S looks: the wish is of the wearer who is here, it has not begun, it is not over, and the room is `active`. Else a 403 with `not_now` (W asks again when it holds a lease), `begun` or `unknown` (W lets go of it).
+- **409**, the builder has forgotten the place: as today. W restores it and asks once more, with `X-Request-Attempt: 2`. Nothing had been asked of a provider, and it is the same wish. A second 409 is its end, `lost_place`; so is a 429, `too_often`.
+- W gets every line of the answer, so that lines are counted as today. Those that are for the wearer have only their `op`: `transcript`, `think`, `note`, `say`, `error`, `prefs`, `saves`. `ready` comes whole.
+- **`played`** is how far W is: `{"k":"played","request":"…","line":23,"landed":9,"usable":false,"over":null,"g":3,"rev":57}`. All of the answer up to `line` has been played, `landed` of its lines have changed the world, the last of them in `rev`; `usable`: all that `ready` names stands. W sends it after each line without words, at the first that lands, when `usable` changes and at the end, always behind the commits that it speaks of: if those have to wait in W, it waits with them. Every one says all of it, so the last is enough. S takes it in every state of the room.
+- `over` is `done` when the last line has been played, `stopped`, or `failed` with a `code`, when W could not go on: `nobody_there` (whom it was said to has gone), `lost_place`, `broke`.
+- When W's connection has been away, S says every `wish` that is not over again, and W its last `played` of each that it has.
+
+**What no wearer asked for** costs money too and goes the same way. A story that calls back is `{"event":"…"}` as today, with a `request` that W makes, and H hears of it as of a wish. What is modelled, dressed or put right after the first look belongs to its turn. For the voice of a line that a rule speaks **H** asks, when it hears the line: `POST /v1/speak` at its own door, as today. So nobody pays for what nobody hears, and W never asks for one.
+
+Once a world has said `hello` in this `instance`, nothing but this gets through `/v1/turn` at the app's door, and `/v1/speak` there is shut. Before that it is as `docs/desktop-service.md` says.
+
+### What the wearer hears of it
+
+```json
+{"k":"turn","e":7,"n":140,"request":"9f2c…","by":"wearer","state":"building","code":null,"message":null,"told":5,"landed":3,"asked":2,"g":3,"rev":57}
+{"k":"told","e":7,"n":141,"request":"9f2c…","i":6,"s":{"op":"say","text":"There's your lighthouse.","audio":"…/v1/audio/<name>"}}
+```
+
+| `state` | |
+|---|---|
+| `heard` | S has the words. It waits for its turn |
+| `transcribing` | what was said is being made out |
+| `asking` | the words are there (`told` has them), and the builder is at work |
+| `building` | the first of it has landed |
+| `done` | all of it has been played. `landed` may be 0: a question was answered |
+| `stopped` | by the wearer, or with `old_world` |
+| `failed` | `code` and `message` say why and what to do. What has landed stays |
+| `unknown` | only as an answer to `ask`: S has nothing about it |
+
+- While the room is `active` H gets a `turn` whenever `state` changes. `done`, `stopped` and `failed` are ends: nothing that comes later changes them.
+- `by` is `wearer` or `world`. `asked` is how many requests a provider has taken for it, or may have. **0: it has cost nothing. Else, if it did not end as `done`, H says that it may have cost something.**
+- `told` is a line for the wearer, as a statement of the language, counted by `i` for each request: 1, 2, 3 … S lets go of it when W has played up to it, so that nobody hears "There's your lighthouse" before it stands. `error` is not among them: that is `message`. `prefs` is H's to do, and `saves` too (#283).
+- What lands comes as commits and in no other way. Whose it is says `by` in `put`.
+- **`{"k":"ask","request":"…","had":4}`**: how is it with that one, and I have been told up to 4. S answers with the later `told`, as they were, and with `turn`, whatever state the room is in. H asks after each wish of which it has had no end, once the room is `active` again and it has asked after its actions, and when an `i` is missing. What it had already it passes over.
+- Of an address in a statement H uses only the end, as today for pictures: `/v1/audio/<name>`, `/v1/gen/<key>`. It asks for that at its own door, with the pass, and for nothing else.
+
+### When the world stands
+
+S asks the room before **every** request to a provider, not only the first of a turn; before one for a voice or a picture as well. (A network that falls silent is noticed after 5 s: until then game and turn go on.) While the room is not `active`:
+
+- **What has not been asked yet waits**, and costs nothing. It is asked when the room is back.
+- **What has been asked goes on.** A part of it is paid for already, and to break it off would lose all of it. Its lines go to W and wait there.
+- W plays no line without a lease, and none between `prepare` and `active`.
+- **The 70 s of a turn stand still with the world.** S sends W an empty line every 3 s all the while, so W gives an answer up only when nothing has come for 15 s, and by no other limit.
+- Back within the minute, W goes on with the next line. H has the commits it lacked before it asks after the words.
+- When the seat is free, S breaks everything off, and nothing of it is left: no words, no sound, no answers, no `request`, no conversation with the builder.
+
+| The line breaks | What there is | Back within the minute | Later, or S was started anew |
+|---|---|---|---|
+| before all the words are there | nothing: S throws the piece away | H sends them again | H says that it was not sent |
+| when S has them, and H does not know | `heard`. The turn does not begin | H sends them again, and is told | not known |
+| when W knows, and no provider was asked | it is made out what was said, and the first request waits | it is asked, for the first time | not known |
+| when a provider was asked, and nothing has landed | the answer, in W | it is played from its first line on, and the rest is asked | not known. It is broken off |
+| when a part has landed | that, in the world; the answer so far, in W | it goes on with the next line | not known. What landed is in the last save (#283) |
+| when all is written, and not all played | the same, and nothing more is asked | the same | the same |
+| when all has landed, before H has the last word | the end, and what was said | `ask` brings both | not known; it is in the last save |
+
+**Not known**: H finds this out by itself, by another `participant` or `instance` than the wish was sent to, or by `unknown`. It says "I don't know what became of that. It may have cost something. Say it again if you still want it." Only what the wearer then says or presses asks again, as a new `request`. Nobody else ever does.
+
+A provider that breaks off is another matter: `provider.py` asks again only what was certainly never begun, inside the same turn.
+
+### Stop, and another world
+
+`{"k":"stop","request":"…"}` stops one; without `request` everything that is in hand or waits, a story's too, as the menu button does today. S takes it whatever state the room is in.
+
+1. S asks nothing more for it, breaks off what is out, and ends the answer to W there. What still comes from a provider is nobody's.
+2. It passes `stop` on. W plays no further line, keeps what has landed, says `played` with `over: "stopped"`, and tells the builder what stands (`/v1/session/restore`), as today.
+3. H gets `turn` `stopped` with `landed`: "Stopped. What is built stays", or "Nothing was changed".
+
+One that had not begun is over with 1, and H is told at once. If its words are still on their way they are not taken when they come. One that is over stays as it was, and H is told that again.
+
+**A new generation**: `world` from W may have a `request`, the wish that it came of ("undo that"). That one goes on in the new world, and so do those that wait. Without it, all are over: `stopped`, `old_world`. W ends the turn in hand before it changes `g`, and what S still had for it goes nowhere.
+
+### What is kept
+
+In memory and nowhere else, for one participant: every `request` with its hash, state, `g` and `rev`; the words of the last 32 (of each the last 128 lines, or 64 KB); a recording until it has been made out. No receipt outlives its participant.
+
+### Why it did not work
+
+`message` can be shown as it is.
+
+| `code` | `asked` | Offer |
+|---|---|---|
+| `not_heard`, `not_made_out` | 0 | "Hold the button and say it again." |
+| `speech_not_ready` | 0 | set up speech on the Mac. What is typed works |
+| `no_key`, `key_rejected`, `out_of_credit`, `model_unavailable`, `spending_limit`, `price_unknown` | mostly 0 | what to change on the Mac. Until then another wish is no help |
+| `busy`, `provider_down`, `no_network`, `too_often` (20 wishes in a minute) | mostly 0 | say it again in a while |
+| `refused` | 1 or more | ask for something else |
+| `too_slow`, `broke_off`, `broke` | 1 or more | it may have cost something. Say it again if you want it |
+| `nobody_there`, `lost_place` | 0 | say it again |
+
+Without a key, without speech and at the limit of spending the game goes on: hands, rules, doors, score, undo and redo, also in words, and saving.
+
+### On the headset
+
+Nothing of this has been tried on a Quest. The words and the sounds therefore go by `UnityWebRequest`, as recordings do today, with a `CertificateHandler` that compares `host`, as for the snapshot; and `turn` and `told` are ordinary messages, which the spare carries too. If the handler should fail there: the same request written by hand, `HTTP/1.1` and `Connection: close`, over an `SslStream` as the WebSocket has it. If a sound cannot be loaded, the words are there to read. The system may send a request twice by itself; S takes it once.
+
 ## Pairing
 
 Three ways to the same admission. H tries one at a time; S admits one at a time, and the first that is complete gets the seat, also when two are complete in the same moment.
