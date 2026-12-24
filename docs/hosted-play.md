@@ -331,6 +331,7 @@ A new world: W sends `{"k":"world","g":4,"why":"load"}` (`load`, `reset`, `histo
 ### Snapshot
 
 W puts it to `PUT /control/world/snapshot/<id>`; S says `{"k":"snapshot","id":"…","g":3,"rev":43,"tick":90431,"bytes":81233,"sha256":"…"}` and H fetches it. H builds it aside, holds length and digest against that, and only then puts it in the place of what it shows. If it breaks off or is not whole, H fetches it again, three times at most, and what is shown stays.
+W speaks of each right after it is put, by `ready` or `saving`: of those that nobody has spoken of S keeps the last three, and none when the seat is free.
 
 It is NDJSON, all of one tick, in this order:
 
