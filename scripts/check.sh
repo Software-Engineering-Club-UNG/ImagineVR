@@ -9,6 +9,8 @@
 #   scripts/check.sh server               server tests
 #   scripts/check.sh service              the Mac app starts the real service, hears that speech is ready, and ends it. By hand: it needs
 #                                         the speech weights in ~/.cache/huggingface (it reads them, and fetches nothing)
+#   scripts/check.sh hosted               the headset's end of the line finds the real service on this computer's network, pairs with it, plays
+#                                         and comes back. By hand: macOS may ask whether the service may be found there
 #   scripts/check.sh apk [beta]           the headset build. Slow and large: only to put it on a headset.
 #                                         `beta` is an app of its own, which leaves the one that is installed alone
 #
@@ -26,7 +28,7 @@ VERSION=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion
 # Named every time: an APK build leaves the project set to Android, where the controller tests cannot run.
 MAC="-buildTarget StandaloneOSX"
 UNITY=${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}
-case "${1:-}" in play|look|build|catalog|server|service|apk) ;; *) sed -n '2,22p' "$0"; exit 2 ;; esac
+case "${1:-}" in play|look|build|catalog|server|service|hosted|apk) ;; *) sed -n '2,24p' "$0"; exit 2 ;; esac
 case "$1:${2:-}" in apk:|apk:beta) ;; apk:*) echo "there is no edition called $2: apk, or apk beta"; exit 2 ;; esac
 if [ -n "${CHECK_OUT:-}" ]; then
     OUT=$CHECK_OUT; mkdir -p "$OUT" || exit 2
@@ -63,8 +65,11 @@ pictures() {
     python3 -I scripts/snapshots.py verify "$dir" "$run" "$code" "${SNAP_TIMES:-8}" "${SNAP_YAWS:-0}" "$probe" "${files[@]}" || { echo "see $log"; return 1; }
 }
 
-# what this run is by hand is one of the play mode tests, which a whole `play` leaves out
-if [ "$1" = service ]; then export UV_OFFLINE=1; set -- play ServiceRunTests; fi
+# what these run by hand is one of the play mode tests each, which a whole `play` leaves out
+case "$1" in
+service) export UV_OFFLINE=1; set -- play ServiceRunTests ;;
+hosted) export UV_OFFLINE=1; set -- play HostedRunTests ;;
+esac
 case "${1:-}" in
 play)
     rm -f "$OUT/play.xml"

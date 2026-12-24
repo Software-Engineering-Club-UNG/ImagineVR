@@ -293,6 +293,7 @@ scripts/check.sh build a.ndjson       # the same from a real Mac player: after c
 scripts/check.sh look host            # the opening and the screens of the Mac app that hosts, in every state (or: build host)
 scripts/check.sh server               # server tests, a few seconds
 scripts/check.sh service              # the Mac app with the real service, by hand
+scripts/check.sh hosted               # the headset's end of the line with the real service, by hand
 ```
 
 `play` passes only if Unity exits well, no test failed and at least one passed; it prints how many
@@ -422,6 +423,9 @@ client/Assets/ImagineVR/Scripts/
              HostService (starts the service, watches it and ends it; what is asked of it is in .Key and .Asks), ServiceProcess and ServiceDoor (its process, and the way to ask it),
              MacKeychain (where the key is remembered),
              MacSystem (asks the Mac whether it wants less motion, and not to slow the host down)
+  Hosted/    the headset's end of the line to a Mac (docs/hosted-play.md): MacLink (all that a screen asks for), Nearby (finds Macs), Knock and Passkey (pairing),
+             Carrier and SpareCarrier (TLS held to one certificate), Seat (the room, its order and its times), Wire (what is said, and its limits),
+             IReplica (what the world is told), HostedKeep (what is remembered of a Mac), Trouble (what went wrong, and the next step), HeadsetTrace
   Core/      MiniJson, Statement
   Net/       TurnClient (POST, streamed NDJSON reply), ImagineSettings
   Voice/     push-to-talk

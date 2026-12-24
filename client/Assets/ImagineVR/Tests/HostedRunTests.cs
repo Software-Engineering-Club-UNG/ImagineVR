@@ -1,0 +1,451 @@
+using System;
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Net.WebSockets;
+using System.Security.Authentication;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace ImagineVR.Tests
+{
+    /// <summary>
+    /// The headset's end of the line and the real service of this repository, on this computer's own network (#278): `scripts/check.sh hosted`. By hand, as it takes a
+    /// network at home, and macOS may ask whether the service may be found there. The world on the Mac is a small one that this plays.
+    /// </summary>
+    public sealed class HostedRunTests
+    {
+        // ------------------------------------------------------------------ the Mac's world
+
+        /// <summary>As far as docs/hosted-play.md goes: whoever does something gets a commit for it.</summary>
+        sealed class World : IDisposable
+        {
+            readonly ClientWebSocket _socket = new ClientWebSocket();
+            readonly SemaphoreSlim _one = new SemaphoreSlim(1);
+            readonly HttpClient _http = new HttpClient(new HttpClientHandler { UseProxy = false });
+            readonly string _where, _token;
+            readonly List<Dictionary<string, object>> _kept = new List<Dictionary<string, object>>();     // what the service may not have yet
+            long _n, _e, _renewed, _acts, _has;
+            public long G = 1, Rev, Seen;
+            public volatile string State = "";
+            public int Poses, Leases;
+            public Exception Fault;
+            public volatile bool Here;
+
+            public World(int port, string token)
+            {
+                (_where, _token) = ("127.0.0.1:" + port, token);
+                _socket.Options.SetRequestHeader("X-App-Token", token);
+                Task.Run(Runs);
+            }
+
+            async Task Says(Dictionary<string, object> said)
+            {
+                await _one.WaitAsync();
+                try
+                {
+                    if (said.Text("k") != "hello") (said["e"], said["n"]) = (_e, ++_n);
+                    await _socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(MiniJson.Serialize(said))), WebSocketMessageType.Text, true, CancellationToken.None);
+                }
+                finally { _one.Release(); }
+            }
+
+            static Dictionary<string, object> Of(params object[] pairs)
+            {
+                var said = new Dictionary<string, object>();
+                for (int i = 0; i < pairs.Length; i += 2) said[(string)pairs[i]] = pairs[i + 1];
+                return said;
+            }
+
+            async Task Runs()
+            {
+                try
+                {
+                    await _socket.ConnectAsync(new Uri("ws://" + _where + "/control/world"), CancellationToken.None);
+                    await Says(Of("k", "hello", "authority", "aabbccddeeff0011", "g", G, "rev", Rev));
+                    _ = Task.Run(Renews);
+                    var buffer = new byte[65536];
+                    while (true)
+                    {
+                        int length = 0;
+                        WebSocketReceiveResult got;
+                        do
+                        {
+                            got = await _socket.ReceiveAsync(new ArraySegment<byte>(buffer, length, buffer.Length - length), CancellationToken.None);
+                            length += got.Count;
+                        }
+                        while (!got.EndOfMessage);
+                        if (got.MessageType == WebSocketMessageType.Close) return;
+                        if (got.MessageType == WebSocketMessageType.Binary) { Poses++; continue; }
+                        await Hears(MiniJson.ParseObject(Encoding.UTF8.GetString(buffer, 0, length)));
+                    }
+                }
+                catch (Exception e) { Fault = e; }
+            }
+
+            async Task Renews()
+            {
+                while (!_over)
+                {
+                    await Task.Delay(250);
+                    if (State != "active") continue;
+                    await _one.WaitAsync();
+                    try { await _socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes("{\"k\":\"renew\",\"e\":" + _e + ",\"n\":" + ++_renewed + ",\"t\":1}")), WebSocketMessageType.Text, true, CancellationToken.None); }
+                    finally { _one.Release(); }
+                }
+            }
+
+            volatile bool _over;
+
+            async Task Hears(Dictionary<string, object> said)
+            {
+                switch (said.Text("k"))
+                {
+                    case "hello": Here = true; break;
+                    case "lease": Leases++; _has = (long)said.Number("rev"); break;
+                    case "room":
+                        if (said.Text("participant") is string whose && whose != _whose) (_whose, _acts) = (whose, 0);
+                        _e = (long)said.Number("e");
+                        _has = (long)said.Number("rev");
+                        State = said.Text("state");
+                        break;
+                    case "prepare":
+                        string id = null;
+                        Dictionary<string, object>[] lacks;
+                        lock (_kept) { _kept.RemoveAll(each => (long)each["rev"] <= _has); lacks = _kept.ToArray(); }
+                        foreach (var each in lacks) await Says(each);
+                        if (said.Yes("snapshot"))
+                        {
+                            id = Crypto.Hex(Crypto.Random(8));
+                            string lines = "{\"op\":\"snapshot\",\"v\":1,\"g\":" + G + ",\"rev\":" + Rev + ",\"tick\":" + Rev + "}\n" + string.Concat(Enumerable.Repeat("{\"op\":\"state\",\"k\":\"now\",\"list\":[]}\n", 5000));
+                            var asks = new HttpRequestMessage(HttpMethod.Put, "http://" + _where + "/control/world/snapshot/" + id) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(lines)) };
+                            asks.Headers.Add("X-App-Token", _token);
+                            Assert.AreEqual(204, (int)(await _http.SendAsync(asks)).StatusCode);
+                        }
+                        await Says(Of("k", "ready", "g", G, "rev", Rev, "tick", Rev, "snapshot", id));
+                        break;
+                    case "act":
+                        long a = (long)said.Number("a");
+                        if (a != _acts + 1) { await Says(Of("k", "outcome", "g", G, "a", a, "code", "missing", "rev", null, "from", _acts + 1)); break; }
+                        _acts = a;
+                        await Commits(a);
+                        await Says(Of("k", "outcome", "g", G, "a", a, "code", "done", "rev", Rev));
+                        break;
+                }
+            }
+
+            string _whose;
+
+            public Task Commits(long? act = null)
+            {
+                Rev++;
+                var said = Of("k", "commit", "g", G, "prev", Rev - 1, "rev", Rev, "tick", Rev, "acts", act.HasValue ? new List<object> { act.Value } : new List<object>(), "changes", new List<object>(), "events", new List<object>());
+                lock (_kept) _kept.Add(said);
+                return Says(said);
+            }
+
+            public void Dispose()
+            {
+                _over = true;
+                _socket.Abort();
+                _http.Dispose();
+            }
+        }
+
+        // ------------------------------------------------------------------ the QR code on the Mac's screen
+
+        /// <summary>The text of a QR code of version 5 at level M in alphanumeric mode, from its modules and with nothing put right: what a camera would read.</summary>
+        static string Read(string[] rows)
+        {
+            const int size = 37;
+            Assert.AreEqual(size, rows.Length);
+            bool Dark(int y, int x) => rows[y][x] == '1';
+            bool Taken(int y, int x) => y == 6 || x == 6 || y < 9 && (x < 9 || x >= size - 8) || y >= size - 8 && x < 9 || y >= 28 && y <= 32 && x >= 28 && x <= 32;
+            int format = 0;
+            for (int x = 0; x < 6; x++) format = format << 1 | (Dark(8, x) ? 1 : 0);
+            format ^= 0b101010;         // the first six bits of the mask that lies over it: level, mask, and one of the check
+            Assert.AreEqual(0, format >> 4, "it is not of level M");
+            int mask = format >> 1 & 7;
+            bool Masked(int y, int x)
+            {
+                switch (mask)
+                {
+                    case 0: return (y + x) % 2 == 0;
+                    case 1: return y % 2 == 0;
+                    case 2: return x % 3 == 0;
+                    case 3: return (y + x) % 3 == 0;
+                    case 4: return (y / 2 + x / 3) % 2 == 0;
+                    case 5: return y * x % 2 + y * x % 3 == 0;
+                    case 6: return (y * x % 2 + y * x % 3) % 2 == 0;
+                    default: return ((y + x) % 2 + y * x % 3) % 2 == 0;
+                }
+            }
+            var bits = new List<bool>();
+            bool up = true;
+            for (int right = size - 1; right > 0; right -= 2)
+            {
+                if (right == 6) right--;
+                for (int i = 0; i < size; i++)
+                    for (int x = right; x > right - 2; x--)
+                    {
+                        int y = up ? size - 1 - i : i;
+                        if (!Taken(y, x)) bits.Add(Dark(y, x) != Masked(y, x));
+                    }
+                up = !up;
+            }
+            int Byte(int at) { int value = 0; for (int i = 0; i < 8; i++) value = value << 1 | (bits[8 * at + i] ? 1 : 0); return value; }
+            // two blocks of 43 bytes, one from each in turn
+            var data = new List<bool>();
+            for (int block = 0; block < 2; block++)
+                for (int i = 0; i < 43; i++) { int value = Byte(2 * i + block); for (int k = 7; k >= 0; k--) data.Add((value >> k & 1) == 1); }
+            int at_ = 0;
+            int Take(int many) { int value = 0; while (many-- > 0) value = value << 1 | (data[at_++] ? 1 : 0); return value; }
+            Assert.AreEqual(0b0010, Take(4), "it is not alphanumeric");
+            const string letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+            int count = Take(9);
+            var text = new StringBuilder();
+            for (; count > 1; count -= 2) { int two = Take(11); text.Append(letters[two / 45]).Append(letters[two % 45]); }
+            if (count == 1) text.Append(letters[Take(6)]);
+            return text.ToString();
+        }
+
+        // ------------------------------------------------------------------ the headset
+
+        sealed class Shown : IReplica
+        {
+            public long Rev;
+            public int Wholes, Lines;
+            public void Whole(HostedSnapshot snapshot, Action<bool> then) { Wholes++; Lines = snapshot.Lines.Count(each => each == '\n'); Rev = snapshot.Rev; then(true); }
+            public void Commit(HostedCommit commit) { Assert.AreEqual(Rev + 1, commit.Rev); Rev = commit.Rev; }
+            public void Moves(HostedMotion motion) { }
+            public void Came(HostedAct act) { }
+            public void Gone() { }
+        }
+
+        MacLink _link;
+        Shown _shown;
+        Reach _reach;
+        Wearer _wearer;
+        HostService _service;
+        ServiceDoor _door;
+        string _token, _folder;
+        World _world;
+        Nearby _nearby;
+        readonly ConcurrentQueue<Action> _main = new ConcurrentQueue<Action>();
+
+        /// <summary>However the run went, the service it started is gone after it.</summary>
+        [TearDown]
+        public void End()
+        {
+            if (_service == null) return;
+            _link?.Dispose();
+            _nearby?.Dispose();
+            _world?.Dispose();
+            _service.End();
+            double until = Time.realtimeSinceStartupAsDouble + 10.0;
+            while (!_service.Gone && Time.realtimeSinceStartupAsDouble < until) { _service.Tick(Time.realtimeSinceStartupAsDouble); Thread.Sleep(20); }
+            if (!_service.Gone) _service.EndNow();
+            if (Environment.GetEnvironmentVariable("CHECK_OUT") is string kept && Directory.Exists(_folder))
+            {
+                string to = Path.Combine(kept, "traces");
+                if (Directory.Exists(to)) Directory.Delete(to, true);
+                Directory.CreateDirectory(to);
+                foreach (string each in Directory.GetFiles(_folder, "trace-*.ndjson", SearchOption.AllDirectories)) File.Copy(each, Path.Combine(to, Path.GetFileName(each)));
+            }
+            if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+        }
+
+        /// <summary>The app, opened with what it has kept. (With the one before that goes what it searched with.)</summary>
+        void Opens(string folder, Nearby nearby, bool noWebSocket = false)
+        {
+            _link?.Dispose();
+            _shown = new Shown();
+            var keep = new HostedKeep(Path.Combine(folder, "headset"), "1.0.0-run");
+            var trace = new HeadsetTrace(Path.Combine(folder, "headset", "logs"), "1.0.0-run", () => HostedClock.Now);
+            _link = new MacLink(HeadsetSelf.Here(keep.Label), keep, _shown, nearby, trace, null, (by, reach) =>
+            {
+                _reach = reach;
+                if (by == CarrierKind.WebSocket) return noWebSocket ? Task.FromException<ICarrier>(new CarrierFailure("tls_failed", true)) : WebSocketCarrier.Open(reach);
+                return SpareCarrier.Open(reach, _main.Enqueue);
+            });
+        }
+
+        IEnumerator Until(Func<bool> done, string what, double seconds = 15.0)
+        {
+            double until = Time.realtimeSinceStartupAsDouble + seconds;
+            while (true)
+            {
+                _service.Tick(Time.realtimeSinceStartupAsDouble);
+                while (_main.TryDequeue(out Action does)) does();
+                _link?.Tick(_wearer);
+                if (done()) yield break;
+                Assert.Less(Time.realtimeSinceStartupAsDouble, until, what + ". The link is " + _link?.State + ", " + _link?.Trouble?.Code);
+                yield return null;
+            }
+        }
+
+        IEnumerator Until(LinkState state) => Until(() => _link.State == state, "it is not " + state);
+
+        Dictionary<string, object> _said;
+
+        IEnumerator Asks(string path, string body = null)
+        {
+            ServiceAnswer? answer = null;
+            _door.Ask(path, body != null, body, 10f, said => answer = said);
+            yield return Until(() => answer != null, path);
+            Assert.IsTrue(answer.Value.Good, path + ": " + answer.Value.Status);
+            _said = answer.Value.Said;
+        }
+
+        static void Note(string what) => TestContext.WriteLine(what);
+
+        [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
+        [Timeout(300000)]
+        public IEnumerator AHeadsetFindsTheRealServicePairsPlaysAndComesBack()
+        {
+            string folder = _folder = Path.Combine(Path.GetTempPath(), "imaginevr hosted run " + Guid.NewGuid().ToString("N"));
+            string program = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "scripts", "service.sh"));
+            _wearer = Hosted.Wearing();
+            _service = HostService.OfThisMac();
+            _service.Start = hello => new ServiceProcess(program, hello);
+            _service.Data = Path.Combine(folder, "service");
+            _service.Door = (port, secret) => { _token = secret; return _door = new ServiceDoor(port, secret); };
+            yield return Until(() => _service.Runs, "the service does not run", 60.0);
+            string address = Addresses.Own().FirstOrDefault();
+            Assert.IsNotNull(address, "this computer is on no network at home");
+            yield return Asks("/control/room/open", MiniJson.Serialize(new Dictionary<string, object> { ["address"] = address, ["port"] = 0 }));
+            string alias = _said.Text("alias");
+            World world = _world = new World(_service.World, _token);
+            yield return Until(() => world.Here || world.Fault != null, "the world is not let in");
+            Assert.IsNull(world.Fault);
+            Note("ClientWebSocket reaches the way in for the world, with its header");
+
+            // found
+            Nearby nearby = _nearby = new Nearby();
+            Opens(folder, nearby);
+            nearby.Search(this, true);
+            yield return Until(() => nearby.Macs.Any(each => each.Alias == alias) || nearby.Trouble != null, "nothing came of the search");
+            yield return Asks("/control/room");
+            Note("advertised: " + _said.Text("advertised") + ", found: " + nearby.Macs.Count + ", trouble: " + nearby.Trouble);
+            FoundMac found = nearby.Macs.FirstOrDefault(each => each.Alias == alias);
+            Assert.IsNotNull(found, "it is not found");
+            Assert.AreEqual((address, (int)_said.Number("port"), true), (found.Address, found.Port, found.Speaks));
+
+            // paired by the digits
+            yield return Asks("/control/pairing/open", "{}");
+            string code = _said.Text("code");
+            _link.Choose(found);
+            yield return Until(LinkState.WantsCode);
+            Assert.AreEqual(alias, _link.Alias);
+            yield return Asks("/control/pairing");
+            CollectionAssert.Contains((List<object>)_said.Get("asking"), _link.Label);
+            string wrong = code == "111111" ? "222222" : "111111";
+            _link.Type(wrong);
+            yield return Until(() => _link.Trouble?.Code == "wrong_code" && _link.State == LinkState.WantsCode, "a wrong code was not told");
+            yield return Asks("/control/pairing");
+            Assert.AreNotEqual(code, _said.Text("code"), "the Mac still shows a code of which somebody may know a part");
+            _link.Type(_said.Text("code"));
+            yield return Until(LinkState.Lobby);
+            _link.Remember();
+            yield return Until(() => _link.Remembered == true, "it is not remembered");
+            Note("paired by the six digits, after a wrong code; remembered");
+
+            // in the world
+            _link.Enter();
+            yield return Until(LinkState.Playing);
+            Assert.AreEqual((1, 5001), (_shown.Wholes, _shown.Lines));
+            Task commits = world.Commits();
+            yield return Until(() => _shown.Rev == 1, "no commit came");
+            HostedAct act = _link.Act("grab", new Dictionary<string, object> { ["hand"] = "r", ["i"] = 1007 });
+            yield return Until(() => act.Code == "done" && _shown.Rev == act.Rev, "no outcome");
+            yield return Until(() => world.Poses > 5 && world.Leases > 2, "no poses, or no lease");
+            Note("a world of " + _shown.Lines + " lines, a commit, an action and its outcome, poses");
+
+            // the line breaks
+            _reach.Stop();
+            yield return Until(() => _link.State != LinkState.Playing, "nobody noticed");
+            yield return world.Commits() is Task late ? Until(() => late.IsCompleted, "a commit") : null;
+            yield return Until(LinkState.Playing);
+            Assert.AreEqual(1, _shown.Wholes, "it was sent all of it again");
+            Note("the line was cut, and it is back where it was, at revision " + _shown.Rev);
+
+            // taken off and put on again: the connection holds
+            _wearer.Ready = false;
+            yield return Until(LinkState.Paused);
+            _wearer.Ready = true;
+            yield return Until(LinkState.Playing);
+            Reach before = _reach;
+            double on = Time.realtimeSinceStartupAsDouble;
+            yield return Until(() => Time.realtimeSinceStartupAsDouble - on > 7.0, "", 10.0);
+            Assert.AreEqual(LinkState.Playing, _link.State);
+            Assert.AreSame(before, _reach, "it had to connect again");
+            Note("taken off and put on again on the same connection");
+
+            // the app is closed and opened again
+            Opens(folder, null);
+            KnownMac known = _link.Known.Single();
+            _link.Join(known);
+            yield return Until(LinkState.Playing, 20.0);
+            act = _link.Act("release", new Dictionary<string, object> { ["hand"] = "r", ["i"] = 1007 });
+            yield return Until(() => act.Code == "done", "no outcome after the app was opened anew");
+            Note("the app was opened again and is in the world by itself; its first action got number " + act.Number);
+            _link.Leave();
+            yield return Until(LinkState.Idle);
+            Assert.IsNull(_link.Trouble);
+
+            // paired by the QR code
+            yield return Until(() => world.State == "waiting", "the room is not free");
+            yield return Asks("/control/pairing/open", "{}");
+            string text = Read(((List<object>)_said.Get("qr")).Cast<string>().ToArray());
+            Assert.IsTrue(_link.Scan(text));
+            yield return Until(LinkState.WantsYes);
+            _link.Confirm();
+            yield return Until(LinkState.Lobby);
+            _link.Leave();
+            yield return Until(LinkState.Idle);
+            _link.Scan(text + "A");
+            Assert.AreEqual("bad_qr", _link.Trouble.Code);
+            Note("paired by the text of the QR code");
+
+            // forgotten by the Mac
+            bool forgotten = false;         // (it answers with a list, which the app's door has no way to tell yet)
+            _door.Ask("/control/devices/forget", true, MiniJson.Serialize(new Dictionary<string, object> { ["device"] = known.Device }), 10f, _ => forgotten = true);
+            yield return Until(() => forgotten, "no answer");
+            _link.Join(known);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("unknown_device", _link.Trouble.Code);
+            yield return Until(() => _link.Known.Count == 0, "the headset still knows a Mac that doesn't know it");
+
+            // a headset that can't have a WebSocket
+            Opens(folder, null, noWebSocket: true);
+            _link.Choose(found);
+            yield return Until(() => _link.State == LinkState.Idle || _link.State == LinkState.WantsCode, "nothing came of the spare");
+            Note("the spare: " + _link.State + " " + _link.Trouble?.Code);
+
+            // and when the door is shut nobody finds it any more
+            nearby = _nearby = new Nearby();
+            nearby.Search(this, true);
+            yield return Until(() => nearby.Macs.Any(each => each.Alias == alias), "it is not found again");
+            yield return Asks("/control/room/close", "{}");
+            yield return Until(() => nearby.Macs.All(each => each.Alias != alias), "it is still found", 12.0);
+            Note("the door is shut, and it is not found any more");
+        }
+
+        IEnumerator Until(LinkState state, double seconds) => Until(() => _link.State == state, "it is not " + state, seconds);
+
+        [Test]
+        public void TheQrCodeOfTheMacIsReadHereAsACameraWould()
+        {
+            // made by the library that the service has, for a text of the examples
+            string[] rows = File.ReadAllLines(Path.Combine(Application.dataPath, "ImagineVR", "Tests", "HostedQr.txt"));
+            Assert.AreEqual(Hosted.Shared("hosted-pairing").Each("qr").First().Text("text"), Read(rows));
+        }
+    }
+}
