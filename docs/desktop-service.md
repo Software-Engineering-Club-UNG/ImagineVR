@@ -279,7 +279,8 @@ run left under its name and `latest.json` does not name was never made the lates
 
 Both builds carry one small file, written by `ImagineEditor` into `client/Assets/StreamingAssets/imaginevr-build.json` before `BuildPipeline.BuildPlayer`
 and removed afterwards (with the `.meta` files that Unity made for it). Unity puts it at `assets/imaginevr-build.json` in the APK and at
-`Contents/Resources/Data/StreamingAssets/imaginevr-build.json` in the Mac app. **Not written yet: until it is, `pair` refuses both.**
+`Contents/Resources/Data/StreamingAssets/imaginevr-build.json` in the Mac app. `scripts/check.sh`
+tells it the revision and whether anything was changed. A build from Unity's menu has no such file, and `pair` refuses it.
 
 ```json
 {"revision": "1482734b0c6e0f4f7a0d2f7f3d6a9b1c2d3e4f50", "changed": false, "protocol": 1, "catalog": "1.416.1f600467", "language": 3, "built": "2026-12-24T12:00:00-05:00"}
