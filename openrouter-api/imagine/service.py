@@ -615,6 +615,18 @@ async def delete_research(request: Request):
     return await host.ask(host.delete_research())
 
 
+@control.get("/control/feedback")
+async def read_feedback(request: Request):
+    host = _host(request)
+    return await host.ask(host.list_feedback())
+
+
+@control.post("/control/feedback")
+async def write_feedback(request: Request):
+    said, host = await _said(request), _host(request)
+    return await host.ask(host.record_feedback(said))
+
+
 @control.get("/control/pairing")
 async def read_pairing(request: Request):
     host = _host(request)

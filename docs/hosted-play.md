@@ -108,6 +108,8 @@ The door listens on one address of the Mac, never on all of them. There is nothi
 |---|---|
 | `GET /v1/hosted/snapshot/<id>` | a snapshot that was announced |
 | `POST /v1/hosted/wish/<participant>/<request>` | what was said or typed: "Saying and building" |
+| `POST /v1/hosted/feedback` | a feedback marker or note (`event_id`, optional `marker_id`, `category`, `rating`, `note`, `request_id`, `revision`): durable, idempotent, zero turns or world changes (#308) |
+| `POST /v1/hosted/feedback/transcribe` | local-only Whisper dictation for a feedback note (`audio/wav`, never persisted, no cloud fallback, 503 `speech_not_ready` if local STT is unavailable) (#308) |
 | `POST /v1/speak` | the voice for a line that a rule speaks, as at a developer's server: `{"text":"…","voice":"warm"}`, answered with `{"audio":"…/v1/audio/<name>"}`, or null where nothing can speak. 409 `not_now` while the room is not `active`; 429 `too_often`; 400 `nothing_said`, 413 `wish_too_long` (over 4 KB), 500 `broke`: the words are there to read |
 | `GET /v1/audio/<name>`, `GET /v1/gen/<key>` | a voice or a picture that a statement names. 404: there is none. 202: the picture is still being made, ask again |
 | later | saves (#283) |

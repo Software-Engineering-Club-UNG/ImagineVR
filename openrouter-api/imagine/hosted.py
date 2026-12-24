@@ -14,6 +14,7 @@ import hmac
 import json
 import logging
 import re
+import secrets
 import socket
 from collections import Counter
 from collections.abc import Callable, Coroutine
@@ -28,6 +29,7 @@ from .doors import Listener
 from .fix import name_of
 from .gate import Gate, Strangers, before
 from .identity import Identity
+from .markers import MarkerStore
 from .pairing import About, Pairing, Shown
 from .research import Grant, Research
 from .room import WORLD, Clock, Refused, Room, bye
@@ -40,6 +42,7 @@ log = logging.getLogger("imagine.hosted")
 
 PATH, SNAPSHOTS = "/v1/hosted", "/v1/hosted/snapshot/"
 WISH = re.compile(r"/v1/hosted/wish/([0-9a-f]{16})/([0-9a-f]{16})")
+FEEDBACK, FEEDBACK_TRANSCRIBE = "/v1/hosted/feedback", "/v1/hosted/feedback/transcribe"
 SPEAK, MADE = "/v1/speak", re.compile(r"/v1/audio/[0-9a-f]{32}\.(?:mp3|wav)|/v1/gen/[0-9a-f]{24}")
 WORLD_PATH, WORLD_SNAPSHOTS = "/control/world", "/control/world/snapshot/"
 WAITING_BYTES = 32_768      # what may lie between us and the system before a sender has to wait
@@ -225,6 +228,7 @@ class Hosting:
         self.instance = instance
         self.traces = Traces(data, instance, about.build, self.clock.now)
         self.research = Research(data, self.clock.now)
+        self.markers = MarkerStore(data, self.clock.now)
         self._counts: Counter = Counter()       # since the last sample
         self._late, self._looked, self._sampled = 0.0, self.clock.awake(), self.clock.now()
         self._secret = secret.encode()
@@ -433,6 +437,10 @@ class Hosting:
         self.strangers.known(scope["client"])
         if scope["method"] == "POST" and (wish := WISH.fullmatch(scope["path"])):
             await self._wished(*wish.groups(), scope, receive, send)
+        elif scope["method"] == "POST" and scope["path"] == FEEDBACK:
+            await self._feedback(scope, receive, send)
+        elif scope["method"] == "POST" and scope["path"] == FEEDBACK_TRANSCRIBE:
+            await self._feedback_transcribe(scope, receive, send)
         elif scope["method"] == "POST" and scope["path"] == SPEAK:
             await self._speaks(scope, receive, send)
         elif scope["method"] == "GET" and self.builder is not None and MADE.fullmatch(scope["path"]):
@@ -476,6 +484,83 @@ class Hosting:
         finally:
             if refused is None:
                 self.wishes.went(request)
+
+    async def _feedback(self, scope, receive, send) -> None:
+        """Record a marker or note with zero turn, provider or world side effects (#308)."""
+        try:
+            data = await _body(receive, MOST_TYPED)
+        except _NotTaken as exc:
+            await _refuse(send, exc.status, exc.code)
+            return
+        if data is None:
+            await _answer(send, 408, close=True)
+            return
+        if not self._passes(scope):
+            await _answer(send, 401)
+            return
+        try:
+            said = json.loads(data or b"{}")
+            if not isinstance(said, dict):
+                raise ValueError("not_json")
+            receipt = await asyncio.to_thread(self.record_feedback, said, source="headset")
+        except ValueError as exc:
+            await _say(send, 400, {"code": str(exc), "message": "That feedback could not be recorded."})
+        except Refused as exc:
+            await _refuse(send, 409, exc.code)
+        except OSError:
+            await _say(send, 500, {"code": "not_saved", "message": "That feedback could not be saved."})
+        else:
+            await _say(send, 200, receipt)
+
+    async def _feedback_transcribe(self, scope, receive, send) -> None:
+        """Local-only Whisper transcription for feedback dictation. Never stored, never sent to a provider (#308)."""
+        try:
+            data = await _body(receive, MOST_SOUND)
+        except _NotTaken as exc:
+            await _refuse(send, exc.status, exc.code)
+            return
+        if data is None:
+            await _answer(send, 408, close=True)
+            return
+        if not self._passes(scope):
+            await _answer(send, 401)
+            return
+        seconds = stt.wav_seconds(data)
+        if seconds <= 0:
+            await _refuse(send, 400, "bad_sound")
+            return
+        if seconds > 30:
+            await _refuse(send, 413, "wish_too_long")
+            return
+        if stt.unready:
+            await _say(send, 503, {"code": "speech_not_ready", "message": stt.unready})
+            return
+        try:
+            text = await stt.transcribe(data)
+        except Exception:  # noqa: BLE001 - local STT failure must never fall back to a cloud provider
+            await _say(send, 503, {"code": "speech_not_ready", "message": "Local speech recognition is unavailable. Type your note instead."})
+            return
+        await _say(send, 200, {"text": text})
+
+    def record_feedback(self, said: dict, *, source: str) -> dict:
+        self.room.look()
+        trace = self.room.trace
+        if trace is None:
+            raise Refused("not_now")
+        event_id = said.get("event_id") or secrets.token_hex(8)
+        revision = said["revision"] if "revision" in said else (self.room.rev if self.room.g else None)
+        return self.markers.record(
+            trace,
+            event_id,
+            marker_id=said.get("marker_id"),
+            category=str(said.get("category") or "other"),
+            rating=said.get("rating"),
+            note=said.get("note"),
+            request_id=said.get("request_id"),
+            revision=revision,
+            source=source,
+            traces=self.traces,
+        )
 
     async def _speaks(self, scope, receive, send) -> None:
         """A line that a rule speaks, which only who hears it asks for."""

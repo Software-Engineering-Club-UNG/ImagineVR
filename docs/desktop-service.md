@@ -88,6 +88,7 @@ An error is `{"code": "…", "message": "…"}`, with a sentence that can be sho
 | `GET /control/pairing`, `POST /control/pairing/open`, `POST /control/pairing/close` | the code on the screen |
 | `GET /control/devices`, `POST /control/devices/forget` | the headsets that this Mac knows |
 | `POST /control/research/delete` | turns off research and removes service research for the current session. No arguments. `{"ok":true}` when removed or absent, `{"ok":false}` without a session or on failure |
+| `GET /control/feedback`, `POST /control/feedback` | lists or records feedback markers and optional notes for the current session with zero provider or world changes (#308) |
 
 ### How it is
 

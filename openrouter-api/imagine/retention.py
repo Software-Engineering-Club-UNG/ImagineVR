@@ -17,7 +17,7 @@ _ID = re.compile(r"[0-9a-f]{16}")
 _DIAGNOSTICS = (
     ("trace", re.compile(r"trace-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}\.ndjson")),
     ("research", re.compile(r"research-([0-9a-f]{16})\.ndjson")),
-    ("feedback", re.compile(r"markers-([0-9a-f]{16})\.ndjson")),
+    ("feedback", re.compile(r"(?:markers|notes)-([0-9a-f]{16})\.ndjson")),
 )
 
 

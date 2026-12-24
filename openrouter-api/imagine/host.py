@@ -262,6 +262,19 @@ class Host:
         pending = self.hosting.delete_research()
         return {"ok": await pending if pending is not None else False}
 
+    async def record_feedback(self, said: dict) -> dict:
+        try:
+            return await asyncio.to_thread(self.hosting.record_feedback, said, source="host")
+        except ValueError as exc:
+            raise Problem(422, str(exc), "That feedback could not be recorded.") from None
+        except OSError:
+            raise _problem(500, "not_saved") from None
+
+    async def list_feedback(self) -> dict:
+        self._room.look()
+        trace = self._room.trace
+        return {"session_id": trace, "markers": await asyncio.to_thread(self.hosting.markers.list, trace)}
+
     async def call(self, alias) -> dict:
         if not isinstance(alias, str):
             raise _problem(422, "bad_alias")
