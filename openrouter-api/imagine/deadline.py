@@ -24,10 +24,9 @@ class Deadline:
     def passed(self) -> bool:
         return self.left <= 0
 
-    @property
-    def closing(self) -> bool:
-        """Too little is left to begin anything but the answer itself, for the first time or again: it would be paid for and cut off."""
-        return self.passed or self.left < self._last
+    def closing(self, after: float = 0.0) -> bool:
+        """Too little is left, or will be `after` so many seconds, to begin anything but the answer itself: it would be paid for and cut off."""
+        return self.passed or self.left - after < self._last
 
     async def wait(self, awaitable: Awaitable[T]) -> T:
         """What it comes to, or asyncio.TimeoutError when there is no time left to find out (it is then cancelled)."""

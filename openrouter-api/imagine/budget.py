@@ -19,13 +19,15 @@ import re
 import uuid
 from typing import Callable, NamedTuple
 
-from . import config, private
+from . import config, private, spending
+from .provider import Kind, LLMError
 from .language import STREAM_OPS
 
 log = logging.getLogger("imagine.budget")
 
 _REQUEST = re.compile(r"[0-9a-f]{8,32}")    # what a headset may call a request
 LETTERS = 4         # to a token, roughly: only for what nobody counted
+WRAPPING = 500      # tokens that a provider may put round what it is sent
 # what goes without last when there is not enough for everything: what they asked for by name, something to do, the dressing, finer models.
 # Then a game that cannot be played being put right (playable.py): few need it, so nothing is held back for it. It comes when
 # the others are over and has what they left; when that is not enough, the user is told what does not work.
@@ -38,9 +40,17 @@ class Price(NamedTuple):
     read: float
     write: float
     cached: float       # for what the provider had read before
+    kept: float | None = None       # for what it puts by to be read again; None: as for anything else
+    each: float = 0.0               # and for the request itself, in US dollars
+    above: tuple[tuple[int, "Price"], ...] = ()     # what it costs from so many tokens read on, the shortest first
 
-    def of(self, read: int, wrote: int, cached: int = 0) -> float:
-        return ((read - cached) * self.read + cached * self.cached + wrote * self.write) / 1e6
+    def of(self, read: int, wrote: int, cached: int = 0, kept: int = 0) -> float:
+        at = next((dearer for tokens, dearer in reversed(self.above) if read >= tokens), self)
+        return ((read - cached - kept) * at.read + cached * at.cached + kept * (at.read if at.kept is None else at.kept) + wrote * at.write) / 1e6 + self.each
+
+    def most(self, read: int, wrote: int) -> float:
+        """The most it can come to when no more than that is read and written, whatever of it is new, put by or known."""
+        return max((read * max(at.read, at.cached, at.kept or 0) + wrote * at.write) / 1e6 for at in (self, *(dearer for tokens, dearer in self.above if read >= tokens))) + self.each
 
 
 def _amount(value) -> float | None:
@@ -75,14 +85,15 @@ def unpriced() -> list[str]:
 class Request:
     """One request to a model. Asking again is another."""
 
-    def __init__(self, ledger: "Ledger", who: str, model: str, letters: int, most: int, core: bool, attempt: int = 1):
-        self.ledger, self.who, self.model, self.letters, self.most, self.core, self.attempt = ledger, who, model, letters, most, core, attempt
+    def __init__(self, ledger: "Ledger", who: str, model: str, letters: int, most: int, core: bool, attempt: int = 1, size: int | None = None):
+        self.ledger, self.who, self.model, self.letters, self.most, self.core, self.attempt, self.size = ledger, who, model, letters, most, core, attempt, size
         self.read, self.wrote = letters // LETTERS, 0
         self.cost: float | None = None
         self.cost_from = "unknown"          # or provider, prices, estimate
         self.estimated = True
         self.began, self.first, self.ended = None, None, None
-        self.outcome = ""                   # ok, failed, cut off or never sent, once it is over
+        self.outcome = ""                   # ok, failed, turned away, cut off or never sent, once it is over
+        self.why = ""                       # what kind of failure it was (provider.py)
         self._letters = 0
         self._usage: dict = {}
 
@@ -100,28 +111,44 @@ class Request:
         self.began = self.ledger.now()
         return self
 
-    def __exit__(self, kind, _exc, _trace) -> None:
-        self.over("ok" if kind is None else "failed" if issubclass(kind, Exception) else "cut off")
+    def __exit__(self, kind, exc, _trace) -> None:
+        self.why = exc.kind.name if isinstance(exc, LLMError) else ""
+        turned_away = isinstance(exc, LLMError) and not exc.taken
+        self.over("ok" if kind is None else "turned away" if turned_away else "failed" if issubclass(kind, Exception) else "cut off")
 
     def over(self, outcome: str) -> None:
         if self.outcome:
             return
-        if self.began is None:      # called off while it was still being got ready: this one is known to have cost nothing
-            self.outcome, self.read, self.cost, self.estimated = "never sent", 0, 0.0, False
-            return
-        self.outcome, self.ended = outcome, self.ledger.now()
+        if self.began is None:
+            outcome = "never sent"      # called off while it was still being got ready
+        else:
+            self.ended = self.ledger.now()
+        self.outcome = outcome
+        if self.sent:
+            self._reckon()
+        else:
+            self.read, self.cost, self.estimated = 0, 0.0, False
+        spending.purse.settle(self)
+
+    @property
+    def sent(self) -> bool:
+        """Whether anybody began on it. If not, it is known to have cost nothing."""
+        return self.outcome not in ("never sent", "turned away")
+
+    def _reckon(self) -> None:
         read, wrote = _amount(self._usage.get("prompt_tokens")), _amount(self._usage.get("completion_tokens"))
         self.estimated = read is None or wrote is None
         self.read = self.read if read is None else int(read)
         self.wrote = math.ceil(self._letters / LETTERS) if wrote is None else int(wrote)
         details = self._usage.get("prompt_tokens_details")
-        cached = _amount(details.get("cached_tokens")) if isinstance(details, dict) else None
+        cached, kept = (int(_amount(details.get(name)) or 0) if isinstance(details, dict) else 0 for name in ("cached_tokens", "cache_write_tokens"))
         price = self.ledger.prices.get(self.model)
         said = self._reported()
         if said is not None:
             self.cost, self.cost_from = said, "provider"
         elif price is not None:
-            self.cost = price.of(self.read, self.wrote, min(int(cached or 0), self.read))
+            cached = min(cached, self.read)
+            self.cost = price.of(self.read, self.wrote, cached, min(kept, self.read - cached))
             self.cost_from = "estimate" if self.estimated else "prices"
 
     def _reported(self) -> float | None:
@@ -133,13 +160,13 @@ class Request:
         upstream = _amount(details.get("upstream_inference_cost")) if isinstance(details, dict) else None
         return None if upstream is None else cost + upstream
 
-    def again(self) -> "Request | None":
-        """The same asked once more, now that this one is over, or None when there is not the time or the room for that."""
-        return self.ledger.open(self.who, self.model, self.letters, self.most, self.core, self.attempt + 1)
+    def again(self, after: float) -> "Request | None":
+        """The same asked once more, `after` so many seconds from now that this one is over, or None when there is not the time or the room for that."""
+        return self.ledger.open(self.who, self.model, self.letters, self.most, self.core, self.attempt + 1, after, self.size)
 
     def row(self) -> dict:
         at = self.ledger.at
-        return {"who": self.who, "model": self.model, "attempt": self.attempt, "outcome": self.outcome, "in": self.read, "out": self.wrote,
+        return {"who": self.who, "model": self.model, "attempt": self.attempt, "outcome": self.outcome, **({"why": self.why} if self.why else {}), "in": self.read, "out": self.wrote,
                 "estimated": self.estimated, "cost": _dollars(self.cost), "cost_from": self.cost_from,
                 "began": at(self.began), "first": at(self.first), "ended": at(self.ended)}
 
@@ -160,15 +187,17 @@ class Ledger:
     """The one record of a turn."""
 
     def __init__(self, now: Callable[[], float], tokens: int | None = None, cost: float | None = None, table: dict[str, Price] | None = None,
-                 closing: Callable[[], bool] = lambda: False):
+                 closing: Callable[[float], bool] = lambda after: False, ceiling: float = 0.0):
         self.id = uuid.uuid4().hex[:8]
         self.request, self.attempt = "", 0                 # what the headset calls what was asked, and which try this is
         self.now = now
-        self.closing = closing                              # whether it is too late to begin what the turn can do without (deadline.py)
+        self.closing = closing                              # whether it is, or will be after so many seconds, too late to begin what the turn can do without (deadline.py)
         self.started = now()
         self.tokens = config.TURN_TOKENS if tokens is None else tokens      # the most it may write; 0 for no limit
         self.cost = config.TURN_COST if cost is None else cost              # and cost, in US dollars
         self.prices = PRICES if table is None else table
+        self.ceiling = ceiling                              # the most that everything since the server started may cost, 0 for no limit (spending.py)
+        self.blocked: Kind | None = None                    # why somebody was not asked, when it was for the money
         self.requests: list[Request] = []
         self.skipped: list[str] = []                        # who there was no room for
         self.late: list[str] = []                           # and who there was no time for, the first time or to be asked again
@@ -181,10 +210,15 @@ class Ledger:
 
     # ---- room
 
-    def open(self, who: str, model: str, letters: int, most: int, core: bool = False, attempt: int = 1) -> Request | None:
-        """Sets aside all that a request could take and lets it go, or None: there is no time for it, or no room."""
+    def open(self, who: str, model: str, letters: int, most: int, core: bool = False, attempt: int = 1, after: float = 0.0,
+             size: int | None = None) -> Request | None:
+        """
+        Sets aside all that a request could take and lets it go, or None: there is no time for it, or no room. `after`: it is
+        to wait so long first, and nobody, not even the answer itself, waits for a time in which nothing can be done any more.
+        `size` is how many bytes it reads, where the letters are only how many letters: what may be spent is held to that, for the answer too.
+        """
         self.kept.pop(who, None)
-        if not core and self.closing():
+        if (after or not core) and self.closing(after):
             self.late.append(who)
             log.info("turn %s: no time left to begin the %s call (attempt %d)", self.id, who, attempt)
             return None
@@ -195,7 +229,14 @@ class Ledger:
         if config.PROMPT_LETTERS and letters > config.PROMPT_LETTERS:
             self.over[who] = letters - config.PROMPT_LETTERS
             log.warning("turn %s: the %s call is told %d letters more than the %d it may be", self.id, who, self.over[who], config.PROMPT_LETTERS)
-        request = Request(self, who, model, letters, most, core, attempt)
+        request = Request(self, who, model, letters, most, core, attempt, size)
+        price = self.prices.get(model)
+        refused = spending.purse.admit(request, price and price.most((4 * letters if size is None else size) + WRAPPING, most), self.ceiling)
+        if refused:
+            self.blocked = refused
+            self.skipped.append(who)
+            log.info("turn %s: the %s call is not made (attempt %d): %s", self.id, who, attempt, refused.name)
+            return None
         self.requests.append(request)
         return request
 
@@ -232,6 +273,14 @@ class Ledger:
             self.views[who] = {"shown": view.shown, "of": view.of, "missed": list(view.missed) if config.LOG_CONTENT else len(view.missed)}
             if view.missed:
                 log.warning("turn %s: no room to show the %s call what it was asked about: %s", self.id, who, private.content(", ".join(view.missed)))
+
+    def money(self) -> spending.Money:
+        """What it came to so far, by how well that is known."""
+        money = spending.Money()
+        for request in self.requests:
+            if request.outcome and request.sent:
+                money.add(request.cost, request.cost_from, request.read, request.wrote)
+        return money
 
     def mark(self, what: str) -> None:
         self.marks.setdefault(what, self.now())

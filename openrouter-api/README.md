@@ -21,7 +21,8 @@ Development and CI use Python 3.13.16 and local faster-whisper `base.en` on CPU 
 inference, four CPU threads and a beam of 5 (`IMAGINE_STT_BEAM`), primed with the names of what
 is in the speaker's world. No speech provider key or per-transcription charge is required. Audio
 stays on the machine running the server; only the resulting text goes to OpenRouter. Whisper
-startup failures are explicit, never a hosted fallback.
+startup failures are explicit, never a hosted fallback. ONNX Runtime, which finds the speech in a recording, reports its use to Microsoft unless
+`ORT_DISABLE_TELEMETRY` is set; the server sets it.
 
 ## Running it
 
@@ -42,11 +43,20 @@ older app's (`legacy`), checks every turn and names the one that failed; live ex
 model usage, and it exits 1 if the server has no key. Test a real audio upload
 and the Unity/headset path separately; the smoke script tests text turns.
 
+The desktop app starts a service of its own, `desktop_service.py`, which reads neither the environment nor `.env`, has a private way in for the app
+and a separate one for the headset, and goes when the app does. `docs/desktop-service.md` is the contract between the two. Nothing in this
+file is needed for it, and nothing here changes with it.
+
 For local development, copy `.env.example` to `.env` and set provider keys.
 Without a key every turn answers that no model is connected: there is no offline director.
 Production fails startup if the OpenRouter key/client token are missing or local
-Whisper cannot load. OpenRouter errors before any output are retried once;
-errors after partial output preserve the world already built and finish failed.
+Whisper cannot load. What it means when OpenRouter does not answer is in `imagine/provider.py`, for turns, pictures and voices alike:
+a rejected key, an empty balance, a model that is not there and a refused request are never asked again; a request that was turned away
+because the provider is down or busy, or that never left this machine, is asked once more after the time the provider names (or a second),
+if the turn still has the time; and one that may have been paid for, because it had been taken and broke off or went silent, is not asked
+again by itself. What was built stays, and the player is told what is wrong and what to do. The `error` statement has the `kind` beside its words.
+`GET /v1/health` says under `provider` whether something asked now would be built (`ready`, `not_ready`, `unknown`), `why`, and how many
+`seconds` ago that was learned. It is what the last answer said: looking asks nobody.
 Streams with `[DONE]` accept missing/provider-specific finish reasons; `length`,
 `error`, `content_filter`, and disconnection before `[DONE]` still fail explicitly.
 Provider-error diagnostics include a bounded, credential-redacted message.
@@ -76,13 +86,37 @@ for and does not price them.
 | `IMAGINE_PROMPT_LETTERS` | 80,000 | the most one call is told, instructions included; 0 for no limit |
 | `IMAGINE_PRICES` | none | `{"model": [in, out]}` or `[in, out, cached in]`, US dollars for a million tokens |
 
-What a call could write at most is set aside before it starts. The answer itself (and its one retry) is always asked for.
-Nothing else is begun, or asked for again, in the last 7% of the time (5 seconds of 70).
+What a call could write at most is set aside before it starts. The answer itself is always asked for.
+Nothing else is begun in the last 7% of the time (5 seconds of 70), and nothing at all is asked for again then. A request that was turned away
+(`"outcome":"turned away"`, with `why`) cost nothing.
 When there is no room for everything the finer models go first, then the dressing, then the game, then what the library
 lacks; the user is told that some of it was left out. Putting right a game that cannot be played (below) has what the others
 left. The default for tokens is what a turn takes when every call
 writes all it may, so it only stops retries from adding up. With `IMAGINE_TURN_COST` set, a call to a model with no known price is not
 made unless it is the answer itself.
+
+### What can be chosen while it runs
+
+The environment says how a server begins. The desktop app can lay a preset, models and a limit on spending over that
+(`imagine/settings.py`). Each change is another numbered revision, checked as a whole. A turn takes one as it begins and keeps it for every
+call it makes, retries and repairs included; the next turn takes the next. Its number is `settings` in the log line. With nothing chosen
+everything is as the environment says.
+
+| Preset | |
+|---|---|
+| Fast | a new place is a quick sketch (below), a change is one call; "add detail" still sets the others to work |
+| Balanced | the settings of the environment as they are |
+| Quality | up to six things modelled in detail (`IMAGINE_CRAFTS`, if that is more), with the tokens for it unless `IMAGINE_TURN_TOKENS` is set |
+
+No preset chooses a model or turns pictures on. `imagine/offered.py` reads OpenRouter's public list of models, when somebody asks for it and
+without the key: what each costs, and whether it can do what a turn needs. A chosen model that is no longer offered stays chosen, and
+is reported with something to take instead. `IMAGINE_PRICES` goes before the prices of the list.
+
+`imagine/spending.py` adds up what was spent since the server started, and keeps what the provider confirmed, what was worked out from
+its tokens, what is estimated and what nobody has a price for apart. The limit covers all of it, over all turns and players. With one set, a request,
+the answer itself too, is sent only if the most it could cost still fits beside what is under way. The most is one token for each
+byte it reads and everything it may write, which is several times what most requests come to. A model with no known price is not asked, and no
+pictures or paid voices are made. It is this server's limit: only one set at OpenRouter holds for the key.
 
 ### A game that cannot be played
 

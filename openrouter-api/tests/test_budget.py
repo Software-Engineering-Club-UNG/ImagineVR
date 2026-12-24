@@ -15,7 +15,7 @@ import dotenv
 import httpx
 import pytest
 
-from imagine import budget, config, llm, turn
+from imagine import budget, config, llm, provider as provider_rules, turn
 from imagine.budget import Ledger, Price
 from imagine.session import Session
 from test_fanout import CATALOG, NEW, PLAYBOOK, PROMPTS, ops, who_is_asked
@@ -32,6 +32,7 @@ MANY = 'that is as much as I can do in one go'
 
 @pytest.fixture(autouse=True)
 def limits(monkeypatch):
+    monkeypatch.setattr(provider_rules, "JITTER", 0)
     monkeypatch.setattr(config, "TURN_SECONDS", 70)
     monkeypatch.setattr(config, "OFFLINE", False)
     for name in ("MODEL", "CRAFT_MODEL", "PASS_MODEL", "NPC_MODEL"):
@@ -47,13 +48,30 @@ class Frame(dict):
     """A frame just as the provider sends it."""
 
 
+class Status:
+    """Turned away with a status of its own: no provider has taken the request, so nothing was paid."""
+
+    def __init__(self, status, headers=None, message="no", **error):
+        self.status_code, self.headers = status, httpx.Headers(headers or {})
+        self.body = json.dumps({"error": {"code": status, "message": message, **error}}).encode()
+
+    async def aread(self):
+        return self.body
+
+
+DOWN = Status(503)
+
+
 def told(*usage):
     """Usage as OpenRouter sends it: after the last words, beside a choice that is empty but for why the writing stopped."""
     return [Frame(choices=[{"delta": {"content": ""}, "finish_reason": "stop"}], usage=u) for u in usage]
 
 
 def provider(monkeypatch, replies):
-    """`replies`: who is asked -> the frames it answers with, or a list of such lists, one for each time. A number is a silence, a string sent raw."""
+    """
+    `replies`: who is asked -> the frames it answers with, or a list of such lists, one for each time. A number is a silence, a
+    string sent raw, and a function is called when it is its turn. A `Status`, or an error in connecting, is instead of an answer.
+    """
     asked = []
 
     @asynccontextmanager
@@ -64,6 +82,13 @@ def provider(monkeypatch, replies):
         if script and isinstance(script[0], list):
             script = script[min(asked.count(who), len(script) - 1)]
         asked.append(who)
+        first = next((part for part in script if not isinstance(part, (int, float))), None)
+        if isinstance(first, (Status, httpx.ConnectError, httpx.ConnectTimeout)):
+            await asyncio.sleep(sum(script[:script.index(first)]))
+            if isinstance(first, Exception):
+                raise first
+            yield first
+            return
         yield SimpleNamespace(status_code=200, aiter_lines=lambda: frames(script))
 
     async def frames(script):
@@ -71,7 +96,9 @@ def provider(monkeypatch, replies):
             await asyncio.sleep(part if isinstance(part, (int, float)) else 0)
             if isinstance(part, Exception):
                 raise part
-            if isinstance(part, str):
+            if callable(part):
+                part()
+            elif isinstance(part, str):
                 yield part
             elif isinstance(part, Frame):
                 yield "data: " + json.dumps(part)
@@ -138,10 +165,10 @@ def test_what_nobody_counted_is_an_estimate_and_says_so(monkeypatch, caplog):
 
 
 def test_each_time_it_is_asked_is_counted(monkeypatch, caplog):
-    out, asked, spent = play(monkeypatch, caplog, {"director": [[2, *told(used(1000, 300)), httpx.ReadError("cut")], [1, SAY, *told(used(1000, 100))]]})
+    out, asked, spent = play(monkeypatch, caplog, {"director": [[2, DOWN], [1, SAY, *told(used(1000, 100))]]})
     assert asked == ["director"] * 2 and out[-1]["outcome"] == "answered"
-    assert (spent["requests"], spent["retries"], spent["in"], spent["out"], spent["cost"]) == (2, 1, 2000, 400, 0.004)
-    assert [(c["attempt"], c["outcome"], c["began"], c["first"], c["ended"]) for c in spent["calls"]] == [(1, "failed", 0, None, 2), (2, "ok", 2, 3, 3)]
+    assert (spent["requests"], spent["retries"], spent["in"], spent["out"], spent["cost"]) == (2, 1, 1000, 100, 0.0015), "one that was turned away cost nothing"
+    assert [(c["attempt"], c["outcome"], c["began"], c["first"], c["ended"]) for c in spent["calls"]] == [(1, "turned away", 0, None, 2), (2, "ok", 3, 4, 4)]
 
 
 def test_an_answer_that_was_too_long_is_paid_for_too(monkeypatch, caplog):
@@ -155,16 +182,17 @@ def test_an_answer_that_was_too_long_is_paid_for_too(monkeypatch, caplog):
 def test_a_whole_turn_adds_up(monkeypatch, caplog):
     """A detailed village, one request that failed and one extra that is slow."""
     out, asked, spent = play(monkeypatch, caplog, {
-        "director": [[3, httpx.ReadError("cut")], [2, *PLACE[:-1], ROUGH, 1, PLACE[-1], *told(used(10_000, 1000))]],
-        "craft": [4, {**ROUGH, "parts": [{"shape": "cube"}] * 20}, *told(used(3000, 2000, cost=0.02))],
+        "director": [[2, DOWN], [2, *PLACE[:-1], ROUGH, {**ROUGH, "name": "stall"}, 1, PLACE[-1], *told(used(10_000, 1000))]],
+        "craft": [[4, {**ROUGH, "parts": [{"shape": "cube"}] * 20}, *told(used(3000, 2000, cost=0.02))], [4, httpx.ReadError("cut")]],
         "detail": [25, LAMP, *told(used(8000, 500))],
         "play": [1, SAY, *told(used(9000, 400))]})
-    assert sorted(asked) == ["craft", "detail", "director", "director", "play"] and out[-1]["outcome"] == "world_changed"
+    assert sorted(asked) == ["craft", "craft", "detail", "director", "director", "play"] and out[-1]["outcome"] == "world_changed"
     assert spent["seconds"] == {"waited": 0, "transcribed": None, "first_status": 0, "first_token": 5, "first_edit": 5, "usable": None, "done": 31}
-    assert (spent["requests"], spent["retries"], spent["estimated"], spent["unpriced"], spent["skipped"]) == (5, 1, 1, 0, [])
-    by = {(c["who"], c["attempt"]): c for c in spent["calls"]}
-    failed = by["director", 1]
-    assert failed["estimated"] and failed["out"] == 0 and by["detail", 1]["ended"] == 31 and by["craft", 1]["cost"] == 0.02
+    assert (spent["requests"], spent["retries"], spent["estimated"], spent["unpriced"], spent["skipped"]) == (6, 1, 1, 0, [])
+    by = {(c["who"], c["attempt"]): c for c in spent["calls"] if c["outcome"] != "failed"}
+    failed = next(c for c in spent["calls"] if c["outcome"] == "failed")
+    assert failed["who"] == "craft" and failed["why"] == "broke_off" and failed["estimated"] and failed["out"] == 0 and by["detail", 1]["ended"] == 31
+    assert by["craft", 1]["cost"] == 0.02 and (by["director", 1]["cost"], by["director", 1]["in"], by["director", 1]["why"]) == (0, 0, "provider_down")
     assert spent["out"] == 3900 and spent["in"] == 30_000 + failed["in"]
     assert spent["cost"] == pytest.approx(0.015 + 0.02 + 0.0105 + 0.011 + failed["in"] / 1e6, abs=2e-6)
 
@@ -218,7 +246,7 @@ def test_calls_that_run_at_once_do_not_each_have_what_is_left(monkeypatch, caplo
 
 def test_the_answer_is_asked_for_again_whatever_is_left(monkeypatch, caplog):
     monkeypatch.setattr(config, "TURN_TOKENS", 1)
-    out, asked, spent = play(monkeypatch, caplog, {"director": [[httpx.ReadError("cut")], [CAR, SAY]]})
+    out, asked, spent = play(monkeypatch, caplog, {"director": [[DOWN], [CAR, SAY]]})
     assert asked == ["director"] * 2 and out[-1]["outcome"] == "world_changed" and not spent["skipped"] and not only(out, "note")
 
 
@@ -236,11 +264,10 @@ def test_what_they_asked_for_by_name_comes_before_the_extras(monkeypatch, caplog
     assert sorted(asked) == ["director", "missing", "play"] and spent["skipped"] == ["detail"] and only(out, "make")
 
 
-def test_asking_again_for_an_extra_needs_room_too(monkeypatch, caplog):
-    monkeypatch.setattr(config, "TURN_TOKENS", 9000)
-    out, asked, spent = play(monkeypatch, caplog, {"director": [CAR, SQUID, SAY], "missing": [[*told(used(9000, 3000)), httpx.ReadError("cut")], [MADE]]})
-    assert asked == ["director", "missing"] and spent["skipped"] == ["missing"] and [s["id"] for s in only(out, "spawn")] == ["car", "squid"]
-    assert out[-1]["outcome"] == "world_changed"
+def test_one_that_was_turned_away_has_used_no_room(monkeypatch, caplog):
+    monkeypatch.setattr(config, "TURN_TOKENS", 10_000)
+    out, asked, spent = play(monkeypatch, caplog, {"director": [CAR, SQUID, SAY, *told(used(9000, 3000))], "missing": [[DOWN], [MADE]]})
+    assert asked == ["director", "missing", "missing"] and spent["skipped"] == [] and only(out, "make") and out[-1]["outcome"] == "world_changed"
 
 
 def test_an_older_headset_and_a_story_keep_what_was_asked_for(monkeypatch, caplog):
@@ -308,22 +335,24 @@ def patient(monkeypatch):
     monkeypatch.setattr(config, "FIRST_TOKEN_SECONDS", 100)
 
 
-@pytest.mark.parametrize("left,tries", [(1, 1), (4.8, 1), (5, 2), (40, 2)])
+@pytest.mark.parametrize("left,tries", [(1, 1), (5.8, 1), (6, 2), (40, 2)])
 def test_an_extra_is_not_asked_for_again_for_the_last_few_seconds(monkeypatch, caplog, patient, left, tries):
-    """Of 70 seconds the last 4.9 are too few to begin anything the turn can do without, the first time or the second."""
-    missing = [[70 - left, httpx.ReadError("cut")], [0.5, MADE, *told(used(1000, 100))]]
+    """Of 70 seconds the last 4.9 are too few to begin anything the turn can do without, the first time or the second; and one is left alone first."""
+    missing = [[70 - left, DOWN], [0.5, MADE, *told(used(1000, 100))]]
     out, asked, spent = play(monkeypatch, caplog, {**MAKES, "missing": missing})
     assert asked == ["director", *["missing"] * tries] and out[-1]["outcome"] == "world_changed" and out[-2]["text"] == "Go."
-    assert [(c["who"], c["attempt"], c["outcome"]) for c in spent["calls"]] == [("director", 1, "ok"), ("missing", 1, "failed"), ("missing", 2, "ok")][:1 + tries]
+    assert [(c["who"], c["attempt"], c["outcome"]) for c in spent["calls"]] == [("director", 1, "ok"), ("missing", 1, "turned away"), ("missing", 2, "ok")][:1 + tries]
     assert spent["late"] == ["missing"] * (tries == 1) and spent["skipped"] == [], "it was time there was none of, and not room"
     assert len(only(out, "make")) == tries - 1 and [s["id"] for s in only(out, "spawn")] == ["car", "squid"], "stood in for, when nobody made it"
-    assert spent["seconds"]["done"] == pytest.approx(70 - left + 0.5 * (tries == 2)) and not only(out, "error")
+    assert spent["seconds"]["done"] == pytest.approx(70 - left + 1.5 * (tries == 2)) and not only(out, "error")
 
 
-def test_the_answer_is_asked_for_again_whatever_time_is_left(monkeypatch, caplog, patient):
-    out, asked, spent = play(monkeypatch, caplog, {"director": [[69, httpx.ReadError("cut")], [0.5, CAR, SAY]]})
-    assert asked == ["director"] * 2 and out[-1]["outcome"] == "world_changed" and spent["late"] == [] and spent["seconds"]["done"] == 69.5
-    out, asked, spent = play(monkeypatch, caplog, {"director": [[69, CAR, httpx.ReadError("cut")], [SAY]]})
+def test_nor_is_the_answer_itself_when_nothing_could_come_of_it_any_more(monkeypatch, caplog, patient):
+    out, asked, spent = play(monkeypatch, caplog, {"director": [[64, DOWN], [0.5, CAR, SAY]]})
+    assert asked == ["director"] * 2 and out[-1]["outcome"] == "world_changed" and spent["late"] == [] and spent["seconds"]["done"] == 65.5
+    out, asked, spent = play(monkeypatch, caplog, {"director": [[65, DOWN], [0.5, CAR, SAY]]})
+    assert asked == ["director"] and out[-1]["outcome"] == "failed" and spent["late"] == ["director"] and len(only(out, "error")) == 1
+    out, asked, spent = play(monkeypatch, caplog, {"director": [[60, CAR, httpx.ReadError("cut")], [SAY]]})
     assert asked == ["director"] and out[-1]["outcome"] == "failed" and len(only(out, "error")) == 1, "what has begun to answer is not asked twice"
 
 
@@ -335,11 +364,11 @@ def test_an_extra_that_broke_off_partway_is_not_asked_for_again(monkeypatch, cap
 
 
 def test_want_of_time_and_want_of_room_are_told_apart(monkeypatch, caplog, patient):
-    monkeypatch.setattr(config, "TURN_TOKENS", 9000)
-    failed = [*told(used(9000, 3000)), httpx.ReadError("cut")]
-    for wait, late, skipped in ((1, [], ["missing"]), (69, ["missing"], [])):
-        _, asked, spent = play(monkeypatch, caplog, {**MAKES, "missing": [[wait, *failed], [MADE]]})
-        assert asked == ["director", "missing"] and (spent["late"], spent["skipped"]) == (late, skipped)
+    director = [CAR, SQUID, SAY, *told(used(9000, 3000))]
+    for room, wait, who, late, skipped in ((9999, 1, ["director"], [], ["missing"]), (10_000, 68, ["director", "missing"], ["missing"], [])):
+        monkeypatch.setattr(config, "TURN_TOKENS", room)
+        _, asked, spent = play(monkeypatch, caplog, {"director": director, "missing": [[wait, DOWN], [MADE]]})
+        assert asked == who and (spent["late"], spent["skipped"]) == (late, skipped)
 
 
 # ---- by default

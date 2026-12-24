@@ -66,6 +66,7 @@ class Turn:
     talk_to: str = ""
     worth: Quality = Quality()              # whether they want a sketch, or more detail on what stands
     depth: int = field(default_factory=lambda: config.DEPTH)        # how many calls it may set to work: see config.py
+    crafts: int = field(default_factory=lambda: config.CRAFTS)      # and how many things it may have modelled in detail
     bound: Bound | None = None              # of several things they could have meant, the one that may go
     locks: Locks | None = None              # what they have locked, and is not to be changed
     area: Area | None = None                # the one part of the place that this is to change
@@ -331,7 +332,7 @@ class Statements:
     def _has_modellers(self, who: str) -> bool:
         """Whether what this call makes can be made in detail by another."""
         turn = self.turn
-        return turn.caps.play and turn.depth >= 1 and turn.kind == "user" and who not in policy.ONLY and turn.modular and self.modelled < config.CRAFTS
+        return turn.caps.play and turn.depth >= 1 and turn.kind == "user" and who not in policy.ONLY and turn.modular and self.modelled < turn.crafts
 
     def _modelled(self, raw: dict, stmt: dict, who: str) -> None:
         """An asset that is to be made in detail is sent as it is, and somebody is set to work on a better one."""

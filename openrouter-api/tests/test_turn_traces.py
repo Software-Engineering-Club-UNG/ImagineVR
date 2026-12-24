@@ -21,7 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))      # run by hand, the package is not on it
 
-from imagine import config, gen, llm, stt, tts, turn
+from imagine import config, gen, llm, provider, stt, tts, turn
 from imagine.budget import Ledger
 from imagine.session import Session
 
@@ -30,6 +30,7 @@ from test_writers import Clock
 
 WRITTEN = Path(__file__).parent / "traces" / "turns.json"
 HANGS = 1000
+DOWN = llm.LLMError("down", provider.PROVIDER_DOWN, taken=False)       # turned away, so it may be asked again
 SAY = {"op": "say", "text": "Here you are."}
 TOWN = [{"op": "terrain", "type": "flat"}, {"op": "structure", "id": "house", "entry": "entry", "zones": [{"id": "entry", "x": 0, "z": 0, "width": 6, "depth": 6}]},
         {"op": "spawn", "id": "tom", "asset": "pirate", "at": [3, 0, 12], "persona": "Gruff."}, {"op": "spawn", "id": "car", "asset": "sports_car", "at": [8, 0, 12]},
@@ -49,7 +50,7 @@ TURNS = {
                                          {"op": "narrate", "text": "It is late."}, DIRECTOR[-1]]}, {"text": "a desert highway", "media": True}),
     "build, by one call": ({"director": DIRECTOR}, {"text": "a desert highway", "depth": 0}),
     "a dependency that is made": ({"director": [*TOWN[:1], BOB, {"op": "modify", "id": "bob", "tint": "#FF0000"}, SAY], "missing": [MADE]}, {"text": "meet bob"}),
-    "a dependency nobody makes": ({"director": [BOB, {"op": "modify", "id": "bob", "tint": "#FF0000"}, SAY], "missing": [llm.LLMError("down")]}, {"text": "meet bob"}),
+    "a dependency nobody makes": ({"director": [BOB, {"op": "modify", "id": "bob", "tint": "#FF0000"}, SAY], "missing": [DOWN]}, {"text": "meet bob"}),
     "a dependency of the extras": ({**BUILT, "detail": [{**BOB, "id": "d_bob"}], "missing": [MADE]}, {"text": "a desert highway"}),
     "a writer that is blocked": ({**BUILT, "detail": [DETAIL[1], HANGS, DETAIL[2]]}, {"text": "a desert highway"}),
     "a pass and a modeller that fail": ({**BUILT, "play": [PLAY[0], llm.LLMError("down")], "craft": [llm.LLMError("down")]}, {"text": "a desert highway"}),
@@ -58,7 +59,7 @@ TURNS = {
     "a game that is not": ({**BUILT, "play": UNPLAYABLE, "repair": [llm.LLMError("down")]}, {"text": "a desert highway"}),
     "the director is cut off": ({"director": [*DIRECTOR[:5], llm.LLMError("cut")]}, {"text": "a desert highway"}),
     "the director says nothing": ({"director": [HANGS]}, {"text": "a desert highway"}),
-    "asked again": ({"director": [[llm.LLMError("down")], [DIRECTOR[1], SAY]]}, {"text": "make it dusk", "town": True}),
+    "asked again": ({"director": [[DOWN], [DIRECTOR[1], SAY]]}, {"text": "make it dusk", "town": True}),
     "left early": (BUILT, {"text": "a desert highway", "leave": 4}),
     "left while the extras write": ({**BUILT, "detail": [DETAIL[1], HANGS]}, {"text": "a desert highway", "leave": 12}),
     "an edit": ({"director": [{"op": "modify", "id": "car", "tint": "#00FF00"}, {"op": "think", "text": "Green."}, SAY]}, {"text": "make the car green", "town": True}),
@@ -122,6 +123,7 @@ def played(put, replies, text=None, town=False, leave=None, media=False, depth=2
     put.setattr(config, "OFFLINE", False)
     put.setattr(config, "DEPTH", depth)
     put.setattr(config, "TURN_SECONDS", 70)
+    put.setattr(provider, "JITTER", 0)
     put.setattr(llm, "stream_lines", model)
     put.setattr(turn, "Ledger", Kept)
     put.setattr(turn, "_stt_slots", asyncio.Semaphore(1))

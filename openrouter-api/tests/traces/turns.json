@@ -1367,7 +1367,7 @@
    {
     "who": "missing",
     "attempt": 1,
-    "outcome": "failed",
+    "outcome": "turned away",
     "out": 0,
     "began": 0.0,
     "first": null,
@@ -1376,11 +1376,11 @@
    {
     "who": "missing",
     "attempt": 2,
-    "outcome": "failed",
+    "outcome": "turned away",
     "out": 0,
-    "began": 0.0,
+    "began": 1.0,
     "first": null,
-    "ended": 0.0
+    "ended": 1.0
    }
   ]
  },
@@ -3717,7 +3717,8 @@
    {
     "op": "error",
     "message": "I lost my connection to the AI partway through. What's built so far stays. Say \"continue\" and I will go on with it.",
-    "retryable": true
+    "retryable": true,
+    "kind": "broke_off"
    },
    {
     "op": "done",
@@ -3796,7 +3797,8 @@
    {
     "op": "error",
     "message": "The AI took too long to answer. Try again.",
-    "retryable": true
+    "retryable": true,
+    "kind": "too_slow"
    },
    {
     "op": "done",
@@ -3918,7 +3920,7 @@
    {
     "who": "director",
     "attempt": 1,
-    "outcome": "failed",
+    "outcome": "turned away",
     "out": 0,
     "began": 0.0,
     "first": null,
@@ -3929,9 +3931,9 @@
     "attempt": 2,
     "outcome": "ok",
     "out": 18,
-    "began": 0.0,
-    "first": 0.0,
-    "ended": 0.0
+    "began": 1.0,
+    "first": 1.0,
+    "ended": 1.0
    }
   ]
  },

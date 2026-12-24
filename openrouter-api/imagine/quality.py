@@ -4,7 +4,7 @@ A sketch is one call: the ground, the big pieces and all of the game, and nothin
 More detail is added to what stands: the modellers and the detail pass go to work on it, and nothing of it is taken away, put
 down again or begun anew (policy.py), so what they moved stays where it is and the score goes on.
 
-It is read from their words with no model call, or said with the request (`X-Quality: sketch`). It is of this request and no
+It is read from their words with no model call, said with the request (`X-Quality: sketch`), or what a new place comes to with the preset Fast. It is of this request and no
 other, and it never asks for more than the operator allows: `IMAGINE_DEPTH` is what a request gets by itself and the most any
 can get. What is not plainly one of the two is neither: "a sketch of a horse on the wall" is a picture.
 """
@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
-from . import brief, config
+from . import brief
 
 SKETCH, FINER = "sketch", "finer"
 
@@ -32,10 +32,9 @@ class Quality(NamedTuple):
     def finer(self) -> bool:
         return self.kind == FINER
 
-    @property
-    def depth(self) -> int:
-        """What IMAGINE_DEPTH is for this request."""
-        return 0 if self.sketch else config.DEPTH
+    def depth(self, settings) -> int:
+        """What IMAGINE_DEPTH is for this request. With the preset Fast nobody but the director is asked, unless they ask for more detail."""
+        return 0 if self.sketch or settings.fast and not self.finer else settings.depth
 
 
 _ROUGH = r"(?:quick|rough|fast|simple|basic|bare|crude|blocky)"
