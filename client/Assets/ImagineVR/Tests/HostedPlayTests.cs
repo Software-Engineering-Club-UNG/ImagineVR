@@ -250,9 +250,9 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
-        public IEnumerator TheyStandOnTheGroundOfTheMacsWorldAndWhereItPutsThem()
+        public IEnumerator TheyStandOnTheGroundOfTheMacsWorldAndWhereItPutsThem([Values(GroundEdit.Raise, GroundEdit.Dig)] GroundEdit edit)
         {
-            yield return Enters("{'op':'terrain','type':'hills','height':1,'t':0.1,'seed':3}");
+            yield return Enters("{'op':'terrain','type':'flat','t':0.1}");
             yield return Frames(3);
             World world = _play.Follower.World;
             Commit("c", "player", "at", new List<object> { 12.0, (double)world.SurfaceHeight(12f, -7f), -7.0 }, "yaw", 90.0);
@@ -263,9 +263,9 @@ namespace ImagineVR.Tests
             Assert.AreEqual(world.SurfaceHeight(12f, -7f), _rig.transform.position.y, 0.01f);
 
             yield return Frames(3);
-            // the ground under them is raised while the local character controller stands on it
+            // Reach the edited surface using the local character controller on dry, level ground.
             float was = _rig.transform.position.y;
-            Commit("c", "ground", "edits", new List<object> { new List<object> { 0.0, 12.0, -7.0, 6.0, 2.0 } });
+            Commit("c", "ground", "edits", new List<object> { new List<object> { (double)edit, 12.0, -7.0, 6.0, 2.0 } });
             yield return PlayedService.Until(() =>
             {
                 _play.Tick(Time.deltaTime, true);
