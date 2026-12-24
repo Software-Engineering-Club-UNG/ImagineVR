@@ -26,7 +26,7 @@ namespace ImagineVR
         Rig _rig;
         TMP_FontAsset _font;
         TypeBox _box;
-        bool _plays;
+        bool _plays, _told;
 
         public static HostedPlay Of(Transform parent, Rig rig)
         {
@@ -133,6 +133,10 @@ namespace ImagineVR
             if (!plays) return;
             Terminal.SetHint(Voice.HintText());
             Terminal.Recenter(true);
+            if (_told) return;
+            _told = true;
+            bool xr = _rig.XrActive;
+            Terminal.Note(Controls.Halt.Name(xr) + " stops what is being built. " + Controls.Menu.Name(xr) + " opens the connection, where you can leave.");
         }
 
         /// <summary>Another place, or none: nothing of what was said in the last is there any more.</summary>
@@ -140,6 +144,7 @@ namespace ImagineVR
         {
             _view.Clear();
             _open.Clear();
+            _told = false;
             Terminal.Clear();
             Terminal.SetState(TerminalState.Ready);
         }

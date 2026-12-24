@@ -136,6 +136,15 @@ namespace ImagineVR.Tests
             yield return Plays("{'op':'spawn','id':'lamp','asset':'street_lamp','at':[7,0,-8]}", "{'op':'remove','id':'mill'}");
             yield return Until(() => _two.Mac.Authority.Tick > 400, "and a while more");
             yield return Same("after all that");
+            // and one that comes to it now, with what is built again from the statements and what is not there any more
+            var all = new HostedSnapshot { Id = "0", G = 1, Rev = _two.Mac.Authority.Revision, Tick = _two.Mac.Authority.Tick, Lines = _two.Mac.Authority.Snapshot() };
+            bool? stands = null;
+            _two.Goes = false;
+            _two.Headset.Whole(all, good => stands = good);
+            yield return Until(() => stands != null, "it stands");
+            Assert.AreNotSame(world, _two.Headset.World);
+            yield return Same("built anew");
+            world = _two.Headset.World;
             Assert.AreEqual(7, world.Objects.Get("rocks").Items.Count);
         }
 
@@ -144,6 +153,7 @@ namespace ImagineVR.Tests
         {
             _two = new Followed();
             yield return Plays("{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'hills','t':0.1}", "{'op':'scatter','id':'wood','asset':'pine_tree','count':200,'radius':[10,60]}");
+            for (int i = 0; i < 6; i++) yield return Plays("{'op':'scatter','asset':'rock','count':300,'radius':[10,90],'seed':" + i + "}");
             _two.Enters();
             yield return Until(() => _two.InStep, "it is in");
             World world = _two.Headset.World;
@@ -221,7 +231,7 @@ namespace ImagineVR.Tests
             _two.Enters();
             yield return Until(() => _two.InStep, "it is in");
             yield return Plays("{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}", "{'op':'var','name':'n','value':0}",
-                "{'op':'spawn','id':'ball','asset':'ball','at':[0,6,4],'physics':true}", "{'op':'spawn','id':'dog','asset':'dog','at':[4,0,4],'behavior':'wander'}",
+                "{'op':'spawn','id':'ball','asset':'ball','at':[0,6,4],'physics':true,'health':3}", "{'op':'when','id':'blow','event':'hit','target':'ball','do':[{'act':'add','var':'n','by':1000}]}", "{'op':'spawn','id':'dog','asset':'dog','at':[4,0,4],'behavior':'wander'}",
                 "{'op':'when','id':'always','event':'every','seconds':0.1,'do':[{'act':'add','var':'n'}]}", "{'op':'zone','id':'all','at':[0,0,0],'size':[90,90,90]}",
                 "{'op':'when','id':'in','event':'enter','zone':'all','do':[{'act':'add','var':'n','by':100}]}");
             _two.Goes = false;
@@ -233,7 +243,16 @@ namespace ImagineVR.Tests
             Time.timeScale = 1f;
             var began = world.Props.All.Single().transform.position;
             Vector3 dog = Creature.All.Single(c => HostedState.Of(world, c)).transform.position;
-            for (float t = 0f; t < 1.5f; t += Time.deltaTime) { yield return null; world.Shows(); _two.Headset.Tick(Time.deltaTime); }
+            for (float t = 0f; t < 1.5f; t += Time.deltaTime)
+            {
+                yield return null;
+                Assert.AreEqual(dog, Creature.All.Single(c => HostedState.Of(world, c)).transform.position, "it walks by itself");
+                world.Shows();
+                _two.Headset.Tick(Time.deltaTime);
+            }
+            Prop ball = world.Props.All.Single();
+            Assert.IsFalse(world.Rules.Fire("hit", Rules.Of(ball)));
+            Assert.AreEqual(3f, ball.GetComponent<Health>().Hp, "what hurts it is the Mac's to say");
             Assert.AreEqual(began, world.Props.All.Single().transform.position);
             Assert.AreEqual(dog, Creature.All.Single(c => HostedState.Of(world, c)).transform.position);
             Assert.AreEqual(0.0, world.Play.Progress().Under("vars")["n"]);

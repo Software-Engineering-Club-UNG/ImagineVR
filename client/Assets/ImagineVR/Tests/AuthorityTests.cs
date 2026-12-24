@@ -100,13 +100,15 @@ namespace ImagineVR.Tests
             _mac.HasLease = false;
             yield return null;
             Assert.AreEqual(0f, Time.timeScale);
-            Thread.Sleep(1200);
-            for (int i = 0; i < 5; i++) yield return null;
+            for (int i = 0; i < 8; i++) { Thread.Sleep(200); yield return null; }
             Assert.AreEqual(0.3f, _mac.World.Play.Rate, 1e-4f, "it ran out while the world stood");
             _mac.HasLease = true;
             yield return Until(() => _mac.World.Play.Rate == 1f, "it is over", 5f);
             yield return null;
             Assert.AreEqual(1f, Time.timeScale);
+            _mac.HasLease = false;
+            yield return null;
+            Assert.AreEqual(0f, Time.timeScale);
             Object.DestroyImmediate(_mac.Authority);
             Assert.AreEqual(1f, Time.timeScale, "the engine is not left as it was");
         }
@@ -215,17 +217,26 @@ namespace ImagineVR.Tests
         {
             yield return Build("{'op':'terrain','type':'hills','t':0.1}");
             int before = _mac.Commits.Count;
-            for (int i = 0; i < 5; i++) _mac.Play("{'op':'scatter','id':'wood" + i + "','asset':'pine_tree','count':300,'radius':[10,90],'seed':" + i + "}");
+            // eight of them in one step, as rules may put them there
+            string Wood(int i) => "{'op':'scatter','id':'wood" + i + "','asset':'pine_tree','count':300,'radius':[10,90],'seed':" + i + "}";
+            for (int i = 0; i < 7; i++)
+            {
+                Assert.IsTrue(Statement.TryParse(Wood(i).Replace('\'', '"'), out Statement s));
+                _mac.World.Apply(s);
+            }
+            _mac.Play(Wood(7));
+            Assert.Greater(_mac.Commits.Count, before + 1);
+            Assert.AreEqual(1, _mac.Commits.Skip(before).Select(each => MiniJson.ParseObject(each).Number("tick")).Distinct().Count());
             foreach (string each in _mac.Commits)
             {
                 Assert.LessOrEqual(Encoding.UTF8.GetByteCount(each), Wire.Longest - 64);
                 Wire.Read(each);
             }
             var rows = _mac.Changes("scenery", before);
-            int stand = Enumerable.Range(0, 5).Sum(i => _mac.World.Objects.Get("wood" + i).Items.Count);
+            int stand = Enumerable.Range(0, 8).Sum(i => _mac.World.Objects.Get("wood" + i).Items.Count);
             Assert.Greater(stand, 1000);
             Assert.AreEqual(stand, rows.Sum(each => ((List<object>)each["list"]).Count));
-            Placement last = _mac.World.Objects.Get("wood4").Items.Last();
+            Placement last = _mac.World.Objects.Get("wood7").Items.Last();
             var run = rows.Last();
             Assert.AreEqual((double)last.Number, run.Number("first") + ((List<object>)run["list"]).Count - 1);
 
