@@ -52,6 +52,8 @@ namespace ImagineVR
         const double Sight = 3.0;
         const double Frame = 0.008, Slow = 1.0 / 60.0;
         static readonly double[] Pauses = { 0.5, 1.0, 2.0 };
+        /// <summary>So often it is tried once more when nobody can say who has answered. (By then the Mac has closed what was open since earlier.)</summary>
+        const int Doubts = 4;
 
         enum Way { Code, Qr, Device }
 
@@ -60,7 +62,7 @@ namespace ImagineVR
         {
             public string Alias, Address, Proof, Device, Secret;
             public int Port;
-            public byte[] Pin;
+            public byte[] Pin, Shown;       // the only certificate that will do, and the one that was there the last time
             public Way Way;
         }
 
@@ -97,7 +99,7 @@ namespace ImagineVR
         bool _confirmed, _spends, _once, _over, _wantsKept, _keeping;
         double? _nextAt, _leavingSince;
         double _seatedAt, _scannedAt;
-        int _tries;
+        int _tries, _doubts;
 
         /// <summary>`open` is for tests: another way to have a carrier.</summary>
         public MacLink(HeadsetSelf me, HostedKeep keep, IReplica replica, Nearby nearby, HeadsetTrace trace = null, Func<double> clock = null, Func<CarrierKind, Reach, Task<ICarrier>> open = null)
@@ -388,7 +390,7 @@ namespace ImagineVR
                 _macBuild = _typed = _scanned = null;
                 _trouble = null;
                 _confirmed = _spends = _once = _waits = _wantsKept = false;
-                _tries = _cuts = 0;
+                _tries = _cuts = _doubts = 0;
                 _nextAt = _clock();
             }
             _wake.Set();
@@ -551,7 +553,7 @@ namespace ImagineVR
         {
             if (_aim == null) return;
             string hello = _me.Hello();
-            var attempt = new Attempt { By = _by, Since = now, Reach = new Reach(_aim.Address, _aim.Port, _aim.Pin, hello) };
+            var attempt = new Attempt { By = _by, Since = now, Reach = new Reach(_aim.Address, _aim.Port, _aim.Pin, hello) { Before = _aim.Shown } };
             _now = attempt;
             byte[] pin = _aim.Pin;
             _later.Enqueue(() => Talks(attempt, hello, pin));
@@ -572,6 +574,8 @@ namespace ImagineVR
                     if (_now != attempt) { carrier.Close(); return; }
                     // once more here, where it is about to be believed: whatever the carrier has looked at, this Mac and no other
                     if (attempt.Reach.Another || attempt.Reach.Shown == null) throw new CarrierFailure("another_mac");
+                    _aim.Shown = attempt.Reach.Shown;
+                    _doubts = 0;
                     attempt.Knock = new Knock(hello, attempt.Reach.Shown, pin);
                 }
                 while (true)
@@ -829,6 +833,11 @@ namespace ImagineVR
                 else if (code != "no_spare") code = "spare_failed";
             }
             if (_seat.Participant != null && Returns(code, now)) return;
+            if (_seat.Participant == null && code == "two_macs" && _doubts < Doubts)
+            {
+                _nextAt = now + Pauses[Math.Min(_doubts++, Pauses.Length - 1)];
+                return;
+            }
             if (_seat.Participant == null && _aim.Way == Way.Device && Elsewhere(now)) return;
             if (code == "unreachable" && _aim.Way == Way.Qr) code = "unreachable_qr";
             if (code == "another_mac" && _aim.Way == Way.Qr) code = "wrong_host";
@@ -877,7 +886,7 @@ namespace ImagineVR
         /// <summary>For as long as the seat is kept it is tried again and again. At least once also when all that time went by in sleep.</summary>
         bool Returns(string code, double now)
         {
-            if (code == "another_mac" || code == "two_macs") return false;
+            if (code == "another_mac") return false;
             if (now - _seat.Until > Grace) return false;
             if (_tries >= 2) Nearby?.Search(this, true);
             FoundMac there = Nearby?.Macs.FirstOrDefault(each => each.Alias == _aim.Alias);

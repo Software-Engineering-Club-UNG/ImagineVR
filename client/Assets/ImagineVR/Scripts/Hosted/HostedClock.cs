@@ -23,7 +23,7 @@ namespace ImagineVR
 
         [DllImport(C)] static extern int clock_gettime(int clock, out Time time);
 
-        static readonly Stopwatch Awake = Stopwatch.StartNew();
+        static readonly Stopwatch Running = Stopwatch.StartNew();
         static readonly double? Began = Read();
 
         static double? Read()
@@ -35,6 +35,9 @@ namespace ImagineVR
             return null;
         }
 
-        public static double Now => Began.HasValue && Read() is double now ? now - Began.Value : Awake.Elapsed.TotalSeconds;
+        public static double Now => Began.HasValue && Read() is double now ? now - Began.Value : Awake;
+
+        /// <summary>The same without the time that the device slept: by this the system counts how long a connection has not been used.</summary>
+        public static double Awake => Running.Elapsed.TotalSeconds;
     }
 }

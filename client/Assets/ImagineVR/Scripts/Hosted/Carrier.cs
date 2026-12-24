@@ -61,6 +61,9 @@ namespace ImagineVR
         /// <summary>The hash of the only certificate that will do. Null: none is known yet, and nothing that is worth anything may be said.</summary>
         public readonly byte[] Pin;
 
+        /// <summary>Where there is no pin: the certificate that was there when the wearer was on this same way in the last time.</summary>
+        public byte[] Before;
+
         volatile Stage _stage;
         volatile byte[] _shown;
         volatile bool _another, _stopped;
@@ -90,6 +93,12 @@ namespace ImagineVR
             _shown = hash;
             return true;
         }
+
+        /// <summary>
+        /// It goes by a connection that was open already, so that nobody was asked, and `host` is the one certificate that all of those to there were let through with.
+        /// That will do if it is the only one that will.
+        /// </summary>
+        public void Stands(byte[] host) { if (Crypto.Same(host, Pin ?? Before)) _shown = host; }
 
         /// <summary>For more of the same connection, which has to be to the same Mac.</summary>
         public Reach Again() => new Reach(Address, Port, Shown, null);

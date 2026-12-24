@@ -49,6 +49,7 @@ namespace ImagineVR.Tests
         double _shift;
         Wearer _wearer;
         List<CarrierKind> _opened;
+        List<Reach> _reaches;
         Func<Reach, Exception> _breaks;
         Action<Reach> _after;           // something becomes known about a connection that stands already
 
@@ -70,6 +71,7 @@ namespace ImagineVR.Tests
         {
             _link.Dispose();
             _mac.Dispose();
+            SpareCarrier.Taken.Clock = () => HostedClock.Awake;
             if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
         }
 
@@ -79,6 +81,7 @@ namespace ImagineVR.Tests
             _link?.Dispose();
             _shown = new Shown();
             _opened = new List<CarrierKind>();
+            _reaches = new List<Reach>();
             var main = new System.Collections.Concurrent.ConcurrentQueue<Action>();
             _main = main;
             var keep = new HostedKeep(_folder, build);
@@ -86,7 +89,11 @@ namespace ImagineVR.Tests
             _trace = new HeadsetTrace(Path.Combine(_folder, "logs"), build, clock);
             _link = new MacLink(HeadsetSelf.Here(keep.Label), keep, _shown, null, _trace, clock, (by, reach) =>
             {
-                lock (_opened) _opened.Add(by);
+                lock (_opened)
+                {
+                    _opened.Add(by);
+                    _reaches.Add(reach);
+                }
                 reach.Address = "127.0.0.1";
                 if (by == CarrierKind.WebSocket && _breaks?.Invoke(reach) is Exception fails) return Task.FromException<ICarrier>(WebSocketCarrier.Why(reach, fails));
                 Task<ICarrier> opens = by == CarrierKind.WebSocket ? WebSocketCarrier.Open(reach) : SpareCarrier.Open(reach, main.Enqueue);
@@ -312,8 +319,7 @@ namespace ImagineVR.Tests
             _link.Join(known);
             yield return Until(LinkState.Idle);
             Assert.AreEqual("unknown_device", _link.Trouble.Code);
-            yield return Until(() => _link.Known.Count == 0, "it still knows a Mac that doesn't know it");
-            Assert.IsFalse(File.ReadAllText(Path.Combine(_folder, "macs.json")).Contains(known.Secret));
+            yield return Until(() => _link.Known.Count == 0 && !File.ReadAllText(Path.Combine(_folder, "macs.json")).Contains(known.Secret), "it still knows a Mac that doesn't know it");
         }
 
         [UnityTest]
@@ -497,6 +503,109 @@ namespace ImagineVR.Tests
             Assert.AreEqual(new[] { CarrierKind.Spare }, _opened);
             Starts("1.0.1-test");
             Assert.AreEqual((CarrierKind.WebSocket, (string)null), _link.Carrier);
+        }
+
+        /// <summary>When a connection was used again, so that nobody was asked: it is believed by what else was let through there, and only if that leaves no doubt.</summary>
+        [Test]
+        public void AConnectionOfWhichNobodyWasAskedIsWhoseAllTheOthersAre()
+        {
+            byte[] mac = Crypto.Random(32), other = Crypto.Random(32);
+            Reach To(byte[] pin, byte[] before) => new Reach("192.168.1.20", UnityEngine.Random.Range(100000, 100000000), pin, "") { Before = before };
+            bool Sure(Reach reach, params byte[][] taken)
+            {
+                foreach (byte[] each in taken) SpareCarrier.Taken.Note(reach.Where, each);
+                bool sure = SpareCarrier.Taken.Sure(reach);
+                Assert.AreEqual(sure, reach.Shown != null && Crypto.Same(reach.Shown, mac));
+                return sure;
+            }
+            Assert.IsTrue(Sure(To(mac, null), mac), "it is the pin");
+            Assert.IsTrue(Sure(To(null, mac), mac), "it is the one that was there a moment ago");
+            Assert.IsFalse(Sure(To(mac, null)), "nobody was ever let through there");
+            Assert.IsFalse(Sure(To(mac, null), other), "it is another one than the pin");
+            Assert.IsFalse(Sure(To(mac, other), other), "with a pin nothing else counts");
+            Assert.IsFalse(Sure(To(null, null), mac), "there is nothing to hold it to");
+            Assert.IsFalse(Sure(To(mac, null), mac, other), "it may be either");
+            Assert.IsFalse(Sure(To(null, mac), other, mac), "it may be either");
+        }
+
+        [UnityTest]
+        public IEnumerator BeforeThereIsAPinTheNextTryKnowsWhoWasThere()
+        {
+            yield return Tries(1);
+            Assert.IsNull(_reaches[0].Before);
+            _link.Type("111111");
+            yield return Until(() => _link.Trouble?.Code == "wrong_code" && _link.State == LinkState.WantsCode && _mac.Hellos == 2, "it did not come back for the next code");
+            Assert.IsTrue(Crypto.Same(_mac.Host, _reaches[1].Before));
+            _reaches.Clear();
+            yield return Tries(3);
+            Assert.IsNull(_reaches[0].Before, "the wearer has chosen anew, and that is another way in");
+        }
+
+        IEnumerator Tries(int hellos)
+        {
+            _link.Choose(_mac.Found);
+            yield return Until(() => _mac.Hellos == hellos && _link.State == LinkState.WantsCode, "it did not get there");
+        }
+
+        [UnityTest]
+        public IEnumerator TwoCertificatesAtTheAddressCostNoSeatAsLongAsItIsKept()
+        {
+            double awake = 0.0;
+            SpareCarrier.Taken.Clock = () => HostedClock.Awake + awake;
+            _mac.Spare = true;
+            _breaks = _ => new AuthenticationException("no");
+            yield return Plays();
+            SpareCarrier.Taken.Note("127.0.0.1:" + _mac.Port, Crypto.Random(32));
+            yield return Until(LinkState.Paused);           // nothing is said any more, as nobody can tell to whom
+            int opened = _opened.Count;
+            yield return Until(() => _opened.Count >= opened + 2 || _link.State == LinkState.Idle, "it is not tried again");
+            Assert.AreEqual(LinkState.Paused, _link.State);
+            awake = SpareCarrier.Taken.Lasts + 1.0;         // whatever was open to the other one is closed by now
+            yield return Until(LinkState.Playing);
+        }
+
+        [UnityTest]
+        public IEnumerator WhoHasNoSeatIsToldOfTheTwoAfterAFewTries()
+        {
+            _mac.Spare = true;
+            _breaks = _ => new AuthenticationException("no");
+            SpareCarrier.Taken.Note("127.0.0.1:" + _mac.Port, Crypto.Random(32));
+            _link.Choose(_mac.Found);
+            yield return Until(() => { _shift += 0.05; return _link.State == LinkState.Idle; }, "it goes on for ever");
+            Assert.AreEqual("two_macs", _link.Trouble.Code);
+            Assert.AreEqual(5, _opened.Count(each => each == CarrierKind.Spare));
+            Assert.AreEqual(0, _mac.Said("pair"));
+        }
+
+        [UnityTest]
+        public IEnumerator WhoseAConnectionIsIsKnownForAsLongAsItMayBeUsedAgain()
+        {
+            double awake = 0.0;
+            SpareCarrier.Taken.Clock = () => HostedClock.Awake + awake;
+            _mac.Spare = true;
+            byte[] other = Crypto.Random(32);
+            var reach = new Reach("127.0.0.1", _mac.Port, _mac.Host, HeadsetSelf.Here("GPMG").Hello());
+            Task<ICarrier> opens = SpareCarrier.Open(reach, _main.Enqueue);
+            yield return Until(() => opens.IsCompleted, "it is not open");
+            // as when a connection is used for longer than anything is remembered: the handshake is long ago when the request ends
+            _mac.Slow = true;
+            Task says = opens.Result.Send(new object[] { "{\"k\":\"pair\",\"way\":\"none\"}" });
+            yield return Until(() => _mac.Ups == 1, "nothing was said");
+            awake += SpareCarrier.Taken.Lasts + 10.0;
+            _mac.Slow = false;
+            yield return Until(() => says.IsCompleted, "it was not taken");
+            Assert.IsFalse(SpareCarrier.Taken.Only(reach.Where, other), "after the end of a request");
+            awake += SpareCarrier.Taken.Lasts + 10.0;
+            _mac.CutLines();
+            Task<Carried> last = opens.Result.Receive();
+            while (true)
+            {
+                yield return Until(() => last.IsCompleted, "the line goes on");
+                if (last.IsFaulted || last.Result.Over) break;
+                last = opens.Result.Receive();
+            }
+            Assert.IsFalse(SpareCarrier.Taken.Only(reach.Where, other), "after the end of the line");
+            opens.Result.Close();
         }
 
         [UnityTest]

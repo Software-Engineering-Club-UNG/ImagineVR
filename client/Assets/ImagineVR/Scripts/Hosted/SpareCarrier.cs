@@ -21,7 +21,7 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ whom a connection is to
 
-        /// <summary>Asked for each new connection. Unity uses one again without asking, and any that it still has open was let through by one of these: see `Taken`.</summary>
+        /// <summary>Asked for each new connection. If one is used again nobody is asked, and any that is still open was let through by one of these: see `Taken`.</summary>
         sealed class Holds : CertificateHandler
         {
             readonly Reach _reach;
@@ -36,27 +36,44 @@ namespace ImagineVR
         }
 
         /// <summary>
-        /// Which certificates have been taken at which address, for as long as a connection to them may be used once more (two minutes, and one to be sure). Where two
-        /// different ones were, nobody can say which of them a request goes to, and so none is made.
+        /// Which certificates have been taken at which address, for as long as a connection to them may be used once more: two minutes from the end of what it was used
+        /// for last, and one to be sure. Where two different ones were, nobody can say which of them a request goes to, and so none is made. (On a Mac Unity 6000.3 gives
+        /// each request that has such a handler a connection of its own. Nobody has looked on a headset.)
         /// </summary>
         public static class Taken
         {
             public const double Lasts = 180.0;
+            /// <summary>Only a test changes it.</summary>
+            public static Func<double> Clock = () => HostedClock.Awake;
             static readonly List<(string Where, byte[] Host, double At)> All = new List<(string, byte[], double)>();
 
             public static void Note(string where, byte[] host)
             {
                 lock (All)
                 {
-                    All.RemoveAll(each => HostedClock.Now - each.At > Lasts || each.Where == where && Crypto.Same(each.Host, host));
-                    All.Add((where, host, HostedClock.Now));
+                    All.RemoveAll(each => Clock() - each.At > Lasts || each.Where == where && Crypto.Same(each.Host, host));
+                    All.Add((where, host, Clock()));
                 }
+            }
+
+            /// <summary>Whether it is known who is at the other end, now that they have answered. If nobody was asked it is the one that everything there is open to.</summary>
+            public static bool Sure(Reach reach)
+            {
+                if (reach.Shown == null)
+                {
+                    lock (All)
+                    {
+                        var there = All.FindAll(each => each.Where == reach.Where && Clock() - each.At <= Lasts);
+                        if (there.Count == 1) reach.Stands(there[0].Host);
+                    }
+                }
+                return reach.Shown != null && Only(reach.Where, reach.Shown);
             }
 
             /// <summary>Whether everything that is still open to there is open to this one.</summary>
             public static bool Only(string where, byte[] host)
             {
-                lock (All) return !All.Exists(each => each.Where == where && HostedClock.Now - each.At <= Lasts && !Crypto.Same(each.Host, host));
+                lock (All) return !All.Exists(each => each.Where == where && Clock() - each.At <= Lasts && !Crypto.Same(each.Host, host));
             }
         }
 
@@ -130,9 +147,10 @@ namespace ImagineVR
             try
             {
                 if (first is Exception failure) throw failure;
-                // it answers: by a connection that nobody was asked about, or by one of two, it is as good as none
-                if (reach.Shown == null || !Taken.Only(reach.Where, reach.Shown)) throw new CarrierFailure("two_macs");
-                carrier._name = MiniJson.ParseObject(first as string).Text("line") ?? throw new CarrierFailure("not_a_mac");
+                // if nobody can say who that is it is closed, and with it goes that connection, so that the next try may be by a new one
+                if (!Taken.Sure(reach)) throw new CarrierFailure("two_macs");
+                carrier._name = MiniJson.ParseObject(first as string).Text("line");
+                if (Crypto.OfHex(carrier._name, 32) == null) throw new CarrierFailure("not_a_mac");
                 reach.Stage = Stage.Talking;
                 return carrier;
             }
@@ -154,10 +172,17 @@ namespace ImagineVR
             try
             {
                 _line = Asks(_reach, "POST", Path, new Lines(this), _reach.Hello);
-                _line.SendWebRequest().completed += _ => Came(Ended());
+                _line.SendWebRequest().completed += _ =>
+                {
+                    Used();
+                    Came(Ended());
+                };
             }
             catch (Exception e) { Came(new CarrierFailure("spare_failed", true, e)); }
         }
+
+        /// <summary>Something has come to its end, and Unity may use its connection once more from now on.</summary>
+        void Used() { if (_reach.Shown != null) Taken.Note(_reach.Where, _reach.Shown); }
 
         /// <summary>The answer is over: by the Mac's will, which is null, or because of what went wrong.</summary>
         Exception Ended()
@@ -227,6 +252,7 @@ namespace ImagineVR
                     for (int i = 0; i < headers.Length; i += 2) request.SetRequestHeader(headers[i], headers[i + 1]);
                     request.SendWebRequest().completed += _ =>
                     {
+                        Used();
                         long status = request.responseCode;
                         bool whole = request.result == UnityWebRequest.Result.Success;
                         request.Dispose();

@@ -68,6 +68,8 @@ namespace ImagineVR.Tests
         public byte[] Host => Crypto.Sha256(_certificate.GetRawCertData());
         public int Port { get; }
         public int Connections, Hellos, Poses, Beats, Ups, Fetches;
+        /// <summary>What is said to it by the spare has come, and it takes its time to answer.</summary>
+        public volatile bool Slow;
         /// <summary>Every text that came, on whichever connection.</summary>
         public readonly List<string> Got = new List<string>();
         public readonly Dictionary<string, string> Devices = new Dictionary<string, string>();
@@ -127,6 +129,9 @@ namespace ImagineVR.Tests
             }
         }
 
+        /// <summary>The lines of the spare break, and nothing else does.</summary>
+        public void CutLines() { lock (_gate) foreach (End each in _lines.Values) each.Cut = true; }
+
         // ------------------------------------------------------------------ connections
 
         void Accepts()
@@ -156,6 +161,7 @@ namespace ImagineVR.Tests
             public long N, Heard;
             public bool Seated;
             public int Part;
+            public volatile bool Cut;
             public Func<string> Next;
         }
 
@@ -172,8 +178,12 @@ namespace ImagineVR.Tests
                     int length = int.Parse(Header(head, "content-length") ?? "0");
                     string body = length > 0 ? Encoding.UTF8.GetString(Exactly(tls, length)) : "";
                     if (what == "GET /v1/hosted" && WebSockets) { Upgrades(tls, Header(head, "sec-websocket-key")); return; }
-                    if (what == "POST /v1/hosted/line" && Spare) { Streams(tls, body); return; }
-                    if (what == "POST /v1/hosted/line/up" && Spare) { Takes(head, body); Answers(tls, 204, new byte[0]); continue; }
+                    if (what == "POST /v1/hosted/line" && Spare)
+                    {
+                        if (!Streams(tls, body)) return;
+                        continue;
+                    }
+                    if (what == "POST /v1/hosted/line/up" && Spare) { Answers(tls, Takes(head, body), new byte[0]); continue; }
                     if (what.StartsWith("GET /v1/hosted/snapshot/")) Interlocked.Increment(ref Fetches);
                     if (what.StartsWith("GET /v1/hosted/snapshot/") && Header(head, "x-imagine-pass") == Pass && Pass != "")
                     {
@@ -270,9 +280,10 @@ namespace ImagineVR.Tests
             }
         }
 
-        void Streams(Stream tls, string hello)
+        /// <summary>True: it has come to its end as it should, and the connection is good for more.</summary>
+        bool Streams(Stream tls, string hello)
         {
-            string name = Crypto.Base64Url(Crypto.Random(32));
+            string name = Crypto.Hex(Crypto.Random(32));
             var came = new Queue<string>();
             came.Enqueue(hello);
             var end = new End();
@@ -286,31 +297,46 @@ namespace ImagineVR.Tests
             {
                 lock (came)
                 {
-                    while (came.Count == 0) { if (_over) throw new EndOfStreamException(); Monitor.Wait(came, 100); }
+                    while (came.Count == 0) { if (_over || end.Cut) throw new EndOfStreamException(); Monitor.Wait(came, 100); }
                     return came.Dequeue();
                 }
             };
             _came[name] = came;
             lock (_gate) _lines[name] = end;
             end.Sends("{\"line\":\"" + name + "\"}");
-            Talks(end);
+            end.Sends("");          // now and then there is an empty one, to see whether anybody is there
+            try
+            {
+                if (!Talks(end)) return false;
+                Write(tls, "0\r\n\r\n");
+                return true;
+            }
+            finally { lock (_gate) _lines.Remove(name); }
         }
 
         readonly System.Collections.Concurrent.ConcurrentDictionary<string, Queue<string>> _came = new System.Collections.Concurrent.ConcurrentDictionary<string, Queue<string>>();
 
-        void Takes(string[] head, string body)
+        int Takes(string[] head, string body)
         {
             Interlocked.Increment(ref Ups);
+            while (Slow && !_over) Thread.Sleep(5);
             string name = Header(head, "x-imagine-line");
             int part = int.Parse(Header(head, "x-imagine-part"));
-            End end = _lines[name];
-            lock (end) { if (part != end.Part + 1) return; end.Part = part; }
+            End end;
+            lock (_gate) if (!_lines.TryGetValue(name, out end)) return 401;
+            lock (end)
+            {
+                if (part <= end.Part) return 204;
+                if (part != end.Part + 1) return 409;
+                end.Part = part;
+            }
             Queue<string> came = _came[name];
             foreach (string line in body.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 if (line.StartsWith("{\"b\":")) { Interlocked.Increment(ref Poses); continue; }
                 lock (came) { came.Enqueue(line); Monitor.PulseAll(came); }
             }
+            return 204;
         }
 
         // ------------------------------------------------------------------ what is said
@@ -331,13 +357,14 @@ namespace ImagineVR.Tests
 
         static string Text(params object[] pairs) => MiniJson.Serialize(Hosted.Said(pairs));
 
-        void Talks(End end)
+        /// <summary>True: it ended with a goodbye.</summary>
+        bool Talks(End end)
         {
             try
             {
                 end.Theirs = Next(end);
                 Interlocked.Increment(ref Hellos);
-                if (Cuts == "hello") return;
+                if (Cuts == "hello") return false;
                 end.Ours = Text("k", "hello", "v", 1, "build", "1.0.0-stand-in", "alias", Alias, "random", Crypto.Base64Url(Crypto.Random(32)));
                 end.Sends(end.Ours);
                 Dictionary<string, object> said = MiniJson.ParseObject(Next(end));
@@ -346,7 +373,7 @@ namespace ImagineVR.Tests
                 LetsIn(end, Meets(end, said, way));
                 while (true) Hears(end, MiniJson.ParseObject(Next(end)));
             }
-            catch (Bye bye) { end.Sends(Text(new object[] { "k", "bye" }.Concat(bye.Said).Concat(new object[] { "message", "x" }).ToArray())); }
+            catch (Bye bye) { end.Sends(Text(new object[] { "k", "bye" }.Concat(bye.Said).Concat(new object[] { "message", "x" }).ToArray())); return true; }
         }
 
         (string Device, string Secret)? Meets(End end, Dictionary<string, object> said, string way)
