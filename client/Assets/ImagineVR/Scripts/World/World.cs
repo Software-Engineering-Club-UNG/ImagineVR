@@ -279,7 +279,7 @@ namespace ImagineVR
                 case "spawn": EnsureLight(); Pictures.Hang(this, s, Objects.Spawn(s)); Structures.TrackFurnishing(s); Play.AfterSpawn(s); break;
                 case "scatter": EnsureLight(); Pictures.Hang(this, s, Objects.Scatter(s)); Play.AfterSpawn(s); break;
                 case "give": EnsureLight(); Props.Give(s); break;
-                case "ride": EnsureLight(); if (Vehicle != null) Vehicle.Apply(s); break;
+                case "ride": EnsureLight(); if (!Follows && Vehicle != null) Vehicle.Apply(s); break;
                 case "player":
                     if (Vehicle != null && s.Has("scale")) Vehicle.Resize(s.Num("scale", 1f));
                     if (Vehicle != null) Vehicle.Abilities(s);

@@ -208,6 +208,11 @@ namespace ImagineVR
 
         public void Init(Rig rig, World world, Terminal terminal)
         {
+            Init(rig, world, terminal, false);
+        }
+
+        internal void Init(Rig rig, World world, Terminal terminal, bool hosted)
+        {
             _rig = rig;
             Climber = new Climber(rig, this);
             walker = rig.gameObject.AddComponent<CharacterController>();
@@ -220,7 +225,29 @@ namespace ImagineVR
             _comfort = Comfort.Create(rig.Head);
             _engine = Sfx.Loop("engine", rig.transform, 0f);
             _rush = Sfx.Loop("rush", rig.Head, 0f);
-            _dust = Fx.Stream("Dust", world.transform, 120);
+            _dust = Fx.Stream("Dust", hosted ? rig.transform : world.transform, 120);
+        }
+
+        internal void Follows(World world)
+        {
+            _world = world;
+            HoldWalking();
+        }
+
+        internal void HoldWalking()
+        {
+            walker.enabled = false;
+            Halt();
+            _comfort.Fade(0f);
+            _comfort.Set(0f, Time.unscaledDeltaTime);
+        }
+
+        internal void WalkHere() => Walk();
+
+        internal void PutHere()
+        {
+            HoldWalking();
+            _comfort.Flash();
         }
 
         public void Apply(Statement s)

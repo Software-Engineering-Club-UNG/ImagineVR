@@ -15,11 +15,11 @@ namespace ImagineVR
         Vector3 _rig, _head;
         float _yaw;
         Quaternion _turn;
-        bool _there;
-        internal ushort Jump => _jump;
+        bool _there, _leapt;
+        internal ushort Jump => (ushort)(_jump + (_leapt ? 1 : 0));
 
         /// <summary>They are somewhere else from the next pose on.</summary>
-        public void Leaps() { _jump++; }
+        public void Leaps() { _leapt = true; }
 
         /// <param name="head">Whether the headset knows where the head is; and the same of each hand.</param>
         public Wearer Of(Rig rig, bool ready, bool focus, bool head, bool left, bool right, float dt)
@@ -30,8 +30,9 @@ namespace ImagineVR
             float yaw = t.eulerAngles.y;
             if (head)
             {
-                if (!_there || Vector3.Distance(t.position, _rig) > Mathf.Max(RigLeap, RigFast * dt) || Mathf.Abs(Mathf.DeltaAngle(yaw, _yaw)) > RigTurn
+                if (_leapt || !_there || Vector3.Distance(t.position, _rig) > Mathf.Max(RigLeap, RigFast * dt) || Mathf.Abs(Mathf.DeltaAngle(yaw, _yaw)) > RigTurn
                     || Vector3.Distance(at, _head) > Mathf.Max(HeadLeap, HeadFast * dt) || Quaternion.Angle(turn, _turn) > Mathf.Max(HeadTurn, HeadSpin * dt)) _jump++;
+                _leapt = false;
                 (_rig, _yaw, _head, _turn) = (t.position, yaw, at, turn);
             }
             _there = head;

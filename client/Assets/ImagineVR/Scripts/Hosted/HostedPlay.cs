@@ -26,6 +26,7 @@ namespace ImagineVR
         readonly Dictionary<string, object> _open = new Dictionary<string, object>();       // what has had no end yet, and its place in the terminal
         readonly Worn _worn = new Worn();
         Rig _rig;
+        Vehicle _walk;
         Wearer _wearer;
         TMP_FontAsset _font;
         TypeBox _box;
@@ -91,6 +92,14 @@ namespace ImagineVR
             Hud.transform.SetParent(transform, false);
             Hud.Build(_rig.Head, _font, world.Play, world);
             world.Play.Hud = Hud;
+            if (_walk == null)
+            {
+                _walk = _rig.gameObject.AddComponent<Vehicle>();
+                _walk.Init(_rig, world, Terminal, true);
+                _walk.enabled = false;
+            }
+            else _walk.Follows(world);
+            world.Vehicle = _walk;
             // an app that has been closed since doesn't know where they stood, and the Mac may have put them elsewhere while it could not say so
             if (Follower.Wearer is (Vector3 feet, float yaw, bool put) && (put || !_stood)) Goes(feet, yaw);
             _stood = true;
@@ -191,6 +200,7 @@ namespace ImagineVR
             Vector3 head = _rig.Head.position;
             rig.position += new Vector3(feet.x - head.x, feet.y - rig.position.y, feet.z - head.z);
             Terminal.Carry(rig.position - old, turn, feet);
+            if (_walk != null) _walk.PutHere();
             _worn.Leaps();
             _rig.LeftGrabber.Leaps();
             _rig.RightGrabber.Leaps();
@@ -205,17 +215,25 @@ namespace ImagineVR
             World world = Follower.World;
             if (world == null && Hud != null) { Destroy(Hud.gameObject); Hud = null; }
             if (plays != _plays) Play(plays);
-            if (!plays) return;
+            if (!plays)
+            {
+                if (_walk != null) _walk.HoldWalking();
+                return;
+            }
 
             Terminal.StopKey = _open.Count > 0 ? Controls.Halt.Name(_rig.XrActive) : null;
             Terminal.SetFoldKey(Controls.Fold.Name(_rig.XrActive));
             if (_rig.HaltPressed) { Voice.Cancel(); Stops(); }
             if (_rig.FoldPressed) Terminal.Toggle();
-            if (world == null || world.Terrain.Settling) return;
-            // they stand on what is there, whatever has become of it
-            Transform rig = _rig.transform;
-            Vector3 at = _rig.Head.position;
-            rig.position = new Vector3(rig.position.x, world.Footing(new Vector3(at.x, rig.position.y, at.z), world.SurfaceHeight(at.x, at.z)), rig.position.z);
+            if (world == null || world.Terrain.Settling || _rig.XrActive && !_wearer.Tracked) return;
+            float yaw = _rig.transform.eulerAngles.y;
+            _walk.WalkHere();
+            if (Mathf.Abs(Mathf.DeltaAngle(yaw, _rig.transform.eulerAngles.y)) > 20f)
+            {
+                _worn.Leaps();
+                _rig.LeftGrabber.Leaps();
+                _rig.RightGrabber.Leaps();
+            }
         }
 
         void Play(bool plays)
@@ -308,6 +326,7 @@ namespace ImagineVR
         void OnDestroy()
         {
             Follower?.Dispose();
+            if (_walk != null) _walk.HoldWalking();
             if (_rig != null && _rig.Elsewhere == this) _rig.Elsewhere = null;
         }
     }

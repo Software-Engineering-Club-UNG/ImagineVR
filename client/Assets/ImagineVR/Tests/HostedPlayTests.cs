@@ -228,6 +228,25 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator WalkingMovesTheTrackedRigAndTheNextPoseUsesThatFrame()
+        {
+            yield return Enters("{'op':'sky','preset':'day','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}");
+            yield return Frames(3);
+            Wearer before = _play.Wearing(true, true, true, true, true);
+            InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.W));
+            yield return PlayedService.Until(() =>
+            {
+                _play.Tick(Time.deltaTime, true);
+                return _rig.transform.position.z > before.Rig.z + 0.25f;
+            }, "the local rig did not walk");
+            InputSystem.QueueStateEvent(_keys, new KeyboardState());
+            Wearer after = _play.Wearing(true, true, true, true, true);
+            Assert.AreEqual(before.Jump, after.Jump);
+            Assert.AreEqual(_rig.transform.position, after.Rig);
+            Assert.AreEqual(_rig.Head.position, after.Rig + Quaternion.Euler(0f, after.Yaw, 0f) * after.Head);
+        }
+
+        [UnityTest]
         public IEnumerator TheyStandOnTheGroundOfTheMacsWorldAndWhereItPutsThem()
         {
             yield return Enters("{'op':'terrain','type':'hills','height':1,'t':0.1,'seed':3}");

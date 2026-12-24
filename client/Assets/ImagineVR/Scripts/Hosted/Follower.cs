@@ -106,7 +106,7 @@ namespace ImagineVR
                     case "joint": _holds[s.Str("id", "")] = List(said, "holds"); break;
                     case "ground": Dig(said); break;
                     case "game": World.Play.Keep(said, (float)((_clock - tick) / 90.0)); break;
-                    case "player": if (s.TryVec3("at", out Vector3 at)) World.Play.MovePlayer(at, s.Has("yaw") ? s.Num("yaw") : float.NaN); break;
+                    case "player": if (s.TryVec3("at", out Vector3 at)) World.Send(at, s.Has("yaw") ? s.Num("yaw") : float.NaN); break;
                 }
             }
 

@@ -163,7 +163,7 @@ namespace ImagineVR
                 PublishLighting();
                 Physics.SyncTransforms();
                 world.Objects.Resettle();
-                if (s.Flag("enter") && world.Vehicle != null) world.Vehicle.PlaceAt(RoomPosition(entry, Vector3.zero), root.transform.eulerAngles.y);
+                if (!world.Follows && s.Flag("enter") && world.Vehicle != null) world.Vehicle.PlaceAt(RoomPosition(entry, Vector3.zero), root.transform.eulerAngles.y);
                 SessionLog.Write("structure", "id", Id, "rooms", zones.Count, "doors", doors.Count, "theme", theme);
                 return true;
             }
@@ -524,7 +524,7 @@ namespace ImagineVR
         {
             if (!Active) return;
             Rig rig = world.Rig;
-            if (rig != null && !rig.XrActive && !ImagineApp.Typing && Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
+            if (!world.Follows && rig != null && !rig.XrActive && !ImagineApp.Typing && Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
                 TryInteract(rig.Head, true);
             PublishLighting();
         }
@@ -555,7 +555,7 @@ namespace ImagineVR
         public void Clear()
         {
             locked.Clear();
-            if (Active && world.Vehicle != null && Contains(world.Player.Eyes))
+            if (!world.Follows && Active && world.Vehicle != null && Contains(world.Player.Eyes))
             {
                 Vector3 local = zones[0].Center - Vector3.forward * (zones[0].Size.z / 2 + 2);
                 Vector3 outside = root.transform.TransformPoint(local); outside.y = world.Terrain.HeightAt(outside.x, outside.z);
