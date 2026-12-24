@@ -323,7 +323,11 @@ class Speech:
             return
         if whole:
             raise Problem(409, "already_there", "The files for speech recognition are there and whole.")
-        if lacking := weights.lacking(self.data):
+        try:
+            lacking = weights.lacking(self.data)
+        except OSError:
+            raise Problem(409, "cannot_write", self.WORDS["cannot_write"]) from None
+        if lacking:
             raise Problem(409, "no_space", self.WORDS["no_space"], lacking=lacking)
         self.download, self.failure = "running", None
         self._fetching = asyncio.create_task(self._fetch())

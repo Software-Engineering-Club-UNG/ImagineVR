@@ -9,8 +9,10 @@ show that a given key may use it. Nothing here chooses a model: what has gone is
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -163,12 +165,17 @@ def _kept(row: dict) -> Offer:
 def _keep() -> None:
     if _folder is None or _list is None:
         return
+    made = _folder / (FILE + ".new")
     try:
-        made = _folder / (FILE + ".new")
         rows = {name: [offer._asdict() for offer in getattr(_list, name).values()] for name in ("offers", "gone")}
-        made.write_text(json.dumps({"fetched": _list.fetched, **rows}), encoding="utf-8")
+        with made.open("w", encoding="utf-8") as file:
+            json.dump({"fetched": _list.fetched, **rows}, file)
+            file.flush()
+            os.fsync(file.fileno())
         made.replace(_folder / FILE)
     except OSError as exc:
+        with contextlib.suppress(OSError):
+            made.unlink()
         log.warning("the list of models could not be kept: %s", type(exc).__name__)
 
 

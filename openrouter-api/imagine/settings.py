@@ -11,9 +11,11 @@ The key is not among them. It is in no revision and no file, and one that is tak
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import math
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -180,12 +182,17 @@ def change(wanted: dict) -> Settings:
 def _save() -> bool:
     if _folder is None:
         return True
+    made = _folder / (FILE + ".new")
     try:
-        made = _folder / (FILE + ".new")
-        made.write_text(json.dumps({"revision": _chosen.revision, "preset": _chosen.preset, "models": dict(_chosen.models), "ceiling": _chosen.ceiling or None}, indent=1), encoding="utf-8")
+        with made.open("w", encoding="utf-8") as file:
+            json.dump({"revision": _chosen.revision, "preset": _chosen.preset, "models": dict(_chosen.models), "ceiling": _chosen.ceiling or None}, file, indent=1)
+            file.flush()
+            os.fsync(file.fileno())
         made.replace(_folder / FILE)
         return True
     except OSError as exc:
+        with contextlib.suppress(OSError):
+            made.unlink()
         log.warning("the settings are in use and could not be kept: %s", type(exc).__name__)
         return False
 

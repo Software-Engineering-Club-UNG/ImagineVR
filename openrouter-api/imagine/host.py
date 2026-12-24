@@ -303,8 +303,8 @@ class Host:
         except ValueError as exc:
             raise Problem(422, str(exc), "That diagnostic export cannot be created.") from None
         except OSError as exc:
-            if exc.errno == errno.ENOSPC:
-                raise Problem(507, "no_space", "There isn't enough free disk space for the diagnostic export.") from None
+            if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+                raise Problem(507, "no_space", "There isn't enough free disk space on this Mac for the diagnostic export.") from None
             raise _problem(500, "not_saved") from None
 
     async def delete_export(self, filename: str) -> dict:

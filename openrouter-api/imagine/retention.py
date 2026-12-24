@@ -73,6 +73,7 @@ def prune(data: Path, *, keep: str | None = None, most_sessions: int = MOST_SESS
     removed: list[str] = []
     while old and (len(old) > limit or size > budget):
         session_id, items = old.pop(0)
+        deleted_any = False
         for folder_name, name, _, bytes_ in items:
             dir_fd = _open_dir(data / folder_name)
             if dir_fd is None:
@@ -80,13 +81,15 @@ def prune(data: Path, *, keep: str | None = None, most_sessions: int = MOST_SESS
             try:
                 os.unlink(name, dir_fd=dir_fd)
                 size -= bytes_
+                deleted_any = True
             except FileNotFoundError:
                 size -= bytes_
             except OSError:
                 pass
             finally:
                 os.close(dir_fd)
-        removed.append(session_id)
+        if deleted_any:
+            removed.append(session_id)
     return removed
 
 

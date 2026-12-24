@@ -213,8 +213,8 @@ class MarkerWindows:
                     needed = len(payload) + (1 if torn else 0)
                     if about.st_size + needed > retention.MOST_OF_ONE:
                         return False
-                    if torn:
-                        os.write(target, b"\n")
+                    if torn and os.write(target, b"\n") != 1:
+                        raise OSError("short marker newline")
                     if os.write(target, payload) != len(payload):
                         raise OSError("short marker write")
                 finally:
