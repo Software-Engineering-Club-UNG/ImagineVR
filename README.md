@@ -218,6 +218,11 @@ client/Builds/ImagineVRCheck.app/Contents/MacOS/ImagineVR -imagineService "$PWD/
 ```
 
 It needs `uv`. It reads no `.env` and nothing of your own server's: what it keeps is in `service/` in the app's folder, its log in `service/logs`. Without a service the app says so, and can be looked at.
+
+Under **Settings** in it are the key for the AI, the files that speech needs, the quality and the models, and a limit on spending. It opens and is set up without asking for anything that costs:
+the key is only checked, the speech files (148 MB) and the list of models only fetched, when somebody presses for it. The key goes to the service, which has it in memory, and if you want it
+remembered to the Keychain of the Mac (`MacKeychain.cs`), never to a file. It isn't the key of your `.env`. Each build that isn't signed is another app to the Keychain, so the Mac asks whether it may read a key that an earlier one kept.
+
 `scripts/check.sh service` starts the app and the real service, hears that speech is ready, and sees that nothing is left running. It is not among the tests of `play`, as it reads the real
 speech weights from your Hugging Face cache.
 
@@ -406,7 +411,9 @@ client/Assets/ImagineVR/Scripts/
              SessionLog, SnapshotRunner (pictures, in the editor or a built player)
   Host/      HostApp (the Mac app that hosts), Opening and Clearing (what it begins with, drawn in code),
              HostScreens (Home, settings, help), Readiness (what Home is told of the service),
-             HostService (starts the service, watches it and ends it), ServiceProcess and ServiceDoor (its process, and the way to ask it),
+             HostSetup (the key, speech), HostChoices (quality, models, spending): each a HostSheet, made of what is in HostLook, HostField and HostList,
+             HostService (starts the service, watches it and ends it; what is asked of it is in .Key and .Asks), ServiceProcess and ServiceDoor (its process, and the way to ask it),
+             MacKeychain (where the key is remembered),
              MacSystem (asks the Mac whether it wants less motion, and not to slow the host down)
   Core/      MiniJson, Statement
   Net/       TurnClient (POST, streamed NDJSON reply), ImagineSettings

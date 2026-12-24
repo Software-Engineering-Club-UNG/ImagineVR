@@ -137,7 +137,7 @@ What the app has to do:
 
 1. Before the key is typed, say where things go: what is said is made out on this computer, and the text of it, with what stands in the world, goes to OpenRouter and the maker of the chosen model.
 2. Take it in a masked field. Offer **Use for this session** and **Remember on this Mac**. Send it with `POST /control/key`, then clear the field. Never put it into `PlayerPrefs`, a log, an event, a crash report or the clipboard.
-3. To remember it, write **one** generic password to the user's Keychain with the Security framework (`SecItemAdd`, `SecItemUpdate`, `SecItemCopyMatching`, `SecItemDelete`), called from a native plugin: service = the bundle identifier followed by `.openrouter`,
+3. To remember it, write **one** generic password to the user's Keychain with the Security framework (`SecItemAdd`, `SecItemUpdate`, `SecItemCopyMatching`, `SecItemDelete`), which the app calls itself (`MacKeychain.cs`): service = the bundle identifier followed by `.openrouter`,
    account = `openrouter`, not synchronized (`kSecAttrSynchronizable` false), and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` where the app has the data protection keychain (that takes a signature with a team; without one it is the login keychain, which has no such setting). Not with the `security` command: its arguments can be read by every program of the user.
 4. Read it after `listening`, at every start and after every restart, and send it. `errSecItemNotFound` (-25300) is no error: there is none.
 5. If the Keychain is locked, refuses or is not there, say so and offer to use the key for this session. **Never write it anywhere else instead.** An app that is signed anew for each build is another app to the Keychain and is asked about again.
