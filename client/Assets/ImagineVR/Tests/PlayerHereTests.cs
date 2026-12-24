@@ -238,12 +238,13 @@ namespace ImagineVR.Tests
         {
             Arrive(new Vector3(0f, 1.6f, 0f));
             Play("{\"op\":\"terrain\",\"type\":\"flat\"}");
+            // A loose crate can fall out of the zone while the ground is still being made.
+            while (_world.Terrain.Generating) yield return null;
             Play("{\"op\":\"var\",\"name\":\"score\",\"value\":0}");
             Play("{\"op\":\"spawn\",\"id\":\"box\",\"asset\":\"crate\",\"at\":[1,0,1],\"physics\":true}");
             Play("{\"op\":\"zone\",\"id\":\"aura\",\"on\":\"player\",\"radius\":4}");
             Rule("in", "\"event\":\"enter\",\"zone\":\"aura\",\"target\":\"box\"");
             Rule("out", "\"event\":\"exit\",\"zone\":\"aura\",\"target\":\"box\"");
-            while (_world.Terrain.Generating) yield return null;
             yield return Seconds(1f);
             Assert.AreEqual("in", Events);
             _tracked = false;

@@ -61,7 +61,7 @@ if "ImagineVR.EditorTools.Builder.BuildMacCheck" in args:
         folder = os.path.join(arg("-projectPath"), "Builds", "ImagineVRCheck.app", "Contents", "MacOS")
         os.makedirs(folder, exist_ok=True)
         import shutil
-        shutil.copy(__file__, os.path.join(folder, "ImagineVR"))
+        shutil.copy(__file__, os.path.join(folder, "ImagineVR Check"))
     sys.exit(0)
 if mode == "silent":
     sys.exit(0)
@@ -253,10 +253,11 @@ class CheckTest(unittest.TestCase):
             self.assertNotEqual(0, code, said)
             self.assertIn("no picture of home: ", said)
 
-    def test_the_run_with_the_real_service_is_one_test_and_has_no_network(self):
-        code, said = self.check("service")
-        self.assertEqual(code, 0, said)
-        self.assertIn("only ServiceRunTests, offline 1", (self.root / "out" / "play.log").read_text())
+    def test_a_run_with_the_real_service_is_its_own_tests_and_fetches_nothing(self):
+        for asked, tests in (("service", "ServiceRunTests"), ("hosted", "HostedRunTests")):
+            code, said = self.check(asked)
+            self.assertEqual(code, 0, said)
+            self.assertIn(f"only {tests}, offline 1", (self.root / "out" / "play.log").read_text())
         self.check("play")
         self.assertIn("only none, offline None", (self.root / "out" / "play.log").read_text())
 

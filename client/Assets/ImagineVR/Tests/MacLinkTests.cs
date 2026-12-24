@@ -1,0 +1,729 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace ImagineVR.Tests
+{
+    /// <summary>The whole line to a Mac, over real sockets and TLS, with a stand-in for the service at the other end (#278, #312).</summary>
+    public sealed class MacLinkTests
+    {
+        /// <summary>A world that only writes down what it is told.</summary>
+        sealed class Shown : IReplica
+        {
+            public readonly List<string> Told = new List<string>();
+            public long Rev;
+            public Action<bool> Then;
+            public bool Slowly;
+            public float MovedTo;
+
+            public void Whole(HostedSnapshot snapshot, Action<bool> then)
+            {
+                Told.Add("whole " + snapshot.Rev);
+                Rev = snapshot.Rev;
+                if (Slowly) Then = then;
+                else then(true);
+            }
+            public void Commit(HostedCommit commit)
+            {
+                Assert.AreEqual(Rev + 1, commit.Rev);
+                Rev = commit.Rev;
+            }
+            public void Moves(HostedMotion motion) { MovedTo = motion.Things[0].At.x; }
+            public void Came(HostedAct act) { Told.Add(act.Do + " " + act.Code + " " + act.Rev); }
+            public void Gone() { Told.Add("gone"); }
+        }
+
+        string _folder;
+        StandInMac _mac;
+        MacLink _link;
+        Shown _shown;
+        HeadsetTrace _trace;
+        double _shift;
+        Wearer _wearer;
+        List<CarrierKind> _opened;
+        List<Reach> _reaches;
+        Func<Reach, Exception> _breaks;
+        Action<Reach> _after;           // something becomes known about a connection that stands already
+
+        [SetUp]
+        public void Begin()
+        {
+            _folder = Path.Combine(ImagineApp.Data, "link-tests");
+            if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+            _shift = 0.0;
+            _wearer = Hosted.Wearing();
+            _breaks = null;
+            _after = null;
+            _mac = new StandInMac();
+            Starts();
+        }
+
+        [TearDown]
+        public void End()
+        {
+            _link.Dispose();
+            _mac.Dispose();
+            SpareCarrier.Taken.Clock = () => HostedClock.Awake;
+            if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+        }
+
+        /// <summary>The app, as when it is opened anew with what it had kept.</summary>
+        void Starts(string build = "1.0.0-test")
+        {
+            _link?.Dispose();
+            _shown = new Shown();
+            _opened = new List<CarrierKind>();
+            _reaches = new List<Reach>();
+            var main = new System.Collections.Concurrent.ConcurrentQueue<Action>();
+            _main = main;
+            var keep = new HostedKeep(_folder, build);
+            Func<double> clock = () => HostedClock.Now + _shift;
+            _trace = new HeadsetTrace(Path.Combine(_folder, "logs"), build, clock);
+            _link = new MacLink(HeadsetSelf.Here(keep.Label), keep, _shown, null, _trace, clock, (by, reach) =>
+            {
+                lock (_opened)
+                {
+                    _opened.Add(by);
+                    _reaches.Add(reach);
+                }
+                reach.Address = "127.0.0.1";
+                if (by == CarrierKind.WebSocket && _breaks?.Invoke(reach) is Exception fails) return Task.FromException<ICarrier>(WebSocketCarrier.Why(reach, fails));
+                Task<ICarrier> opens = by == CarrierKind.WebSocket ? WebSocketCarrier.Open(reach) : SpareCarrier.Open(reach, main.Enqueue);
+                return _after == null ? opens : opens.ContinueWith(done => { _after(reach); return done.Result; });
+            });
+        }
+
+        System.Collections.Concurrent.ConcurrentQueue<Action> _main;
+
+        void Frame()
+        {
+            while (_main.TryDequeue(out Action does)) does();
+            _link.Tick(_wearer);
+        }
+
+        IEnumerator Until(Func<bool> done, string what, double seconds = 8.0)
+        {
+            double until = Time.realtimeSinceStartupAsDouble + seconds;
+            while (true)
+            {
+                Frame();
+                if (done()) yield break;
+                Assert.Less(Time.realtimeSinceStartupAsDouble, until, what + ". It is " + _link.State + ", " + _link.Trouble?.Code);
+                yield return null;
+            }
+        }
+
+        IEnumerator Until(LinkState state) => Until(() => _link.State == state, "it is not " + state);
+
+        IEnumerator ByCode()
+        {
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.WantsCode);
+            Assert.IsTrue(_link.Type(_mac.Code));
+            yield return Until(LinkState.Lobby);
+        }
+
+        IEnumerator Plays()
+        {
+            yield return ByCode();
+            _link.Enter();
+            yield return Until(LinkState.Playing);
+        }
+
+        // ------------------------------------------------------------------ getting in
+
+        [UnityTest]
+        public IEnumerator WithTheSixDigitsItIsLetInAndSeesTheWorld()
+        {
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.WantsCode);
+            Assert.AreEqual("ImagineVR K7Q2", _link.Alias);
+            foreach (string none in new[] { null, "", "12345", "1234567", "12a456", "١٢٣٤٥٦" }) Assert.IsFalse(_link.Type(none));
+            Assert.IsTrue(_link.Type("042137"));
+            yield return Until(LinkState.Lobby);
+            Assert.AreEqual(20 * 2, _mac.Said("pass"));
+            Assert.AreEqual(CarrierKind.WebSocket, _link.Carrier.By);
+            for (int i = 0; i < 20; i++) { Frame(); yield return null; }
+            Assert.AreEqual(0, _mac.Said("enter"), "it went in by itself");
+            _link.Enter();
+            yield return Until(LinkState.Playing);
+            Assert.AreEqual(new[] { "whole 40" }, _shown.Told);
+            Assert.IsTrue(_link.WorldGoes);
+            _mac.Commits();
+            HostedAct act = _link.Act("grab", Hosted.Said("i", 1007));
+            yield return Until(() => act.Code != null, "no outcome");
+            Assert.AreEqual(("done", 42L, 42L), (act.Code, act.Rev.Value, _shown.Rev));
+            byte[] motion = Hosted.Hex(((Dictionary<string, object>)((List<object>)Hosted.Shared("hosted-wire").Get("motion"))[0]).Text("hex"));
+            motion[4] = (byte)_mac.E;
+            motion[8] = (byte)_mac.G;
+            _mac.Moves(motion);
+            yield return Until(() => _shown.MovedTo == 1.5f, "nothing moved");
+            Assert.Greater(_mac.Poses, 0);
+        }
+
+        [UnityTest]
+        public IEnumerator WithTheQrCodeTheWearerOnlySaysYes()
+        {
+            Assert.IsFalse(_link.Scan("https://192.168.1.20:53792/"));
+            Assert.AreEqual("bad_qr", _link.Trouble.Code);
+            for (int i = 0; i < 5; i++) Assert.IsTrue(_link.Scan(_mac.Qr));
+            yield return Until(LinkState.WantsYes);
+            Assert.IsTrue(_link.Scan(_mac.Qr));
+            Assert.AreEqual(1, _mac.Hellos, "the next picture of the same code is no other attempt");
+            Assert.AreEqual("ImagineVR K7Q2", _link.Alias);
+            StringAssert.DoesNotContain(_mac.Proof, _mac.All, "the proof was sent before the wearer had said yes");
+            _link.Confirm();
+            yield return Until(LinkState.Lobby);
+            StringAssert.Contains(_mac.Proof, _mac.All);
+        }
+
+        [UnityTest]
+        public IEnumerator AnotherCertificateThanThatOfTheQrCodeGetsNotAByte()
+        {
+            using (var other = new StandInMac("b"))
+            {
+                // the other one stands where the code says that ours is
+                string qr = _mac.Qr.Replace(":" + _mac.Port + ":", ":" + other.Port + ":");
+                _link.Scan(qr);
+                yield return Until(LinkState.Idle);
+                Assert.AreEqual("wrong_host", _link.Trouble.Code);
+                Assert.AreEqual((1, 0, ""), (other.Connections, other.Hellos, other.All));
+                Assert.AreEqual(new[] { CarrierKind.WebSocket }, _opened, "it tried another way, though it was no fault of this one");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ACodeIsNeverUsedTwice()
+        {
+            _mac.False = true;
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.WantsCode);
+            _link.Type("042137");
+            // it stops at the first round that doesn't fit, and at once tells the Mac to show another code
+            yield return Until(() => _link.Trouble?.Code == "wrong_code" && _link.State == LinkState.WantsCode, "it was not told");
+            Assert.AreEqual(2, _mac.Said("pass"), "it went on after a round that was wrong");
+            StringAssert.Contains("\"spent\":true", _mac.All);
+            yield return Until(() => _mac.Hellos == 3, "it did not come back for the next code");
+            _mac.False = false;
+            _mac.Code = "042137";
+            int before = _mac.Said("pass");
+            _link.Type("042137");
+            yield return Until(() => _mac.Hellos == 4, "nothing was said");
+            Assert.AreEqual(before, _mac.Said("pass"), "the same code was used for rounds again");
+            Assert.AreEqual("wrong_code", _link.Trouble.Code);
+            yield return Until(LinkState.WantsCode);
+            _link.Type(_mac.Code);
+            yield return Until(LinkState.Lobby);
+        }
+
+        [UnityTest]
+        public IEnumerator ALineThatIsLostInTheRoundsUsesUpTheCode()
+        {
+            _mac.Cuts = "rounds";
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.WantsCode);
+            _link.Type("042137");
+            yield return Until(() => _link.Trouble?.Code == "wrong_code", "it was not told");
+            StringAssert.Contains("\"spent\":true", _mac.All);
+            Assert.AreEqual(1, _mac.All.Split('\n').Count(each => each.Contains("\"way\":\"code\"}")));
+        }
+
+        [UnityTest]
+        public IEnumerator WhenTheMacIsBusyTheSameCodeIsGoodASecondLater()
+        {
+            int asked = 0;
+            _mac.Refuses = way => ++asked == 1 ? new object[] { "code", "busy" } : null;
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.WantsCode);
+            _link.Type("042137");
+            yield return Until(LinkState.Waiting);
+            Assert.AreEqual("busy", _link.Trouble.Code);
+            Assert.That(_link.SecondsLeft, Is.InRange(0.0, 1.0));
+            yield return Until(LinkState.Lobby);
+            Assert.IsNull(_link.Trouble);
+        }
+
+        [UnityTest]
+        public IEnumerator EachRefusalComesWithItsNextStep()
+        {
+            foreach (var (code, step) in new[] { ("not_pairing", NextStep.OpenPairing), ("occupied", NextStep.GoHome), ("expired", NextStep.ScanQr), ("too_late", NextStep.Again) })
+            {
+                _mac.Refuses = _ => new object[] { "code", code };
+                _link.Choose(_mac.Found);
+                yield return Until(LinkState.WantsCode);
+                _link.Type("111111");
+                yield return Until(LinkState.Idle);
+                Assert.AreEqual(code, _link.Trouble.Code);
+                CollectionAssert.Contains(_link.Trouble.Steps, step);
+            }
+            _mac.Refuses = _ => new object[] { "code", "wrong_catalog", "build", "2.0.0-later", "update", "headset" };
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.WantsCode);
+            _link.Type("111111");
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual(("wrong_catalog", "2.0.0-later", HostService.Build), (_link.Trouble.Code, _link.Trouble.MacBuild, _link.Trouble.HeadsetBuild));
+            Assert.AreEqual(new[] { NextStep.UpdateHeadset }, _link.Trouble.Steps);
+        }
+
+        // ------------------------------------------------------------------ being remembered
+
+        [UnityTest]
+        public IEnumerator AMacThatIsRememberedIsJoinedWithoutACode()
+        {
+            yield return ByCode();
+            Assert.AreEqual(0, _link.Known.Count, "by itself nothing is remembered");
+            Assert.IsFalse(File.ReadAllText(Path.Combine(_folder, "macs.json")).Contains(_mac.Devices.Values.Single()));
+            _link.Remember();
+            yield return Until(() => _link.Remembered == true, "it is not remembered");
+            _link.Leave();
+            yield return Until(LinkState.Idle);
+            Assert.IsNull(_link.Trouble);
+            Starts();
+            KnownMac known = _link.Known.Single();
+            Assert.AreEqual(("ImagineVR K7Q2", Crypto.Hex(_mac.Host), _mac.Port), (known.Alias, Crypto.Hex(known.Host), known.Port));
+            int rounds = _mac.Said("pass");
+            _link.Join(known);
+            yield return Until(LinkState.Lobby);
+            Assert.AreEqual(rounds, _mac.Said("pass"));
+            string kept = File.ReadAllText(Path.Combine(_folder, "macs.json"));
+            foreach (string never in new[] { "042137", _mac.Proof }) StringAssert.DoesNotContain(never, kept);
+            // the wearer forgets it, and it is gone on both sides
+            _link.Forget(known);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("forgotten", _link.Trouble.Code);
+            Assert.AreEqual(0, _link.Known.Count);
+            Assert.IsFalse(File.ReadAllText(Path.Combine(_folder, "macs.json")).Contains(known.Secret));
+            _link.Join(known);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("unknown_device", _link.Trouble.Code);
+        }
+
+        [UnityTest]
+        public IEnumerator AMacThatDoesNotKnowThisHeadsetAnyMoreIsForgottenHereToo()
+        {
+            yield return ByCode();
+            _link.Remember();
+            yield return Until(() => _link.Remembered == true, "it is not remembered");
+            _link.Leave();
+            yield return Until(LinkState.Idle);
+            KnownMac known = _link.Known.Single();
+            _mac.Devices.Clear();
+            _link.Join(known);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("unknown_device", _link.Trouble.Code);
+            yield return Until(() => _link.Known.Count == 0 && !File.ReadAllText(Path.Combine(_folder, "macs.json")).Contains(known.Secret), "it still knows a Mac that doesn't know it");
+        }
+
+        [UnityTest]
+        public IEnumerator AMacWithAnotherCertificateIsToldOfAndGetsNoSecret()
+        {
+            yield return ByCode();
+            _link.Remember();
+            yield return Until(() => _link.Remembered == true, "it is not remembered");
+            _link.Leave();
+            yield return Until(LinkState.Idle);
+            int port = _mac.Port;
+            _mac.Dispose();
+            _mac = new StandInMac("b", port);
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("another_mac", _link.Trouble.Code);
+            Assert.AreEqual(("", 0), (_mac.All, _mac.Hellos));
+            Assert.AreEqual(1, _link.Known.Count, "it takes the new one only when the wearer says so");
+            _link.PairAnew();
+            yield return Until(LinkState.WantsCode);
+            _link.Type("333333");
+            yield return Until(() => _link.Trouble?.Code == "wrong_code", "it was let in with a wrong code");
+        }
+
+        [UnityTest]
+        public IEnumerator WhoeverTakesTheMacsPlaceWhileWeAreWithItGetsNothing()
+        {
+            yield return ByCode();
+            _mac.Becomes("b");
+            int before = _mac.Connections;
+            _link.Enter();
+            yield return Until(() => _link.Trouble != null, "it goes on as if nothing were wrong");
+            Assert.Greater(_mac.Connections, before);
+            Assert.AreEqual(("world_broken", 0), (_link.Trouble.Code, _mac.Fetches), "it asked another computer for the world, with its pass");
+            _mac.Cut();
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("another_mac", _link.Trouble.Code);
+            Assert.AreEqual(0, _mac.All.Split('\n').Count(each => each.Contains("\"way\":\"device\"")), "the secret was said to another computer");
+        }
+
+        [UnityTest]
+        public IEnumerator ACarrierThatOpenedAllTheSameIsNotBelieved()
+        {
+            _after = reach => reach.Takes(new byte[] { 1 });
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("another_mac", _link.Trouble.Code);
+        }
+
+        // ------------------------------------------------------------------ losing the line
+
+        [UnityTest]
+        public IEnumerator WhoLosesTheLineComesBackToWhereTheyWere()
+        {
+            yield return Plays();
+            _mac.Cut();
+            yield return Until(LinkState.Paused);
+            Assert.That(_link.SecondsLeft, Is.InRange(50.0, 60.0));
+            Assert.IsFalse(_link.WorldGoes);
+            Assert.IsNull(_link.Act("use", null));
+            _mac.Rev += 3;
+            yield return Until(LinkState.Playing);
+            Assert.AreEqual(new[] { "whole 40" }, _shown.Told, "it was sent all of it again");
+            Assert.AreEqual(43, _shown.Rev);
+            Assert.AreEqual(1, _mac.All.Split('\n').Count(each => each.Contains("\"way\":\"device\"")));
+        }
+
+        [UnityTest]
+        public IEnumerator AMacThatSaysNothingAnyMoreIsLeftAndTriedAgain()
+        {
+            yield return Plays();
+            _mac.Mute = true;
+            for (int i = 0; i < 20; i++) { Frame(); yield return null; }
+            for (int i = 0; i < 11; i++)
+            {
+                _shift += 0.5;
+                for (int k = 0; k < 4; k++) { Frame(); yield return new WaitForSecondsRealtime(0.02f); }
+            }
+            yield return Until(LinkState.Paused);
+            _mac.Mute = false;
+            yield return Until(LinkState.Playing);
+        }
+
+        [UnityTest]
+        public IEnumerator AHeadsetThatSleptTenMinutesTriesOnceAndIsTold()
+        {
+            yield return Plays();
+            _mac.Cut();
+            _mac.Frees();
+            _shift += 600.0;
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("unknown_device", _link.Trouble.Code);
+            CollectionAssert.Contains(_shown.Told, "gone");
+        }
+
+        [UnityTest]
+        public IEnumerator WhenTheMinuteIsOverItIsGivenUp()
+        {
+            yield return Plays();
+            _mac.Dispose();
+            yield return Until(LinkState.Paused);
+            _shift += 40.0;
+            for (int i = 0; i < 10; i++) { Frame(); yield return new WaitForSecondsRealtime(0.02f); }
+            Assert.AreEqual(LinkState.Paused, _link.State);
+            Assert.That(_link.SecondsLeft, Is.InRange(10.0, 20.0));
+            _shift += 26.0;
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("nobody_there", _link.Trouble.Code);
+        }
+
+        [UnityTest]
+        public IEnumerator AfterAGoodbyeItDoesNotComeBackByItself()
+        {
+            yield return Plays();
+            _mac.Ends("ended");
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("ended", _link.Trouble.Code);
+            int connections = _mac.Connections;
+            _shift += 5.0;
+            for (int i = 0; i < 10; i++) { Frame(); yield return new WaitForSecondsRealtime(0.02f); }
+            Assert.AreEqual(connections, _mac.Connections);
+        }
+
+        [UnityTest]
+        public IEnumerator AWorldThatBreaksOffIsFetchedAgain()
+        {
+            _mac.BreaksOff = 2;
+            yield return Plays();
+            Assert.AreEqual(new[] { "whole 40" }, _shown.Told);
+        }
+
+        [UnityTest]
+        public IEnumerator NothingIsShownWhileAWorldIsBeingBuilt()
+        {
+            yield return ByCode();
+            _shown.Slowly = true;
+            _link.Enter();
+            yield return Until(() => _shown.Then != null, "no world came");
+            for (int i = 0; i < 20; i++) { Frame(); yield return null; }
+            Assert.AreEqual(LinkState.Entering, _link.State);
+            Assert.AreEqual(0, _mac.Said("applied"));
+            _shown.Then(true);
+            yield return Until(LinkState.Playing);
+        }
+
+        // ------------------------------------------------------------------ the spare
+
+        [UnityTest]
+        public IEnumerator WhenTheWebSocketCannotBeHadTheSpareCarriesItAll()
+        {
+            _mac.Spare = true;
+            // what a build says that has left something out
+            _breaks = reach =>
+            {
+                Assert.IsTrue(reach.Takes(StandInMac.Certificate("a").GetRawCertData()));
+                reach.Stage = Stage.Upgrading;
+                return new MissingMethodException("Method not found: void System.Net.WebSockets.Something");
+            };
+            yield return Plays();
+            Assert.AreEqual((CarrierKind.Spare, "websocket_failed"), _link.Carrier);
+            Assert.AreEqual(new[] { CarrierKind.WebSocket, CarrierKind.Spare }, _opened);
+            Assert.AreEqual(new[] { "whole 40" }, _shown.Told);
+            Assert.Greater(_mac.Ups, 20);
+            yield return Until(() => _mac.Poses > 0, "no pose came");
+            _mac.Commits();
+            HostedAct act = _link.Act("grab", Hosted.Said("i", 1007));
+            yield return Until(() => act.Code == "done", "no outcome");
+            _mac.Cut();
+            yield return Until(LinkState.Paused);
+            yield return Until(LinkState.Playing);
+            Assert.AreEqual(CarrierKind.Spare, _opened.Last());
+            Assert.AreEqual(2, _opened.Count(each => each == CarrierKind.Spare));
+            // the next time it begins with what worked, and a new build begins anew
+            _link.Leave();
+            yield return Until(LinkState.Idle);
+            string said = File.ReadAllText(Path.Combine(_folder, "logs", "trace-5c0f9a1be2d34876-headset-" + _trace.Process + ".ndjson"));
+            StringAssert.Contains("{\"what\":\"spare\",\"code\":\"websocket_failed\"}", said);
+            Starts();
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.WantsCode);
+            Assert.AreEqual(new[] { CarrierKind.Spare }, _opened);
+            Starts("1.0.1-test");
+            Assert.AreEqual((CarrierKind.WebSocket, (string)null), _link.Carrier);
+        }
+
+        /// <summary>When a connection was used again, so that nobody was asked: it is believed by what else was let through there, and only if that leaves no doubt.</summary>
+        [Test]
+        public void AConnectionOfWhichNobodyWasAskedIsWhoseAllTheOthersAre()
+        {
+            byte[] mac = Crypto.Random(32), other = Crypto.Random(32);
+            Reach To(byte[] pin, byte[] before) => new Reach("192.168.1.20", UnityEngine.Random.Range(100000, 100000000), pin, "") { Before = before };
+            bool Sure(Reach reach, params byte[][] taken)
+            {
+                foreach (byte[] each in taken) SpareCarrier.Taken.Note(reach.Where, each);
+                bool sure = SpareCarrier.Taken.Sure(reach);
+                Assert.AreEqual(sure, reach.Shown != null && Crypto.Same(reach.Shown, mac));
+                return sure;
+            }
+            Assert.IsTrue(Sure(To(mac, null), mac), "it is the pin");
+            Assert.IsTrue(Sure(To(null, mac), mac), "it is the one that was there a moment ago");
+            Assert.IsFalse(Sure(To(mac, null)), "nobody was ever let through there");
+            Assert.IsFalse(Sure(To(mac, null), other), "it is another one than the pin");
+            Assert.IsFalse(Sure(To(mac, other), other), "with a pin nothing else counts");
+            Assert.IsFalse(Sure(To(null, null), mac), "there is nothing to hold it to");
+            Assert.IsFalse(Sure(To(mac, null), mac, other), "it may be either");
+            Assert.IsFalse(Sure(To(null, mac), other, mac), "it may be either");
+        }
+
+        [UnityTest]
+        public IEnumerator BeforeThereIsAPinTheNextTryKnowsWhoWasThere()
+        {
+            yield return Tries(1);
+            Assert.IsNull(_reaches[0].Before);
+            _link.Type("111111");
+            yield return Until(() => _link.Trouble?.Code == "wrong_code" && _link.State == LinkState.WantsCode && _mac.Hellos == 2, "it did not come back for the next code");
+            Assert.IsTrue(Crypto.Same(_mac.Host, _reaches[1].Before));
+            _reaches.Clear();
+            yield return Tries(3);
+            Assert.IsNull(_reaches[0].Before, "the wearer has chosen anew, and that is another way in");
+        }
+
+        IEnumerator Tries(int hellos)
+        {
+            _link.Choose(_mac.Found);
+            yield return Until(() => _mac.Hellos == hellos && _link.State == LinkState.WantsCode, "it did not get there");
+        }
+
+        [UnityTest]
+        public IEnumerator TwoCertificatesAtTheAddressCostNoSeatAsLongAsItIsKept()
+        {
+            double awake = 0.0;
+            SpareCarrier.Taken.Clock = () => HostedClock.Awake + awake;
+            _mac.Spare = true;
+            _breaks = _ => new AuthenticationException("no");
+            yield return Plays();
+            SpareCarrier.Taken.Note("127.0.0.1:" + _mac.Port, Crypto.Random(32));
+            yield return Until(LinkState.Paused);           // nothing is said any more, as nobody can tell to whom
+            int opened = _opened.Count;
+            yield return Until(() => _opened.Count >= opened + 2 || _link.State == LinkState.Idle, "it is not tried again");
+            Assert.AreEqual(LinkState.Paused, _link.State);
+            awake = SpareCarrier.Taken.Lasts + 1.0;         // whatever was open to the other one is closed by now
+            yield return Until(LinkState.Playing);
+        }
+
+        [UnityTest]
+        public IEnumerator WhoHasNoSeatIsToldOfTheTwoAfterAFewTries()
+        {
+            _mac.Spare = true;
+            _breaks = _ => new AuthenticationException("no");
+            SpareCarrier.Taken.Note("127.0.0.1:" + _mac.Port, Crypto.Random(32));
+            _link.Choose(_mac.Found);
+            yield return Until(() => { _shift += 0.05; return _link.State == LinkState.Idle; }, "it goes on for ever");
+            Assert.AreEqual("two_macs", _link.Trouble.Code);
+            Assert.AreEqual(5, _opened.Count(each => each == CarrierKind.Spare));
+            Assert.AreEqual(0, _mac.Said("pair"));
+        }
+
+        [UnityTest]
+        public IEnumerator WhoseAConnectionIsIsKnownForAsLongAsItMayBeUsedAgain()
+        {
+            double awake = 0.0;
+            SpareCarrier.Taken.Clock = () => HostedClock.Awake + awake;
+            _mac.Spare = true;
+            byte[] other = Crypto.Random(32);
+            var reach = new Reach("127.0.0.1", _mac.Port, _mac.Host, HeadsetSelf.Here("GPMG").Hello());
+            Task<ICarrier> opens = SpareCarrier.Open(reach, _main.Enqueue);
+            yield return Until(() => opens.IsCompleted, "it is not open");
+            // as when a connection is used for longer than anything is remembered: the handshake is long ago when the request ends
+            _mac.Slow = true;
+            Task says = opens.Result.Send(new object[] { "{\"k\":\"pair\",\"way\":\"none\"}" });
+            yield return Until(() => _mac.Ups == 1, "nothing was said");
+            awake += SpareCarrier.Taken.Lasts + 10.0;
+            _mac.Slow = false;
+            yield return Until(() => says.IsCompleted, "it was not taken");
+            Assert.IsFalse(SpareCarrier.Taken.Only(reach.Where, other), "after the end of a request");
+            awake += SpareCarrier.Taken.Lasts + 10.0;
+            _mac.CutLines();
+            Task<Carried> last = opens.Result.Receive();
+            while (true)
+            {
+                yield return Until(() => last.IsCompleted, "the line goes on");
+                if (last.IsFaulted || last.Result.Over) break;
+                last = opens.Result.Receive();
+            }
+            Assert.IsFalse(SpareCarrier.Taken.Only(reach.Where, other), "after the end of the line");
+            opens.Result.Close();
+        }
+
+        [UnityTest]
+        public IEnumerator TheSpareLooksAtTheCertificateToo()
+        {
+            _mac.Dispose();
+            _mac = new StandInMac("b") { Spare = true };
+            _breaks = _ => new AuthenticationException("no");
+            using (var ours = new StandInMac("a"))
+            {
+                _link.Scan(ours.Qr.Replace(":" + ours.Port + ":", ":" + _mac.Port + ":"));
+                yield return Until(LinkState.Idle);
+            }
+            Assert.AreEqual("wrong_host", _link.Trouble.Code);
+            Assert.AreEqual(new[] { CarrierKind.WebSocket, CarrierKind.Spare }, _opened);
+            Assert.AreEqual(("", 0), (_mac.All, _mac.Hellos));
+        }
+
+        [UnityTest]
+        public IEnumerator AMacWithoutTheSpareIsSaidToBeTheOlder()
+        {
+            _breaks = _ => new AuthenticationException("no");
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("no_spare", _link.Trouble.Code);
+            Assert.AreEqual(new[] { CarrierKind.WebSocket, CarrierKind.Spare }, _opened);
+            Assert.AreEqual(CarrierKind.WebSocket, _link.Carrier.By);
+        }
+
+        [UnityTest]
+        public IEnumerator WhenNobodyListensNoOtherWayIsTried()
+        {
+            FoundMac mac = _mac.Found;
+            _mac.Dispose();
+            _link.Choose(mac);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("nobody_there", _link.Trouble.Code);
+            Assert.AreEqual(new[] { CarrierKind.WebSocket }, _opened);
+        }
+
+        [UnityTest]
+        public IEnumerator ALineThatIsCutBeforeItStandsIsTriedTwiceAndThenTheOtherWay()
+        {
+            _mac.Cuts = "hello";
+            _mac.Spare = true;
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual(new[] { CarrierKind.WebSocket, CarrierKind.WebSocket, CarrierKind.Spare }, _opened);
+            Assert.AreEqual("cut_off", _link.Trouble.Code);
+        }
+
+        // ------------------------------------------------------------------ what is written down
+
+        [UnityTest]
+        public IEnumerator NothingThatLetsAnybodyInIsWrittenDown()
+        {
+            SessionLog.Open();
+            string log = SessionLog.Path;
+            try
+            {
+                yield return Plays();
+                _link.Remember();
+                yield return Until(() => _link.Remembered == true, "it is not remembered");
+                _mac.Cut();
+                yield return Until(LinkState.Paused);
+                yield return Until(LinkState.Playing);
+                _link.Leave();
+                yield return Until(LinkState.Idle);
+            }
+            finally { SessionLog.Close(); }
+            _link.Dispose();
+            var never = new List<string> { "042137", _mac.Proof, _mac.Pass, Crypto.Hex(_mac.Host), "127.0.0.1" };
+            never.AddRange(_mac.Devices.Values);
+            var files = Directory.GetFiles(Path.Combine(_folder, "logs")).ToList();
+            Assert.AreEqual(1, files.Count);
+            if (log != null) files.Add(log);
+            foreach (string each in files)
+            {
+                string said = File.ReadAllText(each);
+                foreach (string one in never) Assert.IsFalse(said.Contains(one), "something that nobody may see is in " + Path.GetFileName(each));
+            }
+            string[] events = File.ReadAllLines(files[0]).Select(each => MiniJson.ParseObject(each)).Select(each => each.Text("event") + " " + each.Under("details").Text("what")).Where(each => each.StartsWith("link")).ToArray();
+            Assert.AreEqual(new[] { "link open", "link websocket", "link closed", "link open", "link websocket", "link closed" }, events);
+            CollectionAssert.IsSubsetOf(new[] { "clock", "applied" }, File.ReadAllLines(files[0]).Select(each => MiniJson.ParseObject(each).Text("event")));
+        }
+
+        // ------------------------------------------------------------------ why there is no connection
+
+        [Test]
+        public void WhoseFaultItWasShowsInHowFarItGot()
+        {
+            Reach At(Stage stage) => new Reach("192.168.1.20", 5, null, "") { Stage = stage };
+            (string, bool) Why(Stage stage, Exception e) { CarrierFailure why = WebSocketCarrier.Why(At(stage), e); return (why.Code, why.Platform); }
+            Assert.AreEqual(("nobody_there", false), Why(Stage.Reaching, new SocketException((int)SocketError.ConnectionRefused)));
+            Assert.AreEqual(("unreachable", false), Why(Stage.Reaching, new SocketException((int)SocketError.HostUnreachable)));
+            Assert.AreEqual(("unreachable", false), Why(Stage.Reaching, new ObjectDisposedException("TcpClient")));
+            Assert.AreEqual(("no_network", false), Why(Stage.Reaching, new SocketException((int)SocketError.NetworkUnreachable)));
+            Assert.AreEqual(("socket_failed", true), Why(Stage.Reaching, new TypeInitializationException("X", null)));
+            Assert.AreEqual(("tls_failed", true), Why(Stage.Shaking, new AuthenticationException("x")));
+            Assert.AreEqual(("tls_failed", true), Why(Stage.Shaking, new NotSupportedException()));
+            Assert.AreEqual(("cut_off", false), Why(Stage.Shaking, new IOException("x", new SocketException((int)SocketError.ConnectionReset))));
+            Assert.AreEqual(("websocket_failed", true), Why(Stage.Upgrading, new MissingMethodException()));
+            var other = new Reach("192.168.1.20", 5, new byte[32], "") { Stage = Stage.Shaking };
+            Assert.IsFalse(other.Takes(new byte[] { 1 }));
+            Assert.AreEqual("another_mac", WebSocketCarrier.Why(other, new AuthenticationException("x")).Code, "a wrong certificate is never a reason to try another way");
+            Assert.IsFalse(WebSocketCarrier.Why(other, new AuthenticationException("x")).Platform);
+        }
+
+        [Test]
+        public void TwoCertificatesAtOneAddressAreNoCertificate()
+        {
+            byte[] one = Crypto.Random(32), two = Crypto.Random(32);
+            string where = "192.168.1.20:" + UnityEngine.Random.Range(1, 1000000);
+            SpareCarrier.Taken.Note(where, one);
+            Assert.IsTrue(SpareCarrier.Taken.Only(where, one));
+            Assert.IsFalse(SpareCarrier.Taken.Only(where, two));
+            SpareCarrier.Taken.Note(where, two);
+            Assert.IsFalse(SpareCarrier.Taken.Only(where, one), "Unity may still have a connection to the other one, and uses it without asking");
+        }
+    }
+}

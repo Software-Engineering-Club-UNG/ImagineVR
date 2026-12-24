@@ -1,0 +1,24 @@
+<!--
+  What a headset build has to keep although nothing in the project's own code names it, or only one line does: a build leaves out what it
+  doesn't see used, and the first to notice would be a headset that finds no Mac. All of it is for the line to a Mac (Scripts/Hosted).
+  Unity 6000.3 keeps these by itself with the stripping level that the project has; HostedPairingTests looks whether they are still called so.
+-->
+<linker>
+  <assembly fullname="System">
+    <!-- Mono looks its TLS up by this name -->
+    <type fullname="Mono.Unity.UnityTlsProvider" preserve="all"/>
+    <type fullname="Mono.Unity.UnityTlsContext" preserve="all"/>
+    <type fullname="Mono.Unity.UnityTlsStream" preserve="all"/>
+    <type fullname="Mono.Unity.X509ChainImplUnityTls" preserve="all"/>
+    <!-- what WebSocket.CreateFromStream makes -->
+    <type fullname="System.Net.WebSockets.ManagedWebSocket" preserve="all"/>
+  </assembly>
+  <assembly fullname="mscorlib">
+    <!-- hashes and chance: the class library asks for some of them by name -->
+    <type fullname="System.Security.Cryptography.SHA1Managed" preserve="all"/>
+    <type fullname="System.Security.Cryptography.SHA1CryptoServiceProvider" preserve="all"/>
+    <type fullname="System.Security.Cryptography.SHA256Managed" preserve="all"/>
+    <type fullname="System.Security.Cryptography.HMACSHA256" preserve="all"/>
+    <type fullname="System.Security.Cryptography.RNGCryptoServiceProvider" preserve="all"/>
+  </assembly>
+</linker>

@@ -11,7 +11,7 @@ The contract between the three processes of a hosted game, protocol version **1*
 H talks to S only, over the local network, always inside TLS. W talks to S only, on the loopback address. H and W never talk to each other: S passes on what this page says it passes on.
 What each may never do is in `docs/beta/hosted-simulation.md`; the numbers here are the ones that hold.
 
-The service's half is built. The headset's and the world's are not yet. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
+The service's half is built, and the headset's end of the line (`Scripts/Hosted` in the client): both tried on a Mac, neither yet on a headset. The world's half and the headset's screens are not. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
 
 ## Names of things
 
@@ -128,21 +128,21 @@ What a bad network does then. Everything goes through one TCP connection, so a l
 
 Those are expectations. #314 measures them, by queue and by delay.
 
-### What Unity has to be able to do, to be tried first
+### What Unity has to be able to do
 
-On a Quest 3S with IL2CPP, against `python -m tests.hosted_echo` (the first commit of step 2):
+On a Quest 3S with IL2CPP. Nobody has tried it there: the first whole build is the first trial, which is why the headset goes over to the spare by itself, and why it says which of these failed (`Trouble` in the client, `link` in its trace).
 
 1. `TcpClient` (`NoDelay`), then `SslStream` with a `RemoteCertificateValidationCallback`, `SslProtocols.Tls12`. In the callback `SHA256(certificate.GetRawCertData())` is the `host` that the server printed. When the callback says no, no byte is sent.
 2. The upgrade written by hand over that stream, then `WebSocket.CreateFromStream(stream, false, null, Timeout.InfiniteTimeSpan)`. Text and binary, one reader and one writer at the same time, off the main thread.
 3. Ten minutes of 30 binary messages a second each way and 64 KB of text now and then: what it costs in garbage and in frame time.
 4. How soon a read ends when Wi-Fi goes, the headset is taken off, the server is killed.
 5. `HMACSHA256`, `SHA256` and `RandomNumberGenerator`.
-6. `NsdManager` finds `_imaginevr._tcp` and tells address, port and text. An app that targets Android 17 (API 37) needs a permission for the local network; the project's target is "highest installed", so set it to a fixed one.
+6. Finding `_imaginevr._tcp`: address, port and text. The headset asks for it itself, by mDNS from a port of its own, and is answered to that port. So it needs no `NsdManager`, no lock for multicast and no permission but `INTERNET`, and a Mac finds it by the same code. An app that targets Android 17 (API 37) needs a permission for the local network, so the project's target is fixed at 34.
 7. The spare: `UnityWebRequest` with a `CertificateHandler` that compares the same hash, for the snapshot too.
 8. `UnityWebRequest` with the same handler and a header: 1 MB up, and `GetAudioClip` for a sound.
 9. On the Mac: `ClientWebSocket` to `ws://127.0.0.1` with the header `X-App-Token`.
 
-Do **not** use `ClientWebSocket` on the headset: in 6000.3 its `RemoteCertificateValidationCallback` is stored and never handed to TLS. 6000.3 has no TLS 1.3 either. Items 1, 2 and 5 work against uvicorn in the Mono that Unity 6000.3.26 brings, on a Mac; IL2CPP is what is not known.
+Do **not** use `ClientWebSocket` on the headset: in 6000.3 its `RemoteCertificateValidationCallback` is stored and never handed to TLS. 6000.3 has no TLS 1.3 either. All but 3 and 4 work in the Mono that Unity 6000.3.26 brings, on a Mac: 1, 2, 5, 6 and 8 against the service (`scripts/check.sh hosted`), 7 against a stand-in. IL2CPP is what is not known. What a build might leave out of the class library because only its name is used is kept by `client/Assets/ImagineVR/link.xml`.
 
 ### The spare
 
@@ -162,7 +162,7 @@ Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose`
 - Fields that are not known are passed over, and so are kinds, after admission. Numbers are finite, and whole ones below 2³². At most 8 levels deep, from W 16.
 - A message with another `e` than the connection's is dropped unread. One with another `g` than the current is dropped, but for `act`, which is answered `old_world`. `world` and `played` are read whatever their `e` is: W may not know yet who has just come. In `played` and `turn`, `g` only says where `rev` belongs, and they are read whatever it is.
 - **Ordered** kinds share one count `n` for each direction, 1, 2, 3 …, begun anew with each epoch. On W's connection it is counted through the connection, and `e` is the epoch of the last `room`, 0 while the seat is free. One that was had already is dropped. If one is missing the carrier is at fault: `bye` `out_of_order`.
-- **Latest** kinds count for themselves. Only the newest matters: it takes the place of one that still waits, and one that is not newer than the last is dropped.
+- **Latest** kinds count for themselves, and H counts its beats and poses on through every epoch. Only the newest matters: it takes the place of one that still waits, and one that is not newer than the last is dropped.
 
 | Kind | Way | | Fields besides `k`, `e`, `n` |
 |---|---|---|---|
@@ -726,7 +726,7 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `event` | By | `details` |
 |---|---|---|
 | `room` | S | `state`, `why` |
-| `link` | H, S | `what`: `open`, `closed`; `code` of the `bye`, or null when it just broke |
+| `link` | H, S | `what`: `open`, `closed`; `code` of the `bye`, or null when it just broke. From H also `websocket` or `spare`, whichever carries it, with why it is the spare |
 | `paired` | S | `way`. Whoever is turned away has no game and so no trace |
 | `clock` | H, W | `low_ms`, `high_ms`, `to`: the `process_id` of S |
 | `input`, `confirmed` | H | `do`, `code`: an action sent, its outcome seen |
