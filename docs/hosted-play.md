@@ -969,6 +969,7 @@ Played by `openrouter-api/tests` and by Unity's tests, both from the same files.
 | `hosted-turns.json` | what becomes of a wish. `service`: step by step what H, W, a provider and the line do, and after each what S says to H and to W and how many requests a provider has had: every row of the table of broken lines, stop before, while and after, a new world, a forgotten builder, a story, a wish that hangs. `world`, for W alone: lines, a lease that comes and goes, statuses, and which `played` it sends. `headset`, for H alone: answers and none, `turn` and `told` with gaps and repeats, and what it shows |
 | `hosted-saves.json` | what becomes of a save and of a world that is brought. `service`: step by step what H, W, the app and the line do, and after each what S says to both, what it calls safe and what the Mac shows. `headset`, for H alone: what it is told, what its disk does, and what it says, which files it has and which is the point to return to. `world`, for W alone: when it puts a snapshot down, and what it does with one that is brought |
 | `hosted-trace.json` | three traces 90 s apart, one clock set anew, events twice and missing, a reload; and what they join to |
+| `hosted-review.json` | one session of three traces, its markers and what was recorded of it, and every figure of its review counted by hand (`docs/desktop-service.md`, "Reviewing a session") |
 
 One `motion` with a ball at (1.5, 0.25, −3), a quarter turn to the right, falling at 1.25 m/s and moving at 2.5 m/s along z, `e` 7, `g` 3, `n` 512, `tick` 90210, `rev` 41:
 

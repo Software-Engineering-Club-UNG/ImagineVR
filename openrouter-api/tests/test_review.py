@@ -217,6 +217,11 @@ def test_a_file_that_leads_elsewhere_is_not_read(tmp_path):
     path.rename(outside)
     path.symlink_to(outside)
     assert review.overview(data, SID)["missing"]["sources"] == ["host"]
+    # the words and the markers are opened by name, without a list to leave a link out of
+    for folder, name in (("research", f"research-{SID}.ndjson"), ("feedback", f"notes-{SID}.ndjson")):
+        (data / folder / name).rename(tmp_path / name)
+        (data / folder / name).symlink_to(tmp_path / name)
+    assert review.timeline(data, SID, include_research=True)["words"] == {} and review.overview(data, SID)["feedback"]["markers"] == 0
 
 
 def test_a_file_that_is_too_long_is_said_to_be_left_out(tmp_path, monkeypatch):
