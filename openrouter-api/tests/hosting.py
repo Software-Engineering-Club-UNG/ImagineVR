@@ -38,6 +38,11 @@ SECRET = "the-secret-of-the-app-0123456789-marker"
 class Mac:
     """Both doors, and nobody behind them but what the test puts there."""
 
+    @property
+    def spare(self) -> bool:
+        """Whether a headset comes by that."""
+        return SPARE
+
     def __init__(self, tmp_path, pairs=False):
         """`pairs`: a headset has to show who it is. Else its word is taken for it."""
         self.clock, self.who = Moved(), identity.own(tmp_path)
@@ -46,7 +51,6 @@ class Mac:
         if not pairs:
             self.pairing.meet = self._takes_their_word
         self.ends: list = []
-        self.spare = SPARE                      # whether a headset comes by that
         self.caps = ("play-v1", "edits-v1", "structures-v2")
 
     async def _takes_their_word(self, end, receive):
