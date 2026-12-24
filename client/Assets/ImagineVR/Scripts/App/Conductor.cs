@@ -216,7 +216,7 @@ namespace ImagineVR
                     Await(s);
                     return;
                 case "done":
-                    LogTimes();
+                    LogTimes(s.Str("outcome"));
                     if (_current == _event) _event = null;   // before the turn is ended: its rules may ask again
                     World.EndTurn();
                     Recount(_problem || s.Str("outcome") == "failed");

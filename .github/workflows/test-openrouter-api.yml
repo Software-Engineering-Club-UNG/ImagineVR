@@ -20,6 +20,7 @@ on:
       - 'client/Assets/ImagineVR/Scripts/World/TerrainSystem.cs'
       - 'scripts/catalog.py'
       - 'scripts/catalog_additions.json'
+      - 'scripts/headset_log.py'
       - 'scripts/library_v3.py'
       - '.github/workflows/test-openrouter-api.yml'
   pull_request:
@@ -40,6 +41,7 @@ on:
       - 'client/Assets/ImagineVR/Scripts/World/TerrainSystem.cs'
       - 'scripts/catalog.py'
       - 'scripts/catalog_additions.json'
+      - 'scripts/headset_log.py'
       - 'scripts/library_v3.py'
       - '.github/workflows/test-openrouter-api.yml'
   workflow_dispatch:

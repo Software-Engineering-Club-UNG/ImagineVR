@@ -159,11 +159,35 @@ namespace ImagineVR.Tests
             Expect(Count(_live.Log, "\"POST /v1/session/restore HTTP/1.1\" 204") == 1, Third, "the place was not restored exactly once:\n" + _live.Tail());
             told = Told("make the crate bigger");
             Expect(told != null && told.Contains("crate") && told.Contains("barrel") && told.Contains("tower"), Third, "the server does not know the place again");
+            Traced(Third);
 
             const string Fourth = "follow-up edit";
             if (_failed != null) yield break;
             Expect(Stands("crate") && Size("crate") > crate * 1.5f, Fourth, "the crate is no bigger");
             Expect(Stands("tower") && Mathf.Approximately(Size("tower"), tower), Fourth, "the lighthouse changed size");
+        }
+
+        /// <summary>The last turn is one request in both logs, under one name, sent twice and ending once (#272).</summary>
+        void Traced(string stage)
+        {
+            var sent = new List<Dictionary<string, object>>();
+            var ended = new List<Dictionary<string, object>>();
+            using (var file = new FileStream(SessionLog.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var reader = new StreamReader(file))
+                for (string line = reader.ReadLine(); line != null; line = reader.ReadLine())
+                {
+                    var entry = MiniJson.ParseObject(line);
+                    if ((string)entry["kind"] == "send" && entry.ContainsKey("turn")) sent.Add(entry);
+                    if ((string)entry["kind"] == "played") ended.Add(entry);
+                }
+            if (!Expect(sent.Count >= 2 && ended.Count > 0, stage, "the session log does not have the turn")) return;
+            var again = sent[sent.Count - 1];
+            string request = again["request"] as string;
+            Expect(!string.IsNullOrEmpty(request) && request == sent[sent.Count - 2]["request"] as string, stage, "the two attempts are not under one name");
+            Expect(Convert.ToInt32(sent[sent.Count - 2]["attempt"]) == 1 && Convert.ToInt32(again["attempt"]) == 2, stage, "the attempts are not numbered 1 and 2");
+            Expect(ended.FindAll(e => e["request"] as string == request).Count == 1 && (string)ended[ended.Count - 1]["outcome"] == "world_changed", stage, "it did not end once, having changed the place");
+            Expect(Count(_live.Log, "request " + request + " attempt 1") == 1 && Count(_live.Log, "place restored for request " + request) == 1
+                && Count(_live.Log, "\"request\":\"" + request + "\",\"attempt\":2") == 1, stage, "the server's log does not follow it:\n" + _live.Tail());
         }
 
         /// <summary>What the director was told the last time it was asked about these words.</summary>

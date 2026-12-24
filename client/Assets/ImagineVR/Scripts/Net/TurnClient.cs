@@ -26,6 +26,10 @@ namespace ImagineVR
         public bool Private;        // they may be saying what they prefer of everything: the log has none of it (see Preferences)
         public bool Preferred;      // what they prefer went with it, and the answer may speak of that
         public bool Forgotten;      // the server did not know the place it is about: it was told, and asked once more
+        /// <summary>What the server's log and the headset's both call this request: chance and nothing else. A turn that was never asked of a server has none.</summary>
+        public string Request;
+        public int Attempts;        // how many times it has been sent
+        public float FirstLine = -1f;       // seconds from the asking to the first of the reply, of the last attempt; -1: none came
 
         public void Push(Statement s)
         {
@@ -126,9 +130,11 @@ namespace ImagineVR
             if (!string.IsNullOrEmpty(CatalogVersion)) request.SetRequestHeader("X-Catalog-Version", CatalogVersion);
         }
 
+        static string NewRequest() => Guid.NewGuid().ToString("N").Substring(0, 16);
+
         public Turn SendText(string text)
         {
-            var turn = new Turn { StartedAt = Time.time, Said = text, FromUser = true, Recipient = TalkTo?.Invoke(), Private = ImagineVR.Preferences.Spoken(text) };
+            var turn = new Turn { Request = NewRequest(), StartedAt = Time.time, Said = text, FromUser = true, Recipient = TalkTo?.Invoke(), Private = ImagineVR.Preferences.Spoken(text) };
             byte[] body = Encoding.UTF8.GetBytes(MiniJson.Serialize(new Dictionary<string, object> { ["text"] = text }));
             StartCoroutine(Run(turn, body, "application/json"));
             return turn;
@@ -136,7 +142,7 @@ namespace ImagineVR
 
         public Turn SendAudio(byte[] wav)
         {
-            var turn = new Turn { StartedAt = Time.time, IsAudio = true, FromUser = true, Recipient = TalkTo?.Invoke() };
+            var turn = new Turn { Request = NewRequest(), StartedAt = Time.time, IsAudio = true, FromUser = true, Recipient = TalkTo?.Invoke() };
             StartCoroutine(Run(turn, wav, "audio/wav"));
             return turn;
         }
@@ -144,7 +150,7 @@ namespace ImagineVR
         /// <summary>A story's turning point: the world asks the director what happens next (the `direct` action).</summary>
         public Turn SendEvent(string note)
         {
-            var turn = new Turn { StartedAt = Time.time, IsEvent = true };
+            var turn = new Turn { Request = NewRequest(), StartedAt = Time.time, IsEvent = true };
             byte[] body = Encoding.UTF8.GetBytes(MiniJson.Serialize(new Dictionary<string, object> { ["event"] = note }));
             StartCoroutine(Run(turn, body, "application/json"));
             return turn;
@@ -209,6 +215,7 @@ namespace ImagineVR
                 string line = Encoding.UTF8.GetString(_pending.ToArray());
                 _pending.Clear();
                 if (line.Trim().Length == 0) return;   // the server's keep-alive
+                if (Lines == 0) _turn.FirstLine = Time.time - _turn.StartedAt;
                 Lines++;
                 bool ok = Statement.TryParse(line, out Statement s);
                 if (ok && (s.Op == "transcript" && ImagineVR.Preferences.Spoken(s.Str("text")) || s.Op == "prefs" && s.Str("act") != "applied")) _turn.Private = true;
@@ -238,7 +245,7 @@ namespace ImagineVR
             if (turn.Closed) yield break;
             if (Restored == RestoreState.Behind)
             {
-                SessionLog.Write("send", "result", "server behind");
+                SessionLog.Write("send", "result", "server behind", "request", turn.Request);
                 turn.Fail("The server could not be given this place, so that was not sent. Nothing here is lost: say it again to try once more.");
                 yield break;
             }
@@ -247,7 +254,7 @@ namespace ImagineVR
             // they were speaking to someone who has gone since: it is not quietly told to anyone else
             if (!string.IsNullOrEmpty(turn.Recipient) && !StillThere(turn.Recipient))
             {
-                SessionLog.Write("send", "result", "recipient gone", "to", turn.Recipient);
+                SessionLog.Write("send", "result", "recipient gone", "to", turn.Recipient, "request", turn.Request);
                 turn.Fail(NameOf(turn.Recipient) + " is no longer here, so that was not sent to anyone. Say it again.");
                 yield break;
             }
@@ -274,8 +281,16 @@ namespace ImagineVR
                 string outcomes = Outcomes?.Invoke(handler.Number, session, MostSaid - (state ?? "").Length - Mathf.Min((play ?? "").Length, 900) - (preferences ?? "").Length);
                 if (!string.IsNullOrEmpty(outcomes)) request.SetRequestHeader("X-Outcomes", outcomes);
                 if (Built != null && Built()) request.SetRequestHeader("X-Session-Expected", "yes");
+                turn.Attempts++;
+                turn.FirstLine = -1f;
+                if (!string.IsNullOrEmpty(turn.Request))        // an older server reads past both
+                {
+                    request.SetRequestHeader("X-Request-Id", turn.Request);
+                    request.SetRequestHeader("X-Request-Attempt", turn.Attempts.ToString());
+                }
                 SessionLog.Write("send", "turn", handler.Number, "type", contentType, "bytes", body.Length, "pose", pose,
-                    "text", contentType == "application/json" && !turn.Private ? Encoding.UTF8.GetString(body) : null, "session", session);
+                    "text", contentType == "application/json" && !turn.Private ? Encoding.UTF8.GetString(body) : null, "session", session,
+                    "request", turn.Request, "attempt", turn.Attempts, "waited", Time.time - turn.StartedAt);
                 float started = Time.realtimeSinceStartup;
                 turn.Sent = true;
                 UnityWebRequestAsyncOperation op = request.SendWebRequest();
@@ -287,7 +302,8 @@ namespace ImagineVR
                     {
                         request.Abort();
                         _open.Remove(turn);
-                        SessionLog.Write("reply", "turn", handler.Number, "result", "timed out", "seconds", now - started, "lines", handler.Lines);
+                        SessionLog.Write("reply", "turn", handler.Number, "result", "timed out", "seconds", now - started, "lines", handler.Lines,
+                            "request", turn.Request, "attempt", turn.Attempts, "first", turn.FirstLine);
                         Doubt = true;
                         turn.Fail("The server stopped answering. What's built so far stays; try again.");
                         yield break;
@@ -296,7 +312,8 @@ namespace ImagineVR
                 }
                 _open.Remove(turn);
                 SessionLog.Write("reply", "turn", handler.Number, "result", request.result.ToString(), "status", (int)request.responseCode,
-                    "error", request.error, "seconds", Time.realtimeSinceStartup - started, "lines", handler.Lines, "finished", turn.SawDone);
+                    "error", request.error, "seconds", Time.realtimeSinceStartup - started, "lines", handler.Lines, "finished", turn.SawDone,
+                    "request", turn.Request, "attempt", turn.Attempts, "first", turn.FirstLine);
                 if (turn.Closed) yield break;
 
                 if (request.result == UnityWebRequest.Result.ConnectionError)
@@ -452,6 +469,8 @@ namespace ImagineVR
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(statements)) { contentType = "application/x-ndjson" };
                 request.downloadHandler = new DownloadHandlerBuffer();
                 Headers(request, session);
+                string forRequest = _restoringFor;
+                if (!string.IsNullOrEmpty(forRequest)) request.SetRequestHeader("X-Request-Id", forRequest);
                 if (_goesOn)
                 {
                     request.SetRequestHeader("X-Continues-Session", SessionId);
@@ -464,12 +483,13 @@ namespace ImagineVR
                 while (!op.isDone && attempt == _telling) yield return null;
                 if (attempt != _telling) { request.Abort(); yield break; }     // another place since, or none
                 long status = request.responseCode;
-                SessionLog.Write("saves", "what", "server restore", "result", request.result.ToString(), "status", (int)status, "session", session);
+                SessionLog.Write("saves", "what", "server restore", "result", request.result.ToString(), "status", (int)status, "session", session, "request", forRequest);
                 if (request.result == UnityWebRequest.Result.Success)
                 {
                     string old = SessionId;
                     SessionId = session;
                     StartCoroutine(ResetSession(old));
+                    _restoringFor = null;
                     Became(RestoreState.InStep);
                     yield break;
                 }

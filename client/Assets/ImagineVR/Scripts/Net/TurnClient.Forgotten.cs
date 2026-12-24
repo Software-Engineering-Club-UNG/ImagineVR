@@ -16,6 +16,7 @@ namespace ImagineVR
         public Func<bool> Built;
 
         bool _lostTalk;     // what was said went with the server's memory, and the user has not been told
+        string _restoringFor;       // the request the server is being told of the place for, when it is one (for the logs)
 
         /// <summary>The server has turned the turn away, as it knows nothing of the place: the first time, it is asked `Again`.</summary>
         void Unknown(Turn turn)
@@ -25,7 +26,7 @@ namespace ImagineVR
                 turn.Fail("The server keeps losing this place, so that was not done. Nothing here is lost: say it again in a moment.");
                 return;
             }
-            SessionLog.Write("send", "result", "server forgot", "session", SessionId);
+            SessionLog.Write("send", "result", "server forgot", "session", SessionId, "request", turn.Request, "attempt", turn.Attempts);
             turn.Forgotten = true;
             _open.Add(turn);        // it is not over: starting over or loading must still find it
         }
@@ -34,6 +35,7 @@ namespace ImagineVR
         {
             if (turn.Closed) yield break;
             _lostTalk = true;
+            _restoringFor = turn.Request;
             if (Restored == RestoreState.InStep) Restore();     // else it is being told already, or will be when the turn is sent
             yield return RunCurrent(turn, body, contentType);   // which waits for that, and gives the turn back if it fails
         }

@@ -312,6 +312,13 @@ Every run writes an NDJSON log (the newest 20 are kept): on Quest in
 copies them into the ignored `headset-logs/` and prints the newest as a timeline. They contain
 what people said, but not what they say they prefer in every place: of such a request only the length of each line is there.
 
+Every request has a name made of chance that the headset sends with each attempt at it, so that one
+that felt slow can be followed on both sides. With the server's log in a file,
+`python3 scripts/headset_log.py trace headset-logs/session-....ndjson --server server.log` prints for
+each request its attempts, when the first of the reply came, the first thing appeared, what was
+asked for could be used and all of it was up, and on the server when it was heard, the model's first
+word and the end. The two clocks are never compared, and nothing that was said is printed.
+
 ### Code map
 
 ```

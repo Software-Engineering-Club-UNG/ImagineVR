@@ -852,11 +852,12 @@ def reset_stt_slots():
     _stt_slots = asyncio.Semaphore(1)
 
 
-async def run_turn(session: Session, catalog: Catalog, system_prompt, outcomes: str = "", **kwargs) -> AsyncIterator[dict]:
+async def run_turn(session: Session, catalog: Catalog, system_prompt, outcomes: str = "", request: tuple[str, int] = ("", 0), **kwargs) -> AsyncIterator[dict]:
     """A turn from first to last, and then one line in the log with what it asked of models and how long it took over what."""
     deadline = Deadline(config.TURN_SECONDS)
     ledger = Ledger(asyncio.get_running_loop().time, closing=lambda: deadline.closing)
     report, line = feedback.read(outcomes), 0
+    ledger.request, ledger.attempt = request
     try:
         async with aclosing(_ended_turn(session, catalog, system_prompt, deadline, ledger, report, **kwargs)) as statements:
             async for stmt in statements:

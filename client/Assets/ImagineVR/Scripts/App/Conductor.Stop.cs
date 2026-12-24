@@ -26,7 +26,7 @@ namespace ImagineVR
             foreach (Turn waiting in _turns) if (waiting.FromUser) dropped++;
             foreach (Turn waiting in _turns) Unheard(waiting);
             if (turn != null) Unheard(turn);
-            SessionLog.Write("stop", "changed", changed, "statements", turn != null ? _worldStatements : 0, "server_ahead", ahead, "dropped", dropped);
+            SessionLog.Write("stop", "changed", changed, "statements", turn != null ? _worldStatements : 0, "server_ahead", ahead, "dropped", dropped, "request", turn?.Request);
             Abort();
 
             List<string> pictures = turn != null && World.Pictures != null ? World.Pictures.Abandon(_begunAt) : null;
@@ -75,7 +75,7 @@ namespace ImagineVR
             if (turn == null) return false;
             turn.Closed = true;     // which is how its request finds that it is not to be sent
             _turns.Remove(turn);
-            SessionLog.Write("withdraw", "number", number, "text", turn.Private ? null : turn.Said, "left", _turns.Count);
+            SessionLog.Write("withdraw", "number", number, "text", turn.Private ? null : turn.Said, "left", _turns.Count, "request", turn.Request);
             if (turn.IsAudio) Terminal.FillPrompt(turn.PromptHandle, "(taken back)");
             Terminal.FillNote(turn.NoteHandle, "#" + number + " taken back: it was never sent");
             ShowWaiting();
