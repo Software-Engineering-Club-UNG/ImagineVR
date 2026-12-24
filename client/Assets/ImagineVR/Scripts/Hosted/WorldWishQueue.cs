@@ -144,10 +144,17 @@ namespace ImagineVR
 
         public void Stop(string request)
         {
+            if (request == null)
+            {
+                foreach (Wish waiting in _wishes.Skip(1).ToArray()) Complete(waiting);
+                if (Current is Wish current) Stop(current.Request);
+                return;
+            }
             Wish wish = _wishes.Find(each => each.Request == request);
             if (wish == null || (wish == Current && _stage == Stage.Restoring && _restoringAfterStop)) return;
             if (Current != wish || _stage == Stage.Waiting) { Complete(wish); Start(); return; }
             bool accepted = wish.Feeding;
+            bool asking = _stage == Stage.Asking;
             wish.Feeding = false;
             wish.Incoming.Clear();
             _cut(wish);
@@ -158,7 +165,11 @@ namespace ImagineVR
                 _restoringAfterStop = true;
                 _restore(wish);
             }
-            else Next(wish);
+            else
+            {
+                if (asking) Tell(wish, "stopped");
+                Next(wish);
+            }
         }
 
         public void Restored(Wish wish, bool success)

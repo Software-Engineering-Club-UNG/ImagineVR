@@ -110,5 +110,27 @@ namespace ImagineVR.Tests
             wishes.Answer(upload, 0, null);
             Assert.IsNull(wishes.Next(100));
         }
+
+        [Test]
+        public void EvictedToldLinesStopAskingInsteadOfLoopingForever()
+        {
+            var wishes = new HostedWishes();
+            wishes.Seat("wearer", "host");
+            wishes.Pass("first");
+            wishes.Room(true);
+            wishes.Add("a", new byte[] { 1 }, "application/json");
+            HostedWishes.Upload upload = wishes.Next(0);
+            wishes.Answer(upload, 200, Hosted.Said("state", "heard", "told", 0));
+            Assert.AreEqual("heard", wishes.Notices.Dequeue().State);
+
+            // Server reports 3 told lines, client asks from 0, server sends none back (evicted).
+            wishes.Turn("a", Hosted.Said("request", "a", "state", "done", "told", 3, "asked", 1));
+            var ask = wishes.Orders.Dequeue();
+            Assert.AreEqual("ask", ask.Text("k"));
+            Assert.AreEqual(0, Convert.ToInt64(ask.Get("had")));
+            wishes.Turn("a", Hosted.Said("request", "a", "state", "done", "told", 3, "asked", 1));
+            Assert.IsEmpty(wishes.Orders);
+            Assert.AreEqual("done", wishes.Notices.Dequeue().State);
+        }
     }
 }

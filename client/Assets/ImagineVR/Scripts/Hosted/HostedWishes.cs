@@ -30,7 +30,7 @@ namespace ImagineVR
             public readonly string Id;
             public Upload Upload;
             public bool Sent, Asking, Stopping;
-            public long Had;
+            public long Had, LastAskedHad = -1;
             public int Stage = -1;
             public Receipt(string id) => Id = id;
         }
@@ -87,6 +87,7 @@ namespace ImagineVR
             foreach (Receipt receipt in _open.Values)
             {
                 receipt.Asking = false;
+                receipt.LastAskedHad = -1;
                 if (receipt.Stopping) Stop(receipt);
                 else if (receipt.Sent && receipt.Upload == null) Ask(receipt);
             }
@@ -156,8 +157,13 @@ namespace ImagineVR
             receipt.Sent = true;
             string state = said.Text("state");
             long told = (long)(said.Number("told") ?? 0);
+            bool answeredAsk = receipt.Asking;
             receipt.Asking = false;
-            if (told > receipt.Had && state != "unknown") { Ask(receipt); return; }
+            if (told > receipt.Had && state != "unknown" && !(answeredAsk && receipt.LastAskedHad == receipt.Had))
+            {
+                Ask(receipt);
+                return;
+            }
             var notice = new WishNotice { Request = request, State = state, Code = said.Text("code"), Message = said.Text("message") };
             if (notice.Final)
             {
@@ -178,6 +184,7 @@ namespace ImagineVR
             receipt.Sent = true;
             if (index != receipt.Had + 1 && !receipt.Asking) { Ask(receipt); return; }
             receipt.Had = index;
+            receipt.LastAskedHad = -1;
             Notices.Enqueue(new WishNotice { Request = request, Line = line });
         }
 
@@ -187,7 +194,7 @@ namespace ImagineVR
             {
                 receipt.Upload = null;
                 if (!receipt.Sent) Finish(receipt, new WishNotice { Request = receipt.Id, State = "not_sent", MayHaveCost = false });
-                else Stop(receipt);
+                else if (!receipt.Stopping) Stop(receipt);
             }
             Orders.Enqueue(new Dictionary<string, object> { ["k"] = "stop" });
         }
@@ -212,6 +219,7 @@ namespace ImagineVR
         {
             if (receipt.Asking) return;
             receipt.Asking = true;
+            receipt.LastAskedHad = receipt.Had;
             Orders.Enqueue(new Dictionary<string, object> { ["k"] = "ask", ["request"] = receipt.Id, ["had"] = receipt.Had });
         }
 

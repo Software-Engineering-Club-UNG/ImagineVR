@@ -88,5 +88,27 @@ namespace ImagineVR.Tests
             queue.Restored(restoring, true);
             CollectionAssert.AreEqual(new[] { "a", "b" }, sent);
         }
+
+        [Test]
+        public void StoppingAllOrStoppingWhileAskingReportsStoppedWithoutHanging()
+        {
+            var told = new List<Dictionary<string, object>>();
+            var cut = new List<string>();
+            var sent = new List<string>();
+            var queue = new WorldWishQueue(wish => sent.Add(wish.Request), wish => cut.Add(wish.Request),
+                _ => throw new InvalidOperationException("no restore while still asking"),
+                told.Add, _ => throw new InvalidOperationException("nothing should be applied"));
+
+            queue.Lease(true);
+            queue.Arrives("a", null);
+            queue.Arrives("b", null);
+            queue.Stop(null);
+            CollectionAssert.AreEqual(new[] { "a" }, sent);
+            CollectionAssert.AreEqual(new[] { "a" }, cut);
+            Assert.AreEqual(1, told.Count);
+            Assert.AreEqual("a", told[0].Text("request"));
+            Assert.AreEqual("stopped", told[0].Text("over"));
+            Assert.IsNull(queue.Current);
+        }
     }
 }

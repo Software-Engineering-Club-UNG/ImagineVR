@@ -165,6 +165,7 @@ namespace ImagineVR
 
         /// <summary>For the trace, with where the game is just now.</summary>
         public void Note(string what, long? action, params object[] details) => _trace?.Write(what, _heard.E, _g, _g > 0 ? _shown : (long?)null, action, details);
+        public void NoteRequest(string what, string requestId, params object[] details) => _trace?.Write(what, _heard.E, _g, _g > 0 ? _shown : (long?)null, null, requestId, details);
 
         // ------------------------------------------------------------------ what the wearer does
 

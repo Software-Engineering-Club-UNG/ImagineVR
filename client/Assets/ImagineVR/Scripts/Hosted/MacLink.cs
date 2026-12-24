@@ -313,8 +313,9 @@ namespace ImagineVR
 
         public string Wish(string text, string to = null, string preferences = null)
         {
-            if (string.IsNullOrWhiteSpace(text) || text.Length > 1200) return null;
+            if (string.IsNullOrWhiteSpace(text) || text.Length > 600) return null;
             byte[] json = System.Text.Encoding.UTF8.GetBytes(MiniJson.Serialize(new Dictionary<string, object> { ["text"] = text }));
+            if (json.Length > 4096) return null;
             return Wish(json, "application/json", to, preferences);
         }
 
@@ -331,7 +332,7 @@ namespace ImagineVR
             lock (_gate)
             {
                 if (_leavingSince != null || !_seat.Wishes.Add(request, body, type, to, preferences)) return null;
-                _seat.Note("asked", null);
+                _seat.NoteRequest("asked", request);
             }
             _wake.Set();
             return request;
