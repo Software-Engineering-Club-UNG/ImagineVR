@@ -61,12 +61,23 @@ def read(text: str, longest: int = LONGEST, deepest: int = DEEPEST) -> dict:
     if len(text) > longest or _size(text) > longest:
         raise Fault("too_long")
     try:
+        said = readable(text, deepest)
+    except ValueError:
+        said = {}
+    if not isinstance(said.get("k"), str):
+        raise Fault("not_understood")
+    return said
+
+
+def readable(text: str, deepest: int) -> dict:
+    """An object of finite numbers that is not too deep; or a ValueError."""
+    try:
         said = json.loads(text, parse_float=_finite, parse_constant=_nothing)
-        good = isinstance(said, dict) and isinstance(said.get("k"), str) and not _deep(said, deepest)
-    except (ValueError, RecursionError):
+        good = isinstance(said, dict) and not _deep(said, deepest)
+    except RecursionError:
         good = False
     if not good:
-        raise Fault("not_understood")
+        raise ValueError
     return said
 
 

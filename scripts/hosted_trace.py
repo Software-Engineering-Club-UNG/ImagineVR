@@ -233,7 +233,8 @@ class Game:
         if lost is not None:
             away.append({"why": _word(lost["details"].get("why")), "until": None, "ms": None})
         saves, begun_ = [], None
-        for e in (e for e in order if e["event"] == "saved"):
+        told = [e for e in order if e["event"] == "saved"]
+        for e in [e for e in told if e["device_role"] == "headset"] or told:        # only the headset knows when it was on its disk
             if e["details"].get("what") == "begun":
                 if begun_ is not None:
                     saves.append({"outcome": None, "ms": None})

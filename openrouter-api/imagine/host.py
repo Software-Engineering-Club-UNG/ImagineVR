@@ -122,6 +122,10 @@ class Host:
             for job in jobs:
                 job.cancel()
         await self._shut("stopping")
+        while self._room.state == "ending":
+            await asyncio.sleep(hosted.LOOKS)
+            self.hosting.look()
+        await self._leave_door("stopping")
         await door.shut()
         await asyncio.to_thread(self.hosting.traces.close)
         await asyncio.to_thread(self.hosting.research.close)
@@ -130,6 +134,9 @@ class Host:
         while True:
             await asyncio.sleep(hosted.LOOKS)
             self.hosting.look()
+            if self._room.state == "closed" and self.hosting.headset_door is not None and not self._one.locked():       # the last save has gone over
+                async with self._one:
+                    await self._leave_door("ended")
             self._alias()
             if self.hosting.world_door.broken:
                 raise RuntimeError("the world's listener ended")
@@ -179,9 +186,14 @@ class Host:
         return self.room()
 
     async def _shut(self, why: str) -> None:
+        """The door too, unless a last save is still to go through it. Then that is seen to by whoever looks."""
         self._nearby.hide()
         self._room.close(why)
         self.hosting.flush()
+        if self._room.state == "closed":
+            await self._leave_door(why)
+
+    async def _leave_door(self, why: str) -> None:
         door, self.hosting.headset_door = self.hosting.headset_door, None
         self._address = self._interface = None
         if door is not None:
@@ -253,7 +265,7 @@ class Host:
         room, door = self._room, self.hosting.headset_door
         return {"state": room.state, "why": room.why, "left_ms": room.left_ms(), "alias": self._alias(), "address": self._address, "port": door.port if door else None,
                 "label": self.hosting.label, "addresses": [{"address": address, "interface": name} for address, name in self._addresses()],
-                "advertised": self._nearby.state, "world": room.here, "trace": room.trace if room.device else None, "research": self.hosting.research.state}
+                "advertised": self._nearby.state, "world": room.here, "trace": room.trace if room.device else None, "research": self.hosting.research.state, "save": self.hosting.keeping.status()}
 
     async def end(self) -> dict:
         self._room.end("ended")

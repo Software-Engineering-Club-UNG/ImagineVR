@@ -11,6 +11,7 @@ from __future__ import annotations
 import secrets
 import sys
 import time
+from collections.abc import Callable
 
 from .wire import History
 
@@ -24,9 +25,10 @@ SLEPT = 2.0             # by so much more has the one clock moved than the other
 LATE = 0.25             # we were late ourselves, and what has come has to be read first
 READING = 0.5           # which may take so long
 LEASE_MS = 1000
+LAST = {"left": 10.0, "ended": 10.0, "too_late": 10.0, "world_gone": 10.0, "stopping": 2.0}         # so long the last save may take. Whoever was forgotten gets none
 
 WORLD = "world"         # the Mac's Unity app, as somebody to say something to
-SEATED = ("connected", "active", "suspended", "recovering")
+SEATED = ("connected", "active", "suspended", "recovering", "ending")
 
 WORDS = {
     "wrong_version": "Install the matching app and headset build.", "wrong_catalog": "Install the matching app and headset build.", "lacks": "Install the matching app and headset build.",
@@ -101,6 +103,9 @@ class Room:
         self.history = History()
         self._world_until: float | None = None
         self._panel_until: float | None = None
+        self._closes = False                            # the door is to be shut when nobody has the seat any more
+        self.last: Callable[[], bool] = lambda: False   # keeping.py: whether something is to be handed over before the end
+        self.parting: Callable[[], dict] = dict         # and what whoever leaves is told of it
         self._looked, self._looked_awake = self._clock.now(), self._clock.awake()
         self._reading_until = self._looked
         self._free()
@@ -113,6 +118,7 @@ class Room:
         self._beat_at, self._beat_n = 0.0, 0
         self._worn, self._tracked_at = False, None
         self._until: float | None = None        # the seat is kept, or the way back open, until then
+        self._ending: float | None = None       # and until then the last save may still go over
         self._entering: float | None = None
         self._step: str | None = None           # who is awaited on the way in: "world" or "headset"
         self.wants_snapshot = False
@@ -172,8 +178,14 @@ class Room:
             self._to("waiting")
 
     def close(self, why: str = "ended") -> None:
+        """At once, or when the last save has gone over."""
+        self._panel_until, self._closes = None, True
         self.end(why)
-        self._panel_until = None
+        if self.state != "ending":
+            self._shut()
+
+    def _shut(self) -> None:
+        self._closes = False
         if self.state != "closed":
             self._to("closed")
 
@@ -192,15 +204,33 @@ class Room:
             self._to("waiting")
 
     def end(self, why: str) -> None:
-        """Whoever has the seat has it no more."""
+        """Whoever has the seat has it no more: at once, or when what is still to be saved has gone over to them. Nothing else goes on until then."""
         if self.state not in SEATED:
             return
+        until = self._clock.now() + LAST.get(why, 0.0)
+        if self.state == "ending":
+            if why == "forgotten":
+                self.why = why
+                self.over()
+            elif why == "stopping":
+                self._ending = min(self._ending, until)
+            return
+        self._until = self._entering = self._step = self._world_until = None
         self._to("ending", why)
-        self._say(self.conn, bye(why))
+        if why in LAST and self.last():
+            self._ending = until
+        else:
+            self.over()
+
+    def over(self) -> None:
+        """And now they have it no more."""
+        why = self.why
+        self._say(self.conn, bye(why, **self.parting()))
         self._free()
-        self._world_until = None
         self.room = secrets.token_hex(8)
         self._to("waiting", why)
+        if self._closes:
+            self._shut()
 
     # ---- the seat
 
@@ -213,6 +243,10 @@ class Room:
             raise Refused("stopping")
         if self.device not in (None, device):
             raise Refused("occupied")
+        if self.state == "ending":          # it has let go of the connection by which it could still have saved
+            why = self.why
+            self.over()
+            raise Refused(why)
         before, now = self.conn, self._clock.now()
         if self.device is None:
             self._panel_until = None
@@ -248,7 +282,9 @@ class Room:
         if conn is not self.conn or conn is None:
             return
         self.conn = None
-        if self.state != "suspended":
+        if self.state == "ending":
+            self.over()
+        elif self.state != "suspended":
             self._suspend("closed", self._clock.now())
 
     def beat(self, conn: object, n: int, ready: bool) -> bool:
@@ -275,7 +311,7 @@ class Room:
         self.look()
         if conn is not self.conn or conn is None:
             return
-        if self.state == "active":
+        if self.state in ("active", "ending"):
             return self.no(conn, "not_now", n)
         if not self._worn:
             return self.no(conn, "not_ready", n)
@@ -309,7 +345,7 @@ class Room:
 
     def too_big(self) -> None:
         """The world cannot be sent, so nobody gets into it."""
-        if self._step == "world":
+        if self._step == "world" and self.wants_snapshot:
             self._step = self._entering = None
             self.no(self.conn, "too_big")
 
@@ -340,10 +376,12 @@ class Room:
         if not same:
             if self.entered:
                 self.end("world_gone")
+            if self.state == "ending":          # what the one before has put down goes over first
+                raise Refused("busy")
             self.authority, self.g, self.rev, self.tick = authority, g, rev, 0
             self.history.clear()
         self.here, self._world_until = True, None
-        if same and self.entered and self.conn is not None:
+        if same and self.entered and self.conn is not None and self.state != "ending":
             self._say(self.conn, {"k": "resync", "e": self.epoch, "why": "world_lost"})
         self._tell(WORLD)
         return (self.g, self.rev) if same else (0, 0)
@@ -354,7 +392,7 @@ class Room:
         if self._entering is not None:
             self._entering = self._step = None
             self.no(self.conn, "world_not_ready")
-        if self.entered:
+        if self.entered and self.state != "ending":
             self._world_until = self._clock.now() + WORLD_GONE
             if self.state in ("active", "recovering"):
                 self._suspend("world_lost", self._clock.now())
@@ -408,9 +446,13 @@ class Room:
             if now >= silent and now >= self._reading_until:
                 self._say(self.conn, bye("silent"))
                 self.conn = None
-                if self.state != "suspended":
+                if self.state == "ending":
+                    self.over()
+                elif self.state != "suspended":
                     self._suspend("silent", silent)
-        if self._until is not None and now >= self._until:
+        if self._ending is not None and now >= self._ending:
+            self.over()
+        elif self._until is not None and now >= self._until:
             self.end("too_late")
         elif self._world_until is not None and now >= self._world_until:
             self.end("world_gone")
