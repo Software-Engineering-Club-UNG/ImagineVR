@@ -561,11 +561,11 @@ namespace ImagineVR
             _renderer.SetPropertyBlock(_props);
         }
 
-        Prop _struckWith;       // and has not been clear of since
+        Prop _struckWith;       // in the swing that still goes on
 
         /// <summary>
         /// Hit by something the user is swinging: held things are moved by hand, so physics never reports them. One blow is one hit,
-        /// however long it takes to go through, as it is for what stands fixed (Grabber.Strike).
+        /// however long it takes to go through. It is over when it is clear of them, or the arm has slowed: somebody big is not got clear of.
         /// </summary>
         void Struck()
         {
@@ -574,7 +574,7 @@ namespace ImagineVR
             {
                 if (prop == null || prop.Holder == null || prop.Visual == null) continue;
                 Vector3 swing = prop.Holder.Swing;
-                if (prop != _struckWith && swing.magnitude < 1.3f) continue;
+                if (swing.magnitude < 1.3f) continue;
                 Vector3 grip = prop.Visual.position, tip = grip + prop.Visual.up * prop.Length;
                 if (Touches(tip) || Touches((grip + tip) * 0.5f) || Touches(grip))
                 {
