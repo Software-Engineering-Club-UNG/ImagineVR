@@ -4,15 +4,14 @@ using UnityEngine;
 namespace ImagineVR
 {
     /// <summary>
-    /// Says what the thing in a hand does, when asked: H at a desktop, or in a headset by holding menu and pulling the
-    /// trigger of the hand that holds it, which uses nothing. The label is made from the item's own action and its state
-    /// at that moment (see <see cref="Words"/>), and changes as they change. Asking again puts it away, and it goes when
-    /// the item leaves that hand. Nothing is asked of the server, and nothing is kept.
+    /// Says what the things in the hands do, when asked: H at a desktop, a click of the left thumbstick in a headset, which
+    /// does nothing else. The label is made from the item's own action and its state at that moment (see <see cref="Words"/>),
+    /// and changes as they change. Asking again puts it away, and it goes when the item leaves that hand. Nothing is asked of the server, and nothing is kept.
     /// </summary>
     public sealed class HeldHelp : MonoBehaviour
     {
         const int Left = 0, Right = 1;
-        const string LetGo = "Release to drop or throw it.";
+        const string LetGo = "Release to drop or throw it.", Swung = "Swing it to knock someone down or strike things.";
         Rig _rig;
         readonly Callout[] _label = new Callout[2];
         readonly Prop[] _about = new Prop[2];
@@ -21,7 +20,6 @@ namespace ImagineVR
         public void Init(Rig rig)
         {
             _rig = rig;
-            rig.Asked += Ask;
             rig.Released += Let;
         }
 
@@ -37,21 +35,20 @@ namespace ImagineVR
             if (_rig == null) return;
             if (_rig.HelpPressed)
             {
-                if (_rig.RightGrabber.Held != null) Ask(_rig.RightGrabber.Held, true);
-                if (_rig.LeftGrabber.Held != null) Ask(_rig.LeftGrabber.Held, false);
+                Prop right = _rig.RightGrabber.Held, left = _rig.LeftGrabber.Held;
+                bool more = right != null && right != _about[Right] || left != null && left != _about[Left];
+                foreach (bool r in new[] { true, false }) if (more) Show(r ? right : left, r); else Put(r ? Right : Left);
             }
             Refresh(Left, _rig.LeftGrabber);
             Refresh(Right, _rig.RightGrabber);
         }
 
-        /// <summary>Asked about what a hand holds: the label goes up beside that hand, or, if it is up for this item already, away.</summary>
-        void Ask(Prop prop, bool right)
+        /// <summary>The label for what a hand holds goes up beside that hand, if it is not there already.</summary>
+        void Show(Prop prop, bool right)
         {
-            if (prop == null) return;
             int h = right ? Right : Left;
-            bool again = _about[h] == prop;
+            if (prop == null || _about[h] == prop) return;
             Put(h);
-            if (again) return;
             string words = Words(prop, _rig.XrActive);
             _label[h] = Callout.Show(right ? _rig.RightHand : _rig.LeftHand, Vector3.zero, 0.13f, words, Hints.HandText, 0f);
             _about[h] = prop;
@@ -97,6 +94,7 @@ namespace ImagineVR
             if (item != null && item.Profile != null) return OfAction(prop, item, pull, hold);
             // a weapon made with `fires` (or any blaster) fires with its trigger, held or tapped as its FireEvery works
             if (prop.Def.Behavior == "blaster") return OfGun(prop.Def, pull, hold);
+            if (item == null && prop.Def.Tool && prop.Def.Behavior != "paint" && (World.Instance == null || !World.Instance.Rules.Handles("use", Rules.Of(prop)))) return Two(Swung, LetGo);
             if (prop.Def.Behavior == "paint") return Two(hold + " to paint with it.", LetGo);
             if (World.Instance != null && World.Instance.Rules.Handles("use", Rules.Of(prop))) return Two(pull + " to use it.", LetGo);
             return "Release to put it down, or throw it.";
@@ -107,7 +105,7 @@ namespace ImagineVR
             switch (item.Profile.Action)
             {
                 case "firearm": return OfGun(prop.Def, pull, hold);
-                case "melee": return Two("Swing it: a blow lands on whatever stands fixed, like a drum.", LetGo);
+                case "melee": return Two(Swung, LetGo);
                 case "powered_tool": return Two(hold + " to run it: sparks, and strikes within " + Metres(HeldItemRuntime.WeldReach) + ".", LetGo);
                 case "weld": return Two(hold + " to weld continuously.", "It strikes what is within " + Metres(HeldItemRuntime.WeldReach) + " while held.");
                 case "explosive":

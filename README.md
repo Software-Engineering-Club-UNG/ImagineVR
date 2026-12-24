@@ -179,7 +179,7 @@ Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, h
 (while you type, letters are only letters: what you hold stays in your hand, and is put down when you are done if you let go of the key),
 click uses, **H** says what each thing in your hands does (press it again to put it away), **C** folds the terminal, **F12** starts over, **Esc** stops what is being built, **U** (or hold **Esc**) undoes the last change and **Y** redoes it. Headset: hold **A** to speak,
 **Y** folds the terminal, **X** recentres it, hold **X** two seconds to start over, press **menu** (on the left
-controller) to stop what is being built, hold it to undo the last change (and press **B** while you hold it to redo), hold **menu** and pull the trigger of the hand that holds something to be told what it does (the pull uses nothing), grip
+controller) to stop what is being built, hold it to undo the last change (and press **B** while you hold it to redo), click the left thumbstick to be told what the things in your hands do, grip
 must stay squeezed to hold any item; release drops or throws it. Trigger uses held items, left stick moves/strafes, and right stick turns 45 degrees both on foot and while riding. Touch and trigger alone do not grab. Grip a ladder or anything made climbable and pull to climb, hand over hand (desktop: hold E or Q at it, then WASD). Point an empty hand at a nearby door and press trigger to open it (desktop: look and press F). See [explorable interiors](INTERIORS.md).
 
 Stopping and undoing are done by the headset itself, with or without a server. What was built

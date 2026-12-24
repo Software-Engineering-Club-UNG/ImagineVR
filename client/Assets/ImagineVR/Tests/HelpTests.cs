@@ -5,7 +5,6 @@ using NUnit.Framework;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 
 namespace ImagineVR.Tests
@@ -73,19 +72,8 @@ namespace ImagineVR.Tests
             yield return Seconds(0.3f);
         }
 
-        /// <summary>Menu held, the trigger of one hand pulled and let go, and menu let go: what that hand holds is asked about.</summary>
-        IEnumerator Ask(bool right = true)
-        {
-            Menu(true);
-            yield return null;
-            Pull(right ? 1f : 0f, right ? 0f : 1f);
-            yield return null;
-            yield return null;
-            Pull(0f);
-            yield return null;
-            Menu(false);
-            yield return null;
-        }
+        /// <summary>Asked about what is in the hands.</summary>
+        IEnumerator Ask() => ClickStick();
 
         [UnityTest]
         public IEnumerator TheScannerSaysItsRangeAndAskingScansNothing()
@@ -176,26 +164,28 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
-        public IEnumerator AskingAboutAGunFiresNothingEvenWhenTheTriggerStaysDownAfterMenu()
+        public IEnumerator AskingWhileTheGunIsFiredNeitherFiresNorHoldsItUp()
         {
             Floor();
             yield return Holding("compact_pistol", "pistol");
             int shots = Every("shot").Count;
-            Menu(true);
-            yield return null;
-            Pull(1f);
-            yield return null;
-            yield return null;
-            Menu(false);
-            yield return null;
-            yield return Seconds(0.6f);     // menu let go, the trigger still down
+            yield return Ask();
+            yield return Seconds(0.2f);
             Assert.IsNotNull(_help.Shown(true), "asked");
             Assert.AreEqual(shots, Every("shot").Count, "no shot");
             Assert.AreEqual(0, Uses("pistol"));
-            Pull(0f);
-            yield return Seconds(0.2f);
             yield return Click();
             Assert.AreEqual(shots + 1, Every("shot").Count, "and it still fires when it is pulled");
+        }
+
+        [UnityTest]
+        public IEnumerator WhatIsForSwingingSaysSo([Values("sword", "own")] string which)
+        {
+            if (which == "own") Play("{\"op\":\"make\",\"name\":\"own\",\"kind\":\"tool\",\"parts\":[{\"shape\":\"cube\",\"at\":[0,0.4,0],\"scale\":[0.05,0.8,0.05],\"color\":\"#99AABB\"}]}");
+            Floor();
+            yield return Holding(which, "blade", false);
+            yield return Ask();
+            Assert.AreEqual("Swing it to knock someone down or strike things.\nRelease to drop or throw it.", _help.Shown(true));
         }
 
         [UnityTest]
@@ -204,15 +194,12 @@ namespace ImagineVR.Tests
             Floor();
             yield return Holding("scanner", "scope");
             yield return Holding("tactical_flashlight", "lamp", true, true);
-            yield return Ask(true);
-            Assert.AreEqual(Scan, _help.Shown(true));
-            Assert.IsNull(_help.Shown(false));
-            yield return Ask(false);
+            Assert.IsNull(_help.Shown(true) ?? _help.Shown(false), "precondition");
+            yield return Ask();
             Assert.AreEqual(Scan, _help.Shown(true));
             Assert.AreEqual(On, _help.Shown(false));
-            yield return Ask(true);
-            Assert.IsNull(_help.Shown(true), "put away by asking again");
-            Assert.AreEqual(On, _help.Shown(false), "the other is still up");
+            yield return Ask();
+            Assert.IsNull(_help.Shown(true) ?? _help.Shown(false), "put away by asking again");
         }
 
         [UnityTest]
@@ -252,14 +239,14 @@ namespace ImagineVR.Tests
         {
             Floor();
             yield return Holding("scanner", "scope");
-            yield return Ask(true);
+            yield return Ask();
             Assert.IsNotNull(_help.Shown(true), "precondition");
             Grip(false);
             yield return Seconds(0.2f);
             yield return TakeLeft(Only("scope"));
             Assert.IsNull(_help.Shown(true), "the right hand's label went with it");
             Assert.IsNull(_help.Shown(false), "and the left has none yet");
-            yield return Ask(false);
+            yield return Ask();
             Assert.AreEqual(Scan, _help.Shown(false), "asked of the left hand, it says the same of the same thing");
         }
 
@@ -278,16 +265,10 @@ namespace ImagineVR.Tests
     }
 
     /// <summary>
-    /// The same in the whole app at a desktop: H asks about what each hand holds, and menu (Esc) held with the trigger
-    /// (the mouse button) pulled asks about the hand that holds something, and neither uses it nor undoes anything.
+    /// The same in the whole app at a desktop, where H asks about what each hand holds.
     /// </summary>
     public sealed class HelpAppTests : InApp
     {
-        Mouse _mouse;
-
-        [SetUp] public void AddMouse() { _mouse = InputSystem.AddDevice<Mouse>(); }
-        [TearDown] public void RemoveMouse() { if (_mouse != null) InputSystem.RemoveDevice(_mouse); }
-
         Prop Item(string id)
         {
             foreach (Prop p in _app.World.Props.All) if (p != null && p.GroupId == id) return p;
@@ -299,11 +280,6 @@ namespace ImagineVR.Tests
 
         static void Grab(Grabber hand, Prop prop) =>
             typeof(Grabber).GetMethod("Grab", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(hand, new object[] { prop, "test" });
-
-        void Trigger(bool down) => InputSystem.QueueStateEvent(_mouse, new MouseState().WithButton(MouseButton.Left, down));
-
-        /// <summary>Real time, as the menu's own countdown runs on.</summary>
-        static IEnumerator Real(float seconds) { for (float end = Time.unscaledTime + seconds; Time.unscaledTime < end;) yield return null; }
 
         [UnityTest]
         public IEnumerator HAsksAboutEachHandAndAskingAgainPutsItAway()
@@ -337,33 +313,22 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
-        public IEnumerator HoldingMenuAndPullingTheTriggerAsksAndUndoesNothing()
+        public IEnumerator WhatIsTakenUpAfterwardsIsToldTooAndTheFirstLabelStays()
         {
             Play("{\"op\":\"give\",\"id\":\"scope\",\"asset\":\"scanner\"}");
-            Play("{\"op\":\"var\",\"name\":\"uses_scope\",\"value\":0}");
-            Play("{\"op\":\"when\",\"id\":\"count_scope\",\"event\":\"use\",\"target\":\"scope\",\"do\":[{\"act\":\"add\",\"var\":\"uses_scope\"}]}");
             yield return Frames(5);
             yield return Keys(Key.E);
-            Grab(_app.Rig.RightGrabber, Item("scope"));
-            yield return Keys(Key.E);
-
-            yield return Keys(Key.E, Key.Escape);          // grip, and menu
-            Trigger(true);
-            yield return Frames(3);
-            Trigger(false);
-            yield return Frames(2);
-            Assert.IsNotNull(_app.Help.Shown(true), "asked");
-            Assert.AreEqual(0, Uses("scope"), "the pull used nothing");
-
-            // menu held on past the undo countdown: that hold is not an undo
-            yield return Real(2.5f);
-            string status = Plain(Named("Status").text);
-            StringAssert.DoesNotContain("Keep holding", status);
-            StringAssert.DoesNotContain("ndo", status, "no undo was begun");
-            yield return Keys(Key.E);                      // menu let go
-            yield return Real(0.5f);
-            Assert.AreEqual(0, Uses("scope"));
-            Assert.IsNotNull(_app.Help.Shown(true), "it is still held, so still asked about");
+            if (_app.Rig.RightGrabber.Held == null) Grab(_app.Rig.RightGrabber, Item("scope"));
+            yield return Keys(Key.E, Key.H);
+            Assert.IsNotNull(_app.Help.Shown(true));
+            Assert.IsNull(_app.Rig.LeftGrabber.Held, "precondition");
+            Play("{\"op\":\"give\",\"id\":\"lamp\",\"asset\":\"tactical_flashlight\"}");
+            yield return Frames(5);
+            yield return Keys(Key.E, Key.Q);
+            if (_app.Rig.LeftGrabber.Held == null) Grab(_app.Rig.LeftGrabber, Item("lamp"));
+            yield return Keys(Key.E, Key.Q, Key.H);
+            Assert.IsNotNull(_app.Help.Shown(true), "it is not put away for the other to come");
+            Assert.IsNotNull(_app.Help.Shown(false));
             yield return Keys();
         }
 

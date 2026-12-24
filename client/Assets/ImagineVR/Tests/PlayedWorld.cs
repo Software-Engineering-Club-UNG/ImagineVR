@@ -362,7 +362,7 @@ namespace ImagineVR.Tests
         protected void Controllers()
         {
             _pad = InputSystem.AddDevice<Gamepad>();
-            _gripped = _grippedLeft = _menu = false;
+            _gripped = _grippedLeft = _menu = _stick = false;
             _rig.enabled = false;
             // it would put the hands back where no controller says they are
             Application.onBeforeRender -= (UnityEngine.Events.UnityAction)Delegate.CreateDelegate(typeof(UnityEngine.Events.UnityAction), _rig, "UpdateHandPoses");
@@ -381,6 +381,7 @@ namespace ImagineVR.Tests
             Is("_gripR", InputActionType.Value, "rightShoulder");
             Is("_alt", InputActionType.Button, "buttonEast");
             Is("_halt", InputActionType.Button, "start");
+            Is("_help", InputActionType.Button, "leftStickPress");
             typeof(Rig).GetField("<XrActive>k__BackingField", Hidden).SetValue(_rig, true);
             _right = _rig.RightHand.gameObject.AddComponent<Tracked>();
             _left = _rig.LeftHand.gameObject.AddComponent<Tracked>();
@@ -402,13 +403,14 @@ namespace ImagineVR.Tests
             InputSystem.QueueDeltaStateEvent(_pad.leftTrigger, left);
         }
 
-        bool _gripped, _grippedLeft, _menu;
+        bool _gripped, _grippedLeft, _menu, _stick;
 
         void Buttons(bool b)
         {
             var state = new UnityEngine.InputSystem.LowLevel.GamepadState { leftStick = _pad.leftStick.ReadUnprocessedValue(), rightStick = _pad.rightStick.ReadUnprocessedValue(), leftTrigger = _pad.leftTrigger.ReadUnprocessedValue(), rightTrigger = _pad.rightTrigger.ReadUnprocessedValue() };
             if (_gripped) state = state.WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.RightShoulder);
             if (_grippedLeft) state = state.WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.LeftShoulder);
+            if (_stick) state = state.WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.LeftStick);
             if (_menu) state = state.WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.Start);
             if (b) state = state.WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.East);
             InputSystem.QueueStateEvent(_pad, state);
@@ -425,6 +427,17 @@ namespace ImagineVR.Tests
         {
             _menu = on;
             Buttons(false);
+        }
+
+        /// <summary>The left stick, clicked and let go.</summary>
+        protected IEnumerator ClickStick()
+        {
+            _stick = true;
+            Buttons(false);
+            yield return null;
+            _stick = false;
+            Buttons(false);
+            yield return null;
         }
 
         /// <summary>B, pressed and let go.</summary>

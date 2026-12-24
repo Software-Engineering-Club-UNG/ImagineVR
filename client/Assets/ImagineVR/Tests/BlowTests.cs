@@ -89,6 +89,34 @@ namespace ImagineVR.Tests
             Assert.AreEqual(0, Number("strikes") + Number("hits"));
         }
 
+        /// <summary>Nor is somebody knocked down by what they carry past at a walk; and by a swing they are.</summary>
+        [UnityTest]
+        public IEnumerator NobodyIsKnockedDownByWhatIsOnlyCarriedPast([Values(false, true)] bool swung)
+        {
+            Play("{\"op\":\"terrain\",\"type\":\"flat\",\"material\":\"concrete\",\"t\":0.2}");
+            Play("{\"op\":\"spawn\",\"id\":\"bob\",\"asset\":\"zombie\",\"speed\":0.1,\"health\":50,\"at\":[0,0,4]}");
+            Play("{\"op\":\"var\",\"name\":\"hits\",\"value\":0}");
+            Play("{\"op\":\"when\",\"id\":\"hit\",\"event\":\"hit\",\"target\":\"bob\",\"do\":[{\"act\":\"add\",\"var\":\"hits\"}]}");
+            Play("{\"op\":\"give\",\"id\":\"stick\",\"asset\":\"baseball_bat\"}");
+            yield return Ground();
+            yield return Seconds(3f);
+            yield return Take(Only("stick"));
+            Creature bob = Creature.All.Find(c => c != null && c.GroupId == "bob");
+            Vector3 at = bob.transform.position + Vector3.up * 0.9f;
+            yield return Bring(at + Vector3.left * 1.2f, at + new Vector3(-1.2f, 0f, 1f));
+            Assert.AreEqual(0, Number("hits"), "precondition");
+            Assert.Less(Vector3.Distance(bob.transform.position + Vector3.up * 0.9f, at), 0.3f, "precondition: he has hardly moved");
+            for (float on = 0f; on < 2.4f; on += 3f * Frame)
+            {
+                if (swung) Hand(at + Vector3.right * (on - 1.2f), at + new Vector3(on - 1.2f, 0f, 1f));
+                else _rigObject.transform.position += Vector3.right * (3f * Frame);
+                yield return null;
+            }
+            yield return Seconds(0.2f);
+            Assert.Greater(_rig.RightHand.position.x, at.x + 0.8f, "precondition: it went right through");
+            Assert.AreEqual(swung ? 1 : 0, Number("hits"), "one swing is one blow, however long it takes to go through him");
+        }
+
         /// <summary>Nor does the stick turn that swings the whole of them round, hand and all, in one frame.</summary>
         [UnityTest]
         public IEnumerator ATurnOnTheSpotStrikesNothing([Values(30f, 45f)] float angle)

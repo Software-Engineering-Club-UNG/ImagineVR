@@ -22,6 +22,7 @@ namespace ImagineVR
     ///   reset everything   hold X for two seconds      hold R (or F12 at once)
     ///   stop building      menu (left)                 Esc
     ///   undo last change   hold menu                   hold Esc (or U at once)
+    ///   what this does     click left thumbstick       H
     ///   take back what     point an empty hand at it   its number, 1 to 9
     ///     still waits      in the terminal + trigger
     ///   tuck terminal away Y (left)                    C
@@ -58,9 +59,6 @@ namespace ImagineVR
         public event System.Action<Prop, bool> Grabbed, Released;
         internal void OnGrabbed(Prop prop, bool right) { Grabbed?.Invoke(prop, right); }
         internal void OnReleased(Prop prop, bool right) { Released?.Invoke(prop, right); }
-        /// <summary>Help was asked for what a hand holds: its trigger pulled while menu is held, which uses nothing (see HeldHelp).</summary>
-        public event System.Action<Prop, bool> Asked;
-        internal void OnAsked(Prop prop, bool right) { Asked?.Invoke(prop, right); }
 
         InputAction _talk, _alt, _menu, _fold, _halt, _help, _undo, _redo, _earlier, _later, _latest, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
         InputAction _posL, _rotL, _posR, _rotR, _aimL, _aimR, _look, _lookHold;
@@ -88,7 +86,7 @@ namespace ImagineVR
         public bool RedoPressed => !Blocked && _redo.WasPressedThisFrame();
         /// <summary>And in a headset B, while menu is held (see Halt).</summary>
         public bool RedoHeld => HaltHeld && _alt.WasPressedThisFrame();
-        /// <summary>H at a desktop: asks what each hand holds (see HeldHelp).</summary>
+        /// <summary>Asks what each hand holds (see HeldHelp). A button that does nothing else, so that asking uses, stops and undoes nothing.</summary>
         public bool HelpPressed => !Blocked && _help.WasPressedThisFrame();
         public bool LatestPressed => !Blocked && _latest.WasPressedThisFrame();
         /// <summary>Which way to turn the pages of the terminal: 1 to earlier lines, -1 to later ones. A stick pushed aside turns the user, and no page.</summary>
@@ -152,7 +150,7 @@ namespace ImagineVR
             _halt = Button("Halt", "<XRController>{LeftHand}/menu", "<Keyboard>/escape");
             _undo = Button("Undo", "<Keyboard>/u", null);
             _redo = Button("Redo", "<Keyboard>/y", null);
-            _help = Button("Help", "<Keyboard>/h", null);
+            _help = Button("Help", "<XRController>{LeftHand}/thumbstickClicked", "<Keyboard>/h");
             _earlier = Button("Earlier", "<Keyboard>/pageUp", null);
             _later = Button("Later", "<Keyboard>/pageDown", null);
             _latest = Button("Latest", "<Keyboard>/end", null);
@@ -398,6 +396,12 @@ namespace ImagineVR
         public Prop Held => _held;
         public bool Right => _right;
         public Vector3 Velocity => _velocity;
+        /// <summary>
+        /// How the arm moves, which is what a blow at somebody is: on foot, what they walk or turn with is no swing. Riding, all of it is,
+        /// as with a lance.
+        /// </summary>
+        public Vector3 Swing => World.Instance != null && World.Instance.Vehicle != null && World.Instance.Vehicle.Riding ? _velocity : _swing;
+        Vector3 _swing, _lastHere;      // and where the hand was, as the user stands
 
         // The hand's last few speeds. A throw is let go of a moment after the arm is at its fastest,
         // and by then the hand is already slowing and curling over: taken from that one frame, every
@@ -430,6 +434,7 @@ namespace ImagineVR
             _rig = rig;
             _right = right;
             _lastPos = transform.position;
+            _lastHere = rig.transform.InverseTransformPoint(transform.position);
         }
 
         void Update()
@@ -437,6 +442,9 @@ namespace ImagineVR
             float dt = Mathf.Max(Time.deltaTime, 0.0001f);
             Vector3 v = (transform.position - _lastPos) / dt;
             _velocity = Vector3.Lerp(_velocity, v, 0.5f);
+            Vector3 here = _rig.transform.InverseTransformPoint(transform.position);
+            _swing = Vector3.Lerp(_swing, _rig.transform.TransformVector(here - _lastHere) / dt, 0.5f);
+            _lastHere = here;
             _recent[_sample % Samples] = v;
             _recentAt[_sample++ % Samples] = Time.time;
             Quaternion dq = transform.rotation * Quaternion.Inverse(_lastRot);
@@ -476,13 +484,6 @@ namespace ImagineVR
                 // pointing an empty hand at something to ride and pulling the trigger gets in or on it
                 if (_held == null && trig && !_triggerDown && World.Instance != null && World.Instance.TryBoard(transform)) { _triggerDown = trig; return; }
                 if (_held == null) { Reach(); climber?.Feel(_right); }
-            }
-            // menu held and the trigger pulled: asks what the held thing does (see HeldHelp). That pull uses nothing: it is
-            // kept back until the trigger is let go, however long menu is held meanwhile
-            if (_held != null && trig && !_triggerDown && _rig.HaltHeld)
-            {
-                _rig.OnAsked(_held, _right);
-                _waitTrigger = true;
             }
             if (!trig) _waitTrigger = false;
             if (_held != null && !_waitTrigger) Use(trig, trigger);
