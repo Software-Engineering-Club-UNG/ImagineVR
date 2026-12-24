@@ -65,6 +65,7 @@ namespace ImagineVR
             _play.Types = text => _link.Wish(text);
             _play.Speaks = wav => _link.Wish(wav);
             _play.Stops = _link.StopWishes;
+            _play.Acts = _link.Act;
             _link.WishChanged += _play.Hears;
             ClearCode();
         }

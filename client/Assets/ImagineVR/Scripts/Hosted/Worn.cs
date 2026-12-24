@@ -16,6 +16,7 @@ namespace ImagineVR
         float _yaw;
         Quaternion _turn;
         bool _there;
+        internal ushort Jump => _jump;
 
         /// <summary>They are somewhere else from the next pose on.</summary>
         public void Leaps() { _jump++; }
@@ -48,7 +49,8 @@ namespace ImagineVR
             return new Wearer.Hand
             {
                 Tracked = tracked, At = rig.transform.InverseTransformPoint(hand.position), Turn = turn, Points = turn * rig.AimOffset(right),
-                Grip = rig.Grip(right), Trigger = rig.Trigger(right), Stick = right ? rig.TurnStick : rig.MoveStick
+                Grip = rig.Grip(right), Trigger = rig.Trigger(right), Stick = right ? rig.TurnStick : rig.MoveStick,
+                Holds = tracked && rig.Grip(right) > 0.55f ? (right ? rig.RightGrabber : rig.LeftGrabber).Held?.Number ?? 0 : 0
             };
         }
     }

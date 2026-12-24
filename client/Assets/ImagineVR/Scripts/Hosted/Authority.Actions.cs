@@ -73,7 +73,7 @@ namespace ImagineVR
                 bool jumped = act.Fields.Number("jump") != Wearer.Is.Jump;
                 located = !Wearer.Put && (at - (jumped ? Wearer.Feet : Wearer.LatestHand(right))).sqrMagnitude <= (jumped ? 6.25f : 1f);
             }
-            if (!located || !Wearer.Tracks(right))
+            if (!located || !Wearer.Tracks(right) || release && act.Flag("lost"))
             {
                 if (!release) return "too_far";
                 hand.ForceRelease();

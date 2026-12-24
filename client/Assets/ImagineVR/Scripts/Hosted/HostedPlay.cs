@@ -15,6 +15,7 @@ namespace ImagineVR
         public Func<string, string> Types = _ => null;
         public Func<byte[], string> Speaks = _ => null;
         public Action Stops = () => { };
+        public Func<string, Dictionary<string, object>, HostedAct> Acts = (_, _) => null;
 
         public Follower Follower { get; private set; }
         public Terminal Terminal { get; private set; }
@@ -25,6 +26,7 @@ namespace ImagineVR
         readonly Dictionary<string, object> _open = new Dictionary<string, object>();       // what has had no end yet, and its place in the terminal
         readonly Worn _worn = new Worn();
         Rig _rig;
+        Wearer _wearer;
         TMP_FontAsset _font;
         TypeBox _box;
         bool _plays, _told, _stood;       // `_stood`: they have been in the place of this seat, and stand where they do in it by their own feet
@@ -57,9 +59,9 @@ namespace ImagineVR
             _box = gameObject.AddComponent<TypeBox>();
             _box.Init(rig, Type);
 
-            // the hands don't do anything yet to what is the Mac's
-            rig.LeftGrabber.enabled = rig.RightGrabber.enabled = false;
-            Follower = new Follower(Make);
+            rig.Elsewhere = this;
+            Follower = new Follower(Make, rig);
+            Follower.Refused += action => Terminal.Note(Refusal(action.Code));
             Follower.Shown += Shows;
             Follower.Happened += once =>
             {
@@ -95,7 +97,64 @@ namespace ImagineVR
         }
 
         /// <summary>How they are now, for the Mac. `head`, `left` and `right`: whether the headset knows where that is.</summary>
-        public Wearer Wearing(bool ready, bool focus, bool head, bool left, bool right) => _worn.Of(_rig, ready, focus, head, left, right, Time.unscaledDeltaTime);
+        public Wearer Wearing(bool ready, bool focus, bool head, bool left, bool right)
+        {
+            _wearer = _worn.Of(_rig, ready, focus, head, left, right, Time.unscaledDeltaTime);
+            if (!focus || !head) _wearer.Left.Holds = _wearer.Right.Holds = 0;
+            return _wearer;
+        }
+
+        internal bool HandReady(bool right) => _plays && Tracks(right);
+        bool Tracks(bool right) => _wearer.Focus && _wearer.Tracked && (right ? _wearer.Right.Tracked : _wearer.Left.Tracked);
+        internal bool MustDrop(bool right) => !Tracks(right) || _rig.Grip(right) <= 0.55f;
+
+        internal void Take(Grabber hand, Prop prop, bool touch)
+        {
+            Dictionary<string, object> fields = HandFields(hand, prop.Number);
+            fields["how"] = touch ? "touch" : "point";
+            HostedAct act = Acts("grab", fields);
+            if (act != null) Follower.Takes(act, hand, prop);
+        }
+
+        internal void Drop(Grabber hand, bool voluntary)
+        {
+            Prop prop = hand.Held;
+            if (prop == null) return;
+            Vector3 speed = hand.ThrowVelocity();
+            bool thrown = voluntary && speed.magnitude >= Grabber.ThrowSpeed;
+            speed = thrown ? Vector3.ClampMagnitude(speed, 30f) : voluntary ? Vector3.ClampMagnitude(hand.Velocity, Grabber.ThrowSpeed) : Vector3.zero;
+            Vector3 spin = Vector3.ClampMagnitude(hand.Angular, 25f);
+            Dictionary<string, object> fields = HandFields(hand, prop.Number);
+            fields["thrown"] = thrown;
+            fields["v"] = HostedState.Numbers(speed.x, speed.y, speed.z);
+            fields["spin"] = HostedState.Numbers(spin.x, spin.y, spin.z);
+            fields["lost"] = !voluntary;
+            hand.SeatHeld();
+            HostedAct act = Acts("release", fields);
+            Follower.Drops(act, hand, prop, thrown, thrown ? hand.LaunchVelocity(prop, speed, spin) : speed, spin);
+        }
+
+        Dictionary<string, object> HandFields(Grabber hand, int number)
+        {
+            Vector3 at = hand.transform.position;
+            Quaternion q = hand.transform.rotation;
+            return new Dictionary<string, object>
+            {
+                ["hand"] = hand.Right ? "r" : "l", ["i"] = (double)number,
+                ["at"] = HostedState.Numbers(at.x, at.y, at.z, q.x, q.y, q.z, q.w), ["in"] = 0.0, ["jump"] = (double)_worn.Jump
+            };
+        }
+
+        static string Refusal(string code) => code switch
+        {
+            "held" => "That is already held.",
+            "too_far" => "That is out of reach.",
+            "not_tracked" => "The Mac lost track of your hand.",
+            "no_such" => "That is gone.",
+            "not_yours" => "Your hand no longer holds that.",
+            "locked" => "That door is locked.",
+            _ => "The Mac could not do that just now."
+        };
 
         /// <summary>Somebody else decides that the wearer stands there: their head is over it, and looks that way.</summary>
         void Goes(Vector3 feet, float yaw)
@@ -108,6 +167,8 @@ namespace ImagineVR
             rig.position += new Vector3(feet.x - head.x, feet.y - rig.position.y, feet.z - head.z);
             Terminal.Carry(rig.position - old, turn, feet);
             _worn.Leaps();
+            _rig.LeftGrabber.Leaps();
+            _rig.RightGrabber.Leaps();
         }
 
         /// <summary>
@@ -222,7 +283,7 @@ namespace ImagineVR
         void OnDestroy()
         {
             Follower?.Dispose();
-            if (_rig != null && _rig.LeftGrabber != null) _rig.LeftGrabber.enabled = _rig.RightGrabber.enabled = true;
+            if (_rig != null && _rig.Elsewhere == this) _rig.Elsewhere = null;
         }
     }
 }

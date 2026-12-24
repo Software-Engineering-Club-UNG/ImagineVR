@@ -113,7 +113,6 @@ namespace ImagineVR.Tests
             yield return Frames(2);
             Assert.IsTrue(_play.Terminal.gameObject.activeSelf && _play.Voice.enabled);
             Assert.IsNotNull(_play.Follower.World.Objects.Get("lamp"));
-            Assert.IsFalse(_rig.RightGrabber.enabled, "their hands take nothing of the Mac's");
 
             _play.Type("a lighthouse");
             CollectionAssert.AreEqual(new[] { "a lighthouse" }, typed);
@@ -157,6 +156,41 @@ namespace ImagineVR.Tests
             InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.Escape));
             yield return Frames(2, false);
             Assert.AreEqual(1, stopped);
+        }
+
+        [UnityTest]
+        public IEnumerator ARefusedGripReturnsThePropWithoutMovingTheWearer()
+        {
+            yield return Enters("{'op':'give','id':'ball','asset':'ball'}");
+            Prop ball = _play.Follower.World.Props.All.Single(p => p.GroupId == "ball");
+            Vector3 at = ball.transform.position;
+            _rig.transform.position += new Vector3(at.x - _rig.RightHand.position.x, 0f, at.z - _rig.RightHand.position.z);
+            _play.Wearing(true, true, true, true, true);
+            yield return Frames(3);
+            // Put the ball at the hand using a commit, so the test can distinguish the original from the grip pose.
+            at = _rig.RightHand.position + Vector3.forward * 0.08f;
+            Commit("c", "set", "i", (double)ball.Number, "at", HostedState.Numbers(at.x, at.y, at.z));
+            yield return Frames(15);
+            Physics.SyncTransforms();
+
+            var sent = new HostedAct { Do = "grab", G = 1, Number = 1 };
+            _play.Acts = (what, fields) =>
+            {
+                Assert.AreEqual("grab", what);
+                Assert.AreEqual((double)ball.Number, fields["i"]);
+                return sent;
+            };
+            InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.E));
+            yield return Frames(2);
+            Assert.AreSame(ball, _rig.RightGrabber.Held, "an outcome has not come yet");
+            Vector3 head = _rig.Head.position, hand = _rig.RightHand.position;
+            sent.Code = "too_far";
+            _play.Follower.Came(sent);
+            Assert.IsNull(_rig.RightGrabber.Held);
+            Assert.Less(Vector3.Distance(at, ball.transform.position), 0.01f);
+            Assert.AreEqual(head, _rig.Head.position);
+            Assert.AreEqual(hand, _rig.RightHand.position);
+            yield return Reads("That is out of reach.");
         }
 
         static string Stands(Rig rig) => new Vector3(rig.Head.position.x, rig.transform.position.y, rig.Head.position.z).ToString("F1") + " " + rig.transform.eulerAngles.y.ToString("F0");
