@@ -332,7 +332,11 @@ namespace ImagineVR
                 _world.Unposed();
                 _renewed = double.NegativeInfinity;
             }
-            if (e != _e) _prepare = null;
+            if (e != _e)
+            {
+                _prepare = null;
+                _posed = 0;        // a restarted headset may resume the same seat with new pose numbers
+            }
             _e = e;
             RoomState = state;
             if (said.Number("g") == _world.Generation) _replacement = null;

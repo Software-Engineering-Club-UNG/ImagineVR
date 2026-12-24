@@ -552,6 +552,7 @@ namespace ImagineVR
         readonly List<(HostedAct Act, Grabber Hand, int Prop)> _hands = new List<(HostedAct, Grabber, int)>();
         readonly List<HostedAct> _answers = new List<HostedAct>();
         readonly int[] _letGo = new int[2];
+        readonly bool[] _sendDrop = new bool[2];
         readonly Queue<HostedCommit> _waits = new Queue<HostedCommit>();
         Place _shown, _next;
         Action<bool> _then;
@@ -616,13 +617,29 @@ namespace ImagineVR
 
         internal void Drops(HostedAct act, Grabber hand, Prop prop, bool thrown, Vector3 speed, Vector3 spin)
         {
-            _letGo[hand.Right ? 1 : 0] = prop.Number;
+            int side = hand.Right ? 1 : 0;
+            _letGo[side] = prop.Number;
+            _sendDrop[side] = act == null;
             if (act != null)
             {
                 _hands.Add((act, hand, prop.Number));
                 if (thrown) _shown?.Throws(prop, speed, spin);
             }
             hand.HideHold(act != null, thrown);
+        }
+
+        internal int OwesDrop(bool right)
+        {
+            int side = right ? 1 : 0;
+            if (!_sendDrop[side]) return 0;
+            Prop prop = _shown?.HeldBy(right);
+            return prop != null && prop.Number == _letGo[side] ? prop.Number : 0;
+        }
+
+        internal void SentDrop(HostedAct act, Grabber hand, int number)
+        {
+            _sendDrop[hand.Right ? 1 : 0] = false;
+            _hands.Add((act, hand, number));
         }
 
         void Answers()
@@ -637,6 +654,8 @@ namespace ImagineVR
                 {
                     var (_, hand, number) = _hands[pending];
                     _hands.RemoveAt(pending);
+                    int side = hand.Right ? 1 : 0;
+                    if (act.Do == "release" && _letGo[side] == number && act.Code is "not_now" or "missing" or "given_up") _sendDrop[side] = true;
                     if (act.Code != "done" && _shown?.G == act.G && !_hands.Exists(input => input.Hand == hand))
                     {
                         if (act.Do == "grab" && hand.Held != null && hand.Held.Number == number) hand.HideHold(false, false);
@@ -659,7 +678,11 @@ namespace ImagineVR
             if (_hands.Exists(input => input.Hand == hand)) return;
             Prop prop = _shown.HeldBy(hand.Right);
             int side = hand.Right ? 1 : 0;
-            if (prop == null || prop.Number != _letGo[side]) _letGo[side] = 0;
+            if (prop == null || prop.Number != _letGo[side])
+            {
+                _letGo[side] = 0;
+                _sendDrop[side] = false;
+            }
             if (prop != null && prop.Number == _letGo[side]) prop = null;
             if (prop == hand.Held) return;
             Prop old = hand.Held;
@@ -678,6 +701,7 @@ namespace ImagineVR
             _hands.Clear();
             _answers.Clear();
             Array.Clear(_letGo, 0, _letGo.Length);
+            Array.Clear(_sendDrop, 0, _sendDrop.Length);
         }
 
         public void Gone()

@@ -174,15 +174,18 @@ namespace ImagineVR.Tests
             Physics.SyncTransforms();
 
             var sent = new HostedAct { Do = "grab", G = 1, Number = 1 };
+            int sentFrame = -1;
             _play.Acts = (what, fields) =>
             {
                 Assert.AreEqual("grab", what);
                 Assert.AreEqual((double)ball.Number, fields["i"]);
+                sentFrame = Time.frameCount;
                 return sent;
             };
             InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.E));
             yield return Frames(2);
             Assert.AreSame(ball, _rig.RightGrabber.Held, "an outcome has not come yet");
+            Assert.That(Time.frameCount - sentFrame, Is.InRange(0, 1), "local grip feedback is visible by the next test frame");
             Vector3 head = _rig.Head.position, hand = _rig.RightHand.position;
             sent.Code = "too_far";
             _play.Follower.Came(sent);
@@ -263,8 +266,13 @@ namespace ImagineVR.Tests
             // the ground under them is raised while the local character controller stands on it
             float was = _rig.transform.position.y;
             Commit("c", "ground", "edits", new List<object> { new List<object> { 0.0, 12.0, -7.0, 6.0, 2.0 } });
-            yield return PlayedService.Until(() => { _play.Tick(Time.deltaTime, true); return Mathf.Abs(_rig.transform.position.y - was) > 0.5f; }, "they are not where it was");
-            Assert.AreEqual(world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z), _rig.transform.position.y, 0.05f);
+            yield return PlayedService.Until(() =>
+            {
+                _play.Tick(Time.deltaTime, true);
+                Vector3 feet = _rig.transform.position, eye = _rig.Head.position;
+                return !world.Terrain.Settling && Mathf.Abs(feet.y - was) > 0.5f &&
+                    Mathf.Abs(world.SurfaceHeight(eye.x, eye.z) - feet.y) < 0.05f;
+            }, "the wearer did not settle on the edited ground");
 
             _play.Follower.Gone();
             yield return Frames(2, false);

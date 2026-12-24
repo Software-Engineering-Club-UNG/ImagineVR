@@ -145,6 +145,19 @@ namespace ImagineVR
             Follower.Drops(act, hand, prop, thrown, thrown ? hand.LaunchVelocity(prop, speed, spin) : speed, spin);
         }
 
+        void DropsOwed(Grabber hand)
+        {
+            int number = Follower.OwesDrop(hand.Right);
+            if (number == 0) return;
+            var fields = HandFields(hand, number);
+            fields["lost"] = true;
+            fields["thrown"] = false;
+            fields["v"] = HostedState.Numbers(0, 0, 0);
+            fields["spin"] = HostedState.Numbers(0, 0, 0);
+            HostedAct act = Acts("release", fields);
+            if (act != null) Follower.SentDrop(act, hand, number);
+        }
+
         internal bool Interact(Grabber hand)
         {
             World world = Follower.World;
@@ -224,6 +237,8 @@ namespace ImagineVR
                 return;
             }
 
+            DropsOwed(_rig.LeftGrabber);
+            DropsOwed(_rig.RightGrabber);
             Terminal.StopKey = _open.Count > 0 ? Controls.Halt.Name(_rig.XrActive) : null;
             Terminal.SetFoldKey(Controls.Fold.Name(_rig.XrActive));
             if (_rig.HaltPressed)

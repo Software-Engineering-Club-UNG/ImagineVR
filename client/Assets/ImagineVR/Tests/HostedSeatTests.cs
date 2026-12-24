@@ -10,6 +10,25 @@ namespace ImagineVR.Tests
     {
         static readonly Dictionary<string, object> Rooms = Hosted.Shared("hosted-room");
 
+        [TestCase(72)]
+        [TestCase(120)]
+        public void PoseTrafficStaysNearThirtySamplesPerSecond(int framesPerSecond)
+        {
+            var mac = PlainMac.Playing();
+            double start = mac.Now;
+            int poses = 0, bytes = 0;
+            mac.Posed = frame => { poses++; bytes += frame.Length; };
+            for (int frame = 0; frame < 2 * framesPerSecond; frame++)
+            {
+                mac.Now = start + (double)frame / framesPerSecond;
+                mac.Seat.Is(mac.Wearer, mac.Now);
+                mac.Reads();
+            }
+            Assert.That(poses, Is.InRange(58, 61));
+            Assert.AreEqual(poses * 128, bytes);
+            TestContext.WriteLine($"{framesPerSecond} frames/s: {poses / 2.0} poses/s, {bytes / 2.0} payload bytes/s");
+        }
+
         [Test]
         public void ABeatGoesOutEachSecondAndAtOnceWhenTheHeadsetIsTakenOff()
         {

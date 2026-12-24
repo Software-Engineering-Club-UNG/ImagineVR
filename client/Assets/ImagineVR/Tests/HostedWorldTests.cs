@@ -449,10 +449,12 @@ namespace ImagineVR.Tests
             Poses(2, 1, 9, 106);
             Goes(200);
             Assert.AreEqual(2, _stand.Poses.Count, "the world stands");
-            // the headset counts its poses on through every epoch, and another one begins anew
+            // The same wearer can restart the app and start its samples at one again.
             Room(3, "active");
-            Poses(3, 1, 10, 107);
-            Until(() => _stand.Poses.Contains(107), "they are back");
+            Poses(2, 1, 200, 109);
+            Poses(3, 1, 1, 107);
+            Until(() => _stand.Poses.Contains(107), "the same wearer is back with new pose numbers");
+            Assert.IsFalse(_stand.Poses.Contains(109), "a late packet from the old epoch");
             Room(4, "active", "cccc3333dddd4444");
             Poses(4, 1, 1, 108);
             Until(() => _stand.Poses.Contains(108), "somebody else is there");
