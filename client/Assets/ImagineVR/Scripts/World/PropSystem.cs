@@ -23,7 +23,7 @@ namespace ImagineVR
         public Grabber Holder;
         public float Length = 0.3f; // how far the business end is from the grip, for tools
         public float Born;
-        public readonly int Number = Rules.NextNumber();
+        public int Number { get; set; } = Rules.NextNumber();
         public float LetGoAt;       // when a hand last let go of it
         public bool Thrown;         // it left the hand at speed, and was not just put down
         public float RuledAt = -1f;     // when a rule last fired for it being hit, so one knock is one hit
@@ -458,7 +458,7 @@ namespace ImagineVR
             string id = s.Str("id") ?? (s.AutoId = NextId("scatter"));
             _world.Objects.Supersede(id);
             count = Mathf.Min(count, 30);
-            int seed = s.Has("seed") ? s.Int("seed") : id.GetHashCode();
+            int seed = s.Seed(id.GetHashCode());
             var rng = new System.Random(seed);
             float rMin = 1.2f, rMax = 4f;
             if (s.TryRange("radius", out float a, out float b)) { rMin = Mathf.Max(0.6f, a); rMax = Mathf.Max(b, rMin + 0.2f); }

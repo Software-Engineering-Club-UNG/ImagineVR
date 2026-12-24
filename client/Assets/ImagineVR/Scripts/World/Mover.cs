@@ -73,6 +73,8 @@ namespace ImagineVR
     {
         /// <summary>Which of its statement's row this is, counted from nought: the same one however far along it is, and whichever others are left.</summary>
         public int Member;
+        /// <summary>Which one it is of all there are (Rules.NextNumber).</summary>
+        public int Number { get; set; } = Rules.NextNumber();
 
         World _world;
         Route _route;

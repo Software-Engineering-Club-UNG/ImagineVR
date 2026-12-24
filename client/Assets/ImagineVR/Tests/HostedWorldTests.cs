@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
@@ -11,212 +12,426 @@ using NUnit.Framework;
 
 namespace ImagineVR.Tests
 {
+    /// <summary>The Mac's world and its service, with a service that says what a test lets it say: docs/hosted-play.md, "The lease" and "The turn" (#280).</summary>
     public sealed class HostedWorldTests
     {
-        sealed class FakeLoopback : IDisposable
+        /// <summary>The service: whatever is asked of it is written down, and answered as the test wants.</summary>
+        sealed class Service : IDisposable
         {
-            readonly System.Net.Sockets.TcpListener _tcp;
-            public readonly int Port;
-            public readonly List<Dictionary<string, object>> Received = new List<Dictionary<string, object>>();
-            public readonly List<(string Path, string Session, string Request, string Attempt, bool HasPrefs, bool HasTalkTo, string Body)> HttpCalls =
-                new List<(string, string, string, string, bool, bool, string)>();
-            public Func<int, (int Status, string Body)> TurnReply = _ => (200, "{\"op\":\"sky\",\"time\":\"dawn\"}\n{\"op\":\"done\",\"outcome\":\"built\"}\n");
-            WebSocket _worldSocket;
-            readonly TaskCompletionSource<bool> _connected = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            readonly CancellationTokenSource _cts = new CancellationTokenSource();
-            int _turnCalls;
+            public sealed class Call { public string Path, Session, Request, Attempt, Body; public bool More; public volatile bool Cut; }
 
-            public FakeLoopback()
+            readonly TcpListener _tcp = new TcpListener(IPAddress.Loopback, 0);
+            readonly CancellationTokenSource _over = new CancellationTokenSource();
+            readonly List<(int Link, Dictionary<string, object> Said)> _said = new List<(int, Dictionary<string, object>)>();
+            readonly List<Call> _calls = new List<Call>();
+            volatile WebSocket _socket;
+            int _links;
+
+            public int Port => ((IPEndPoint)_tcp.LocalEndpoint).Port;
+            /// <summary>What becomes of a turn: its status and what is written of its answer at once. One that `Holds` is not ended there.</summary>
+            public Func<Call, (int Status, string Body)> Turn = _ => (200, Built);
+            public volatile bool Holds;
+            public volatile string Later = "";
+
+            public const string Built = "{\"op\":\"sky\",\"time\":\"dawn\"}\n{\"op\":\"done\",\"outcome\":\"built\"}\n";
+
+            public Service()
             {
-                _tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
                 _tcp.Start();
-                Port = ((IPEndPoint)_tcp.LocalEndpoint).Port;
-                Task.Run(ServeAsync);
-            }
-
-            public Task WaitConnectedAsync() => _connected.Task;
-
-            public async Task SendWorldAsync(Dictionary<string, object> said)
-            {
-                await _connected.Task.ConfigureAwait(false);
-                byte[] bytes = Encoding.UTF8.GetBytes(MiniJson.Serialize(said));
-                await _worldSocket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, _cts.Token).ConfigureAwait(false);
-            }
-
-            async Task ServeAsync()
-            {
-                while (!_cts.IsCancellationRequested)
+                Task.Run(async () =>
                 {
-                    System.Net.Sockets.TcpClient client;
-                    try { client = await _tcp.AcceptTcpClientAsync().ConfigureAwait(false); }
-                    catch (Exception) { return; }
-                    _ = Task.Run(() => HandleClientAsync(client));
-                }
+                    while (true)
+                    {
+                        TcpClient client;
+                        try { client = await _tcp.AcceptTcpClientAsync(); }
+                        catch (Exception) { return; }
+                        _ = Task.Run(async () => { try { using (client) await Serves(client.GetStream()); } catch (Exception) { /* it has gone */ } });
+                    }
+                });
             }
 
-            static async Task<string[]> ReadHeadAsync(Stream stream)
+            public int Links => Volatile.Read(ref _links);
+            public List<Dictionary<string, object>> Said(string kind, int link = 0) { lock (_said) return _said.Where(each => (kind == null || each.Said.Text("k") == kind) && (link == 0 || each.Link == link)).Select(each => each.Said).ToList(); }
+            public List<Call> Calls(string path) { lock (_calls) return _calls.Where(call => call.Path.StartsWith(path)).ToList(); }
+
+            public void Says(params object[] pairs)
             {
-                var bytes = new List<byte>();
+                byte[] bytes = Encoding.UTF8.GetBytes(MiniJson.Serialize(Hosted.Said(pairs)));
+                Assert.IsTrue(_socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, _over.Token).Wait(2000));
+            }
+
+            public void Cuts() { _socket.Abort(); }
+
+            async Task Serves(Stream stream)
+            {
+                var head = new StringBuilder();
                 var one = new byte[1];
-                while (bytes.Count < 16384)
+                while (!head.ToString().EndsWith("\r\n\r\n")) { if (await stream.ReadAsync(one, 0, 1) == 0) return; head.Append((char)one[0]); }
+                string[] lines = head.ToString().Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries), asked = lines[0].Split(' ');
+                string Header(string name) => lines.FirstOrDefault(line => line.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase))?.Substring(name.Length + 1).Trim();
+                Assert.AreEqual("token", Header("X-App-Token"));
+                if (asked[1] == "/control/world") { await Talks(stream, Header("Sec-WebSocket-Key")); return; }
+                var body = new byte[int.TryParse(Header("Content-Length"), out int length) ? length : 0];
+                for (int at = 0, read; at < body.Length; at += read) if ((read = await stream.ReadAsync(body, at, body.Length - at)) == 0) return;
+                var call = new Call
                 {
-                    int n = await stream.ReadAsync(one, 0, 1).ConfigureAwait(false);
-                    if (n == 0) return null;
-                    bytes.Add(one[0]);
-                    int count = bytes.Count;
-                    if (count >= 4 && bytes[count - 4] == '\r' && bytes[count - 3] == '\n' && bytes[count - 2] == '\r' && bytes[count - 1] == '\n')
-                        return Encoding.ASCII.GetString(bytes.ToArray()).Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+                    Path = asked[1], Session = Header("X-Session-Id"), Request = Header("X-Request-Id"), Attempt = Header("X-Request-Attempt"), Body = Encoding.UTF8.GetString(body),
+                    More = Header("X-Preferences") != null || Header("X-Talk-To") != null
+                };
+                lock (_calls) _calls.Add(call);
+                (int status, string answer) = asked[0] == "PUT" ? (204, "") : call.Path == "/v1/turn" ? Turn(call) : (200, "{}");
+                await Write(stream, "HTTP/1.1 " + status + " Said\r\nContent-Type: application/x-ndjson\r\n" + (status == 204 ? "" : "Transfer-Encoding: chunked\r\n") + "Connection: close\r\n\r\n");
+                if (status == 204) return;
+                await Chunk(stream, answer);
+                Task<int> gone = stream.ReadAsync(one, 0, 1);
+                while (Holds && status == 200 && call.Path == "/v1/turn")
+                {
+                    if (await Task.WhenAny(gone, Task.Delay(10, _over.Token)) == gone) { call.Cut = true; return; }
+                    string later = Later;
+                    Later = "";
+                    if (later.Length > 0) await Chunk(stream, later);
                 }
-                return null;
+                await Write(stream, "0\r\n\r\n");
             }
 
-            static string Header(string[] head, string name)
-            {
-                string prefix = name + ":";
-                return head.FirstOrDefault(line => line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))?.Substring(prefix.Length).Trim();
-            }
+            static Task Write(Stream stream, string text) { byte[] bytes = Encoding.UTF8.GetBytes(text); return stream.WriteAsync(bytes, 0, bytes.Length); }
+            static Task Chunk(Stream stream, string text) => text.Length == 0 ? Task.CompletedTask : Write(stream, Encoding.UTF8.GetByteCount(text).ToString("x") + "\r\n" + text + "\r\n");
 
-            async Task HandleClientAsync(System.Net.Sockets.TcpClient client)
+            async Task Talks(Stream stream, string key)
             {
-                using (client)
+                string accept;
+                using (var sha = System.Security.Cryptography.SHA1.Create()) accept = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+                await Write(stream, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n");
+                WebSocket socket = WebSocket.CreateFromStream(stream, true, null, Timeout.InfiniteTimeSpan);
+                int link = Volatile.Read(ref _links) + 1;
+                _socket = socket;
+                Interlocked.Increment(ref _links);
+                var buffer = new byte[65536];
+                while (true)
                 {
-                    Stream stream = client.GetStream();
-                    string[] head = await ReadHeadAsync(stream).ConfigureAwait(false);
-                    if (head == null || head.Length == 0) return;
-                    string[] requestLine = head[0].Split(' ');
-                    string method = requestLine[0], path = requestLine[1];
-                    if (method == "GET" && path == "/control/world")
-                    {
-                        string key = Header(head, "Sec-WebSocket-Key");
-                        string accept;
-                        using (var sha = System.Security.Cryptography.SHA1.Create())
-                            accept = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
-                        byte[] upgrade = Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n");
-                        await stream.WriteAsync(upgrade, 0, upgrade.Length).ConfigureAwait(false);
-                        _worldSocket = WebSocket.CreateFromStream(stream, true, null, Timeout.InfiniteTimeSpan);
-                        _connected.TrySetResult(true);
-                        var buf = new byte[65536];
-                        while (_worldSocket.State == WebSocketState.Open && !_cts.IsCancellationRequested)
-                        {
-                            var got = await _worldSocket.ReceiveAsync(new ArraySegment<byte>(buf), _cts.Token).ConfigureAwait(false);
-                            if (got.MessageType == WebSocketMessageType.Close) return;
-                            Dictionary<string, object> said = MiniJson.ParseObject(Encoding.UTF8.GetString(buf, 0, got.Count));
-                            if (said != null) lock (Received) Received.Add(said);
-                        }
-                        return;
-                    }
-                    int len = int.TryParse(Header(head, "Content-Length"), out int parsed) ? parsed : 0;
-                    var bodyBytes = new byte[len];
-                    for (int at = 0; at < len;)
-                    {
-                        int read = await stream.ReadAsync(bodyBytes, at, len - at).ConfigureAwait(false);
-                        if (read == 0) break;
-                        at += read;
-                    }
-                    string body = Encoding.UTF8.GetString(bodyBytes);
-                    lock (HttpCalls)
-                    {
-                        HttpCalls.Add((
-                            path,
-                            Header(head, "X-Session-Id"),
-                            Header(head, "X-Request-Id"),
-                            Header(head, "X-Request-Attempt"),
-                            Header(head, "X-Preferences") != null,
-                            Header(head, "X-Talk-To") != null,
-                            body));
-                    }
-                    int status = 200;
-                    string reply = "{}";
-                    if (path == "/v1/turn") (status, reply) = TurnReply(Interlocked.Increment(ref _turnCalls));
-                    byte[] bytes = Encoding.UTF8.GetBytes(reply);
-                    byte[] responseHead = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + " OK\r\nContent-Type: application/x-ndjson\r\nContent-Length: " + bytes.Length + "\r\nConnection: close\r\n\r\n");
-                    await stream.WriteAsync(responseHead, 0, responseHead.Length).ConfigureAwait(false);
-                    await stream.WriteAsync(bytes, 0, bytes.Length).ConfigureAwait(false);
+                    int length = 0;
+                    WebSocketReceiveResult got;
+                    do { got = await socket.ReceiveAsync(new ArraySegment<byte>(buffer, length, buffer.Length - length), _over.Token); length += got.Count; } while (!got.EndOfMessage);
+                    if (got.MessageType == WebSocketMessageType.Close) return;
+                    lock (_said) _said.Add((link, MiniJson.ParseObject(Encoding.UTF8.GetString(buffer, 0, length))));
                 }
             }
 
-            public void Dispose()
+            public void Dispose() { _over.Cancel(); _tcp.Stop(); }
+        }
+
+        /// <summary>A world in which each line but the bare ones changes something, and is a commit.</summary>
+        sealed class Stand : IAuthority
+        {
+            public HostedWorld At;
+            public readonly List<string> Played = new List<string>();
+            public int Ended, Commits;
+            public (long? Left, long? Right) Held;
+
+            public long Generation { get; set; } = 1;
+            public long Revision { get; set; }
+            public long Tick => 10 * Revision;
+            public bool Stands { get; set; } = true;
+
+            public WorldWishQueue.Applied Play(Statement s, string request, int line)
             {
-                _cts.Cancel();
-                _tcp.Stop();
-                _cts.Dispose();
+                Played.Add(request + " " + line + " " + s.Op);
+                bool lands = s.Op != "done" && s.Op != "say";
+                if (lands) Changes();
+                return new WorldWishQueue.Applied(lands, false, Generation, Revision);
+            }
+
+            public void Changes()
+            {
+                Revision++;
+                At.Commit(Revision, "{\"k\":\"commit\",\"g\":" + Generation + ",\"prev\":" + (Revision - 1) + ",\"rev\":" + Revision + ",\"changes\":[]}");
+            }
+
+            public void Ends() { Ended++; }
+            public string Statements() => "{\"op\":\"sky\",\"time\":\"day\"}\n";
+            public void Holding(long? left, long? right) { Held = (left, right); for (int i = 0; i < Commits; i++) Changes(); }
+            public byte[] Snapshot() => Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"rev\":" + Revision + "}\n");
+        }
+
+        const string First = "1111222233334444", Second = "5555666677778888";
+
+        Service _service;
+        Stand _stand;
+        HostedWorld _world;
+        double _clock, _day;
+        long _leased;
+        bool _leases;
+
+        [SetUp]
+        public void SetUp()
+        {
+            (_clock, _day, _leased, _leases) = (10000, 100000, 0, true);
+            _service = new Service();
+            _stand = new Stand();
+            _world = _stand.At = new HostedWorld(_service.Port, _service.Port, "token", _stand, () => _clock, () => _day, "none");
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            _world.Dispose();
+            _service.Dispose();
+        }
+
+        /// <summary>One frame of the world. The service answers each renewal, unless the test says that it doesn't.</summary>
+        void Frame()
+        {
+            _world.Tick();
+            Dictionary<string, object> renew = _service.Said("renew", _service.Links).LastOrDefault();
+            if (!_leases || renew == null || (long)renew.Number("n") <= _leased) return;
+            _leased = (long)renew.Number("n");
+            _service.Says("k", "lease", "e", renew.Number("e"), "n", _leased, "for_ms", 1000.0, "g", (double)_stand.Generation, "rev", 0.0);
+        }
+
+        void Until(Func<bool> so, string what)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (!so())
+            {
+                if (watch.ElapsedMilliseconds > 5000) Assert.Fail("never: " + what);
+                Frame();
+                Thread.Sleep(2);
             }
         }
 
-        static async Task WaitUntil(Func<bool> check, int timeoutMs = 4000)
+        /// <summary>For so long in the world's clock, in which nothing is to happen.</summary>
+        void Goes(double ms)
         {
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            while (!check())
+            for (double end = _clock + ms; _clock < end; _clock += 50, _day += 50) { Frame(); Thread.Sleep(1); }
+            Thread.Sleep(30);
+            Frame();
+        }
+
+        /// <summary>The service is there, and a wearer.</summary>
+        void Enters(double e = 2, string state = "active", string participant = "aaaa1111bbbb2222", double has = 0)
+        {
+            int link = _service.Links;
+            if (link == 0) _world.Start();
+            Until(() => _service.Said("hello", _service.Links).Count == 1, "a hello");
+            _service.Says("k", "hello", "instance", "abcd", "g", (double)_stand.Generation, "rev", has);
+            Room(e, state, participant, has);
+            if (state == "active") Until(() => _world.HasLease || !_leases, "a lease");
+        }
+
+        void Room(double e, string state, string participant = "aaaa1111bbbb2222", double has = 0)
+        {
+            _service.Says("k", "room", "e", e, "state", state, "participant", participant, "g", (double)_stand.Generation, "rev", has);
+            Until(() => _world.RoomState == state && _world.Participant == participant, "the room is " + state);
+        }
+
+        [Test]
+        public void AWishIsAskedForUnderALeaseAndOnceMoreWhenTheBuilderHasForgottenThePlace()
+        {
+            _service.Turn = call => call.Attempt == "1" ? (409, "{\"code\":\"unknown_session\"}") : (200, Service.Built);
+            _leases = false;
+            Enters();
+            _service.Says("k", "wish", "request", First, "to", "rosa");
+            Goes(200);
+            Assert.AreEqual(0, _service.Calls("/v1/turn").Count, "asked for without a lease");
+            _leases = true;
+            Until(() => _service.Said("played").Any(said => said.Text("over") == "done"), "it is done");
+            List<Service.Call> turns = _service.Calls("/v1/turn"), restored = _service.Calls("/v1/session/restore");
+            CollectionAssert.AreEqual(new[] { (First, "1"), (First, "2") }, turns.Select(call => (call.Request, call.Attempt)));
+            Assert.IsFalse(turns.Any(call => call.More), "whom it was said to, and what the wearer prefers, is not the world's to say");
+            Assert.AreEqual((1, First, _stand.Statements()), (restored.Count, restored[0].Request, restored[0].Body));
+            Assert.AreEqual(restored[0].Session, turns[1].Session);
+            Assert.AreNotEqual(turns[0].Session, turns[1].Session);
+            CollectionAssert.AreEqual(new[] { First + " 1 sky", First + " 2 done" }, _stand.Played);
+
+            // the time of day moved on, and the world's clock didn't: the Mac slept
+            Assert.IsTrue(_world.HasLease);
+            _leases = false;
+            _day += 5000;
+            _world.Tick();
+            Assert.IsFalse(_world.HasLease);
+
+            // somebody else: the builder knows nothing of what the last one asked for
+            string session = _world.Session;
+            Room(3, "connected", "cccc3333dddd4444");
+            Assert.AreNotEqual(session, _world.Session);
+        }
+
+        [Test]
+        public void TheLeaseHoldsAsLongAsTheSharedExamplesSay()
+        {
+            foreach (var example in Hosted.Shared("hosted-room").Each("leases"))
             {
-                if (watch.ElapsedMilliseconds > timeoutMs) Assert.Fail("timed out waiting for HostedWorld condition");
-                await Task.Delay(10).ConfigureAwait(false);
+                string why = example.Text("why");
+                var renewals = example.Each("renewals").ToList();
+                var stands = example.Get("stands") as List<object> ?? new List<object>();
+                var slept = example.Each("slept").ToList();
+                var lease = new WorldLease();
+                double apart = 0;
+                var holds = new Dictionary<double, bool>();
+                for (double now = 0; now <= 3000; now++)
+                {
+                    foreach (var each in slept) if (each.Number("at") == now) apart += each.Number("day_moved_more_by").Value;
+                    lease.Look(now, 50000 + now + apart);
+                    if (stands.Contains(now)) lease.Over();
+                    foreach (var each in renewals.OrderBy(each => each.Number("n"))) if (each.Number("sent") == now) Assert.AreEqual(each.Number("n"), lease.Renew(now), why);
+                    foreach (var each in renewals) if (each.Number("came") == now) lease.Came((long)each.Number("n"), each.Number("for_ms").Value);
+                    holds[now] = lease.Holds(now);
+                }
+                foreach (double at in (List<object>)example["may"]) Assert.IsTrue(holds[at], why + " · " + at);
+                foreach (double at in (List<object>)example["may_not"]) Assert.IsFalse(holds[at], why + " · " + at);
             }
         }
 
         [Test]
-        public void LeaseGatedWishRestoresOnceAfter409AndDropsOnSleepOrNewParticipant()
+        public void ALeaseThatWasAskedForInAnEarlierEpochCountsForNothing()
         {
-            double mono = 10.0, wall = 100.0;
-            long rev = 0;
-            var applied = new List<string>();
-            using var server = new FakeLoopback
+            Enters();
+            _leases = false;
+            int before = _service.Said("renew").Count;
+            Until(() => { _clock += 50; _day += 50; return _service.Said("renew").Count > before; }, "another renewal");
+            double n = _service.Said("renew").Last().Number("n").Value;
+            Room(3, "active");
+            Assert.IsFalse(_world.HasLease, "of the epoch before");
+            _service.Says("k", "lease", "e", 2.0, "n", n, "for_ms", 1000.0, "rev", 0.0);
+            _service.Says("k", "lease", "e", 3.0, "n", n, "for_ms", 1000.0, "rev", 0.0);
+            for (int i = 0; i < 50; i++) { _world.Tick(); Assert.IsFalse(_world.HasLease, "asked for in the epoch before"); Thread.Sleep(2); }
+            _leases = true;
+            Until(() => _world.HasLease, "a lease of this epoch");
+        }
+
+        [Test]
+        public void AConnectionThatEndsIsOpenedAgainAndWhatTheServiceMissedIsSaidAgain()
+        {
+            Enters();
+            _service.Says("k", "wish", "request", First, "to", null);
+            Until(() => _service.Said("played", 1).Any(said => said.Text("over") == "done"), "it is done");
+            _stand.Changes();
+            Until(() => _service.Said("commit", 1).Count == 2, "a second commit");
+            _service.Cuts();
+            Until(() => !_world.Connected, "it is noticed");
+            Assert.IsFalse(_world.HasLease);
+            Until(() => _service.Links == 2, "it comes again");
+
+            // the service had the first commit of the two, and nothing of the end of the wish
+            Enters(3, "recovering", has: 1);
+            Assert.AreEqual((1.0, 2.0), (_service.Said("hello", 2)[0].Number("g"), _service.Said("hello", 2)[0].Number("rev")));
+            Assert.AreEqual(_service.Said("hello", 1)[0].Text("authority"), _service.Said("hello", 2)[0].Text("authority"), "it is the same world");
+            _service.Says("k", "wish", "request", First, "to", null);
+            _service.Says("k", "prepare", "e", 3.0, "holding", Hosted.Said("l", null, "r", 1007.0), "snapshot", false);
+            Until(() => _service.Said("ready", 2).Count == 1, "it stands ready");
+            Until(() => _service.Said("played", 2).Count == 1, "the end of the wish");
+            Hosted.Has(_service.Said("played", 2)[0], "request", First, "over", "done", "line", 2.0, "landed", 1.0, "rev", 1.0);
+            CollectionAssert.AreEqual(new[] { 2.0 }, _service.Said("commit", 2).Select(said => said.Number("rev")));
+            Hosted.Has(_service.Said("ready", 2)[0], "g", 1.0, "rev", 2.0, "tick", 20.0, "snapshot", null);
+            Assert.AreEqual(((long?)null, (long?)1007), _stand.Held);
+            Assert.AreEqual(1, _service.Calls("/v1/turn").Count, "a wish that is over is not asked for again");
+        }
+
+        [Test]
+        public void WhatIsSaidGoesOutInTheOrderInWhichItIsSaid()
+        {
+            Enters();
+            _service.Says("k", "wish", "request", First, "to", null);
+            _service.Turn = _ => (200, string.Concat(Enumerable.Repeat("{\"op\":\"sky\",\"time\":\"dawn\"}\n{\"op\":\"say\",\"text\":\"so\"}\n", 60)) + "{\"op\":\"done\"}\n");
+            Until(() => { for (int i = 0; i < 20; i++) _stand.Changes(); return _service.Said("played").Any(said => said.Text("over") == "done"); }, "it is done");
+            double n = 0, rev = 0;
+            foreach (var said in _service.Said(null, 1))
             {
-                TurnReply = call => call == 1
-                    ? (409, "{\"code\":\"unknown_session\"}")
-                    : (200, "{\"op\":\"sky\",\"time\":\"dawn\"}\n{\"op\":\"done\",\"outcome\":\"built\"}\n")
-            };
-            using var world = new HostedWorld(
-                server.Port, server.Port, "test-token",
-                line =>
-                {
-                    applied.Add(line.Op);
-                    if (line.Op == "sky") rev++;
-                    return new WorldWishQueue.Applied(line.Op == "sky", false, 1, rev);
-                },
-                () => "{\"op\":\"sky\",\"time\":\"day\"}\n",
-                () => mono, () => wall);
-
-            world.StartAsync();
-            Assert.IsTrue(server.WaitConnectedAsync().Wait(3000), "world websocket did not connect");
-            Assert.IsTrue(server.SendWorldAsync(new Dictionary<string, object> { ["k"] = "hello", ["g"] = 1, ["rev"] = 0 }).Wait(2000));
-            Assert.IsTrue(server.SendWorldAsync(new Dictionary<string, object> { ["k"] = "room", ["e"] = 2, ["state"] = "active", ["participant"] = "aaaa1111bbbb2222", ["rev"] = 0 }).Wait(2000));
-            Assert.IsTrue(server.SendWorldAsync(new Dictionary<string, object> { ["k"] = "wish", ["request"] = "1111222233334444", ["to"] = "rosa" }).Wait(2000));
-
-            WaitUntil(() => world.RoomState == "active").Wait();
-            world.Tick(); // triggers renew #1
-            WaitUntil(() => { lock (server.Received) return server.Received.Any(m => m.Text("k") == "renew"); }).Wait();
-            server.SendWorldAsync(new Dictionary<string, object> { ["k"] = "lease", ["n"] = 1, ["for_ms"] = 1000, ["rev"] = 0 }).Wait(2000);
-            WaitUntil(() => world.HasLease).Wait();
-
-            WaitUntil(() =>
-            {
-                world.Tick();
-                lock (server.Received)
-                    return server.Received.Any(m => m.Text("k") == "played" && m.Text("over") == "done");
-            }).Wait();
-
-            lock (server.HttpCalls)
-            {
-                Assert.AreEqual(3, server.HttpCalls.Count);
-                Assert.AreEqual(("/v1/turn", "1111222233334444", "1", false, false),
-                    (server.HttpCalls[0].Path, server.HttpCalls[0].Request, server.HttpCalls[0].Attempt, server.HttpCalls[0].HasPrefs, server.HttpCalls[0].HasTalkTo));
-                Assert.AreEqual("/v1/session/restore", server.HttpCalls[1].Path);
-                Assert.AreEqual(("/v1/turn", "1111222233334444", "2", false, false),
-                    (server.HttpCalls[2].Path, server.HttpCalls[2].Request, server.HttpCalls[2].Attempt, server.HttpCalls[2].HasPrefs, server.HttpCalls[2].HasTalkTo));
-                Assert.AreNotEqual(server.HttpCalls[0].Session, server.HttpCalls[2].Session);
+                if (said.Text("k") == "hello" || said.Text("k") == "renew") continue;
+                Assert.AreEqual(++n, said.Number("n"));
+                if (said.Text("k") == "commit") Assert.AreEqual(++rev, said.Number("rev"));
+                else Assert.LessOrEqual(said.Number("rev").Value, rev, "it speaks of a commit that hasn't been said");
             }
-            CollectionAssert.AreEqual(new[] { "sky", "done" }, applied);
+            Assert.Greater(n, 180);
+        }
 
-            // Simulated macOS sleep (wall jumped +5s while mono stood still) revokes lease immediately.
-            wall += 5.0;
-            world.Tick();
-            Assert.IsFalse(world.HasLease);
+        [Test]
+        public void WhatHasBeenPlayedWaitsBehindTheCommitsItSpeaksOf()
+        {
+            Enters();
+            _service.Says("k", "wish", "request", First, "to", null);
+            _service.Holds = true;
+            _service.Turn = _ => (200, "");
+            Until(() => _service.Calls("/v1/turn").Count == 1, "it is asked for");
+            // the room stands, and the service takes no commit; the world had made one just before it heard of it
+            Room(3, "suspended");
+            _stand.Changes();
+            _clock += 11000;
+            _day += 11000;
+            Goes(200);
+            Assert.AreEqual(0, _service.Said("played").Count, "told before the commit");
+            Assert.AreEqual(0, _service.Said("commit").Count);
+            _service.Says("k", "prepare", "e", 3.0, "holding", Hosted.Said("l", null, "r", null), "snapshot", false);
+            Until(() => _service.Said("ready").Count == 1, "it stands ready");
+            CollectionAssert.AreEqual(new[] { "commit", "played", "ready" }, _service.Said(null).Select(said => said.Text("k")).Where(kind => kind != "hello" && kind != "renew"));
+        }
 
-            // Participant change resets builder session ID.
-            string oldSession = world.SessionId;
-            server.SendWorldAsync(new Dictionary<string, object> { ["k"] = "room", ["e"] = 3, ["state"] = "connected", ["participant"] = "cccc3333dddd4444", ["rev"] = 0 }).Wait(2000);
-            WaitUntil(() => world.Participant == "cccc3333dddd4444").Wait();
-            Assert.AreNotEqual(oldSession, world.SessionId);
+        [Test]
+        public void AnAnswerOfWhichNothingComesFor15SecondsIsGivenUpAndNoOther()
+        {
+            Enters();
+            _service.Holds = true;
+            _service.Turn = _ => (200, "{\"op\":\"sky\",\"time\":\"dawn\"}\n");
+            _service.Says("k", "wish", "request", First, "to", null);
+            Until(() => _stand.Played.Count == 1, "its first line");
+            for (int i = 0; i < 6; i++) { _service.Later = "\n"; Until(() => _service.Later == "", "an empty line"); Goes(10000); }
+            Assert.IsFalse(_service.Said("played").Any(said => said.Text("over") != null), "a minute of empty lines is no silence");
+            Goes(6000);
+            Until(() => _service.Said("played").Any(said => said.Text("over") != null), "it is given up");
+            Hosted.Has(_service.Said("played").Last(), "over", "failed", "code", "broke", "line", 1.0, "landed", 1.0);
+            Until(() => _service.Calls("/v1/turn")[0].Cut, "and closed");
+            Assert.Greater(_stand.Ended, 0);
+        }
+
+        [Test]
+        public void AWishThatIsStoppedIsCutAndOneThatNobodyAnswersIsOver()
+        {
+            Enters();
+            _service.Holds = true;
+            _service.Turn = _ => (200, "{\"op\":\"sky\",\"time\":\"dawn\"}\n");
+            _service.Says("k", "wish", "request", First, "to", null);
+            Until(() => _stand.Played.Count == 1, "its first line");
+            _service.Says("k", "stop", "request", First);
+            Until(() => _service.Said("played").Any(said => said.Text("over") == "stopped"), "it is stopped");
+            Until(() => _service.Calls("/v1/turn")[0].Cut, "the answer is closed");
+            Until(() => _service.Calls("/v1/session/restore").Count == 1, "the builder is told what stands");
+            _service.Holds = false;
+            _service.Turn = _ => throw new IOException();
+            _service.Says("k", "wish", "request", Second, "to", null);
+            Until(() => _service.Said("played").Any(said => said.Text("request") == Second && said.Text("over") == "failed"), "the second is over as well");
+        }
+
+        [Test]
+        public void OneThatIsToldNotNowAsksAgainOnlyWithANewerLease()
+        {
+            Enters();
+            _service.Turn = _ => _service.Calls("/v1/turn").Count == 1 ? (403, "{\"code\":\"not_now\"}") : (200, Service.Built);
+            _leases = false;
+            _service.Says("k", "wish", "request", First, "to", null);
+            Until(() => _service.Calls("/v1/turn").Count == 1, "it is asked for");
+            Goes(400);
+            Assert.IsTrue(_world.HasLease);
+            Assert.AreEqual(1, _service.Calls("/v1/turn").Count, "asked again with the lease that wasn't enough");
+            _leases = true;
+            Until(() => { _clock += 50; _day += 50; return _service.Said("played").Any(said => said.Text("over") == "done"); }, "it is done");
+            Assert.AreEqual(2, _service.Calls("/v1/turn").Count);
+        }
+
+        [Test]
+        public void ThePictureOfTheWorldIsThereBeforeItIsSaidToBeAndIsOfThatRevision()
+        {
+            _stand.Commits = 2;         // what was in a hand is put down first
+            _stand.Stands = false;
+            Enters(2, "connected");
+            _service.Says("k", "prepare", "e", 2.0, "holding", Hosted.Said("l", null, "r", null), "snapshot", true);
+            Goes(200);
+            Assert.AreEqual(0, _service.Said("ready").Count, "it is still being built");
+            _stand.Stands = true;
+            Until(() => _service.Said("ready").Count == 1, "it stands ready");
+            Service.Call put = _service.Calls("/control/world/snapshot/").Single();
+            Hosted.Has(_service.Said("ready")[0], "snapshot", put.Path.Substring(put.Path.Length - 16), "rev", 2.0, "tick", 20.0);
+            Assert.AreEqual("{\"op\":\"snapshot\",\"rev\":2}\n", put.Body);
+            Assert.AreEqual(2, _service.Said("commit").Count);
         }
     }
 }

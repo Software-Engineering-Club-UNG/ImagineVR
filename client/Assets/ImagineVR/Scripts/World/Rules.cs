@@ -70,7 +70,10 @@ namespace ImagineVR
         public int Count => _rules.Count;
 
         static int _made;
-        /// <summary>Things are numbered as they are made: a number is one thing for good, and says which of two is the older.</summary>
+        /// <summary>
+        /// Things are numbered as they are made: a number is one thing for good, and says which of two is the older. A headset that shows the
+        /// world of a Mac gives each of them the number that it has there.
+        /// </summary>
         public static int NextNumber() => ++_made;
 
         public Rules(World world) { _world = world; }

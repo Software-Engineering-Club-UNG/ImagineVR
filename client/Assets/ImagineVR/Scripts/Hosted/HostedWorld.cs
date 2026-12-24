@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
@@ -10,393 +11,516 @@ using System.Threading.Tasks;
 
 namespace ImagineVR
 {
+    /// <summary>The world that the Mac's app runs, as far as its connection to the service has to know it. All of it is asked on Unity's thread.</summary>
+    public interface IAuthority
+    {
+        long Generation { get; }
+        long Revision { get; }
+        long Tick { get; }
+        /// <summary>False while something that was said is still being built. Until then nothing more is played, and nobody is told how the world stands.</summary>
+        bool Stands { get; }
+        /// <summary>One line of the answer to `request`, which is its `line`th. What it changes has been committed when this comes back.</summary>
+        WorldWishQueue.Applied Play(Statement s, string request, int line);
+        /// <summary>Of the wish in hand nothing more comes.</summary>
+        void Ends();
+        /// <summary>The place as statements, for a builder that has forgotten it.</summary>
+        string Statements();
+        /// <summary>What the wearer has in which hand, or null. Whatever else is in a hand is put down.</summary>
+        void Holding(long? left, long? right);
+        /// <summary>All of it as it is now, for a headset that has nothing.</summary>
+        byte[] Snapshot();
+    }
+
     /// <summary>
-    /// The Mac's headless authoritative connection to the local service (docs/hosted-play.md, "The lease" and "The turn"):
-    /// owns one lease-gated WorldWishQueue over ws://127.0.0.1:&lt;worldPort&gt;/control/world and POST /v1/turn {"wish":true}.
-    /// Creates no player rig, microphone, terminal or desktop input bindings.
+    /// Leave to step the world, docs/hosted-play.md, "The lease": in ms of the world's own clock, from when it was asked for. Openrouter-api/tests/macworld.py
+    /// has the same, and shared/hosted-room.json what both have to do.
+    /// </summary>
+    public sealed class WorldLease
+    {
+        const double Slept = 1000;
+
+        readonly Dictionary<long, double> _sent = new Dictionary<long, double>();
+        double _until = double.NegativeInfinity, _apart = double.NaN;
+
+        /// <summary>The last renewal that was asked for, and the last that was answered or that no answer counts for any more.</summary>
+        public long Asked { get; private set; }
+        public long Last { get; private set; }
+
+        /// <summary>The number of the renewal that is to be sent now.</summary>
+        public long Renew(double now) { _sent[++Asked] = now; return Asked; }
+
+        public void Came(long n, double milliseconds)
+        {
+            if (n <= Last || !_sent.TryGetValue(n, out double sent)) return;
+            _until = sent + milliseconds;
+            Forget(n);
+        }
+
+        /// <summary>The room is not active, or not the same any more, or the Mac slept. What was asked before counts for nothing.</summary>
+        public void Over()
+        {
+            _until = double.NegativeInfinity;
+            Forget(Asked);
+        }
+
+        void Forget(long upTo)
+        {
+            for (long n = Last + 1; n <= upTo; n++) _sent.Remove(n);
+            Last = upTo;
+        }
+
+        /// <summary>To be told both clocks, often: a time of day that has moved on by more than the other one means that the Mac slept.</summary>
+        public void Look(double now, double day)
+        {
+            if (day - now - _apart > Slept) Over();
+            _apart = day - now;
+        }
+
+        public bool Holds(double now) => now < _until;
+    }
+
+    /// <summary>
+    /// The Mac's world and its service, docs/hosted-play.md: the lease, the commits, what `prepare` asks for, and the turns. Threads of its own only
+    /// carry bytes; all that is decided is decided in `Tick`, on Unity's. Has no rig, microphone, terminal or keys.
     /// </summary>
     public sealed class HostedWorld : IDisposable
     {
-        public const double RenewSeconds = 0.25, DefaultLeaseMs = 1000.0, SleepJumpSeconds = 1.0;
+        public const double RenewMs = 250, SilentMs = 15000;
+        const int AgainMs = 250, MostLines = 256;
 
-        readonly int _servicePort, _worldPort;
-        readonly string _token, _capabilities;
-        readonly Func<double> _monotonic, _wall;
-        readonly Func<Statement, WorldWishQueue.Applied> _apply;
-        readonly Func<string> _statements;
-        readonly Func<long, string> _onWorld;
-        readonly object _gate = new object();
+        /// <summary>One connection. What is said on it goes out in the order in which it was said, by one hand.</summary>
+        sealed class Link
+        {
+            public readonly ClientWebSocket Socket = new ClientWebSocket();
+            readonly ConcurrentQueue<string> _said = new ConcurrentQueue<string>();
+            readonly SemaphoreSlim _there = new SemaphoreSlim(0);
+            public long N;
+
+            public void Say(string text) { _said.Enqueue(text); _there.Release(); }
+
+            public async Task Write(CancellationToken over)
+            {
+                try
+                {
+                    while (true)
+                    {
+                        await _there.WaitAsync(over).ConfigureAwait(false);
+                        if (_said.TryDequeue(out string text)) await Socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(text)), WebSocketMessageType.Text, true, over).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception) { Socket.Abort(); }       // and whoever reads there hears of it
+            }
+        }
+
+        /// <summary>A turn that has been asked for, as its answer comes in.</summary>
+        sealed class Answer
+        {
+            public WorldWishQueue.Wish Wish;
+            public readonly CancellationTokenSource Cut = new CancellationTokenSource();
+            public readonly ConcurrentQueue<Statement> Lines = new ConcurrentQueue<Statement>();
+            public volatile int Status;
+            public volatile string Code;
+            public volatile bool Fresh, Over;
+            public bool Told;
+            public double Heard;
+        }
+
+        readonly string _service, _token, _capabilities;
+        readonly Uri _door;
+        readonly Func<double> _clock, _day;
+        readonly IAuthority _world;
         readonly WorldWishQueue _queue;
-        readonly SemaphoreSlim _sendLock = new SemaphoreSlim(1, 1);
-        readonly HttpClient _http;
-        readonly ClientWebSocket _socket = new ClientWebSocket();
-        readonly Dictionary<string, CancellationTokenSource> _inFlight = new Dictionary<string, CancellationTokenSource>();
-        readonly Dictionary<long, double> _renewSentAt = new Dictionary<long, double>();
-        readonly ConcurrentQueue<Action> _errors = new ConcurrentQueue<Action>();
-        readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
+        readonly WorldLease _lease = new WorldLease();
+        readonly HttpClient _http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
+        readonly ConcurrentQueue<Action> _came = new ConcurrentQueue<Action>();
+        readonly CancellationTokenSource _over = new CancellationTokenSource();
+        readonly List<(long Rev, string Text)> _kept = new List<(long, string)>();
+        readonly List<Dictionary<string, object>> _held = new List<Dictionary<string, object>>();       // what waits behind them
+        readonly string _authority = Crypto.Hex(Crypto.Random(8));
 
-        public readonly string Authority = Crypto.Hex(Crypto.Random(8));
-        public string SessionId { get; private set; } = Guid.NewGuid().ToString("N");
-        public string RoomState { get { lock (_gate) return _state; } }
-        public string Participant { get { lock (_gate) return _participant; } }
-        public bool Connected { get { lock (_gate) return _helloed; } }
-        public bool HasLease => LeaseValid(_monotonic(), _wall());
-        public long Generation { get { lock (_gate) return _g; } }
-        public long Revision { get { lock (_gate) return _rev; } }
+        Link _link;                     // null: there is none
+        Dictionary<string, object> _prepare;
+        Answer _answer;
+        long _e, _refused;
+        long _has, _sent;               // the last commit that the service is known to have, and the last that was said on this connection
+        double _renewed = double.NegativeInfinity;
+        bool _disposed;
 
-        long _e, _n, _renewN, _lastLeaseN, _g = 1, _rev, _serviceRev;
-        string _state = "", _participant;
-        bool _helloed, _disposed;
-        double _leaseUntil = double.NegativeInfinity, _lastRenewAt = double.NegativeInfinity;
-        double _lastMono, _lastWall;
+        /// <summary>What the room is, as the service said last. Empty: nobody has said anything.</summary>
+        public string RoomState { get; private set; } = "";
+        public string Participant { get; private set; }
+        /// <summary>The service has answered the hello of this connection.</summary>
+        public bool Connected { get; private set; }
+        /// <summary>The builder's memory of this wearer's wishes.</summary>
+        public string Session { get; private set; } = Guid.NewGuid().ToString("N");
+        /// <summary>Whether the world may be stepped at this moment.</summary>
+        public bool HasLease => !_disposed && RoomState == "active" && _lease.Holds(_clock());
 
-        /// <summary>`onSnapshot` optionally returns an NDJSON snapshot ID when `prepare` requests one (wired by #280).</summary>
-        public Func<bool, Task<string>> PrepareSnapshot;
+        /// <summary>What a wearer does once, and where their head and hands are (#281).</summary>
+        public event Action<Dictionary<string, object>> Acted;
+        public event Action<byte[]> Posed;
 
-        public HostedWorld(
-            int servicePort,
-            int worldPort,
-            string token,
-            Func<Statement, WorldWishQueue.Applied> apply,
-            Func<string> statements = null,
-            Func<double> monotonic = null,
-            Func<double> wall = null,
-            Func<long, string> onWorld = null,
-            string capabilities = null)
+        /// <param name="clock">Milliseconds, by a clock that goes on while the Mac sleeps if it has one.</param>
+        /// <param name="day">Milliseconds, by the time of day.</param>
+        public HostedWorld(int servicePort, int worldPort, string token, IAuthority world, Func<double> clock = null, Func<double> day = null, string capabilities = null)
         {
             if (string.IsNullOrEmpty(token)) throw new ArgumentException("missing service token", nameof(token));
-            _servicePort = servicePort;
-            _worldPort = worldPort;
+            _service = "http://127.0.0.1:" + servicePort;
+            _door = new Uri("ws://127.0.0.1:" + worldPort + "/control/world");
             _token = token;
+            _world = world ?? throw new ArgumentNullException(nameof(world));
+            _clock = clock ?? (() => HostedClock.Now * 1000);
+            _day = day ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             _capabilities = capabilities ?? TurnClient.Capabilities;
-            _apply = apply ?? throw new ArgumentNullException(nameof(apply));
-            _statements = statements ?? (() => "");
-            _monotonic = monotonic ?? (() => HostedClock.Now);
-            _wall = wall ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
-            _onWorld = onWorld;
-            _lastMono = _monotonic();
-            _lastWall = _wall();
-            _http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
-            _socket.Options.SetRequestHeader("X-App-Token", token);
-            _queue = new WorldWishQueue(OnAsk, OnCut, OnRestore, OnTell, _apply);
+            _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, line => _world.Play(line, _queue.Current.Request, _queue.Current.Line + 1));
         }
 
-        public Task StartAsync() => Task.Run(RunAsync, _lifetime.Token);
+        public void Start() { Task.Run(Connects); }
 
+        // ------------------------------------------------------------------ the connection, by threads of its own
+
+        /// <summary>For as long as this lives. The service gives up a world that has been away for 5 s, so nobody waits long here.</summary>
+        async Task Connects()
+        {
+            while (!_over.IsCancellationRequested)
+            {
+                var link = new Link();
+                link.Socket.Options.SetRequestHeader("X-App-Token", _token);
+                try
+                {
+                    await link.Socket.ConnectAsync(_door, _over.Token).ConfigureAwait(false);
+                    _came.Enqueue(() => Opens(link));
+                    _ = link.Write(_over.Token);
+                    await Reads(link).ConfigureAwait(false);
+                }
+                catch (Exception) { /* it is over, which is said below */ }
+                link.Socket.Abort();
+                _came.Enqueue(() => Closed(link));
+                try { await Task.Delay(AgainMs, _over.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+            }
+        }
+
+        async Task Reads(Link link)
+        {
+            var buffer = new byte[Wire.Longest];
+            while (true)
+            {
+                int length = 0;
+                WebSocketReceiveResult got;
+                do
+                {
+                    if (length == buffer.Length) throw new WireFault("too_long");
+                    got = await link.Socket.ReceiveAsync(new ArraySegment<byte>(buffer, length, buffer.Length - length), _over.Token).ConfigureAwait(false);
+                    if (got.MessageType == WebSocketMessageType.Close) return;
+                    length += got.Count;
+                }
+                while (!got.EndOfMessage);
+                if (got.MessageType == WebSocketMessageType.Text)
+                {
+                    Dictionary<string, object> said = MiniJson.ParseObject(Encoding.UTF8.GetString(buffer, 0, length));
+                    if (said != null) _came.Enqueue(() => { if (link == _link) Hears(said); });
+                }
+                else
+                {
+                    var data = new byte[length];
+                    Buffer.BlockCopy(buffer, 0, data, 0, length);
+                    _came.Enqueue(() => { if (link == _link && RoomState == "active") Posed?.Invoke(data); });
+                }
+            }
+        }
+
+        void Opens(Link link)
+        {
+            _link = link;
+            link.Say(MiniJson.Serialize(new Dictionary<string, object> { ["k"] = "hello", ["authority"] = _authority, ["g"] = _world.Generation, ["rev"] = _has = _world.Revision }));
+        }
+
+        void Closed(Link link)
+        {
+            if (link != _link) return;
+            SessionLog.Write("hosted_world", "what", "closed", "room", RoomState);
+            _link = null;
+            Connected = false;
+            RoomState = "";
+            _prepare = null;
+            _held.Clear();          // the queue says it all again
+            _lease.Over();
+        }
+
+        // ------------------------------------------------------------------ every frame
+
+        /// <summary>To be called once in each frame, whether the world may be stepped or not.</summary>
         public void Tick()
         {
-            double mono = _monotonic();
-            double wall = _wall();
-            bool lease;
-            lock (_gate)
+            if (_disposed) return;
+            double now = _clock();
+            _lease.Look(now, _day());
+            while (_came.TryDequeue(out Action came)) came();
+            if (_disposed) return;
+            if (RoomState == "active" && now - _renewed >= RenewMs)
             {
-                if (_disposed) return;
-                // Unity/monotonic clocks pause during sleep; drop the lease immediately if wall time jumped ahead.
-                if (wall - _lastWall - (mono - _lastMono) > SleepJumpSeconds) _leaseUntil = double.NegativeInfinity;
-                _lastMono = mono;
-                _lastWall = wall;
-                lease = _state == "active" && mono < _leaseUntil;
-                _queue.Lease(lease);
-                _queue.Time(mono);
-                _queue.Play();
+                _renewed = now;
+                _link.Say(MiniJson.Serialize(new Dictionary<string, object> { ["k"] = "renew", ["e"] = _e, ["n"] = _lease.Renew(now), ["t"] = (long)now }));
             }
-            if (_helloed && _state == "active" && mono - _lastRenewAt >= RenewSeconds) _ = SendRenewAsync(mono);
+            if (_prepare != null && _world.Stands) Prepares();
+            // one that was told `not_now` asks again when it has leave that is newer than that
+            _queue.Lease(HasLease && _lease.Last > _refused);
+            _queue.Time(now / 1000);
+            Listens(now);
+            if (_world.Stands) _queue.Play();
         }
 
-        bool LeaseValid(double mono, double wall)
+        void Hears(Dictionary<string, object> said)
         {
-            lock (_gate)
-            {
-                if (wall - _lastWall - (mono - _lastMono) > SleepJumpSeconds) _leaseUntil = double.NegativeInfinity;
-                return _state == "active" && mono < _leaseUntil;
-            }
-        }
-
-        async Task RunAsync()
-        {
-            var buffer = new byte[65536];
-            try
-            {
-                await _socket.ConnectAsync(new Uri("ws://127.0.0.1:" + _worldPort + "/control/world"), _lifetime.Token).ConfigureAwait(false);
-                await SendAsync(new Dictionary<string, object> { ["k"] = "hello", ["authority"] = Authority, ["g"] = _g, ["rev"] = _rev }).ConfigureAwait(false);
-                while (!_lifetime.IsCancellationRequested)
-                {
-                    int length = 0;
-                    WebSocketReceiveResult got;
-                    do
-                    {
-                        got = await _socket.ReceiveAsync(new ArraySegment<byte>(buffer, length, buffer.Length - length), _lifetime.Token).ConfigureAwait(false);
-                        length += got.Count;
-                    }
-                    while (!got.EndOfMessage && length < buffer.Length);
-                    if (got.MessageType == WebSocketMessageType.Close) return;
-                    if (got.MessageType != WebSocketMessageType.Text) continue;
-                    Dictionary<string, object> said = MiniJson.ParseObject(Encoding.UTF8.GetString(buffer, 0, length));
-                    if (said != null) await HandleAsync(said).ConfigureAwait(false);
-                }
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception e) { SessionLog.Write("hosted_world", "what", "socket_ended", "type", e.GetType().Name); }
-            finally
-            {
-                lock (_gate)
-                {
-                    _helloed = false;
-                    _leaseUntil = double.NegativeInfinity;
-                    _queue.Lease(false);
-                }
-            }
-        }
-
-        async Task HandleAsync(Dictionary<string, object> said)
-        {
-            string kind = said.Text("k");
-            switch (kind)
+            switch (said.Text("k"))
             {
                 case "hello":
-                    lock (_gate)
-                    {
-                        _helloed = true;
-                        if (said.Number("rev") is double helloRev) _serviceRev = (long)helloRev;
-                        _queue.Again();
-                    }
+                    Connected = true;
+                    // (nought: it has nothing of this world, and takes it from where it was said to be)
+                    if (said.Number("g") == _world.Generation) _has = (long)(said.Number("rev") ?? 0);
+                    _sent = _has;
+                    _queue.Again();
                     break;
+                case "room": Room(said); break;
                 case "lease":
-                    lock (_gate)
-                    {
-                        long n = (long)(said.Number("n") ?? 0);
-                        if (n <= _lastLeaseN || _state != "active") break;
-                        _lastLeaseN = n;
-                        if (_renewSentAt.TryGetValue(n, out double sentAt))
-                        {
-                            double forSeconds = (said.Number("for_ms") ?? DefaultLeaseMs) / 1000.0;
-                            _leaseUntil = sentAt + forSeconds;
-                            _renewSentAt.Remove(n);
-                        }
-                        if (said.Number("rev") is double leaseRev) _serviceRev = (long)leaseRev;
-                        _queue.Lease(_monotonic() < _leaseUntil);
-                    }
+                    if (said.Number("e") != _e) break;
+                    _lease.Came((long)(said.Number("n") ?? 0), said.Number("for_ms") ?? 0);
+                    Has(said);
                     break;
-                case "room":
-                    lock (_gate)
-                    {
-                        string nextState = said.Text("state") ?? "";
-                        string nextParticipant = said.Text("participant");
-                        if (said.Number("e") is double e) _e = (long)e;
-                        if (said.Number("rev") is double roomRev) _serviceRev = (long)roomRev;
-                        if (_participant != null && nextParticipant != _participant)
-                        {
-                            _queue.Gone();
-                            SessionId = Guid.NewGuid().ToString("N");
-                            _leaseUntil = double.NegativeInfinity;
-                        }
-                        _participant = nextParticipant;
-                        _state = nextState;
-                        if (_state != "active")
-                        {
-                            _leaseUntil = double.NegativeInfinity;
-                            _queue.Lease(false);
-                        }
-                    }
-                    break;
-                case "prepare":
-                    string snapshotId = PrepareSnapshot != null ? await PrepareSnapshot(said.Yes("snapshot")).ConfigureAwait(false) : null;
-                    long g, rev;
-                    lock (_gate) (g, rev) = (_g, _rev);
-                    await SendAsync(new Dictionary<string, object> { ["k"] = "ready", ["g"] = g, ["rev"] = rev, ["tick"] = rev, ["snapshot"] = snapshotId }).ConfigureAwait(false);
-                    break;
-                case "wish":
-                    lock (_gate) _queue.Arrives(said.Text("request"), said.Text("to"));
-                    break;
-                case "stop":
-                    lock (_gate) _queue.Stop(said.Text("request"));
+                case "prepare": _prepare = said; break;
+                case "wish": _queue.Arrives(said.Text("request"), said.Text("to")); break;
+                case "stop": _queue.Stop(said.Text("request")); break;
+                case "act": Acted?.Invoke(said); break;
+                case "no":
+                    SessionLog.Write("hosted_world", "what", "no", "code", said.Text("code"));
+                    // a commit that doesn't follow the last one: the two have lost each other, and find out where they are by a new hello
+                    if (said.Text("code") == "out_of_order") _link.Socket.Abort();
                     break;
             }
         }
 
-        async Task SendRenewAsync(double sentAt)
+        void Room(Dictionary<string, object> said)
         {
-            long n, e;
-            lock (_gate)
+            long e = (long)(said.Number("e") ?? 0);
+            string state = said.Text("state") ?? "", participant = said.Text("participant");
+            if (state != "active" || e != _e) { _lease.Over(); _renewed = double.NegativeInfinity; }
+            if (e != _e) _prepare = null;
+            _e = e;
+            RoomState = state;
+            Has(said);
+            if (Participant != null && participant != Participant)
             {
-                if (!_helloed || _state != "active" || _disposed) return;
-                _lastRenewAt = sentAt;
-                n = ++_renewN;
-                e = _e;
-                _renewSentAt[n] = sentAt;
-                if (_renewSentAt.Count > 32)
+                _queue.Gone();
+                Session = Guid.NewGuid().ToString("N");
+            }
+            Participant = participant;
+        }
+
+        void Has(Dictionary<string, object> said)
+        {
+            if (said.Number("g") is double g && g != _world.Generation || !(said.Number("rev") is double rev)) return;
+            _has = (long)rev;
+            _kept.RemoveAll(commit => commit.Rev <= _has);
+        }
+
+        // ------------------------------------------------------------------ what the world has to say
+
+        /// <summary>
+        /// What has changed for good, but for `e` and `n`. It is kept until the service has it, and goes out when the service takes it: now, or when the world is
+        /// next asked to stand ready.
+        /// </summary>
+        public void Commit(long rev, string commit)
+        {
+            _kept.Add((rev, commit));
+            if (RoomState == "active") Send();
+        }
+
+        /// <summary>Another world has taken the place of the one there was. `request`: the wish that it came of.</summary>
+        public void NewWorld(string why, string request = null)
+        {
+            _kept.Clear();
+            _has = _sent = 0;
+            if (Connected) Say(new Dictionary<string, object> { ["k"] = "world", ["g"] = _world.Generation, ["why"] = why, ["request"] = request });
+        }
+
+        void Say(Dictionary<string, object> said)
+        {
+            said["e"] = _e;
+            said["n"] = ++_link.N;
+            _link.Say(MiniJson.Serialize(said));
+        }
+
+        /// <summary>The commits that have not been said, and what waited behind them.</summary>
+        void Send()
+        {
+            foreach ((long rev, string text) in _kept)
+                if (rev > _sent) { _link.Say("{\"e\":" + _e + ",\"n\":" + ++_link.N + "," + text.Substring(1)); _sent = rev; }
+            foreach (Dictionary<string, object> played in _held) Say(played);
+            _held.Clear();
+        }
+
+        void Prepares()
+        {
+            Dictionary<string, object> said = _prepare, holding = said.Get("holding") as Dictionary<string, object>;
+            _prepare = null;
+            _sent = _has;           // what was said when the service didn't take it is said again
+            _world.Holding((long?)holding.Number("l"), (long?)holding.Number("r"));
+            Send();
+            var ready = new Dictionary<string, object> { ["k"] = "ready", ["g"] = _world.Generation, ["rev"] = _world.Revision, ["tick"] = _world.Tick, ["snapshot"] = null };
+            if (!said.Yes("snapshot")) { Say(ready); return; }
+            string name = Crypto.Hex(Crypto.Random(8));
+            byte[] data = _world.Snapshot();
+            Link link = _link;
+            long e = _e;
+            ready["snapshot"] = name;
+            Task.Run(async () =>
+            {
+                int status = await Puts(name, data).ConfigureAwait(false);
+                _came.Enqueue(() =>
                 {
-                    foreach (long old in new List<long>(_renewSentAt.Keys))
-                        if (old < n - 16) _renewSentAt.Remove(old);
-                }
-            }
-            string json = "{\"k\":\"renew\",\"e\":" + e + ",\"n\":" + n + ",\"t\":" + (long)Math.Round(sentAt * 1000.0) + "}";
-            await SendRawAsync(json).ConfigureAwait(false);
+                    SessionLog.Write("hosted_world", "what", "snapshot", "status", status, "bytes", data.Length);
+                    if (status == 204 && link == _link && e == _e) Say(ready);      // (one that is too big the service has told the headset of)
+                });
+            });
         }
 
-        Task SendAsync(Dictionary<string, object> said)
-        {
-            lock (_gate)
-            {
-                if (said.Text("k") != "hello")
-                {
-                    said["e"] = _e;
-                    said["n"] = ++_n;
-                }
-            }
-            return SendRawAsync(MiniJson.Serialize(said));
-        }
-
-        async Task SendRawAsync(string json)
-        {
-            if (_disposed || _socket.State != WebSocketState.Open) return;
-            await _sendLock.WaitAsync(_lifetime.Token).ConfigureAwait(false);
-            try
-            {
-                if (_socket.State == WebSocketState.Open)
-                    await _socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(json)), WebSocketMessageType.Text, true, _lifetime.Token).ConfigureAwait(false);
-            }
-            catch (Exception) { }
-            finally { _sendLock.Release(); }
-        }
-
-        // ------------------------------------------------------------------ WorldWishQueue callbacks
-
-        void OnAsk(WorldWishQueue.Wish wish)
-        {
-            var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            _inFlight[wish.Request] = cts;
-            string session = SessionId;
-            _ = Task.Run(() => AskTurnAsync(wish, session, cts.Token), cts.Token);
-        }
-
-        void OnCut(WorldWishQueue.Wish wish)
-        {
-            if (_inFlight.TryGetValue(wish.Request, out CancellationTokenSource cts))
-            {
-                _inFlight.Remove(wish.Request);
-                cts.Cancel();
-                cts.Dispose();
-            }
-        }
-
-        void OnRestore(WorldWishQueue.Wish wish)
-        {
-            string body = _statements();
-            _ = Task.Run(() => RestoreAsync(wish, body, _lifetime.Token), _lifetime.Token);
-        }
-
-        void OnTell(Dictionary<string, object> played)
-        {
-            if (played.Get("g") is object g && Convert.ToInt64(g) is long gen && gen > 0) _g = gen;
-            if (played.Get("rev") is object rev) _rev = Convert.ToInt64(rev);
-            _ = SendAsync(played);
-        }
-
-        async Task AskTurnAsync(WorldWishQueue.Wish wish, string session, CancellationToken token)
+        async Task<int> Puts(string name, byte[] data)
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:" + _servicePort + "/v1/turn")
+                using (var request = new HttpRequestMessage(HttpMethod.Put, "http://127.0.0.1:" + _door.Port + "/control/world/snapshot/" + name) { Content = new ByteArrayContent(data) })
                 {
-                    Content = new StringContent("{\"wish\":true}", Encoding.UTF8, "application/json")
-                };
-                request.Headers.Add("X-App-Token", _token);
-                request.Headers.Add("X-Session-Id", session);
-                request.Headers.Add("X-Request-Id", wish.Request);
-                request.Headers.Add("X-Request-Attempt", wish.Attempt.ToString());
-                request.Headers.Add("X-Client-Capabilities", _capabilities);
-                // X-Preferences and X-Talk-To are intentionally never sent by the Mac world (docs/hosted-play.md).
-                using HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-                int status = (int)response.StatusCode;
-                if (status != 200)
-                {
-                    string errorBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    string code = MiniJson.ParseObject(errorBody).Text("code");
-                    lock (_gate) _queue.Answer(wish, status, code);
-                    return;
-                }
-                lock (_gate) _queue.Answer(wish, 200);
-                using Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-                using var reader = new StreamReader(stream, Encoding.UTF8);
-                while (!token.IsCancellationRequested)
-                {
-                    string line = await reader.ReadLineAsync().ConfigureAwait(false);
-                    if (line == null) break;
-                    if (string.IsNullOrWhiteSpace(line)) continue;
-                    if (!Statement.TryParse(line, out Statement statement)) continue;
-                    while (!token.IsCancellationRequested)
-                    {
-                        bool accepted;
-                        lock (_gate)
-                        {
-                            if (_queue.Current != wish) return;
-                            accepted = _queue.Line(wish, statement);
-                        }
-                        if (accepted) break;
-                        await Task.Delay(10, token).ConfigureAwait(false);
-                    }
-                }
-                lock (_gate) _queue.End(wish);
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception e)
-            {
-                SessionLog.Write("hosted_world", "what", "turn_failed", "type", e.GetType().Name);
-                lock (_gate) _queue.End(wish);
-            }
-            finally
-            {
-                lock (_gate)
-                {
-                    if (_inFlight.TryGetValue(wish.Request, out CancellationTokenSource cts) && cts.Token == token)
-                    {
-                        _inFlight.Remove(wish.Request);
-                        cts.Dispose();
-                    }
+                    request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/x-ndjson");
+                    request.Headers.Add("X-App-Token", _token);
+                    using (HttpResponseMessage answer = await _http.SendAsync(request, _over.Token).ConfigureAwait(false)) return (int)answer.StatusCode;
                 }
             }
+            catch (Exception) { return 0; }
         }
 
-        async Task RestoreAsync(WorldWishQueue.Wish wish, string ndjson, CancellationToken token)
+        // ------------------------------------------------------------------ the turns
+
+        void Played(Dictionary<string, object> played)
         {
-            string freshSession = Guid.NewGuid().ToString("N");
-            bool ok = false;
+            if (played["over"] != null) _world.Ends();
+            if (!Connected) return;             // said again when somebody is there
+            if (_kept.Exists(commit => commit.Rev > _sent)) _held.Add(played);
+            else Say(played);
+        }
+
+        void Ask(WorldWishQueue.Wish wish)
+        {
+            var answer = _answer = new Answer { Wish = wish, Heard = _clock() };
+            HttpRequestMessage request = Asks("/v1/turn", wish, Session, new StringContent("{\"wish\":true}", Encoding.UTF8, "application/json"));
+            request.Headers.Add("X-Request-Attempt", wish.Attempt.ToString());
+            Task.Run(() => Reads(answer, request));
+        }
+
+        HttpRequestMessage Asks(string path, WorldWishQueue.Wish wish, string session, HttpContent content)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, _service + path) { Content = content };
+            request.Headers.Add("X-App-Token", _token);
+            request.Headers.Add("X-Session-Id", session);
+            request.Headers.Add("X-Request-Id", wish.Request);
+            request.Headers.Add("X-Client-Capabilities", _capabilities);
+            return request;         // whom it was said to and what the wearer prefers the service knows from the headset
+        }
+
+        async Task Reads(Answer answer, HttpRequestMessage request)
+        {
+            CancellationToken cut = answer.Cut.Token;
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:" + _servicePort + "/v1/session/restore")
+                using (request)
+                using (HttpResponseMessage response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cut).ConfigureAwait(false))
                 {
-                    Content = new StringContent(ndjson ?? "", Encoding.UTF8, "application/x-ndjson")
-                };
-                request.Headers.Add("X-App-Token", _token);
-                request.Headers.Add("X-Session-Id", freshSession);
-                request.Headers.Add("X-Request-Id", wish.Request);
-                request.Headers.Add("X-Client-Capabilities", _capabilities);
-                using HttpResponseMessage response = await _http.SendAsync(request, token).ConfigureAwait(false);
-                ok = response.IsSuccessStatusCode;
+                    if ((int)response.StatusCode != 200)
+                    {
+                        answer.Code = MiniJson.ParseObject(await response.Content.ReadAsStringAsync().ConfigureAwait(false)).Text("code");
+                        answer.Status = (int)response.StatusCode;
+                        return;
+                    }
+                    answer.Status = 200;
+                    using (cut.Register(response.Dispose))          // a read that waits hears of nothing else
+                    using (var reader = new StreamReader(await response.Content.ReadAsStreamAsync().ConfigureAwait(false), Encoding.UTF8))
+                    {
+                        while (await reader.ReadLineAsync().ConfigureAwait(false) is string line)
+                        {
+                            answer.Fresh = true;        // an empty one says only that the service is still there
+                            if (Statement.TryParse(line, out Statement s)) answer.Lines.Enqueue(s);
+                            while (answer.Lines.Count >= MostLines) await Task.Delay(10, cut).ConfigureAwait(false);
+                        }
+                    }
+                }
             }
-            catch (Exception) { ok = false; }
-            lock (_gate)
+            catch (Exception) { if (answer.Status == 0) answer.Status = -1; }
+            finally { answer.Over = true; }
+        }
+
+        /// <summary>What has come of the answer goes to the queue. One of which nothing came for 15 s is over, and there is no other limit: the service lets a turn stand as long as the world.</summary>
+        void Listens(double now)
+        {
+            Answer answer = _answer;
+            if (answer == null) return;
+            if (answer.Fresh || answer.Lines.Count >= MostLines) { answer.Fresh = false; answer.Heard = now; }
+            else if (now - answer.Heard > SilentMs && !answer.Over)
             {
-                if (ok) SessionId = freshSession;
-                _queue.Restored(wish, ok);
+                SessionLog.Write("hosted_world", "what", "silent", "request", answer.Wish.Request);
+                answer.Cut.Cancel();
             }
+            if (!answer.Told && answer.Status != 0)
+            {
+                answer.Told = true;
+                if (answer.Status != 200) _answer = null;
+                if (answer.Status == 403 && answer.Code == "not_now") _refused = _lease.Asked;
+                _queue.Answer(answer.Wish, answer.Status, answer.Code);
+            }
+            if (!answer.Told || _answer != answer) return;
+            while (answer.Lines.TryPeek(out Statement s) && _queue.Line(answer.Wish, s)) answer.Lines.TryDequeue(out _);
+            if (answer.Over && answer.Lines.IsEmpty) { _answer = null; _queue.End(answer.Wish); }
+        }
+
+        void Cuts()
+        {
+            _answer?.Cut.Cancel();
+            _answer = null;
+            _world.Ends();
+        }
+
+        void Restore(WorldWishQueue.Wish wish)
+        {
+            string session = Guid.NewGuid().ToString("N");
+            HttpRequestMessage request = Asks("/v1/session/restore", wish, session, new StringContent(_world.Statements(), Encoding.UTF8, "application/x-ndjson"));
+            Task.Run(async () =>
+            {
+                bool done = false;
+                try
+                {
+                    using (request)
+                    using (var late = CancellationTokenSource.CreateLinkedTokenSource(_over.Token))
+                    {
+                        late.CancelAfter((int)SilentMs);
+                        using (HttpResponseMessage response = await _http.SendAsync(request, late.Token).ConfigureAwait(false)) done = response.IsSuccessStatusCode;
+                    }
+                }
+                catch (Exception) { /* the builder doesn't know the place */ }
+                _came.Enqueue(() =>
+                {
+                    if (done && _queue.Current == wish) Session = session;
+                    _queue.Restored(wish, done);
+                });
+            });
         }
 
         public void Dispose()
         {
-            lock (_gate)
-            {
-                if (_disposed) return;
-                _disposed = true;
-                _queue.Gone();
-            }
-            _lifetime.Cancel();
-            _socket.Abort();
-            _socket.Dispose();
+            if (_disposed) return;
+            _queue.Gone();
+            _disposed = true;
+            _over.Cancel();
+            _link?.Socket.Abort();
             _http.Dispose();
-            _sendLock.Dispose();
-            _lifetime.Dispose();
         }
     }
 }

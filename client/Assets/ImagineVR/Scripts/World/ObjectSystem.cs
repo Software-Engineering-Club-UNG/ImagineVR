@@ -1028,7 +1028,7 @@ namespace ImagineVR
             foreach (GameObject extra in g.Extras) if (extra != null && (extra.name == "Solid" || extra.GetComponent<Creature>() != null)) UnityEngine.Object.Destroy(extra);
             g.Extras.RemoveAll(extra => extra == null || extra.name == "Solid" || extra.GetComponent<Creature>() != null);
             string area = s.Str("area", def.Airborne ? "sky" : "around");
-            int seed = s.Has("seed") ? s.Int("seed") : (g.Id.GetHashCode() & 0x7FFFFFFF);
+            int seed = s.Seed(g.Id.GetHashCode() & 0x7FFFFFFF);
             var rng = new System.Random(seed);
             float footprint = Fit(def);
             Pose frame = s.Frame();   // scattered around where the user was standing when they asked

@@ -334,8 +334,8 @@ Two worlds are the same when they have the same `i`, and for each the same `asse
 
 | There is | Missing |
 |---|---|
-| `Rules.NextNumber()`: `Prop`, `Creature`, `Placement`, `Hittable` have a number that no other has | it is `readonly` and drawn by whoever makes the thing, so a replica draws others. H has to be able to give it. `Mover` has only `Member` |
-| `Ledger.Lines()`, `World.ApplyAgain` | a scatter or a row without `seed` takes `id.GetHashCode()`, and roads always do. Nothing promises the same number on both devices: W writes `seed`, and roads have to read it |
+| `Rules.NextNumber()`: `Prop`, `Creature`, `Mover`, `Placement`, `Hittable` have a number that no other has, and take the one they are given | whoever makes a thing still draws a number for it first, so H has to give it that of W |
+| `Statement.Seed`: a scatter, a row or a road without `seed` takes `id.GetHashCode()` and writes it down, so `Ledger.Lines()` has it | only what W has played says it. S is not told a seed that it could not have given itself (`Ledger.ForServer`) |
 | `Saves.State.cs`: loose and living things, doors, joints, damage, ground, score, what is put off | things are told apart by their **row** in a line, which moves when one goes. A creature is saved at `Home`, not where it is. No speeds, no `tick`, no hour of a moving sky; `later` and `elapsed` are seconds |
 | the flags `Held` and `InLeft` | whose hand: enough for one wearer |
 | `World.Outcomes`, `Outcomes.Header` | that is what became of *statements*, for the builder. The outcome of an *action* is something else and is new |
