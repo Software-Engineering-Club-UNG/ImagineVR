@@ -53,7 +53,7 @@ namespace ImagineVR
             {
                 var row = new Row { At = HostLook.Place(list._view, "Row", 0f, 0f, width - 4f, High) };
                 row.Back = HostLook.Block(row.At, "Back", 4f, 2f, width - 22f, High - 4f, Color.clear, 5f);
-                float top = (High - size * 1.32f) * 0.5f, side = 190f;
+                float top = (High - size * 1.32f) * 0.5f, side = 216f;
                 row.Mark = HostLook.Write(row.At, "Mark", 12f, top, 24f, size * 1.32f, size, HostLook.Accent);
                 row.Name = HostLook.Write(row.At, "Name", 36f, top, width - 36f - side - 30f, size * 1.32f, size, HostLook.Text);
                 row.Name.textWrappingMode = TextWrappingModes.NoWrap;

@@ -134,9 +134,10 @@ namespace ImagineVR
 
         protected override float Lay(float y)
         {
+            Waiting = Service.Key == KeyPlace.Reading || !Service.Runs;
             bool up = Service.Runs, has = up && (Service.Key == KeyPlace.Session || Service.Key == KeyPlace.Keychain), kept = Service.Kept == KeyAnswer.Done;
             bool asking = up && !has && Service.Key == KeyPlace.None || _replacing && has;
-            string words = !up ? "The service has to run first. The home screen says how it is." : Service.Key == KeyPlace.Reading ? "Waiting for this Mac's Keychain. It may be asking you something." :
+            string words = !up ? NotUp : Service.Key == KeyPlace.Reading ? "Waiting for this Mac's Keychain. It may be asking you something." :
                 Service.Key == KeyPlace.Keychain ? "There is a key, and it is remembered on this Mac." : Service.Key == KeyPlace.Session ? "There is a key. It is used until ImagineVR is closed." : "There is no key yet.";
             y = _state.Put(!up ? Told.Kind.Waiting : Service.Key == KeyPlace.Reading ? Told.Kind.Busy : has ? Told.Kind.Good : Told.Kind.Setup, words, Pad, y, Main, 10f);
             y = Say(_builds, has && !_replacing ? Builds() : null, Pad + 26f, y - 4f, Main - 26f, 14f);
@@ -194,8 +195,7 @@ namespace ImagineVR
         {
             Dictionary<string, object> model = Service.Choices.Under("models").Under("builder"), price = model.Under("price");
             if (model == null) return null;
-            string name = "It builds with " + (model.Text("name") ?? model.Text("id")) + ", ";
-            return name + (price == null ? "and what that costs isn't known here yet." : HostWords.Price(price.Number("in")) + " for a million tokens that it reads and " + HostWords.Price(price.Number("out")) + " for those it writes.");
+            return "It builds with " + ChoicesSheet.Name(model) + ". " + HostWords.Prices(price);
         }
     }
 
@@ -255,9 +255,10 @@ namespace ImagineVR
             double size = coming.Number("size") ?? 0.0, done = coming.Number("done") ?? 0.0, lacking = coming.Number("lacking") ?? 0.0;
             bool under = fetching == "running" || fetching == "checking", missing = state == "missing";
 
+            Waiting = state == null;
             Told.Kind kind;
             string words;
-            if (state == null) (kind, words) = (Told.Kind.Waiting, "The service has to run first. The home screen says how it is.");
+            if (state == null) (kind, words) = (Told.Kind.Waiting, NotUp);
             else if (under) (kind, words) = (Told.Kind.Busy, fetching == "running" ? "Fetching the files for speech." : "All of it is here, and is being tried out.");
             else if (state == "loading") (kind, words) = (Told.Kind.Busy, "Getting ready. Typing works already.");
             else if (state == "ready") (kind, words) = (Told.Kind.Good, "Ready. What is said in the headset is understood on this Mac." + (speech.Text("copy") == "shared" ? " It uses files that another program had fetched, and only reads them." : ""));

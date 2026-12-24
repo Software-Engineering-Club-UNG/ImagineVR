@@ -169,8 +169,13 @@ namespace ImagineVR.Tests
         public IEnumerator WhatIsNoKeyIsSaidAndTheOneThatIsThereStays()
         {
             yield return At(HostPage.Key);
-            yield return Choose("Use for this session");
+            Screens.Select(Button("Use for this session"));
+            yield return Frames(2);
+            InputSystem.QueueTextEvent(_keys, ' ');
+            yield return Press(Key.Space);
             StringAssert.Contains("Paste a key first.", Read());
+            Assert.AreSame(Field, Screens.Focus);
+            Assert.IsTrue(Field.Empty, "the Space that led there isn't written in it");
             yield return PasteKey("short");
             yield return Choose("Remember on this Mac");
             yield return UntilRead("That doesn't look like a key");
@@ -181,8 +186,12 @@ namespace ImagineVR.Tests
             yield return PasteKey(Test);
             yield return Choose("Remember on this Mac");
             yield return UntilRead("is remembered on this Mac");
-            yield return Choose("Replace");
+            Screens.Select(Button("Replace"));
+            yield return Frames(1);
+            InputSystem.QueueTextEvent(_keys, ' ');
+            yield return Press(Key.Space);
             Assert.AreSame(Field, Screens.Focus);
+            Assert.IsTrue(Field.Empty, "the Space that opened it isn't written in it");
             yield return PasteKey("short");
             yield return Choose("Use for this session");
             yield return UntilRead("That doesn't look like a key");
@@ -409,10 +418,13 @@ namespace ImagineVR.Tests
             Assert.AreEqual(HostPage.Home, Screens.Page);
             Screens.Go(HostPage.Key);
             Assert.IsTrue(Field.Empty);
+            field = Field;
+            yield return Frames(2);
             yield return Type("abc");
+            Assert.AreEqual("abc", field.Text);
             Screens.Go(HostPage.Home);
+            Assert.IsTrue(field.Empty, "nothing waits there for the next one to come by");
             Screens.Go(HostPage.Key);
-            Assert.IsTrue(Field.Empty, "nothing waits there for the next one to come by");
 
             // with the mouse alone
             _copied = Test;
@@ -544,12 +556,12 @@ namespace ImagineVR.Tests
             _played.Listens = false;
             Speech("missing", "no_weights", "Not here yet.");
             yield return OpenAtHome();
-            foreach (HostPage page in new[] { HostPage.Hosting, HostPage.Help, HostPage.Settings, HostPage.Key, HostPage.Speech })
+            foreach (HostPage page in new[] { HostPage.Hosting, HostPage.Help, HostPage.Settings, HostPage.Key, HostPage.Speech, HostPage.Choices, HostPage.Models, HostPage.Spending })
             {
                 Screens.Go(page);
                 yield return Frames(2);
                 Assert.IsTrue(Screens.Focus.Marked, page.ToString());
-                if (page == HostPage.Key || page == HostPage.Speech) StringAssert.Contains("The service has to run first", Read());
+                if (page >= HostPage.Key) StringAssert.Contains("The service has to run first", Read());
                 yield return Press(Key.Escape);
                 Assert.AreEqual(HostPage.Home, Screens.Page);
             }

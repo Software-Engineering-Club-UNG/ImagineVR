@@ -9,7 +9,7 @@ using UnityEngine.UI;
 
 namespace ImagineVR
 {
-    public enum HostPage { Home, Hosting, Settings, Help, Key, Speech }
+    public enum HostPage { Home, Hosting, Settings, Help, Key, Speech, Choices, Models, Spending }
 
     /// <summary>
     /// The host's screens: Home, and those that lead from it. They are made once and shown one at a time, laid out by hand for a
@@ -52,7 +52,7 @@ namespace ImagineVR
         readonly Dictionary<HostPage, HostSheet> _sheets = new Dictionary<HostPage, HostSheet>();
         /// <summary>The pages that led here, and what had the focus there.</summary>
         readonly Stack<(HostPage Page, HostButton Focus)> _from = new Stack<(HostPage, HostButton)>();
-        HostButton _toKey, _toSpeech, _skip, _still, _typedInto;
+        HostButton _toKey, _toSpeech, _toChoices, _toSpending, _skip, _still, _typedInto;
         TextMeshProUGUI _kept, _keys;
         bool _laid;
         int _news = -1;
@@ -109,6 +109,9 @@ namespace ImagineVR
             Choices();
             _sheets[HostPage.Key] = new KeySheet(this);
             _sheets[HostPage.Speech] = new SpeechSheet(this);
+            _sheets[HostPage.Choices] = new ChoicesSheet(this);
+            _sheets[HostPage.Models] = new ModelsSheet(this);
+            _sheets[HostPage.Spending] = new SpendingSheet(this);
 
             foreach (KeyValuePair<HostPage, RectTransform> page in _pages) page.Value.gameObject.SetActive(page.Key == HostPage.Home);      // (measured first, which takes text that is there)
 
@@ -170,13 +173,15 @@ namespace ImagineVR
             }
             _toKey = To("AI key", HostPage.Key);
             _toSpeech = To("Speech", HostPage.Speech);
+            _toChoices = To("Quality and model", HostPage.Choices);
+            _toSpending = To("Spending", HostPage.Spending);
             _skip = HostButton.Make(at, "Skip the opening", Right, 84f, Wide, 50f, 18f, () => { _settings.SkipOpening = !_settings.SkipOpening; Chosen(); });
             float y = 84f + _skip.Explain("ImagineVR starts with the home screen.") + 12f;
             _still = HostButton.Make(at, "Reduce motion", Right, y, Wide, 50f, 18f, () => { _settings.ReduceMotion = !_settings.ReduceMotion; Chosen(); });
             // room for the longer of the two things it may say
             y += Mathf.Max(_still.Explain(MacAsks), _still.Explain(OwnChoice)) + 12f;
             _kept = HostLook.Write(at, "Kept", Right, y, Wide, 40f, 14.5f, HostLook.Yellow);
-            _fixed[HostPage.Settings] = new[] { _toKey, _toSpeech, _skip, _still, Finish(sheet, Mathf.Max(left, y + 26f)) };
+            _fixed[HostPage.Settings] = new[] { _toKey, _toSpeech, _toChoices, _toSpending, _skip, _still, Finish(sheet, Mathf.Max(left, y + 26f)) };
             Mark();
         }
 
@@ -189,6 +194,10 @@ namespace ImagineVR
                 key == KeyPlace.Keychain ? "There is one, and it is remembered on this Mac." : "There is one, until ImagineVR is closed.";
             _toSpeech.Note.text = speech == null ? first : fetching == "running" || fetching == "checking" ? "Its files are being fetched." : speech == "ready" ? "Ready." : speech == "loading" ? "Getting ready." :
                 speech == "missing" ? "Its files are not here yet." : "It isn't working.";
+            Dictionary<string, object> chosen = Service.Choices;
+            _toChoices.Note.text = chosen == null ? NotKnown : ChoicesSheet.Wrong(chosen, "models.builder") != null ? "! The model that builds can't be used." :
+                Terminal.Plain(char.ToUpperInvariant(chosen.Text("preset")[0]) + chosen.Text("preset").Substring(1) + ", with " + HostWords.Cut(ChoicesSheet.Name(chosen.Under("models").Under("builder")), 34) + ".");
+            _toSpending.Note.text = chosen == null ? NotKnown : chosen.Number("ceiling") is double limit ? "The limit is " + HostWords.Dollars(limit) + "." : "There is no limit.";
         }
 
         const string NotKnown = "Not known until the service runs.";
@@ -210,6 +219,21 @@ namespace ImagineVR
             _still.Label.text = Box(_settings.Still) + "Reduce motion" + Told(_settings.Still);
             _still.Note.text = _settings.MacReducesMotion ? MacAsks : OwnChoice;
         }
+
+        /// <summary>The page of that name, if it is one that goes by the service.</summary>
+        public HostSheet Sheet(HostPage page) => _sheets.TryGetValue(page, out HostSheet sheet) ? sheet : null;
+
+        /// <summary>The list of models, to choose one for that part of the work.</summary>
+        public void Models(string role)
+        {
+            ((ModelsSheet)_sheets[HostPage.Models]).Role = role;
+            Go(HostPage.Models);
+        }
+
+        /// <summary>The time of the frame that is shown.</summary>
+        public float Now { get; private set; }
+        /// <summary>Nothing is to move by itself.</summary>
+        public bool Still => _settings.Still;
 
         public void Go(HostPage page)
         {
@@ -234,7 +258,7 @@ namespace ImagineVR
             if (_sheets.TryGetValue(page, out HostSheet sheet))
             {
                 sheet.Opened();
-                sheet.Look(0f);
+                sheet.Look(Now);
             }
             Line();
             Select(to != null && _order.Contains(to) ? to : First);
@@ -314,7 +338,7 @@ namespace ImagineVR
         /// <summary>What there is to set up has a page. The rest is tried again.</summary>
         void Press(Row row)
         {
-            if (row.Shown.Is == Told.Kind.Setup) Go(row.Part == Part.Speech ? HostPage.Speech : HostPage.Key);
+            if (row.Shown.Is == Told.Kind.Setup) Go(row.Part == Part.Speech ? HostPage.Speech : _readiness().Of(row.Part).Code == "model_unavailable" ? HostPage.Choices : HostPage.Key);
             else _readiness().Mend(row.Part);
         }
 
@@ -324,6 +348,7 @@ namespace ImagineVR
         /// <summary>Each frame: asks how each part is, and says so if that is something else than before. `now` is in seconds.</summary>
         public void Look(float now)
         {
+            Now = now;
             bool changed = !_laid;
             string service = _readiness().Of(Part.Service).State;
             foreach (Row row in _rows)
@@ -339,7 +364,10 @@ namespace ImagineVR
             }
             if (changed) Lay();
             if (_news != Service.News) { _news = Service.News; Lead(); }
-            if (changed | (_sheets.TryGetValue(Page, out HostSheet sheet) && sheet.Look(now))) Line();
+            HostSheet sheet = Sheet(Page);
+            bool laid = sheet != null && sheet.Look(now);
+            if (changed || laid) Line();
+            if (laid && sheet.Arrived) Select(sheet.First);
             // a button that has gone away, or none at all: there is always one that the keyboard is at
             HostButton focus = Focus;
             if (EventSystem.current != null && (focus == null || !_order.Contains(focus))) Select(First);

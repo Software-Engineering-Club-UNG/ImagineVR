@@ -104,6 +104,7 @@ namespace ImagineVR
                     yield return Focused(host, at + page.ToString().ToLowerInvariant());
                 }
                 yield return Close(host);
+                yield return Setups(at, size == Windows[0]);
                 settings.SkipOpening = false;
                 settings.Keep();
                 _window.Release();
