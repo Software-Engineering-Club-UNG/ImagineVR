@@ -27,6 +27,8 @@ namespace ImagineVR
         string Statements();
         /// <summary>How whoever wears the headset is now, and when that was by its clock, in ms.</summary>
         void Posed(in Wearer wearer, long t);
+        void Unposed();
+        Dictionary<string, object> Acted(Dictionary<string, object> said);
         /// <summary>What the wearer has in which hand, or null. Whatever else is in a hand is put down.</summary>
         void Holding(long? left, long? right);
         /// <summary>All of it as it is now, for a headset that has nothing.</summary>
@@ -256,6 +258,7 @@ namespace ImagineVR
             _link = null;
             Connected = false;
             RoomState = "";
+            _world.Unposed();
             _prepare = null;
             _held.Clear();          // the queue says it all again
             _lease.Over();
@@ -302,6 +305,9 @@ namespace ImagineVR
                     Has(said);
                     break;
                 case "prepare": _prepare = said; break;
+                case "act":
+                    if (RoomState == "active" && said.Number("e") == _e) Say(_world.Acted(said));
+                    break;
                 case "wish": _queue.Arrives(said.Text("request"), said.Text("to")); break;
                 case "stop": _queue.Stop(said.Text("request")); break;
                 case "no":
@@ -316,7 +322,12 @@ namespace ImagineVR
         {
             long e = (long)(said.Number("e") ?? 0);
             string state = said.Text("state") ?? "", participant = said.Text("participant");
-            if (state != "active" || e != _e) { _lease.Over(); _renewed = double.NegativeInfinity; }
+            if (state != "active" || e != _e)
+            {
+                _lease.Over();
+                _world.Unposed();
+                _renewed = double.NegativeInfinity;
+            }
             if (e != _e) _prepare = null;
             _e = e;
             RoomState = state;

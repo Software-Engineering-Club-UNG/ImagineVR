@@ -77,6 +77,7 @@ namespace ImagineVR
         GameObject _handVisualL, _handVisualR;
 
         // On the desktop, keys typed into the prompt box must not also act as controller buttons.
+        internal virtual bool Remote => false;
         internal virtual bool Blocked => !XrActive && ImagineApp.Typing;
 
         public bool TalkHeld => !Blocked && _talk.IsPressed();
@@ -466,6 +467,11 @@ namespace ImagineVR
             _velocity = _swing = _angular = Vector3.zero;
             for (int i = 0; i < Samples; i++) _recentAt[i] = float.NegativeInfinity;
             _swung = null;
+            SeatHeld();
+        }
+
+        internal void SeatHeld()
+        {
             if (_held == null || _held.Body == null) return;
             _held.transform.SetPositionAndRotation(TargetPosition, TargetRotation);
             (_held.Body.position, _held.Body.rotation) = (TargetPosition, TargetRotation);
@@ -488,7 +494,7 @@ namespace ImagineVR
             _lastPos = transform.position;
             _lastRot = transform.rotation;
 
-            if (Rests()) return;
+            if (_rig.Remote || Rests()) return;
             float trigger = _rig.Trigger(_right);
             bool trig = trigger > 0.4f;
 
@@ -613,7 +619,7 @@ namespace ImagineVR
             _rig.Haptic(_right, 0.18f, 0.02f);
         }
 
-        void Grab(Prop prop, string how)
+        internal void Grab(Prop prop, string how)
         {
             Near(null);
             _aimed = prop.Def.Tool && prop.Def.HasMuzzle;
@@ -649,13 +655,23 @@ namespace ImagineVR
             _fly = 0f;
             _waitTrigger = _rig.Trigger(_right) > 0.4f;
             _rig.ShowHand(_right, false);
-            _rig.Haptic(_right, 0.5f, 0.05f);
-            Sfx.Play("grab", transform.position, 0.6f);
+            if (!_rig.Remote)
+            {
+                _rig.Haptic(_right, 0.5f, 0.05f);
+                Sfx.Play("grab", transform.position, 0.6f);
+            }
             _rig.OnGrabbed(prop, _right);
         }
 
 
         void Release(bool thrown)
+        {
+            Vector3 flung = ThrowVelocity();
+            bool really = thrown && flung.magnitude >= ThrowSpeed;
+            Drop(thrown, really, really ? flung : _velocity, _angular);
+        }
+
+        internal void Drop(bool voluntary, bool really, Vector3 speed, Vector3 spin)
         {
             Prop prop = _held;
             _held = null;
@@ -663,10 +679,8 @@ namespace ImagineVR
             EndUse(prop);
             if (prop == null) return;
             prop.LetGoAt = Time.time;
-            Vector3 flung = ThrowVelocity();
-            bool really = thrown && flung.magnitude >= ThrowSpeed;
             prop.Thrown = really;
-            SessionLog.Write("release", "hand", _right ? "right" : "left", "asset", prop.Def.Id, "thrown", really, "speed", flung.magnitude);
+            SessionLog.Write("release", "hand", _right ? "right" : "left", "asset", prop.Def.Id, "thrown", really, "speed", really ? speed.magnitude : ThrowVelocity().magnitude);
             _rig.OnReleased(prop, _right);
             prop.Holder = null;
             prop.Visual.localPosition = Vector3.zero;
@@ -677,21 +691,21 @@ namespace ImagineVR
             {
                 // it leaves as its own middle was moving, which for a long thing swung by its handle is faster than the fist
                 Vector3 arm = prop.Body.worldCenterOfMass - transform.position;
-                prop.Body.linearVelocity = (flung + Vector3.ClampMagnitude(Vector3.Cross(_angular, arm), flung.magnitude * 0.5f)) * 1.2f;
-                prop.Body.angularVelocity = Vector3.ClampMagnitude(_angular, 25f);
-                _rig.Haptic(_right, 0.5f, 0.04f);
+                prop.Body.linearVelocity = (speed + Vector3.ClampMagnitude(Vector3.Cross(spin, arm), speed.magnitude * 0.5f)) * 1.2f;
+                prop.Body.angularVelocity = Vector3.ClampMagnitude(spin, 25f);
+                if (!_rig.Remote) _rig.Haptic(_right, 0.5f, 0.04f);
             }
-            else if (thrown)
+            else if (voluntary)
             {
-                prop.Body.linearVelocity = _velocity;
+                prop.Body.linearVelocity = speed;
                 prop.Body.angularVelocity = Vector3.zero;
             }
             // Native item logic receives Israel's final launch velocity; never replace the hand/COM calculation.
             // A deliberate slow drop arms grenades, but only an actual throw starts disc/boomerang flight.
-            prop.GetComponent<HeldItemRuntime>()?.Released(thrown, prop.Body.linearVelocity, transform, really);
+            prop.GetComponent<HeldItemRuntime>()?.Released(voluntary, prop.Body.linearVelocity, transform, really);
             if (World.Instance != null) World.Instance.Rules.Fire("drop", Rules.Of(prop));
             _rig.ShowHand(_right, true);
-            Sfx.Play("release", transform.position, 0.4f);
+            if (!_rig.Remote) Sfx.Play("release", transform.position, 0.4f);
         }
 
         /// <summary>Where what is held sits in the hand.</summary>

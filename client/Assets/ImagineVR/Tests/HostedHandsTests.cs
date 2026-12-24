@@ -1,0 +1,109 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace ImagineVR.Tests
+{
+    public sealed class HostedHandsTests
+    {
+        OwnWorld _mac;
+        Wearer _wearer;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _mac = new OwnWorld { HasLease = true };
+            _wearer = Hosted.Wearing();
+        }
+
+        [TearDown]
+        public void TearDown() => _mac.Dispose();
+
+        Dictionary<string, object> Act(long a, string what, Prop prop, Vector3? at = null)
+        {
+            Vector3 p = at ?? _wearer.Right.At + _wearer.Rig;
+            return new Dictionary<string, object>
+            {
+                ["k"] = "act", ["g"] = 1.0, ["e"] = 1.0, ["n"] = (double)a, ["a"] = (double)a, ["do"] = what,
+                ["hand"] = "r", ["i"] = (double)prop.Number, ["at"] = HostedState.Numbers(p.x, p.y, p.z, 0, 0, 0, 1),
+                ["how"] = "touch", ["in"] = 0.0, ["jump"] = (double)_wearer.Jump
+            };
+        }
+
+        [UnityTest]
+        public IEnumerator ARepeatedGrabAndReleaseOnlyChangeTheWorldOnce()
+        {
+            _mac.Play("{'op':'give','asset':'ball','id':'ball'}");
+            Prop ball = _mac.Only("ball");
+            _wearer.Right.At = ball.transform.position;
+            _mac.Authority.Posed(_wearer, 1000);
+
+            Dictionary<string, object> grab = Act(1, "grab", ball);
+            Dictionary<string, object> Acted(Dictionary<string, object> act) => _mac.Authority.Acted(act);
+            Assert.AreEqual("not_now", Still(grab));
+            string Still(Dictionary<string, object> act)
+            {
+                _mac.HasLease = false;
+                string code = Acted(act).Text("code");
+                _mac.HasLease = true;
+                return code;
+            }
+            Assert.AreEqual("missing", Acted(Act(2, "release", ball)).Text("code"));
+            Dictionary<string, object> outcome = Acted(grab);
+            Assert.AreEqual("done", outcome.Text("code"));
+            Assert.AreSame(_mac.Authority.Wearer.RightGrabber, ball.Holder);
+            Assert.AreEqual("r", _mac.Changes("set").Last().Text("held"));
+            CollectionAssert.AreEqual(new[] { 1.0 }, Wire.List(MiniJson.ParseObject(_mac.Commits.Last()), "acts"));
+            long rev = _mac.Authority.Revision;
+            grab["e"] = 2.0;
+            grab["n"] = 15.0;
+            grab["again"] = true;
+            Dictionary<string, object> repeated = Acted(grab);
+            Assert.IsTrue(repeated.Yes("again"));
+            Assert.AreEqual(outcome["rev"], repeated["rev"]);
+            Assert.AreEqual(rev, _mac.Authority.Revision);
+            Assert.AreEqual("reused", Acted(Act(1, "release", ball)).Text("code"));
+
+            var release = Act(2, "release", ball);
+            release["thrown"] = true;
+            release["v"] = HostedState.Numbers(0, 3, 5);
+            release["spin"] = HostedState.Numbers(0, 1, 0);
+            Assert.AreEqual("done", Acted(release).Text("code"));
+            Assert.IsFalse(ball.Held);
+            Assert.IsTrue(ball.Thrown);
+            Vector3 speed = ball.Body.linearVelocity;
+            Assert.Greater(speed.z, 5f);
+            Assert.IsTrue(Acted(release).Yes("again"));
+            Assert.AreEqual(speed, ball.Body.linearVelocity);
+            Assert.AreEqual(rev + 1, _mac.Authority.Revision);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator ReachAndTrackingGateAGrabAndTrackingLossPutsItDown()
+        {
+            _mac.Play("{'op':'give','asset':'ball','id':'ball'}");
+            Prop ball = _mac.Only("ball");
+            _wearer.Right.At = ball.transform.position;
+            var grab = Act(1, "grab", ball);
+            Assert.AreEqual("not_tracked", _mac.Authority.Acted(grab).Text("code"));
+            _mac.Authority.Posed(_wearer, 1000);
+            Assert.AreEqual("too_far", _mac.Authority.Acted(Act(2, "grab", ball, _wearer.Right.At + Vector3.forward * 3f)).Text("code"));
+            var missed = Act(3, "grab", ball);
+            missed["again"] = true;
+            Assert.AreEqual("given_up", _mac.Authority.Acted(missed).Text("code"));
+            Assert.IsFalse(ball.Held);
+            Assert.AreEqual("done", _mac.Authority.Acted(Act(4, "grab", ball)).Text("code"));
+            _wearer.Right.Tracked = false;
+            _mac.Authority.Posed(_wearer, 1033);
+            yield return null;
+            yield return null;
+            Assert.IsFalse(ball.Held);
+            Assert.IsFalse(ball.Thrown);
+            Assert.AreEqual("not_yours", _mac.Authority.Acted(Act(5, "release", ball)).Text("code"));
+        }
+    }
+}

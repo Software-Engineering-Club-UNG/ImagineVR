@@ -151,6 +151,9 @@ namespace ImagineVR.Tests
 
             public readonly List<long> Poses = new List<long>();
             public void Posed(in Wearer wearer, long t) { Poses.Add(t); }
+            public void Unposed() { }
+            public Dictionary<string, object> Acted(Dictionary<string, object> said) => throw new NotSupportedException();
+
             public void Ends() { Ended++; }
             public string Statements() => "{\"op\":\"sky\",\"time\":\"day\"}\n";
             public void Holding(long? left, long? right) { Held = (left, right); for (int i = 0; i < Commits; i++) Changes(); }

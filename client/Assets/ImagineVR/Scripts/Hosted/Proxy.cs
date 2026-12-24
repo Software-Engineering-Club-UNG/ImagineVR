@@ -52,7 +52,6 @@ namespace ImagineVR
             it._left = it.LeftHand.GetComponent<SphereCollider>();
             it._right = it.RightHand.GetComponent<SphereCollider>();
             it._left.enabled = it._right.enabled = false;
-            it.LeftGrabber.enabled = it.RightGrabber.enabled = false;
             it.XrActive = true;         // they have controllers, and none of this Mac's keys stands in for one
             it.Tracked = false;
             it._to = it._from = it.Now;
@@ -91,8 +90,8 @@ namespace ImagineVR
             _is = wearer;
             _known = true;
             Tracked = wearer.Tracked;
-            _left.enabled = wearer.Left.Tracked;
-            _right.enabled = wearer.Right.Tracked;
+            _left.enabled = Tracks(false);
+            _right.enabled = Tracks(true);
             Stand();
             if (left) LeftGrabber.Leaps();
             if (right) RightGrabber.Leaps();
@@ -124,6 +123,8 @@ namespace ImagineVR
             _age += dt;
             _since += dt;
             _putAge += dt;
+            _left.enabled = Tracks(false);
+            _right.enabled = Tracks(true);
             Stand();
         }
 
@@ -145,7 +146,25 @@ namespace ImagineVR
 
         Wearer.Hand Of(bool right) => right ? _is.Right : _is.Left;
 
+        internal override bool Remote => true;
         internal override bool Blocked => false;
+
+        internal bool Tracks(bool right) => Here && _is.Focus && Of(right).Tracked;
+
+        internal Vector3 LatestHand(bool right) => _to.Rig + Quaternion.Euler(0f, _to.Yaw, 0f) * Of(right).At;
+
+        internal void Unposed()
+        {
+            _age = float.PositiveInfinity;
+            _left.enabled = _right.enabled = false;
+        }
+
+        internal void PutsDownUntracked()
+        {
+            if (!_known || _age == float.PositiveInfinity) return;  // prepare settles ownership after a break
+            if (!Tracks(false)) LeftGrabber.ForceRelease();
+            if (!Tracks(true)) RightGrabber.ForceRelease();
+        }
         /// <summary>What a button does once is an action.</summary>
         public override bool AltPressed => false;
         public override bool StickClicked => false;

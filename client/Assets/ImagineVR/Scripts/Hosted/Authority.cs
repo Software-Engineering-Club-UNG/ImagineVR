@@ -13,7 +13,7 @@ namespace ImagineVR
     /// Has no rig, microphone or keys, and nobody has to look at it.
     /// </summary>
     [DefaultExecutionOrder(1000)]       // when everything else in the frame is done with
-    public sealed class Authority : MonoBehaviour, IAuthority
+    public sealed partial class Authority : MonoBehaviour, IAuthority
     {
         public const float Step = 1f / 90f;
         /// <summary>The most that one frame makes good, of what a slow one before it took.</summary>
@@ -144,6 +144,7 @@ namespace ImagineVR
             Time.timeScale = goes ? _world.Play.Rate : 0f;
             Time.fixedDeltaTime = Step * _world.Play.Rate;
             _goes = goes;
+            if (goes) Wearer.PutsDownUntracked();
         }
 
         void FixedUpdate() { if (_goes) Tick++; }
@@ -255,7 +256,7 @@ namespace ImagineVR
         /// Finds what is not as it was told last, and tells it: as one commit, or as several of the same step if it is too much for one. When the world comes to
         /// `stand`, that is also where everything is that was on its way.
         /// </summary>
-        void Look(bool stand = false)
+        void Look(bool stand = false, long? act = null)
         {
             _looked = Tick;
             Ground();
@@ -281,17 +282,17 @@ namespace ImagineVR
                 }
                 all.Clear();
             }
-            void Commit()
+            void Commit(long? action = null)
             {
                 Revision++;
-                _up.Commit(Revision, "{\"k\":\"commit\",\"g\":" + Generation + ",\"prev\":" + (Revision - 1) + ",\"rev\":" + Revision + ",\"tick\":" + Tick + ",\"acts\":[],\"changes\":[" + changes + "],\"events\":[" + events + "]}");
+                _up.Commit(Revision, "{\"k\":\"commit\",\"g\":" + Generation + ",\"prev\":" + (Revision - 1) + ",\"rev\":" + Revision + ",\"tick\":" + Tick + ",\"acts\":[" + action + "],\"changes\":[" + changes + "],\"events\":[" + events + "]}");
                 changes.Clear();
                 events.Clear();
                 bytes = 0;
             }
             Add(_puts, changes);
             Add(_events, events);
-            if (bytes > 0) Commit();
+            if (bytes > 0 || act.HasValue) Commit(act);
         }
 
         void Ground()
