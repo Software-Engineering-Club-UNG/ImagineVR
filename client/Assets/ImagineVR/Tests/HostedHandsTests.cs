@@ -105,5 +105,32 @@ namespace ImagineVR.Tests
             Assert.IsFalse(ball.Thrown);
             Assert.AreEqual("not_yours", _mac.Authority.Acted(Act(5, "release", ball)).Text("code"));
         }
+
+        [UnityTest]
+        public IEnumerator ARepeatedUseDoesNotFireTheRuleAgain()
+        {
+            _mac.Play("{'op':'give','asset':'ball','id':'ball'}");
+            _mac.Play("{'op':'var','name':'uses','value':0}");
+            _mac.Play("{'op':'when','event':'use','target':'ball','do':[{'act':'add','var':'uses'}]}");
+            Prop ball = _mac.Only("ball");
+            _wearer.Right.At = ball.transform.position;
+            _mac.Authority.Posed(_wearer, 1000);
+            Assert.AreEqual("done", _mac.Authority.Acted(Act(1, "grab", ball)).Text("code"));
+
+            string Use(long a, double t, bool on)
+            {
+                var act = Act(a, "use", ball);
+                act["t"] = t;
+                act["on"] = on;
+                return _mac.Authority.Acted(act).Text("code");
+            }
+            Assert.AreEqual("done", Use(2, 1003, true));
+            Assert.AreEqual("done", Use(3, 1005, false));
+            Assert.AreEqual("done", Use(2, 1003, true), "the outcome is still available");
+            Assert.AreEqual(1.0, _mac.World.Play.Number("uses"));
+            Assert.AreEqual("done", Use(4, 1008, true), "a new pull");
+            Assert.AreEqual(2.0, _mac.World.Play.Number("uses"));
+            yield return null;
+        }
     }
 }

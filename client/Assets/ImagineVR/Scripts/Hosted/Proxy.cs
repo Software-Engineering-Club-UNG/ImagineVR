@@ -156,6 +156,8 @@ namespace ImagineVR
         internal void Unposed()
         {
             _age = float.PositiveInfinity;
+            LeftGrabber.StopUsing();
+            RightGrabber.StopUsing();
             _left.enabled = _right.enabled = false;
         }
 
@@ -171,7 +173,7 @@ namespace ImagineVR
         public override Vector2 MoveStick => Here ? _is.Left.Stick : Vector2.zero;
         public override Vector2 TurnStick => Here ? _is.Right.Stick : Vector2.zero;
         public override float Grip(bool right) => Squeeze(right);
-        public override float Trigger(bool right) => Here ? Of(right).Trigger : 0f;
+        public override float Trigger(bool right) => Tracks(right) ? Of(right).Trigger : 0f;
         internal override float Squeeze(bool right) => Here ? Of(right).Grip : 0f;
         public override Quaternion AimOffset(bool right) => _known && Of(right).Tracked ? Quaternion.Inverse(Of(right).Turn) * Of(right).Points : Quaternion.identity;
 

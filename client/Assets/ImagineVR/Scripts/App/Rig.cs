@@ -407,7 +407,9 @@ namespace ImagineVR
         TrailRenderer _stroke;
         Transform _tip;
         int _paintIndex;
-        float _lastShot;
+        double _lastShot;
+        double _actionTime = double.NegativeInfinity, _actionReceived;
+        bool _remoteUse;
         static readonly Collider[] Hits = new Collider[16];
 
         /// <summary>A hand moving at least this fast when it lets go is throwing; slower, it is putting the thing down.</summary>
@@ -495,7 +497,12 @@ namespace ImagineVR
             _lastPos = transform.position;
             _lastRot = transform.rotation;
 
-            if (_rig.Remote) return;
+            if (_rig.Remote)
+            {
+                if (Time.deltaTime > 0f && _remoteUse && _held != null && _rig.Trigger(_right) > 0.4f)
+                    Use(true, _rig.Trigger(_right), _actionTime + Time.timeAsDouble - _actionReceived);
+                return;
+            }
             HostedPlay elsewhere = _rig.Elsewhere;
             if (elsewhere != null && !elsewhere.HandReady(_right))
             {
@@ -530,7 +537,14 @@ namespace ImagineVR
 
             if (_held == null)
             {
-                if (elsewhere != null) { Reach(); climber?.Feel(_right); _triggerDown = trig; return; }
+                if (elsewhere != null)
+                {
+                    if (trig && !_triggerDown && elsewhere.Interact(this)) { _triggerDown = trig; return; }
+                    Reach();
+                    climber?.Feel(_right);
+                    _triggerDown = trig;
+                    return;
+                }
                 if (_rig.XrActive && _rig.Pointing != null && _rig.Pointing(this, trig && !_triggerDown)) { _triggerDown = trig; return; }
                 if (_rig.XrActive && World.Instance != null && World.Instance.Structures.TryInteract(transform, trig && !_triggerDown))
                 { _triggerDown = trig; return; }
@@ -540,7 +554,14 @@ namespace ImagineVR
                 if (_held == null && trig && !_triggerDown && World.Instance != null && World.Instance.TryBoard(transform)) { _triggerDown = trig; return; }
                 if (_held == null) { Reach(); climber?.Feel(_right); }
             }
-            if (elsewhere != null) { _triggerDown = trig; return; }
+            if (elsewhere != null)
+            {
+                if (!trig) _waitTrigger = false;
+                if (!_waitTrigger && trig != _triggerDown) elsewhere.Use(this, trig);
+                if (_held != null && _held.Def.Behavior == "paint" && _rig.AltPressed && _right) elsewhere.Colour(this);
+                _triggerDown = trig;
+                return;
+            }
             if (!trig) _waitTrigger = false;
             if (_held != null && !_waitTrigger) Use(trig, trigger);
             if (_held != null && !trig) EndUse(_held);
@@ -548,9 +569,7 @@ namespace ImagineVR
 
             if (_held != null && _held.Def.Behavior == "paint" && _rig.AltPressed && _right)
             {
-                _paintIndex++;
-                _held.SetTint(PropSystem.PaintColor(_paintIndex));
-                Sfx.Play("blip", transform.position, 0.4f, 1.3f);
+                Colour();
             }
         }
 
@@ -658,6 +677,11 @@ namespace ImagineVR
         {
             _held = prop;
             prop.Holder = this;
+            if (_rig.Remote)
+            {
+                _lastShot = double.NegativeInfinity;
+                _triggerDown = false;
+            }
             _aimed = prop.Def.Tool && prop.Def.HasMuzzle;
             if (prop.Def.Tool)
             {
@@ -848,7 +872,24 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ using what is held
 
-        void Use(bool pressed, float amount)
+        internal void Colour()
+        {
+            _paintIndex++;
+            _held.SetTint(PropSystem.PaintColor(_paintIndex));
+            Sfx.Play("blip", transform.position, 0.4f, 1.3f);
+        }
+
+        internal void UseFromHeadset(bool on, float amount, double t)
+        {
+            if (_remoteUse == on) return;
+            Use(on, amount, t);
+            _triggerDown = _remoteUse = on;
+            _actionTime = t;
+            _actionReceived = Time.timeAsDouble;
+            if (!on) EndUse(_held);
+        }
+
+        void Use(bool pressed, float amount, double? at = null)
         {
             Prop prop = _held;
             if (pressed && !_using)
@@ -886,9 +927,10 @@ namespace ImagineVR
                     break;
                 case "blaster":
                     AssetDef gun = prop.Def;
-                    if (pressed && (!_triggerDown || gun.Automatic) && Time.time - _lastShot > gun.FireEvery)
+                    double time = at ?? Time.time;
+                    if (pressed && (!_triggerDown || gun.Automatic) && time - _lastShot > gun.FireEvery)
                     {
-                        _lastShot = Time.time;
+                        _lastShot = time;
                         Color c = prop.Tint != Color.white ? prop.Tint : gun.ShotColored ? gun.ShotColor : Pal.Neon;
                         Vector3 muzzle = gun.HasMuzzle ? TargetPosition + TargetRotation * Vector3.Scale(gun.Muzzle, prop.transform.localScale) : tipPosition + aim * 0.1f;
                         prop.System.Fire(muzzle, aim, c, gun, prop);
@@ -920,10 +962,12 @@ namespace ImagineVR
             }
         }
 
+        internal void StopUsing() { EndUse(_held); _triggerDown = false; }
+
         void EndUse(Prop prop)
         {
             if (prop != null) prop.GetComponent<HeldItemRuntime>()?.EndUse();
-            _using = _replaceUse = false;
+            _using = _replaceUse = _remoteUse = false;
             if (_stroke != null && prop != null) prop.System.EndStroke(_stroke);
             _stroke = null;
         }

@@ -483,21 +483,34 @@ namespace ImagineVR
         }
         public bool TryInteract(Transform hand, bool pressed)
         {
-            if (!Active || hand == null) return false;
-            Physics.SyncTransforms();
-            if (!Physics.Raycast(hand.position, hand.forward, out RaycastHit hit, 2f, ~0, QueryTriggerInteraction.Ignore)) return false;
-            StructureDoor door = hit.collider.GetComponentInParent<StructureDoor>();
+            StructureDoor door = PointedDoor(hand);
             if (door == null) return false;
             door.Highlight();
-            if (pressed && locked.Contains(door.Id))
+            if (!pressed) return false;
+            UseDoor(door);
+            return true;
+        }
+
+        internal StructureDoor PointedDoor(Transform hand, float allowance = 0f)
+        {
+            if (!Active || hand == null) return null;
+            Physics.SyncTransforms();
+            if (!Physics.Raycast(hand.position, hand.forward, out RaycastHit hit, 2f + allowance, ~0, QueryTriggerInteraction.Ignore)) return null;
+            return hit.collider.GetComponentInParent<StructureDoor>();
+        }
+
+        internal bool IsLocked(string id) => locked.Contains(id);
+
+        internal void UseDoor(StructureDoor door)
+        {
+            if (IsLocked(door.Id))
             {
                 // locked: it rattles, and the user is told so, in place of nothing happening
                 Sfx.Play("lock", door.transform.position, 0.8f);
                 world.Emit("locked");
-                return true;
+                return;
             }
-            if (pressed) door.Set("toggle");
-            return pressed;
+            door.Set("toggle");
         }
 
         public bool HeadBlocked(Vector3 head)

@@ -588,9 +588,33 @@ namespace ImagineVR.Tests
             Note("a place of " + mac.Objects.Groups.Count + " groups, the same in both, at revision " + _real.Authority.Revision);
 
             Prop ball = mac.Props.All.Single(p => p.GroupId == "ball");
-            ball.Unpark();
-            ball.Body.WakeUp();
-            ball.Body.linearVelocity = new Vector3(0f, 1f, -9f);
+            _wearer.Rig = new Vector3(ball.transform.position.x, 0f, ball.transform.position.z);
+            _wearer.Right.At = ball.transform.position - _wearer.Rig + Vector3.up * 0.06f;
+            _wearer.Right.Turn = _wearer.Right.Points = Quaternion.Euler(0f, 180f, 0f);
+            _wearer.Jump++;
+            yield return Until(() => _real.Authority.Wearer.Is.Jump == _wearer.Jump, "the Mac did not hear the reach");
+            Vector3 at = _wearer.Rig + _wearer.Right.At;
+            Quaternion turn = _wearer.Right.Turn;
+            var fields = new Dictionary<string, object>
+            {
+                ["hand"] = "r", ["i"] = (double)ball.Number, ["how"] = "touch", ["in"] = 0.0, ["jump"] = (double)_wearer.Jump,
+                ["at"] = HostedState.Numbers(at.x, at.y, at.z, turn.x, turn.y, turn.z, turn.w)
+            };
+            double started = Time.realtimeSinceStartupAsDouble;
+            HostedAct grab = _link.Act("grab", fields);
+            Assert.IsNotNull(grab);
+            yield return Until(() => grab.Code != null, "no grab outcome");
+            Assert.AreEqual("done", grab.Code);
+            Assert.IsTrue(ball.Held);
+            Note("grab confirmation on " + _link.Carrier.By + ": " + Math.Round((Time.realtimeSinceStartupAsDouble - started) * 1000) + " ms");
+            fields["thrown"] = true;
+            fields["v"] = HostedState.Numbers(0, 0.85f, -7.5f);
+            fields["spin"] = HostedState.Numbers(0, 0, 0);
+            HostedAct release = _link.Act("release", fields);
+            Assert.IsNotNull(release);
+            yield return Until(() => release.Code != null, "no throw outcome");
+            Assert.AreEqual("done", release.Code);
+            Assert.IsFalse(ball.Held);
             bool Open(ImagineVR.World world) => HostedState.Doors(world).TryGetValue("way", out var door) && door.Open;
             object Score(ImagineVR.World world) => world.Play.Progress().Under("vars").Get("score");
             yield return Until(() => Equals(Score(mac), 1.0), "no goal");

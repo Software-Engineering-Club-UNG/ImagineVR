@@ -96,6 +96,28 @@ namespace ImagineVR
                         Vector3 spin = Vector3.ClampMagnitude(act.Vec("spin", Vector3.zero), 25f);
                         hand.Drop(true, thrown && speed.magnitude >= Grabber.ThrowSpeed, speed, spin);
                         return "done";
+                    case "use":
+                        if (hand.Held == null || hand.Held.Number != act.Fields.Number("i")) return "not_yours";
+                        if (!act.Fields.Number("t").HasValue || !(act.Fields.Get("on") is bool on)) return "no_such";
+                        hand.UseFromHeadset(on, Mathf.Clamp01(act.Num("amount", 1f)), act.Fields.Number("t").Value / 1000.0);
+                        return "done";
+                    case "colour":
+                        if (hand.Held == null || hand.Held.Number != act.Fields.Number("i")) return "not_yours";
+                        if (hand.Held.Def.Behavior != "paint") return "no_such";
+                        hand.Colour();
+                        return "done";
+                    case "press":
+                        if (hand.Held != null) return "held";
+                        Physics.SyncTransforms();
+                        double i = act.Fields.Number("i") ?? 0;
+                        return i > 0 && i <= int.MaxValue && i == Math.Floor(i) && _world.TryPress(transform, (int)i, Allowance) ? "done" : "too_far";
+                    case "door":
+                        if (hand.Held != null) return "held";
+                        StructureDoor door = _world.Structures.PointedDoor(transform, Allowance);
+                        if (door == null || door.Id != act.Str("id")) return "too_far";
+                        if (_world.Structures.IsLocked(door.Id)) return "locked";
+                        _world.Structures.UseDoor(door);
+                        return "done";
                     default:
                         return "no_such";
                 }

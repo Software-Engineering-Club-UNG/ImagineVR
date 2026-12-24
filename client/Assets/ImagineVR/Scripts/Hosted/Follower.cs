@@ -329,7 +329,9 @@ namespace ImagineVR
             {
                 if (!_things.TryGetValue(number, out Known known)) return;
                 known.Flight = null;
-                Show(known, Math.Max(_clock, _head - Behind), 0f);
+                known.Was.Clear();
+                Lies(known, _newest);
+                Show(known, _newest, 0f);
             }
 
             /// <summary>It looks as a commit has it, but for where it is.</summary>

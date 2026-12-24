@@ -608,11 +608,25 @@ namespace ImagineVR
         /// chest, a planet in a museum. Only things a `press` rule is about answer; anything else is
         /// left to the next use of the trigger (getting into a car, opening a door).
         /// </summary>
-        public bool TryPress(Transform hand)
+        public bool TryPress(Transform hand, int? expected = null, float allowance = 0f)
         {
+            if (!PointedSwitch(hand, out Rules.Subject subject, out Vector3 at, allowance)) return false;
+            if (expected.HasValue && expected.Value != NumberOf(subject)) return false;
+            Rules.Fire("press", subject);
+            Sfx.Play("click", at, 0.6f);
+            return true;
+        }
+
+        internal int PointedSwitch(Transform hand) => PointedSwitch(hand, out Rules.Subject subject, out _) ? NumberOf(subject) : 0;
+
+        static int NumberOf(in Rules.Subject subject) => subject.Prop?.Number ?? subject.Creature?.Number ?? subject.Hit?.Number ?? 0;
+
+        bool PointedSwitch(Transform hand, out Rules.Subject subject, out Vector3 at, float allowance = 0f)
+        {
+            (subject, at) = (default, default);
             if (hand == null || Rules.Count == 0) return false;
-            if (!Physics.SphereCast(hand.position, 0.06f, hand.forward, out RaycastHit hit, 3.5f, ~0, QueryTriggerInteraction.Ignore)) return false;
-            Rules.Subject subject;
+            if (!Physics.SphereCast(hand.position, 0.06f, hand.forward, out RaycastHit hit, 3.5f + allowance, ~0, QueryTriggerInteraction.Ignore)) return false;
+            at = hit.point;
             Prop prop = hit.collider.GetComponentInParent<Prop>();
             Creature creature = hit.collider.GetComponentInParent<Creature>();
             Hittable h = hit.collider.GetComponentInParent<Hittable>();
@@ -620,10 +634,7 @@ namespace ImagineVR
             else if (creature != null) subject = Rules.Of(creature);
             else if (h != null) subject = Rules.Of(h);
             else return false;
-            if (!Rules.Handles("press", subject)) return false;
-            Rules.Fire("press", subject);
-            Sfx.Play("click", hit.point, 0.6f);
-            return true;
+            return Rules.Handles("press", subject);
         }
 
         static readonly int RealId = Shader.PropertyToID("_ImReal");

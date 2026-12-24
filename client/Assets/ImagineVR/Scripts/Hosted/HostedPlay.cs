@@ -134,6 +134,31 @@ namespace ImagineVR
             Follower.Drops(act, hand, prop, thrown, thrown ? hand.LaunchVelocity(prop, speed, spin) : speed, spin);
         }
 
+        internal bool Interact(Grabber hand)
+        {
+            World world = Follower.World;
+            if (world == null) return false;
+            StructureDoor door = world.Structures.PointedDoor(hand.transform);
+            if (door != null)
+            {
+                var fields = HandFields(hand, 0);
+                fields["id"] = door.Id;
+                return Acts("door", fields) != null;
+            }
+            int number = world.PointedSwitch(hand.transform);
+            return number != 0 && Acts("press", HandFields(hand, number)) != null;
+        }
+
+        internal void Use(Grabber hand, bool on)
+        {
+            var fields = HandFields(hand, hand.Held.Number);
+            fields["on"] = on;
+            fields["amount"] = (double)_rig.Trigger(hand.Right);
+            Acts("use", fields);
+        }
+
+        internal void Colour(Grabber hand) => Acts("colour", HandFields(hand, hand.Held.Number));
+
         Dictionary<string, object> HandFields(Grabber hand, int number)
         {
             Vector3 at = hand.transform.position;
