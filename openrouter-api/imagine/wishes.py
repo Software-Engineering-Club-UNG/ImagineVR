@@ -342,11 +342,9 @@ class Wishes:
     def played(self, request: str, line: int, landed: int, usable: bool, over: str | None, code: str | None, g: int, rev: int) -> None:
         self.look()
         wish = self._all.get(request)
-        if wish is None:
-            return
-        if wish.over:
-            if over is None:
-                self._to_world("stop", wish)
+        if wish is None or wish.over:
+            if over is None:            # nobody waits for it, and it may be of somebody who has gone
+                self._to_world("stop", wish or Wish(request, "world"))
             return
         wish.quiet = 0.0
         wish.line = max(wish.line, min(line, wish.lines))

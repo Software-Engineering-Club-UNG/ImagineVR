@@ -423,7 +423,7 @@ S tells W `{"k":"wish","request":"…","to":"rosa"}`, `to` null for the builder.
 
 - **It has begun when the answer is a 200**, and it begins once. Before that S looks: the wish is of the wearer who is here, it has not begun, it is not over, and the room is `active`. Else a 403 with `not_now` (W asks again when it holds a lease), `begun` or `unknown` (W lets go of it).
 - If W closes the answer or loses it before its `done`, S breaks off what is out, as today, and W says how it ended.
-- **No wish hangs.** When it is W's move (the wish is the oldest, none is in hand and W has not asked for it; or its answer is over and W has not said `over`), S waits for a word from W about it: `/v1/turn`, `/v1/session/restore` with its `X-Request-Id`, or `played`. After 30 s without one, counted only while the room is `active`, S ends it as `failed`, `broke`, and tells W `stop`. S also says `stop` when W speaks of one as going on that is over.
+- **No wish hangs.** When it is W's move (the wish is the oldest, none is in hand and W has not asked for it; or its answer is over and W has not said `over`), S waits for a word from W about it: `/v1/turn`, `/v1/session/restore` with its `X-Request-Id`, or `played`. After 30 s without one, counted only while the room is `active`, S ends it as `failed`, `broke`, and tells W `stop`. S also says `stop` when W speaks of one as going on that is over, or that S does not know.
 - **409**, the builder has forgotten the place: as today. W restores it and asks once more, with `X-Request-Attempt: 2`. Nothing had been asked of a provider, and it is the same wish. A second 409 is its end, `lost_place`; so is a 429, `too_often`.
 - W gets every line of the answer, so that lines are counted as today. Those that are for the wearer have only their `op`: `transcript`, `think`, `note`, `say`, `error`, `prefs`, `saves`. `ready` comes whole.
 - A line with `"private":true` says that the wearer may be telling what they prefer everywhere: from it on W's log has only the kind and the length of each line of this turn, as today of a `Private` one. S puts it on the first line after it knows the words, and on a `prefs` that changes something. W could not know it by itself any more.
@@ -469,7 +469,7 @@ S asks the room before **every** request to a provider, not only the first of a 
 - W plays no line without a lease, and none between `prepare` and `active`.
 - **The 70 s of a turn stand still with the world.** S sends W an empty line every 3 s all the while, so W gives an answer up only when nothing has come for 15 s, and by no other limit.
 - Back within the minute, W goes on with the next line. H has the commits it lacked before it asks after the words.
-- When the seat is free, S breaks everything off, W drops what it has not played, and nothing of it is left: no words, no sound, no answers, no `request`, no conversation with the builder.
+- When the seat is free, S breaks everything off, W drops what it has not played, and nothing of it is left: no words, no sound, no answers, no `request`, no conversation with the builder. W finds that out by the `participant` in `room`, which is another than the one it plays for, or none: it closes the answer, plays no further line of any turn, a story's too, and says and restores nothing. If it goes on all the same, S answers its `played` with `stop`.
 
 | The line breaks | What there is | Back within the minute | Later, or S was started anew |
 |---|---|---|---|

@@ -181,13 +181,15 @@ def test_what_the_world_does(case):
                 if turn.state == "begun":
                     turn.lines.append(each["line"])
         elif "end" in each:
-            world.closed(next(turn.request for turn in world.turns if turn.state == "begun"))
+            world.closed(next((turn.request for turn in world.turns if turn.state == "begun"), "none"))
         elif "play" in each:
             world.play()
         elif "told" in each:
             world.told()
         elif "again" in each:
             world.again()
+        elif "gone" in each:
+            world.gone()
         elif "seconds" in each:
             world.passes(each["seconds"])
         did, world.does = world.does, []

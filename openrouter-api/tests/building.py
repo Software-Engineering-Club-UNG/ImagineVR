@@ -36,6 +36,7 @@ class Site:
         self.plays = True                       # else its lines wait, as in a world that is slow
         self.answers: list[tuple[str, int, str | None]] = []            # to what it asked for: whose, the status and the code
         self.lines: list[tuple[str, dict]] = []         # what it got of them
+        self.participant = next((said["participant"] for said in reversed(app.told) if said["k"] == "room"), None)
         self.restored = 0
         self._sent = 0
         self._one = asyncio.Lock()
@@ -61,6 +62,13 @@ class Site:
                 self._sent = self.app.world.rev
             elif said["k"] == "lease":
                 self.builds.leased(self.app.state == "active")
+            elif said["participant"] != self.participant:
+                self.participant = said["participant"]
+                for stream in self._streams.values():
+                    stream.cancel()
+                self._streams = {}
+                self.builds.leased(False)
+                self.builds.gone()
             elif said["state"] == "active":
                 await self.app.renew()
             else:
@@ -188,6 +196,12 @@ class Player:
         if not same:
             self.asked.stranger()
         self.asked.passed()
+        await self.enters()
+
+    async def enters(self) -> None:
+        """Into the world again, over the line that there is."""
+        self._reading.cancel()
+        await asyncio.gather(self._reading, return_exceptions=True)
         await self.wearer.enters()
         self.asked.room(True)
         self._reading = asyncio.create_task(self._reads())
@@ -215,6 +229,11 @@ class Play:
     def paid(self) -> int:
         """What was asked of a provider."""
         return len(self.provider.calls)
+
+    async def lost(self) -> None:
+        """The headset's line is gone, and all three know."""
+        await self.player.lost()
+        await settles(lambda: not self.site.builds.lease)
 
     def shown(self, request: str) -> list:
         return [each[1] for each in self.player.shows if each[0] == request]

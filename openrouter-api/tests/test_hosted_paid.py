@@ -46,7 +46,7 @@ async def over(it, request: str) -> list:
 def test_what_is_typed_is_one_request_and_the_world_hears_none_of_it(tmp_path, monkeypatch, handed):
     async def test(it):
         it.mac.caps = ("play-v1", "structures-v2", "something-new")
-        await it.player.lost()
+        await it.lost()
         await it.player.back()
         status, _turn = await it.player.wearer.wishes(it.mac.hosting.headset_door.port, A, "put a marmalade ball there", X_Talk_To="rosa", X_Preferences="soft=stone")
         assert status == 200
@@ -99,7 +99,7 @@ def test_what_does_not_begin(tmp_path, monkeypatch):
         await over(it, A)
         await over(it, B)
         assert await asks(A, {"wish": True}) == (403, "unknown")
-        await it.player.lost()
+        await it.lost()
         assert await asks(A, {"wish": True}) == (403, "not_now") and await asks(C, {"event": "x"}) == (403, "not_now")
         assert it.paid == 1
     built(tmp_path, monkeypatch, test)
@@ -114,7 +114,8 @@ def test_more_than_a_minute_may_have(tmp_path, monkeypatch):
         await over(it, A)
         await it.player.says(B, "a ball")
         assert (await over(it, B))[-2:] == ["failed", "cost nothing"] and it.wishes._all[B].code == "too_often"
-        assert it.site.answers[-1] == (B, 429, "too_often") and it.paid == 1
+        await settles(lambda: it.site.answers[-1] == (B, 429, "too_often"))
+        assert it.paid == 1
     built(tmp_path, monkeypatch, test)
 
 
@@ -124,13 +125,13 @@ def test_nothing_is_asked_while_the_world_stands(tmp_path, monkeypatch, at_once)
         it.recogniser.go.clear()
         await it.player.says(A, recording())
         await settles(lambda: it.recogniser.asked)
-        await it.player.lost()
+        await it.lost()
         it.recogniser.go.set()
         await asyncio.sleep(0.1)
         assert it.paid == 0 and it.wishes._all[A].asked == 0
         await it.player.back()
         first = await it.provider.call(1)
-        await it.player.lost()
+        await it.lost()
         await first.says(503, Retry_After="0")
         await settles(lambda: it.wishes._all[A].asked == 0, "it was certainly turned away, and has cost nothing")
         await asyncio.sleep(0.1)
@@ -154,7 +155,7 @@ def test_a_voice_waits_like_any_other_request(tmp_path, monkeypatch, at_once):
     async def test(it):
         await it.player.says(A, "how do I sail?")
         call = await it.provider.call(1)
-        await it.player.lost()
+        await it.lost()
         await call.ends({"op": "say", "text": "Pull the rope."}, {"op": "say", "text": "Then let go."}, DONE)
         await asyncio.sleep(0.1)
         assert it.paid == 1
@@ -178,19 +179,19 @@ def test_the_time_of_a_turn_stands_still_with_the_world(tmp_path, monkeypatch):
         it.recogniser.go.clear()
         await it.player.says(A, recording())
         await settles(lambda: it.recogniser.asked)
-        await it.player.lost()
+        await it.lost()
         await asyncio.sleep(1.0)
         await it.player.back()
         it.recogniser.go.set()
         call = await it.provider.call(1)
-        await it.player.lost()
+        await it.lost()
         await asyncio.sleep(0.5)
         await it.player.back()
         await call.ends(BALL, SAID, DONE)
         assert (await over(it, A))[-2:] == [SAID["text"], "done"]
         await it.player.says(B, "another")
         late = await it.provider.call(2)
-        await it.player.lost()
+        await it.lost()
         await it.player.back()
         await settles(lambda: late.gone, "and it goes on when the world does")
         assert (await over(it, B))[-2:] == ["failed", "may have cost something"] and it.wishes._all[B].code == "too_slow"

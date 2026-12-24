@@ -177,6 +177,10 @@ class Builds:
 
     _told_first = False         # the builder is told what stands before anything else is asked of it
 
+    def gone(self) -> None:
+        """Whom they were for is not here any more. The builder has forgotten the place as well, and says so to whoever asks it next."""
+        self.turns, self.does, self._told_first = [], [], False
+
     def leased(self, on: bool) -> None:
         self.lease = on
         if on and not self._told_first:

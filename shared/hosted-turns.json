@@ -123,7 +123,9 @@
       {"at": 0, "do": "turn", "request": "a"},
       {"at": 0, "do": "goes", "request": "a"},
       {"at": 1, "do": "leaves", "want": {"cut": ["a"], "left": 1}},
-      {"at": 1, "do": "asks", "request": "a", "who": "director", "want": {"leave": null}}]},
+      {"at": 1, "do": "asks", "request": "a", "who": "director", "want": {"leave": null}},
+      {"at": 1, "do": "played", "request": "a", "line": 3, "over": null, "want": {"to_w": [{"k": "stop", "request": "a"}]}},
+      {"at": 1, "do": "played", "request": "a", "line": 3, "over": "stopped", "want": {"to_w": []}}]},
     {"why": "two wishes at once go one after the other", "steps": [
       {"at": 0, "do": "wish", "request": "a", "text": "a harbour"},
       {"at": 0, "do": "wish", "request": "b", "text": "a boat in it", "want": {"to_w": [{"k": "wish", "request": "b"}]}},
@@ -347,7 +349,7 @@
       {"at": 3, "do": "world_back", "want": {"to_w": [{"k": "stop", "request": "a"}, {"k": "wish", "request": "b", "to": "rosa"}]}}]}
   ],
   "world": {
-    "_comment": "What the Mac's app does. In: `wish` and `stop` as the service says them; `lease` on or off; `answer`, the status of /v1/turn and the code of a 403; `line`, one of the answer; `end`, the answer is closed; `play`, it is time for the next line; `told`, the builder knows the place again; `again`, its connection is back; `seconds`, so long nothing else happened. Out, in `does`: `ask` is POST /v1/turn (`attempt` is X-Request-Attempt), `restore` is /v1/session/restore with X-Request-Id, and `played`, of which only what is written is compared.",
+    "_comment": "What the Mac's app does. In: `wish` and `stop` as the service says them; `lease` on or off; `answer`, the status of /v1/turn and the code of a 403; `line`, one of the answer; `end`, the answer is closed; `play`, it is time for the next line; `told`, the builder knows the place again; `again`, its connection is back; `gone`, `room` names another participant than before, or none; `seconds`, so long nothing else happened. Out, in `does`: `ask` is POST /v1/turn (`attempt` is X-Request-Attempt), `restore` is /v1/session/restore with X-Request-Id, and `played`, of which only what is written is compared.",
     "cases": [
       {"why": "it asks when it holds a lease, plays line by line, and says how far it is", "steps": [
         {"wish": {"request": "a", "to": null}, "does": []},
@@ -389,6 +391,10 @@
       {"why": "at least every ten seconds it says that it is at work on the one whose turn it is", "steps": [
         {"wish": {"request": "a", "to": null}}, {"wish": {"request": "b", "to": null}}, {"seconds": 10, "does": [{"played": "a", "line": 0, "landed": 0, "over": null}]},
         {"lease": true, "does": [{"ask": "a"}]}, {"answer": 200}, {"seconds": 9, "does": []}, {"seconds": 1, "does": [{"played": "a", "line": 0}]}]},
+      {"why": "they have gone: nothing more is played, asked, said or restored, and whoever comes next begins anew", "steps": [
+        {"lease": true}, {"wish": {"request": "a", "to": null}}, {"answer": 200}, {"line": {"op": "spawn", "id": "tree"}}, {"line": {"op": "sky"}}, {"play": true, "does": [{"played": "a", "line": 1, "landed": 1}]}, {"wish": {"request": "b", "to": null}, "does": []},
+        {"lease": false}, {"gone": true, "does": []}, {"lease": true, "does": []}, {"play": true, "does": []}, {"end": true, "does": []}, {"seconds": 11, "does": []},
+        {"wish": {"request": "c", "to": null}, "does": [{"ask": "c", "attempt": 1}]}]},
       {"why": "its connection was away: it is told again what it has already, and says how far it is", "steps": [
         {"wish": {"request": "a", "to": null}}, {"lease": true, "does": [{"ask": "a"}]}, {"answer": 200}, {"line": {"op": "sky"}}, {"play": true},
         {"again": true, "does": [{"played": "a", "line": 1, "landed": 1}]}, {"wish": {"request": "a", "to": null}, "does": []}, {"wish": {"request": "b", "to": null}, "does": []}]}

@@ -193,6 +193,19 @@ async def health():
     }
 
 
+class Lines(StreamingResponse):
+    """
+    An answer that closes what writes it, whatever ends it. Whoever hangs up may do that while a line is being handed over, and then
+    nobody else would: a provider would go on writing, and be paid for it, until somebody collected the garbage.
+    """
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self.body_iterator.aclose()
+
+
 @app.post("/v1/turn")
 async def turn(
     request: Request,
@@ -293,7 +306,7 @@ async def turn(
                 await asyncio.gather(pending, return_exceptions=True)
             await statements.aclose()
 
-    return StreamingResponse(
+    return Lines(
         stream(),
         media_type="application/x-ndjson",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
