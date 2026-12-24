@@ -32,10 +32,10 @@ _FILE = re.compile(r"trace-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}\
 # the service's events, by their category, and what each may say
 EVENTS = {
     "room": ("session", ("state", "why")), "link": ("session", ("what", "code")), "paired": ("session", ("way",)),
-    "transcribed": ("turn", ("seconds", "outcome")), "dispatched": ("turn", ()), "first_token": ("turn", ()), "turn_over": ("turn", ("seconds", "outcome")),
+    "transcribed": ("turn", ("seconds", "outcome")), "dispatched": ("turn", ("call", "who")), "first_token": ("turn", ("call", "who")), "turn_over": ("turn", ("seconds", "outcome", "code", "calls")),
     "sample": ("health", ("poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms")), "dropped": ("health", ("count", "why")),
 }
-NUMBERS = ("seconds", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "count")       # the others are codes
+NUMBERS = ("seconds", "call", "calls", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "count")       # the others are codes
 
 
 def _fits(name: str, value) -> bool:

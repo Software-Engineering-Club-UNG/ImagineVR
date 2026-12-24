@@ -259,10 +259,15 @@ def test_what_is_kept_of_wishes_that_are_over():
     it.said()
 
     def told(i):
-        it.do({"do": "ask", "request": f"{i:016x}", "had": 0})
-        said = it.said()[0]
-        assert said[-1]["state"] == "done"
-        return [each["i"] for each in said[:-1]]
+        """All that it is told when it asks until there is no more."""
+        had = [0]
+        while True:
+            it.do({"do": "ask", "request": f"{i:016x}", "had": had[-1]})
+            said = it.said()[0]
+            assert said[-1]["state"] == "done" and len(said) <= 17
+            if len(said) == 1:
+                return had[1:]
+            had += [each["i"] for each in said[:-1]]
     assert told(7) == [] and told(8) == [1, 2] and told(39) == list(range(73, 201))
     assert all(wish.words is None for wish in it.wishes._all.values())
 

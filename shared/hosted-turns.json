@@ -414,6 +414,11 @@
       {"why": "back in the world it asks after each of which it has had no end", "steps": [
         {"says": "a"}, {"answer": {"turn": {"state": "heard"}}}, {"says": "b"}, {"answer": {"turn": {"state": "heard"}}}, {"turn": {"request": "a", "state": "done", "told": 0}}, {"told": {"request": "b", "i": 1, "s": {"op": "note", "text": "hm"}}},
         {"room": false, "does": []}, {"room": true, "does": [{"ask": "b", "had": 1}]}]},
+      {"why": "there is more than one answer has room for: it asks once more, and shows the end when all is there; what is not kept any more it does without", "steps": [
+        {"says": "a"}, {"answer": {"turn": {"state": "heard"}}}, {"room": false}, {"room": true, "does": [{"ask": "a", "had": 0}]},
+        {"told": {"request": "a", "i": 5, "s": {"op": "say", "text": "five"}}, "does": [], "shows": [["a", "five"]]}, {"told": {"request": "a", "i": 6, "s": {"op": "say", "text": "six"}}, "shows": [["a", "six"]]},
+        {"turn": {"request": "a", "state": "done", "told": 7}, "does": [{"ask": "a", "had": 6}], "shows": []}, {"told": {"request": "a", "i": 7, "s": {"op": "say", "text": "seven"}}, "shows": [["a", "seven"]]},
+        {"turn": {"request": "a", "state": "done", "told": 7}, "does": [], "shows": [["a", "done"]]}]},
       {"why": "the seat is another: what was asked for is not known any more, what never left the headset was not sent, and nothing is asked again by itself", "steps": [
         {"says": "a"}, {"answer": {"turn": {"state": "heard"}}}, {"says": "b", "does": [{"post": "b"}]}, {"says": "c", "does": []}, {"stranger": true, "does": [], "shows": [["a", "unknown"], ["b", "unknown"], ["c", "not_sent"]]}, {"room": true, "does": []}, {"second": true, "does": []}]},
       {"why": "it may have cost something, or surely has not", "steps": [

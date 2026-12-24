@@ -22,6 +22,7 @@ OPEN = 8                    # that are not over yet, those on their way counted
 MOST = 10_000               # of one participant, all in all
 HANGS = 30.0                # so long the world may say nothing about a wish that waits for it
 TOLD, TOLD_BYTES, TOLD_OF = 128, 65_536, 32         # of the last 32 wishes the last lines
+AT_ONCE = 16                # lines in answer to one question: eight wishes asked after together must not be more than a headset can be told
 ENDS = ("done", "stopped", "failed")
 FOR_THE_WEARER = ("transcript", "think", "note", "say", "error", "prefs", "saves")       # the world gets no more than their name
 NOT_THE_WORLD = (*FOR_THE_WEARER, "ready", "status", "done")
@@ -392,9 +393,8 @@ class Wishes:
         if wish is None:
             self._to_headset({"k": "turn", **Wish(request, "wearer").turn(), "state": "unknown", "code": "unknown", "message": WORDS["unknown"]}, always=True)
             return
-        for i, stmt, _size in wish.told:
-            if i > had:
-                self._to_headset({"k": "told", "request": request, "i": i, "s": stmt}, always=True)
+        for i, stmt, _size in [each for each in wish.told if each[0] > had][:AT_ONCE]:
+            self._to_headset({"k": "told", "request": request, "i": i, "s": stmt}, always=True)
         self._to_headset({"k": "turn", **wish.turn()}, always=True)
 
     def stop(self, request: str | None) -> None:
