@@ -59,10 +59,10 @@ namespace ImagineVR
 
         /// <summary>`details` are name, value, name, value.</summary>
         public void Write(string what, long epoch, long g, long? rev, long? action, params object[] details) =>
-            Write(what, epoch, g, rev, action, null, details);
+            WriteOf(null, what, epoch, g, rev, action, details);
 
-        /// <summary>Same as above, with an optional 16-hex logical request ID for turn events.</summary>
-        public void Write(string what, long epoch, long g, long? rev, long? action, string requestId, params object[] details)
+        /// <summary>The same for what belongs to a request. It has a name of its own: as another `Write` it was taken for the one above, whose first detail is text as well.</summary>
+        public void WriteOf(string requestId, string what, long epoch, long g, long? rev, long? action, params object[] details)
         {
             lock (_gate)
             {
