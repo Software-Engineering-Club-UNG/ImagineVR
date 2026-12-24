@@ -261,6 +261,14 @@ async def fetch(clip_id: str) -> bytes | None:
     return None if _came_to_nothing(task) else task.result()      # a failed clip is just silence
 
 
+def forget() -> None:
+    """All that was said. What is still being made is called off."""
+    for _made, task in _clips.values():
+        task.cancel()
+    _clips.clear()
+    _said.clear()
+
+
 def _sweep() -> None:
     cutoff = time.monotonic() - _KEEP_SECONDS
     # one still being made stays however long it takes, or the next to say the line would have it made twice over

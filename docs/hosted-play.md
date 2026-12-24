@@ -11,7 +11,7 @@ The contract between the three processes of a hosted game, protocol version **1*
 H talks to S only, over the local network, always inside TLS. W talks to S only, on the loopback address. H and W never talk to each other: S passes on what this page says it passes on.
 What each may never do is in `docs/beta/hosted-simulation.md`; the numbers here are the ones that hold.
 
-The service's half is built, but for "Saying and building". The headset's and the world's are not yet. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
+The service's half is built. The headset's and the world's are not yet. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
 
 ## Names of things
 
@@ -108,7 +108,7 @@ The door listens on one address of the Mac, never on all of them. There is nothi
 |---|---|
 | `GET /v1/hosted/snapshot/<id>` | a snapshot that was announced |
 | `POST /v1/hosted/wish/<participant>/<request>` | what was said or typed: "Saying and building" |
-| `POST /v1/speak` | the voice for a line that a rule speaks, as at a developer's server: `{"text":"…","voice":"warm"}`, answered with `{"audio":"…/v1/audio/<name>"}`, or null where nothing can speak. 409 `not_now` while the room is not `active` |
+| `POST /v1/speak` | the voice for a line that a rule speaks, as at a developer's server: `{"text":"…","voice":"warm"}`, answered with `{"audio":"…/v1/audio/<name>"}`, or null where nothing can speak. 409 `not_now` while the room is not `active`; 429 `too_often`; 400 `nothing_said`, 413 `wish_too_long` (over 4 KB), 500 `broke`: the words are there to read |
 | `GET /v1/audio/<name>`, `GET /v1/gen/<key>` | a voice or a picture that a statement names. 404: there is none. 202: the picture is still being made, ask again |
 | later | saves (#283) |
 
@@ -381,7 +381,7 @@ Example, from the specification. The wearer grips ball B (1007), which lies besi
 
 ## Saying and building
 
-What the wearer says or types is a **wish**. One wish is one turn of the builder and is paid for once, whatever the network does. (Inside a turn a provider may be asked for several things, as today.) Agreed, and not built yet: #282, #302.
+What the wearer says or types is a **wish**. One wish is one turn of the builder and is paid for once, whatever the network does. (Inside a turn a provider may be asked for several things, as today.) #282, #302.
 
 W goes on asking for turns as it does today: `POST /v1/turn` at the app's door, with all that it knows of the world, and it plays the answer. New is only where the words come from, and who hears what.
 
@@ -410,6 +410,7 @@ What was said stays with S. H gets it back in words, the provider gets the words
 |---|---|---|
 | 200 | the fields of `turn`, below: how it is with this wish now | |
 | 401 | the pass is not that of the current epoch | sends it again with the new one |
+| 408 | not all of it came within 30 s. Nothing was kept | sends it again |
 | 409 `not_now` | the room is not `active`. Nothing was kept | sends it again when it is |
 | 409 `full` | eight are not over yet, those on their way counted | "Wait until something is built, or take one back." |
 | 409 `reused` | that `request` had other words, or was said to somebody else | a fault of ours |
@@ -732,7 +733,7 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `acted` | W | `do`, `code` |
 | `committed`, `applied` | W, H | `changes`, `bytes`. `committed` has the `action` too, if it was one |
 | `asked` | H | the wearer has said it all, or typed it |
-| `transcribed` | S | `seconds`, `outcome`: `heard`, `not_heard`, `failed` |
+| `transcribed` | S | `seconds`, `outcome`: `heard`, or `not_heard`; why it was not says the `code` of `turn_over` |
 | `dispatched`, `first_token` | S | `call`: which request to a provider this is for this wish, 1, 2, 3 …; `who`: `director`, `talk`, `event`, `missing`, `craft`, `detail`, `play`, `repair`, `voice`, `picture` |
 | `turn_over` | S | `seconds`, `outcome`: how it ended, `code`, `calls`: how many there were |
 | `first_placed`, `first_shown`, `usable` | W, H, H | |
@@ -741,7 +742,7 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `dropped` | all | `count`, `why`: `unknown_event`, `unknown_field`, `bad_value`, `busy` (the disk did not keep up; samples go first), `storage`, `full` |
 
 `code`, `do`, `outcome`, `state`, `way`, `what`, `who` and `why` are codes: 1 to 24 of `a-z 0-9 _`. `to` is 16 hex and all others are numbers. Anything else is left out and counted, also when the other end has sent it. `events` in `shared/hosted-trace.json` is this table.
-`asked` to `usable` have the `request_id`, and S's the `attempt` too: the one that began, and there is only ever one. So they are joined by the request alone. They come with the turns (#282), `saved` with the saves (#283). `revision` in `turn_over` is that of the last commit that came of it.
+`asked` to `usable` have the `request_id`, and S's the `attempt` too: the one that began, and there is only ever one. So they are joined by the request alone, and H and W need not know the `attempt`. They come with the turns (#282), `saved` with the saves (#283). `revision` in `turn_over` is that of the last commit that came of it.
 
 **Keeping them.** Writing waits for a thread of its own and never for the game. When S begins a trace it keeps the 19 games before it, or fewer if they have more than 200 MB, and deletes the older ones whole, W's files too. One file ends at 50 MB. H does the same with its own.
 

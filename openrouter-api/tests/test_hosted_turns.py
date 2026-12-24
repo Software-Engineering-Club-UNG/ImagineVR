@@ -29,7 +29,7 @@ class Played:
         self.back()
         self.said()
 
-    def _left(self):
+    def _left(self, _participant):
         self.lefts += 1
 
     def said(self) -> tuple[list, list]:
@@ -237,6 +237,9 @@ def test_too_many_in_a_minute():
         it.do({"do": "wish", "request": a, "text": "x"})
         if i < 20:
             it.do({"do": "turn", "request": a})
+            if i == 19:             # the builder has forgotten the place, and it is asked once more: that is no other
+                it.do({"do": "down", "request": a, "status": 409})
+                it.do({"do": "turn", "request": a})
             it.do({"do": "played", "request": a, "line": 0, "over": "done"})
     it.said()
     with pytest.raises(Refused, match="too_often"):

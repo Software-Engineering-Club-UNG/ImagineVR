@@ -89,8 +89,8 @@ class Wish:
 
 
 class Wishes:
-    def __init__(self, room: Room, clock: Clock, left: Callable[[], None] = lambda: None):
-        """`left`: the wearer has gone, and whatever else is kept of what they said goes too."""
+    def __init__(self, room: Room, clock: Clock, left: Callable[[str], None] = lambda participant: None):
+        """`left`: that wearer has gone, and whatever else is kept of what they said goes too."""
         self.room, self._clock, self._left = room, clock, left
         self.past: list[dict] = []
         self._looked = clock.now()
@@ -140,10 +140,10 @@ class Wishes:
             self._mark(wish, "turn_over", **self._sum(wish, "stopped", self.room.why))
             if wish.cut is not None and not wish.written:
                 wish.cut()
-        had = self.participant is not None
+        had = self.participant
         self._anew()
-        if had:
-            self._left()
+        if had is not None:
+            self._left(had)
 
     # ---- saying
 
@@ -244,12 +244,11 @@ class Wishes:
         now = self._clock.now()
         while self._begun and now - self._begun[0] >= 60:
             self._begun.popleft()
-        if not event:
+        if not event and not wish.tries:            # asked once more it is the same one
             if len(self._begun) >= config.TURNS_PER_MINUTE:
                 self._over(wish, "failed", "too_often", theirs=True)
                 raise Refused("too_often")
-            if not wish.tries:
-                self._begun.append(now)
+            self._begun.append(now)
         wish.trying, wish.cut, wish.begun_at = True, cut, now
         wish.tries += 1
         return wish.words

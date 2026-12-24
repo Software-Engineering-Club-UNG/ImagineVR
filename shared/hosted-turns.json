@@ -406,7 +406,7 @@
       {"why": "one after the other, and the next only when the last was answered", "steps": [
         {"says": "a", "does": [{"post": "a"}]}, {"says": "b", "does": []}, {"answer": {"turn": {"state": "heard"}}, "does": [{"post": "b"}], "shows": [["a", "heard"]]}, {"answer": {"turn": {"state": "heard"}}, "shows": [["b", "heard"]]}]},
       {"why": "the line broke: it is sent again every second until there is an answer", "steps": [
-        {"says": "a", "does": [{"post": "a"}]}, {"answer": null, "does": []}, {"second": true, "does": [{"post": "a"}]}, {"answer": null}, {"second": true, "does": [{"post": "a"}]}, {"answer": {"turn": {"state": "asking"}}, "shows": [["a", "asking"]]}, {"second": true, "does": []}]},
+        {"says": "a", "does": [{"post": "a"}]}, {"answer": null, "does": []}, {"second": true, "does": [{"post": "a"}]}, {"answer": {"status": 408}, "does": [], "shows": []}, {"second": true, "does": [{"post": "a"}]}, {"answer": {"turn": {"state": "asking"}}, "shows": [["a", "asking"]]}, {"second": true, "does": []}]},
       {"why": "the pass was not good any more, or the room not active: again when it is", "steps": [
         {"says": "a", "does": [{"post": "a"}]}, {"answer": {"status": 401}, "does": []}, {"second": true, "does": []}, {"pass": true, "does": [{"post": "a"}]}, {"answer": {"status": 409, "code": "not_now"}, "does": []}, {"second": true, "does": []}, {"room": true, "does": [{"post": "a"}]}]},
       {"why": "it was refused: they are told, and it is not sent again", "steps": [

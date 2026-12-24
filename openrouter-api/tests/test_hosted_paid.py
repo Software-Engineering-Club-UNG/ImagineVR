@@ -8,7 +8,8 @@ import json
 
 import pytest
 
-from building import BALL, CAPS, SAID, built
+from building import BALL, CAPS, SAID, Apart, built
+from headset import asks
 from hosting import settles
 from imagine import config, main, provider, tts
 from imagine.hosted_turn import HostedTurns
@@ -201,29 +202,22 @@ def test_the_time_of_a_turn_stands_still_with_the_world(tmp_path, monkeypatch):
 def test_a_turn_that_breaks_is_an_end_too(tmp_path, monkeypatch):
     """Whatever is behind it: an answer that is none, one that breaks off, and an empty line, which only says that it goes on."""
     async def test(it):
-        there = {}
-
-        async def app(scope, _receive, send):
-            await there["app"](scope, send)
-
-        async def nothing(_scope, _send):
+        async def nothing(_scope, _receive, _send):
             raise RuntimeError("it broke")
 
-        async def refuses(_scope, send):
+        async def refuses(_scope, _receive, send):
             await send({"type": "http.response.start", "status": 400, "headers": []})
             await send({"type": "http.response.body", "body": b'{"message":"unreadable audio"}'})
 
-        async def partway(_scope, send):
+        async def partway(_scope, _receive, send):
             await send({"type": "http.response.start", "status": 200, "headers": []})
             await send({"type": "http.response.body", "body": b"\n", "more_body": True})
             await send({"type": "http.response.body", "body": json.dumps(BALL).encode() + b"\n", "more_body": True})
             raise RuntimeError("it broke")
 
-        monkeypatch.setattr(HostedTurns, "__init__", lambda self, _app, host: self.__dict__.update(_app=app, _host=host))
-        turns = HostedTurns(None, it.host)
         said = []
 
-        async def asks(request):
+        async def asks(request, app):
             await it.player.wearer.wishes(it.mac.hosting.headset_door.port, request, "a ball")
             said.clear()
 
@@ -233,17 +227,49 @@ def test_a_turn_that_breaks_is_an_end_too(tmp_path, monkeypatch):
             async def send(message):
                 said.append(message)
 
-            await turns({"type": "http", "method": "POST", "path": "/v1/turn", "headers": [(b"x-request-id", request.encode())]}, receive, send)
+            await HostedTurns(app, it.host)({"type": "http", "method": "POST", "path": "/v1/turn", "headers": [(b"x-request-id", request.encode())]}, receive, send)
             return it.wishes._all[request]
 
         it.site._reading.cancel()           # it would ask by itself
-        there["app"] = nothing
-        wish = await asks(A)
+        wish = await asks(A, nothing)
         assert (wish.state, wish.code, said[0]["status"]) == ("failed", "broke", 403)
-        there["app"] = refuses
-        wish = await asks(B)
+        wish = await asks(B, refuses)
         assert (wish.state, wish.code, said[0]["status"]) == ("failed", "broke", 400)
-        there["app"] = partway
-        wish = await asks(C)
+        wish = await asks(C, partway)
         assert wish.written and wish.lines == 1 and [each.get("body") for each in said[1:]] == [b"\n", json.dumps(BALL, separators=(",", ":")).encode() + b"\n", b""]
     built(tmp_path, monkeypatch, test)
+
+
+def test_all_of_it_with_what_hosts_in_its_own_thread(tmp_path, monkeypatch, at_once):
+    """The other tests have both in one, so that they can move the clock."""
+    monkeypatch.setattr(config, "TTS_MODE", "openrouter")
+    monkeypatch.setattr(tts, "_clips", {})
+    monkeypatch.setattr(tts, "_said", {})
+
+    async def test(it):
+        port = it.mac.hosting.headset_door.port
+        await it.player.says(A, recording())
+        call = await it.provider.call(1)
+        await it.player.says(B, "a box")
+        await it.lost()
+        await call.says(503, Retry_After="0")
+        await asyncio.sleep(0.2)
+        assert it.paid == 1
+        await it.player.back()
+        call = await it.provider.call(2)
+        await call.writes(BALL, SAID)
+        voice = await it.provider.call(3)
+        await voice.says(200, b"ID3")
+        await call.ends(DONE)
+        assert (await over(it, A))[-2:] == [SAID["text"], "done"]
+        there = next(each["s"]["audio"] for each in it.player.wearer.told if each["k"] == "told" and each["s"]["op"] == "say")
+        assert await asks(port, "GET", there[there.index("/v1/"):], it.player.wearer.passes) == (200, b"ID3")
+        call = await it.provider.call(4)
+        await call.writes(BALL)
+        await it.player.wearer.say("stop", request=B)
+        assert (await over(it, B))[-2:] == ["stopped", "may have cost something"]
+        await settles(lambda: call.gone)
+        assert it.paid == 4 and it.recogniser.asked == 1
+        await it.player.wearer.say("leave")
+        await settles(lambda: not tts._clips and main.state.sessions.find(it.site.session) is None)
+    built(tmp_path, monkeypatch, test, kind=Apart)
