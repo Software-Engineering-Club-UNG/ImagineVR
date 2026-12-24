@@ -4,6 +4,8 @@
     python3 scripts/headset_log.py pull            # copy every log off the plugged-in headset, show the newest
     python3 scripts/headset_log.py show [file]     # print one log as a timeline (newest pulled one by default)
     python3 scripts/headset_log.py show --all      # ...including the two-second position samples
+    python3 scripts/headset_log.py trace [file] --server server.log
+                                                   # each request from the asking to the end, on both sides
 
 Needs `adb` for `pull`. Logs land in headset-logs/, which Git ignores: they contain what people said.
 """
@@ -11,6 +13,7 @@ Needs `adb` for `pull`. Logs land in headset-logs/, which Git ignores: they cont
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -109,8 +112,135 @@ def show(path: Path, everything: bool) -> None:
             print(f"{e.get('clock', ''):12} {e.get('t', 0):8.2f}  {text}")
 
 
+# ---------------------------------------------------------------------------- one request, on both sides
+#
+# A request has a name made of chance, which the headset sends with every attempt at it and both write down. The two
+# clocks are not set by each other, so every time here is from one of them alone: the headset's from the asking, the
+# server's from when that attempt reached it. Nothing that was said, and no name of a save, is printed.
+
+_USED = re.compile(r"turn of \S+ used (\{.*\})\s*$")
+_AWAY = re.compile(r"turned away: .*\(request ([0-9a-f]+) attempt (\d)\)")
+
+# what the server marks in a turn (budget.py), in the order it comes to them
+SERVER_STAGES = (("waited", "its turn came"), ("transcribed", "heard"), ("first_token", "first token"), ("first_edit", "first edit sent"),
+                 ("usable", "all it takes sent"), ("done", "done sent"))
+
+
+def entries(path: Path) -> list[dict]:
+    found = []
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            e = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(e, dict) and "kind" in e:
+            found.append(e)
+    return found
+
+
+def server_attempts(lines) -> dict[str, dict[int, dict]]:
+    """request -> attempt -> what the server's log says of it."""
+    found: dict[str, dict[int, dict]] = {}
+    for line in lines:
+        if used := _USED.search(line):
+            try:
+                turn = json.loads(used[1])
+            except json.JSONDecodeError:
+                continue
+            if turn.get("request"):
+                found.setdefault(turn["request"], {})[turn.get("attempt", 1)] = turn
+        elif away := _AWAY.search(line):
+            found.setdefault(away[1], {})[int(away[2])] = {"outcome": "turned away: the server did not know the place"}
+    return found
+
+
+def _after(seconds) -> str:
+    """A time, or that there is none: never 0 for what did not happen or was not written down."""
+    if not isinstance(seconds, (int, float)):
+        return "unknown"
+    return "never" if seconds < 0 else f"+{seconds:.2f}s"
+
+
+def _ending(reply: dict) -> str:
+    if reply.get("result") == "timed out":
+        return "timed out"
+    if reply.get("finished"):
+        return f"answered (http {reply.get('status')})"
+    return f"not finished (http {reply.get('status')}, {reply.get('result')})"
+
+
+def trace(headset: list[dict], server: list[str]) -> list[str]:
+    """A timeline for each request, in the order the headset asked (then those only the server knows of)."""
+    asked: dict[str, list[dict]] = {}
+    unnamed = 0
+    for e in headset:
+        if e.get("request"):
+            asked.setdefault(e["request"], []).append(e)
+        elif e.get("kind") == "send" and "turn" in e:
+            unnamed += 1
+    theirs = server_attempts(server)
+    out = []
+    for request in [*asked, *(r for r in theirs if r not in asked)]:
+        mine = asked.get(request, [])
+
+        def last(kind: str, attempt: int | None = None) -> dict | None:
+            return next((e for e in reversed(mine) if e["kind"] == kind and (attempt is None or e.get("attempt") == attempt)), None)
+
+        attempts = sorted({e["attempt"] for e in mine if e["kind"] in ("send", "reply") and e.get("attempt")} | set(theirs.get(request, {})))
+        played, stopped = last("played"), last("stop") or last("withdraw")
+        final = attempts and theirs.get(request, {}).get(attempts[-1], {}).get("outcome")
+        if played and played.get("outcome"):
+            outcome = played["outcome"]
+        elif stopped:
+            outcome = "stopped by the user"
+        elif final:
+            outcome = f"{final} (the server's word: the headset did not write down the end)"
+        else:
+            outcome = "unknown"
+        out.append(f"request {request}: {outcome}" + ("" if mine else "   [no headset log of it]"))
+        for attempt in attempts:
+            out.append(f"  attempt {attempt}")
+            sent, reply = last("send", attempt), last("reply", attempt)
+            if sent or reply:
+                sent, reply = sent or {}, reply or {}
+                out.append(f"    headset, from the asking: sent {_after(sent.get('waited'))}, first line of the reply {_after(reply.get('first'))}, "
+                           + (_ending(reply) if reply else "no end of the reply written down"))
+            else:
+                out.append("    headset: nothing written down")
+            turn = theirs.get(request, {}).get(attempt)
+            if turn is None:
+                out.append("    server: no log of it")
+            elif "seconds" not in turn:
+                out.append(f"    server: {turn['outcome']}")
+            else:
+                seconds = turn["seconds"]
+                out.append("    server, from when it got it: " + ", ".join(f"{words} {_after(seconds.get(key))}" for key, words in SERVER_STAGES
+                                                                            if key in seconds) + f"; {turn.get('outcome')}")
+        if any(e["kind"] == "send" and e.get("result") == "server behind" for e in mine):
+            out.append("  not sent: the server could not be given the place")
+        if mine:
+            p = played or {}
+            usable = p.get("usable", (last("usable") or {}).get("seconds"))
+            # -1 is what the headset writes for what never came; with no `played` it is not known either way
+            out.append(f"  headset, from the asking: first placement {_after(p.get('built'))}, first usable action "
+                       + (_after(usable) if usable != -1 else "not known") + f", end of playback {_after(p.get('seconds'))}")
+    if unnamed:
+        out.append(f"{unnamed} sent without a request id (an older app): see `show` for those")
+    if not out:
+        out.append("no requests in these logs")
+    return out
+
+
 def main() -> None:
     args = sys.argv[1:]
+    if args[:1] == ["trace"]:
+        args, servers = args[1:], []
+        while "--server" in args:
+            i = args.index("--server")
+            servers += Path(args[i + 1]).read_text(encoding="utf-8", errors="replace").splitlines()
+            del args[i:i + 2]
+        print("\n".join(trace(entries(Path(args[0]) if args else newest()), servers)))
+        return
     everything = "--all" in args
     args = [a for a in args if a != "--all"]
     command = args[0] if args else "show"

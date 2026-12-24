@@ -67,3 +67,10 @@ def test_a_restored_place_finds_things_by_name_too():
     lines = [{"op": "spawn", "id": "bob", "asset": "zombie"}, {"op": "modify", "id": "zombies", "tint": RED}]
     assert saves.restore(session, "\n".join(map(json.dumps, lines)).encode(), CATALOG) == 2
     assert session.world.things["bob"]["tint"] == RED
+
+
+def test_a_scatter_of_no_said_size_resized_twice_is_the_size_last_asked_for():
+    thing = {"op": "scatter", "asset": "pine"}
+    thing["scale"] = targets.resized(thing, 2)
+    thing["scale"] = targets.resized(thing, 3)
+    assert thing["scale"] == [2.4, 3.75]

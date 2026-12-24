@@ -206,6 +206,8 @@ async def turn(
     x_preferences: str | None = Header(default=None),
     x_quality: str | None = Header(default=None),
     x_history: str | None = Header(default=None),
+    x_request_id: str | None = Header(default=None),
+    x_request_attempt: str | None = Header(default=None),
 ):
     check_token(x_app_token)
     if not x_session_id:
@@ -244,12 +246,13 @@ async def turn(
     else:
         raise HTTPException(status_code=415, detail="expected audio/wav or application/json")
 
+    asked = budget.traced(x_request_id, x_request_attempt)
     session = state.sessions.find(x_session_id)
     if session is None:
         if x_session_expected:
             # Something stands before the user that this server would answer about as if the world were empty. The headset
             # (one new enough to say so) tells it what does, in /v1/session/restore, and sends the same turn once more.
-            log.info("turn for %.8s turned away: its place is not known here", x_session_id)
+            log.info("turn for %.8s turned away: its place is not known here (request %s attempt %d)", x_session_id, asked[0] or "-", asked[1])
             raise HTTPException(status_code=409, detail="this server does not know the place you are in: restore it, then ask again")
         session = state.sessions.create(x_session_id)
     if event:
@@ -266,7 +269,7 @@ async def turn(
             frame=to_frame(x_user_pose), user_state=" ".join((x_user_state or "").split())[:1800],
             capabilities=(x_client_capabilities or "")[:200],
             play_state=" ".join((x_play_state or "").split())[:900], talk_to=name_of(x_talk_to),
-            event=event, playbook=files.playbook, outcomes=x_outcomes or "", preferences=x_preferences or "", wanted=x_quality or "", history_kept=x_history or "",
+            event=event, playbook=files.playbook, request=asked, outcomes=x_outcomes or "", preferences=x_preferences or "", wanted=x_quality or "", history_kept=x_history or "",
         )
         pending = None
         try:
@@ -304,7 +307,8 @@ async def reset(x_app_token: str | None = Header(default=None), x_session_id: st
 
 @app.post("/v1/session/restore", status_code=204)
 async def restore(request: Request, x_app_token: str | None = Header(default=None), x_session_id: str | None = Header(default=None),
-                  x_continues_session: str | None = Header(default=None), x_outcomes: str | None = Header(default=None)):
+                  x_continues_session: str | None = Header(default=None), x_outcomes: str | None = Header(default=None),
+                  x_request_id: str | None = Header(default=None)):
     """
     The headset has put up a place by itself, or stopped a turn partway: remember what it says there is as this
     session's world, once any turn in hand is over. `X-Continues-Session` names the conversation this one goes on from.
@@ -320,6 +324,8 @@ async def restore(request: Request, x_app_token: str | None = Header(default=Non
     session = state.sessions.get(x_session_id)
     async with session.lock:
         saves.restore(session, bytes(body), state.files.catalog, state.sessions.find(x_continues_session), feedback.read(x_outcomes))
+    if asked := budget.traced(x_request_id, None)[0]:
+        log.info("place restored for request %s", asked)
     return Response(status_code=204)
 
 

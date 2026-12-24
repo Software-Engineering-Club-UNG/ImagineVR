@@ -255,12 +255,28 @@ scripts/check.sh server               # server tests, a few seconds
 `play` passes only if Unity exits well, no test failed and at least one passed; it prints how many
 were skipped or inconclusive.
 
+Among them, `LiveTurnTests` starts the real server on a free port of this machine, with a scripted
+model and speech (`openrouter-api/tests/live_server.py`; no key and no paid call), and holds a
+conversation with it from the app. It needs `uv` (or `IMAGINE_TEST_PYTHON`, a python with the
+server's requirements) and fails without one. `WorldTwinTests` plays seeded sequences of edits and
+compares what stands with what the server holds after each; `python tests/test_worlds.py` in
+`openrouter-api` writes what it plays, and a failure says how to run only the failing case again.
+
 `look` and `build` pass only if Unity (and the player) exit well and that run made every picture, whole enough to decode:
 one at each of `SNAP_TIMES` (default 8 seconds) and a `_final_` one taken when the script has played
 and the world has stopped changing, which is what `census.ndjson` counts. `manifest.ndjson` names
 them: `name_t8_y0.png`, or `name-folder_...` where two scripts have one file name, and more places
 where two times or yaws would read the same. Each script starts in a fresh app, and saved worlds and session logs go to `profile/` under
 the output folder, never to your own. `python3 scripts/test_check.py` tests the wrapper without Unity.
+
+A picture can be fine and the lighthouse in it behind a wall. A script with `name.see.json` beside it
+is also asked whether what that names can be seen:
+`[{"id":"lighthouse"}, {"id":"trees","instance":1,"min":0.6,"yaw":90}]`. `id` is a thing or a group,
+`instance` one of them, `min` the least part of it that must be in view (a quarter), `area` the least
+part of the picture (0.0002; give both as 0 for what is small or half hidden on purpose), `yaw` and
+`pitch` the way the player looks. It fails as occluded, off camera or absent, and leaves the view and
+a picture of what was measured. Scripts with no such file are as before;
+`scripts/fixtures/visibility/` has one that passes and one that must not.
 
 The output folder is `$CHECK_OUT`. With none given, every run makes a new one under `$TMPDIR` and
 prints its path, so runs at once do not touch each other's results. A folder you name yourself is one
@@ -293,6 +309,14 @@ $UNITY -batchmode -quit -projectPath client -executeMethod ImagineVR.EditorTools
 A script is a file of ImagineScript lines, such as the examples in `prompt.md`. Each run
 dirties `Resources/Fonts/ImagineMono.asset`; restore it with `git checkout` before committing.
 
+### Comparing models and prompts
+
+`openrouter-api/scripts/compare.py` runs the requests in `openrouter-api/evals/cases.json` through two
+configurations (models, prompts, prices) and says, case by case and category by category, what got
+better and what got worse: what was asked for and came, changes nobody asked for, failures, time,
+requests and cost (unknown where no price is known). `--live --max-requests N` asks the real models,
+which costs money, and records what they answered; given two recordings it asks nobody.
+
 ### Continuous integration
 
 `.github/workflows/test-unity-client.yml` runs on changes to `client/`, `shared/` and `scripts/`:
@@ -309,7 +333,7 @@ not block merging. Set up once, by hand, in this order (the repository is public
    machine, so read a fork's changes to `.github/` and `scripts/` before approving its run.
 2. Prepare a Mac, preferably one used for nothing else, or at least a separate user account: Unity
    6000.3.26f1 with Mac build support in the Hub's default folder, licensed for that user (no
-   licence secret is used), and git-lfs.
+   licence secret is used), git-lfs, and `uv` (the live test starts the server with it).
 3. Add a self-hosted runner there with labels `self-hosted`, `macOS`, `unity-6000.3.26f1`, started
    from a logged-in desktop session (the player draws).
 4. Settings, Secrets and variables, Actions, Variables: add `UNITY_RUNNER` with the value `true`.
@@ -327,6 +351,13 @@ Every run writes an NDJSON log (the newest 20 are kept): on Quest in
 `/sdcard/Android/data/com.hacklanta.imaginevr/files/logs`. `python3 scripts/headset_log.py pull`
 copies them into the ignored `headset-logs/` and prints the newest as a timeline. They contain
 what people said, but not what they say they prefer in every place: of such a request only the length of each line is there.
+
+Every request has a name made of chance that the headset sends with each attempt at it, so that one
+that felt slow can be followed on both sides. With the server's log in a file,
+`python3 scripts/headset_log.py trace headset-logs/session-....ndjson --server server.log` prints for
+each request its attempts, when the first of the reply came, the first thing appeared, what was
+asked for could be used and all of it was up, and on the server when it was heard, the model's first
+word and the end. The two clocks are never compared, and nothing that was said is printed.
 
 ### Code map
 

@@ -160,7 +160,7 @@ def test_a_whole_turn_adds_up(monkeypatch, caplog):
         "detail": [25, LAMP, *told(used(8000, 500))],
         "play": [1, SAY, *told(used(9000, 400))]})
     assert sorted(asked) == ["craft", "detail", "director", "director", "play"] and out[-1]["outcome"] == "world_changed"
-    assert spent["seconds"] == {"waited": 0, "transcribed": None, "first_status": 0, "first_edit": 5, "usable": None, "done": 31}
+    assert spent["seconds"] == {"waited": 0, "transcribed": None, "first_status": 0, "first_token": 5, "first_edit": 5, "usable": None, "done": 31}
     assert (spent["requests"], spent["retries"], spent["estimated"], spent["unpriced"], spent["skipped"]) == (5, 1, 1, 0, [])
     by = {(c["who"], c["attempt"]): c for c in spent["calls"]}
     failed = by["director", 1]

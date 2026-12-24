@@ -106,6 +106,10 @@ for script in arg("-snapScripts").split(";"):
                 subprocess.run(["sleep", "60"])
             if mode == "partial":
                 os.kill(os.getpid(), signal.SIGKILL)
+    beside = os.path.splitext(script)[0] + ".see.json"
+    if os.path.isfile(beside) and os.environ.get("SEE"):     # as SnapshotRunner.See does
+        for i, one in enumerate(json.load(open(beside))):
+            note(script=script, see=i, id=one["id"], verdict=os.environ["SEE"])
     note(script=script, census=True, settled=mode != "unsettled")
     open(os.path.join(out, "census.ndjson"), "a").write('{"scene":"%s"}\n' % name)
 if arg("-snapProbe") == "1":
@@ -257,6 +261,21 @@ class CheckTest(unittest.TestCase):
         self.assertNotEqual(0, code, said)
         self.assertIn("missing script " + gone, said)
         self.assertIn(str(self.root / "out" / "look" / "a_final_y0.png"), said)
+
+    def test_what_a_fixture_says_is_to_be_seen_must_have_been_seen(self):
+        beside = Path(self.a).with_suffix(".see.json")
+        beside.write_text('[{"id": "lighthouse"}]', encoding="utf-8")
+        code, said = self.check("look", self.a, self.b, SEE="Seen")
+        self.assertEqual(code, 0, said)
+        for seen, why in (("Occluded", "lighthouse is Occluded"), ("Absent", "lighthouse is Absent"), ("", "was never measured")):
+            code, said = self.check("look", self.a, self.b, SEE=seen)
+            self.assertNotEqual(code, 0, seen)
+            self.assertIn(why, said)
+        for broken in ("[]", "not json", '[{"name": "x"}]'):
+            beside.write_text(broken, encoding="utf-8")
+            code, said = self.check("look", self.a, SEE="")
+            self.assertNotEqual(code, 0, broken)
+            self.assertIn("is not a list of things to see", said)
 
     def test_a_world_that_never_settled_fails(self):
         code, said = self.check("look", self.a, fake="unsettled")

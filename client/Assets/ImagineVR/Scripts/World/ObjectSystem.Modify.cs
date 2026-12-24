@@ -158,7 +158,9 @@ namespace ImagineVR
         {
             bool stretched = source.TryVec3("scale", out Vector3 was);
             float uniform = 1f;
-            if (!stretched && source.TryRange("scale", out float a, out float b)) uniform = Mathf.Max((a + b) * 0.5f, 0.001f);
+            // the spread a scatter is given when none is said is about 1 as a factor, not half way between its ends
+            if (!stretched && source.TryRange("scale", out float a, out float b))
+                uniform = Mathf.Max(Mathf.Abs(b * 0.8f - a * 1.25f) < 0.01f * b ? a / 0.8f : (a + b) * 0.5f, 0.001f);
             if (s.TryVec3("scale", out Vector3 wanted))
             {
                 Vector3 now = stretched ? was : Vector3.one * uniform;
@@ -176,7 +178,7 @@ namespace ImagineVR
             if (source.Fields.TryGetValue("scale", out object old) && old is List<object> range && range.Count == 2 && source.TryRange("scale", out a, out b))
                 source.Fields["scale"] = new List<object> { (double)(a * k), (double)(b * k) };
             else if (source.Op == "scatter" && !source.Has("scale") && !source.Has("room") && source.Str("arrange") != "rows")
-                source.Fields["scale"] = new List<object> { (double)(to * 0.8f), (double)(to * 1.2f) };
+                source.Fields["scale"] = new List<object> { (double)(to * 0.8f), (double)(to * 1.25f) };     // as Populate draws them
             else source.Fields["scale"] = (double)to;
             return Vector3.one * k;
         }

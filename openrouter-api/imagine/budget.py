@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import uuid
 from typing import Callable, NamedTuple
 
@@ -23,6 +24,7 @@ from .language import STREAM_OPS
 
 log = logging.getLogger("imagine.budget")
 
+_REQUEST = re.compile(r"[0-9a-f]{8,32}")    # what a headset may call a request
 LETTERS = 4         # to a token, roughly: only for what nobody counted
 # what goes without last when there is not enough for everything: what they asked for by name, something to do, the dressing, finer models.
 # Then a game that cannot be played being put right (playable.py): few need it, so nothing is held back for it. It comes when
@@ -91,6 +93,7 @@ class Request:
     def heard(self, line: str) -> None:
         if self.first is None:
             self.first = self.ledger.now()
+            self.ledger.mark("first_token")
         self._letters += len(line)
 
     def __enter__(self) -> "Request":
@@ -141,6 +144,14 @@ class Request:
                 "began": at(self.began), "first": at(self.first), "ended": at(self.ended)}
 
 
+def traced(request: str | None, attempt: str | None) -> tuple[str, int]:
+    """What a headset says the request is and which try, as far as it is that: a name made of nothing but chance, and a small number.
+    Anything else is nothing, so that no one can write into the log through a header."""
+    if not request or not _REQUEST.fullmatch(request):
+        return "", 0
+    return request, int(attempt) if attempt and re.fullmatch(r"[1-9]", attempt) else 1
+
+
 def _dollars(cost: float | None) -> float | None:
     return None if cost is None else round(cost, 6)
 
@@ -151,6 +162,7 @@ class Ledger:
     def __init__(self, now: Callable[[], float], tokens: int | None = None, cost: float | None = None, table: dict[str, Price] | None = None,
                  closing: Callable[[], bool] = lambda: False):
         self.id = uuid.uuid4().hex[:8]
+        self.request, self.attempt = "", 0                 # what the headset calls what was asked, and which try this is
         self.now = now
         self.closing = closing                              # whether it is too late to begin what the turn can do without (deadline.py)
         self.started = now()
@@ -233,7 +245,8 @@ class Ledger:
         known = [r.cost for r in self.requests if r.cost is not None]
         return {
             "turn": self.id, "outcome": self.outcome,
-            "seconds": {what: self.at(self.marks.get(what)) for what in ("waited", "transcribed", "first_status", "first_edit", "usable", "done")},
+            **({"request": self.request, "attempt": self.attempt} if self.request else {}),
+            "seconds": {what: self.at(self.marks.get(what)) for what in ("waited", "transcribed", "first_status", "first_token", "first_edit", "usable", "done")},
             "requests": len(self.requests), "retries": sum(r.attempt > 1 for r in self.requests),
             "in": sum(r.read for r in self.requests), "out": sum(r.wrote for r in self.requests),
             "estimated": sum(r.estimated for r in self.requests),

@@ -443,8 +443,49 @@ namespace ImagineVR
             }
             yield return Settle(app, name);
             yield return Around(app, name, source, -1f);
+            yield return See(app, name, source);
             Census(app, name);
             Note("script", source, "census", true, "settled", _settled);
+        }
+
+        /// <summary>
+        /// What a fixture says is to be seen of it, in a file beside it: `name.see.json` for `name.ndjson`.
+        ///   [{"id":"lighthouse"}, {"id":"trees","instance":1,"min":0.6,"area":0.001,"yaw":90,"pitch":0}]
+        /// `id` is a thing or a group, `instance` which one of them, `min` the least part of it that must be seen
+        /// and `area` the least part of the picture (both may be 0 for what is small or half hidden on purpose),
+        /// `yaw` and `pitch` the way the player looks. Without the file nothing more is asked of a fixture.
+        /// </summary>
+        IEnumerator See(ImagineApp app, string name, string source)
+        {
+            string path = source.Length > 0 ? Path.ChangeExtension(source, ".see.json") : null;
+            if (path == null || !File.Exists(path)) yield break;
+            var asked = MiniJson.Parse(File.ReadAllText(path)) as List<object>;
+            if (asked == null || asked.Count == 0) throw new System.FormatException("Snapshot: " + path + " is not a list of things to see");
+            for (int i = 0; i < asked.Count; i++)
+            {
+                var one = (Dictionary<string, object>)asked[i];
+                float Number(string key, float fallback) => one.TryGetValue(key, out object v) ? System.Convert.ToSingle(v, CultureInfo.InvariantCulture) : fallback;
+                string id = (string)one["id"];
+                float yaw = Number("yaw", Yaws[0]);
+                app.Rig.DesktopLookAt(yaw, Number("pitch", Pitch));
+                yield return null;
+                yield return null;
+                string view = name + "_see" + i + ".png", mask = name + "_see" + i + "_mask.png";
+                Capture(app, Path.Combine(OutputDir, view));
+                Visibility.Result r = Visibility.Measure(app.World, app.Rig.Cam, id, (int)Number("instance", -1), Width, Height,
+                    Number("min", Visibility.MinCoverage), Number("area", Visibility.MinArea), Path.Combine(OutputDir, mask));
+                bool seen = r.Verdict == Visibility.Verdict.Seen;
+                Note("script", source, "see", (double)i, "id", id, "verdict", r.Verdict.ToString(), "coverage", (double)r.Coverage, "area", (double)r.Area, "file", view);
+                string told = id + " in " + name + ": " + (seen ? "seen" : r.Verdict == Visibility.Verdict.Occluded ? "occluded" : r.Verdict == Visibility.Verdict.OffCamera ? "off camera" : "absent")
+                    + ", " + r.Coverage.ToString("P0", CultureInfo.InvariantCulture) + " of it in view; " + Path.Combine(OutputDir, view);
+                if (seen) Debug.Log("Snapshot: " + told);
+                else
+                {
+                    Debug.LogError("Snapshot: failed to see " + told);
+                    _code = Mathf.Max(_code, 1);
+                }
+            }
+            app.Rig.DesktopLookAt(0f, Pitch);
         }
 
         /// <summary>A picture each way, at a time after the script began, or the `final` one when the time is negative.</summary>

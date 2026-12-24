@@ -143,6 +143,29 @@ def _fault(path: Path) -> str | None:
     return None
 
 
+def _unseen(script: Path, entries: list[dict]) -> list[str]:
+    """What the file beside a fixture asks to be seen (`name.see.json`) and was not: every line of it must have been looked at."""
+    beside = script.with_suffix(".see.json")
+    if not beside.is_file():
+        return []
+    try:
+        asked = json.loads(beside.read_text(encoding="utf-8"))
+        ids = [one["id"] for one in asked]
+    except (ValueError, TypeError, KeyError):
+        ids = []
+    if not ids:
+        return [f"{beside} is not a list of things to see"]
+    found = {int(e["see"]): e for e in entries if isinstance(e.get("see"), (int, float))}
+    out = []
+    for i, name in enumerate(ids):
+        e = found.get(i)
+        if e is None:
+            out.append(f"{script}: whether {name} can be seen was never measured")
+        elif e.get("verdict") != "Seen":
+            out.append(f"{script}: {name} is {e.get('verdict')}")
+    return out
+
+
 def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe: bool, scripts: list[str]) -> int:
     try:
         moments = [float(word) for word in times.split(",")] + ["final"]
@@ -193,6 +216,7 @@ def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe:
                     problems.append(f"{path} is given both for {script} at {label}, yaw {yaw:g} and for another capture")
                 elif path not in fresh:
                     fresh.append(path)
+        problems += _unseen(Path(script), mine)
         census = [e for e in mine if e.get("census")]
         if not census:
             problems.append(f"no census of {script}")

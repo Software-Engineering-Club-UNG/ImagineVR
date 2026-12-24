@@ -25,7 +25,7 @@ namespace ImagineVR
             Statement can = _ready;
             _ready = null;
             _usableAt = Since(_current);
-            SessionLog.Write("usable", "seconds", _usableAt, "first", _firstAt, "statements", _worldStatements);
+            SessionLog.Write("usable", "seconds", _usableAt, "first", _firstAt, "statements", _worldStatements, "request", _current.Request);
             if (!MoreToCome(_current)) return;      // the last words of the turn say as much
             Showing?.Invoke();
             Terminal.Note(can.Str("text", ""));
@@ -55,10 +55,11 @@ namespace ImagineVR
         }
 
         /// <summary>The turn is over: when there was something to see, when they could do what they wanted, and when all of it stood. -1 is never.</summary>
-        void LogTimes()
+        void LogTimes(string outcome)
         {
             SessionLog.Write("played", "first", _firstAt, "built", _builtAt, "usable", _usableAt, "seconds", Since(_current), "statements", _worldStatements,
-                "wanting", _ready != null ? World.Outcomes.Wanting(_ready.StrList("needs")) : null);
+                "wanting", _ready != null ? World.Outcomes.Wanting(_ready.StrList("needs")) : null,
+                "request", _current.Request, "outcome", outcome, "line", _current.FirstLine);
             _ready = null;
         }
     }
