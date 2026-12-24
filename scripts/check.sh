@@ -150,7 +150,7 @@ app)
     python3 scripts/pack_service.py --if-needed || exit 1
     mkdir -p client/Builds; hold 8 client/Builds/check.lock
     rm -rf "$app" "$OUT/app.log"
-    limited 3600 "$UNITY" -batchmode -quit -projectPath client $MAC -executeMethod ImagineVR.EditorTools.Builder.BuildMacApp -logFile "$OUT/app.log"
+    limited 3600 "$UNITY" -batchmode -quit -projectPath client $MAC -executeMethod ImagineVR.EditorTools.Builder.BuildMacApp -imagineOf "$of" -imagineChanged false -logFile "$OUT/app.log"
     code=$?; errors "$OUT/app.log"; grep 'ImagineVR app build:' "$OUT/app.log"; [ $code = 0 ] || exit $code
     [ -d "$app" ] || { echo "FAILED: no app was built: see $OUT/app.log"; exit 1; }
     python3 scripts/pack_app.py "$app" --clean-at "$of"
@@ -160,7 +160,9 @@ pair)
     python3 scripts/pair.py
     ;;
 apk)
-    "$UNITY" -batchmode -projectPath client -buildTarget Android -executeMethod ImagineVR.EditorTools.Builder.BuildAndroid ${2:+-imagineEdition "$2"} -logFile "$OUT/apk.log"
+    of=$(git rev-parse HEAD); changed=false       # looked at before Unity begins, which writes into some of its own files
+    [ -z "$(git status --porcelain -- openrouter-api shared scripts client/Assets client/Packages client/ProjectSettings)" ] || changed=true
+    "$UNITY" -batchmode -projectPath client -buildTarget Android -executeMethod ImagineVR.EditorTools.Builder.BuildAndroid ${2:+-imagineEdition "$2"} -imagineOf "$of" -imagineChanged "$changed" -logFile "$OUT/apk.log"
     code=$?; errors "$OUT/apk.log"; grep 'ImagineVR build:' "$OUT/apk.log"; exit $code
     ;;
 esac

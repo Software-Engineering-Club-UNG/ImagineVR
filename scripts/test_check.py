@@ -52,7 +52,7 @@ if "-runTests" in args:
     wait_to_be_released()
     sys.exit(3 if mode == "crash" else 0)
 if "ImagineVR.EditorTools.Builder.BuildAndroid" in args:
-    open(log, "a").write("ImagineVR build: Succeeded, edition %s\n" % arg("-imagineEdition", "none"))
+    open(log, "a").write("ImagineVR build: Succeeded, edition %s, of %s, changed %s\n" % (arg("-imagineEdition", "none"), arg("-imagineOf"), arg("-imagineChanged")))
     sys.exit(0)
 if "ImagineVR.EditorTools.Builder.BuildMacCheck" in args:
     if mode == "build-fails":
@@ -270,6 +270,20 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(2, code)
         self.assertIn("no edition called betta", said)
         self.assertNotIn("Succeeded", said)
+
+    def test_the_headset_build_is_told_the_revision_and_whether_anything_was_changed(self):
+        def git(*command):
+            return subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *command], cwd=self.root, check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q")
+        git("add", "scripts", "client")
+        git("commit", "-q", "-m", "all there is")
+        code, said = self.check("apk", "beta")
+        self.assertEqual(0, code, said)
+        self.assertIn(f"edition beta, of {git('rev-parse', 'HEAD')}, changed false", said)
+        (self.root / "client" / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.0.0f0\n\n")
+        code, said = self.check("apk", "beta")
+        self.assertEqual(0, code, said)
+        self.assertIn(f"of {git('rev-parse', 'HEAD')}, changed true", said)
 
     def profile(self, name, run=None):
         """A folder in the profiles of the pictures, as a run named so marks it; with no run, as nobody has."""
