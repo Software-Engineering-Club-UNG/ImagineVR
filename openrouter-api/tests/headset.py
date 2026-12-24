@@ -1,0 +1,282 @@
+"""A headset, as far as docs/hosted-play.md goes: it opens the carrier, looks at the certificate before it says anything, and talks. It knows nothing else of the service."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import ipaddress
+import json
+import re
+import secrets
+import ssl
+import struct
+
+from websockets.asyncio.client import ClientConnection, connect
+
+
+class AnotherMac(Exception):
+    """The certificate is not the one that was expected. Nothing has been sent."""
+
+
+def trusting() -> ssl.SSLContext:
+    """TLS that takes any certificate: whose it is is found out by its hash."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    return context
+
+
+async def carrier(port: int, pin: bytes | None = None, address: str = "127.0.0.1", path: str = "/v1/hosted", compression: str | None = None) -> ClientConnection:
+    """An open WebSocket, with the hash of the certificate that was shown as `.pin`. `pin`: the only one that will do."""
+    shown = []
+
+    class Looks(ClientConnection):
+        def connection_made(self, transport):
+            shown.append(hashlib.sha256(transport.get_extra_info("ssl_object").getpeercert(True)).digest())
+            super().connection_made(transport)
+            if pin is not None and shown[0] != pin:
+                transport.abort()
+
+    try:
+        line = await connect(f"wss://{address}:{port}{path}", ssl=trusting(), create_connection=Looks, compression=compression, ping_interval=None, proxy=None, max_size=None, close_timeout=2)
+    except Exception:
+        if pin is not None and shown and shown[0] != pin:
+            raise AnotherMac from None
+        raise
+    line.pin = shown[0]
+    return line
+
+
+async def says(line: ClientConnection, seconds: float = 5.0) -> dict | bytes:
+    """The next message."""
+    said = await asyncio.wait_for(line.recv(), seconds)
+    return json.loads(said) if isinstance(said, str) else said
+
+
+# ---------------------------------------------------------------------------- pairing, the side that enters the code
+
+HELLO = {"k": "hello", "v": [1, 1], "build": "1.0.0-test", "catalog": "1.2.0badcafe", "language": 3, "caps": ["play-v1", "edits-v1", "structures-v2"], "label": "M4T9"}
+
+
+class NotThisMac(Exception):
+    """It has not shown that it knows the code. Nothing more is said to it."""
+
+
+def f1(u: bytes, v: bytes, x: bytes, z: int) -> bytes:
+    return hmac.new(x, u + v + bytes([z]), hashlib.sha256).digest()[:16]
+
+
+def u_of(ours: str, theirs: str) -> bytes:
+    return hashlib.sha256(hashlib.sha256(ours.encode()).digest() + hashlib.sha256(theirs.encode()).digest()).digest()
+
+
+class Entering:
+    """The twenty rounds. `goes_on(None)` is the first message, and then each answer gives the next one, until `done`."""
+
+    def __init__(self, u: bytes, v: bytes, code: str, nonces=None):
+        self.u, self.v, self.bits = u, v, [0x80 | (int(code) >> each) % 2 for each in range(20)]
+        self.nonces = iter(nonces or (secrets.token_bytes(16) for _ in range(20)))
+        self.i, self.cb, self.done, self.mine = 0, None, False, set()
+
+    def _begins(self) -> dict:
+        self.i += 1
+        self.na, self.cb = next(self.nonces), None
+        ca = f1(self.u, self.v, self.na, self.bits[self.i - 1])
+        self.mine |= {self.na, ca}
+        return {"k": "pass", "i": self.i, "c": ca.hex()}
+
+    def goes_on(self, said: dict | None) -> dict | None:
+        if said is None:
+            return self._begins()
+        if self.done:
+            return None
+        name = "x" if self.cb else "c"
+        if said["k"] != "pass" or said["i"] != self.i or bytes.fromhex(said.get(name, "")) in self.mine | {b""}:
+            raise NotThisMac
+        if name == "c":
+            self.cb = bytes.fromhex(said["c"])
+            return {"k": "pass", "i": self.i, "x": self.na.hex()}
+        if f1(self.v, self.u, bytes.fromhex(said["x"]), self.bits[self.i - 1]) != self.cb:
+            raise NotThisMac
+        self.done = self.i == 20
+        return None if self.done else self._begins()
+
+
+class Knocks:
+    """A headset at the door that is not let in yet."""
+
+    def __init__(self, line: ClientConnection):
+        self.line = line
+
+    async def hello(self, **other) -> dict:
+        self.ours = json.dumps({**HELLO, "random": secrets.token_urlsafe(32), **other})
+        await self.line.send(self.ours)
+        self.theirs = await asyncio.wait_for(self.line.recv(), 5)
+        return json.loads(self.theirs)
+
+    async def asks(self, way: str, **said) -> dict:
+        """The answer to `pair`, or to anything else that is said now."""
+        await self.line.send(json.dumps({"k": "pair", "way": way, **said}))
+        return await says(self.line)
+
+    async def by_code(self, code: str, v: bytes | None = None, rounds: int = 20) -> dict:
+        """Types it, and goes through so many rounds: what the Mac said last. `v`: which certificate it takes the Mac's to be."""
+        await self.line.send(json.dumps({"k": "pair", "way": "code"}))
+        self.rounds = Entering(u_of(self.ours, self.theirs), v or self.line.pin, code)
+        self.next = self.rounds.goes_on(None)
+        return await self.goes_on(rounds)
+
+    async def step(self) -> dict:
+        """One message of the rounds, and the answer."""
+        await self.line.send(json.dumps(self.next))
+        if (said := await says(self.line))["k"] != "bye":
+            self.next = self.rounds.goes_on(said)
+        return said
+
+    async def goes_on(self, rounds: int = 20) -> dict:
+        said = None
+        while self.next is not None and (self.next["i"] <= rounds or "x" in self.next):
+            if (said := await self.step())["k"] == "bye":
+                return said
+        return await says(self.line) if self.rounds.done else said
+
+
+def of_qr(text: str) -> tuple[str, int, bytes, str] | None:
+    """Address, port, the certificate's hash and the proof; or None if it is no text of ours."""
+    found = re.fullmatch(r"IVR1:([0-9.]{7,15}):([0-9]{4,5}):([A-Z2-7]{52}):([A-Z2-7]{26})", text, re.ASCII)
+    if not found or int(found[2]) > 65535:
+        return None
+    try:
+        address = ipaddress.IPv4Address(found[1])
+    except ValueError:
+        return None
+    if not any(address in ipaddress.IPv4Network(each) for each in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")):
+        return None
+    return found[1], int(found[2]), base64.b32decode(found[3] + "===="), found[4]
+
+
+# ---------------------------------------------------------------------------- the world
+
+class Replica:
+    """What a headset has of the world, and what it does about a commit that is missing. `says` is what it wants to be sent."""
+
+    def __init__(self, g: int = 0, rev: int = 0, things: dict | None = None, game: dict | None = None):
+        self.g, self.rev = g, rev
+        self.things, self.game = things or {}, game or {}
+        self.applied: list[int] = []
+        self.says: list[dict] = []
+        self._ahead: dict[int, dict] = {}
+        self._wanted: float | None = None
+
+    @property
+    def whole(self) -> bool:
+        """Else no action is sent but `release`."""
+        return self._wanted is None
+
+    def comes(self, said: dict, now: float = 0.0) -> None:
+        if said["g"] != self.g or said["rev"] <= self.rev:
+            return
+        if len(self._ahead) < 64 or said["rev"] == self.rev + 1:
+            self._ahead[said["rev"]] = said
+        while (one := self._ahead.pop(self.rev + 1, None)) is not None:
+            self._apply(one)
+        if not self._ahead:
+            self._wanted = None
+        elif self._wanted is None:
+            self._wanted = now
+            self.says.append({"k": "want", "g": self.g, "from": self.rev + 1})
+
+    def look(self, now: float) -> None:
+        if self._wanted is not None and now - self._wanted >= 2:
+            self._wanted = now
+            self.says.append({"k": "want", "g": self.g, "from": 0})
+
+    def _apply(self, said: dict) -> None:
+        for change in said.get("changes", []):
+            if change["c"] == "set":
+                self.things.setdefault(str(change["i"]), {}).update({key: value for key, value in change.items() if key not in ("c", "i")})
+            elif change["c"] == "game":
+                self.game.update(change)
+        self.rev = said["rev"]
+        self.applied.append(self.rev)
+
+
+class Wearer:
+    """A headset that is let in: it counts what it says, and takes what it is told. `held`: what each hand squeezes."""
+
+    def __init__(self, line: ClientConnection, admitted: dict, before: Wearer | None = None):
+        self.line, self.admitted = line, admitted
+        self.e, self.passes, self.state = admitted["e"], admitted["pass"], admitted["state"]
+        self.replica = before.replica if before else Replica()
+        self.held = before.held if before else {"l": None, "r": None}
+        self.a, self.acts = (before.a, before.acts) if before else (0, {})
+        self._n, self._beats, self._poses = 0, 0, 0
+        self.told: list[dict] = []
+
+    async def say(self, kind: str, **said) -> int:
+        self._n += 1
+        await self.line.send(json.dumps({"k": kind, "e": self.e, "n": self._n, **said}))
+        return self._n
+
+    async def beat(self, ready: bool = True) -> None:
+        self._beats += 1
+        await self.line.send(json.dumps({"k": "beat", "e": self.e, "n": self._beats, "ready": ready, "focus": True, "t": self._beats, "rev": self.replica.rev}))
+
+    async def pose(self, tracked: bool = True, **said) -> None:
+        self._poses += 1
+        await self.line.send(pose(e=self.e, g=self.replica.g, n=self._poses, bits=1 if tracked else 0, **said))
+
+    async def act(self, do: str, **said) -> int:
+        self.a += 1
+        self.acts[self.a] = {"g": self.replica.g, "a": self.a, "do": do, "rev": self.replica.rev, "t": 0, **said}
+        await self.say("act", **self.acts[self.a])
+        return self.a
+
+    async def asks_after(self, a: int) -> None:
+        """An action that no outcome came to, as it was."""
+        await self.say("act", **self.acts[a], again=True)
+
+    async def hears(self, *kinds: str, seconds: float = 5.0) -> dict | bytes:
+        """The next message of one of those kinds, having taken note of all on the way. "motion" is a binary one."""
+        while True:
+            said = await says(self.line, seconds)
+            if isinstance(said, bytes):
+                if "motion" in kinds:
+                    return said
+                continue
+            if said["k"] != "beat":
+                self.told.append(said)
+            if said["k"] == "room":
+                self.state = said["state"]
+                if said["e"] != self.e:
+                    self.e, self.passes, self._n, self._beats, self._poses = said["e"], said["pass"], 0, 0, 0
+            elif said["k"] == "commit":
+                self.replica.comes(said)
+            if said["k"] in kinds:
+                return said
+
+    async def enters(self) -> None:
+        """All the way into the world, or back into it."""
+        await self.beat()
+        await self.pose()
+        await self.say("enter", g=self.replica.g, rev=self.replica.rev, holding=self.held)
+        while self.state != "active":
+            said = await self.hears("room", "snapshot", "ready")
+            if said["k"] == "snapshot":
+                self.replica = Replica(said["g"], said["rev"])
+            if said["k"] != "room":
+                assert (said["g"], said["rev"]) == (self.replica.g, self.replica.rev)
+                await self.say("applied", g=said["g"], rev=said["rev"])
+
+
+def pose(**said) -> bytes:
+    """docs/hosted-play.md, `pose`."""
+    said = {"kind": 1, "version": 1, "bits": 0, "e": 0, "g": 0, "n": 0, "t": 0, "in": 0, "jump": 0, "rig": [0, 0, 0, 0], "head": [0, 1.6, 0, 0, 0, 0, 1], "left": [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],
+            "right": [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1], "squeezed": [0, 0, 0, 0], "sticks": [0, 0, 0, 0], **said}
+
+    def turned(q):
+        return [round(each * 32767) for each in q]
+
+    return struct.pack("<BBH5IHH4f3f4h3f8h3f8h4B4b", said["kind"], said["version"], said["bits"], *(said[each] for each in ("e", "g", "n", "t", "in")), said["jump"], 0, *said["rig"],
+                       *said["head"][:3], *turned(said["head"][3:]), *said["left"][:3], *turned(said["left"][3:]), *said["right"][:3], *turned(said["right"][3:]), *said["squeezed"], *said["sticks"])

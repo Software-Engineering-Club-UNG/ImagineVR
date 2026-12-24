@@ -1,0 +1,414 @@
+{
+  "_comment": [
+    "What goes over the wire of a hosted game, and what becomes of it: docs/hosted-play.md, 'Messages', 'The one frame', 'Commits' and 'Actions'. Played by openrouter-api/tests/test_hosted_wire.py, and meant for Unity's tests.",
+    "pose and motion: `hex` is the message and `fields` what is in it (places within 0.0001, rotations within 0.0001, speeds within 0.01); those under `bad` are not taken.",
+    "heard: what a headset says in epoch 7, one message after the other, and whether it is `read`, `dropped`, or with which code the connection ends. texts: one message by itself; `fill` is a message of so many bytes.",
+    "commits: the headset's side. It has `rev` of `g`; `comes` is a commit that comes `at` a second, `applies` which it applies then, `says` what it sends, `may_act` whether it sends actions other than `release`. `ends` is what it has in the end.",
+    "actions: the world's side, a participant's actions one after the other and the outcome of each. A hand reaches 0.16 m and is given 0.25 m. `then`: so many more like that, counted on. `ends`: which commit was the last, and who holds what."
+  ],
+  "pose": [
+    {
+      "why": "both hands tracked, the right one gripping and its trigger half pulled, walking ahead and turning left",
+      "hex": "01010f0007000000030000008403000040e2010000000000020000000000284100000000000088c00000b442cdcccc3d3333d33fcdcc4cbe0000825a0000825a000080becdcc8c3f9a99993e000000000000ff7ffc300000000041760000803e9a99993f3333b33e0000ff7f0000000000004176fc30000000ff0080007f8100",
+      "fields": {
+        "bits": 15,
+        "e": 7,
+        "g": 3,
+        "n": 900,
+        "t": 123456,
+        "in": 0,
+        "jump": 2,
+        "rig": [10.5, 0, -4.25, 90],
+        "head": [0.1, 1.65, -0.2, 0, 0.7071, 0, 0.7071],
+        "left": [-0.25, 1.1, 0.3, 0, 0, 0, 1, 0.3827, 0, 0, 0.9239],
+        "right": [0.25, 1.2, 0.35, 0, 1, 0, 0, 0, 0.9239, 0.3827, 0],
+        "squeezed": [0, 255, 0, 128],
+        "sticks": [0, 127, -127, 0]
+      }
+    },
+    {
+      "why": "no hand is tracked: what stands in its place is nothing, and not a hand at 0,0,0. The rig is in thing 1007",
+      "hex": "0101010007000000030000008403000040e20100ef030000020000000000284100000000000088c00000b442cdcccc3d3333d33fcdcc4cbe0000825a0000825a000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ff0080007f8100",
+      "fields": {
+        "bits": 1,
+        "e": 7,
+        "g": 3,
+        "n": 900,
+        "t": 123456,
+        "in": 1007,
+        "jump": 2,
+        "rig": [10.5, 0, -4.25, 90],
+        "head": [0.1, 1.65, -0.2, 0, 0.7071, 0, 0.7071],
+        "left": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "right": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "squeezed": [0, 255, 0, 128],
+        "sticks": [0, 127, -127, 0]
+      }
+    }
+  ],
+  "motion": [
+    {
+      "why": "the example of the page",
+      "hex": "020101000700000003000000000200006260010029000000e8030000ef0300000000c03f0000803e000040c00000825a0000825a000083fffa000000",
+      "fields": {"e": 7, "g": 3, "n": 512, "tick": 90210, "rev": 41, "speed": 1000, "things": [{"i": 1007, "at": [1.5, 0.25, -3], "q": [0, 0.7071, 0, 0.7071], "v": [0, -1.25, 2.5], "does": 0}]}
+    },
+    {
+      "why": "a ball and a wolf that walks, in slow motion",
+      "hex": "0201020007000000030000000002000062600100290000002c010000ef0300000000c03f0000803e000040c00000825a0000825a000083fffa000000d1070000000080c0000000000000484100007ea50000825a3200000000000100",
+      "fields": {
+        "e": 7,
+        "g": 3,
+        "n": 512,
+        "tick": 90210,
+        "rev": 41,
+        "speed": 300,
+        "things": [{"i": 1007, "at": [1.5, 0.25, -3], "q": [0, 0.7071, 0, 0.7071], "v": [0, -1.25, 2.5], "does": 0}, {"i": 2001, "at": [-4, 0, 12.5], "q": [0, -0.7071, 0, 0.7071], "v": [0.5, 0, 0], "does": 1}]
+      }
+    },
+    {"why": "nothing moves", "hex": "020100000700000003000000000200006260010029000000e8030000", "fields": {"e": 7, "g": 3, "n": 512, "tick": 90210, "rev": 41, "speed": 1000, "things": []}}
+  ],
+  "bad": {
+    "pose": [
+      {
+        "why": "a byte too few",
+        "hex": "01010f0007000000030000008403000040e2010000000000020000000000284100000000000088c00000b442cdcccc3d3333d33fcdcc4cbe0000825a0000825a000080becdcc8c3f9a99993e000000000000ff7ffc300000000041760000803e9a99993f3333b33e0000ff7f0000000000004176fc30000000ff0080007f81"
+      },
+      {
+        "why": "another version",
+        "hex": "01020f0007000000030000008403000040e2010000000000020000000000284100000000000088c00000b442cdcccc3d3333d33fcdcc4cbe0000825a0000825a000080becdcc8c3f9a99993e000000000000ff7ffc300000000041760000803e9a99993f3333b33e0000ff7f0000000000004176fc30000000ff0080007f8100"
+      },
+      {
+        "why": "no pose",
+        "hex": "03010f0007000000030000008403000040e2010000000000020000000000284100000000000088c00000b442cdcccc3d3333d33fcdcc4cbe0000825a0000825a000080becdcc8c3f9a99993e000000000000ff7ffc300000000041760000803e9a99993f3333b33e0000ff7f0000000000004176fc30000000ff0080007f8100"
+      },
+      {
+        "why": "a place that is no number",
+        "hex": "01010f0007000000030000008403000040e2010000000000020000000000c07f000000000000000000000000cdcccc3d3333d33fcdcc4cbe0000825a0000825a000080becdcc8c3f9a99993e000000000000ff7ffc300000000041760000803e9a99993f3333b33e0000ff7f0000000000004176fc30000000ff0080007f8100"
+      },
+      {
+        "why": "one that is infinite",
+        "hex": "01010f0007000000030000008403000040e2010000000000020000000000284100000000000088c00000b4420000807f0000000000000000000000000000ff7f000080becdcc8c3f9a99993e000000000000ff7ffc300000000041760000803e9a99993f3333b33e0000ff7f0000000000004176fc30000000ff0080007f8100"
+      }
+    ],
+    "motion": [
+      {"why": "it says two and has one", "hex": "0201020007000000030000000002000062600100290000002c010000ef0300000000c03f0000803e000040c00000825a0000825a000083fffa000000"},
+      {
+        "why": "it says one and has two",
+        "hex": "0201010007000000030000000002000062600100290000002c010000ef0300000000c03f0000803e000040c00000825a0000825a000083fffa000000d1070000000080c0000000000000484100007ea50000825a3200000000000100"
+      },
+      {"why": "only a piece of the beginning", "hex": "0201020007000000030000000002000062600100"},
+      {
+        "why": "another version",
+        "hex": "0202020007000000030000000002000062600100290000002c010000ef0300000000c03f0000803e000040c00000825a0000825a000083fffa000000d1070000000080c0000000000000484100007ea50000825a3200000000000100"
+      }
+    ]
+  },
+  "heard": [
+    {
+      "why": "in order: each is read once, and one that comes again is not",
+      "messages": [
+        [{"k": "enter", "e": 7, "n": 1, "g": 0, "rev": 0, "holding": {}}, "read"],
+        [{"k": "want", "e": 7, "n": 2, "g": 3, "from": 4}, "read"],
+        [{"k": "want", "e": 7, "n": 2, "g": 3, "from": 4}, "dropped"],
+        [{"k": "enter", "e": 7, "n": 1, "g": 0, "rev": 0, "holding": {}}, "dropped"],
+        [{"k": "leave", "e": 7, "n": 3}, "read"]
+      ]
+    },
+    {
+      "why": "one is missing, which the carrier never does",
+      "messages": [[{"k": "want", "e": 7, "n": 1, "g": 3, "from": 4}, "read"], [{"k": "want", "e": 7, "n": 3, "g": 3, "from": 4}, "out_of_order"]]
+    },
+    {
+      "why": "of beats only the newest matters, and they are counted for themselves",
+      "messages": [
+        [{"k": "beat", "e": 7, "n": 5, "ready": true, "t": 1}, "read"],
+        [{"k": "beat", "e": 7, "n": 4, "ready": true, "t": 1}, "dropped"],
+        [{"k": "beat", "e": 7, "n": 5, "ready": true, "t": 1}, "dropped"],
+        [{"k": "leave", "e": 7, "n": 1}, "read"],
+        [{"k": "beat", "e": 7, "n": 9, "ready": true, "t": 1}, "read"]
+      ]
+    },
+    {
+      "why": "another epoch is not read, also when its number would be the next",
+      "messages": [
+        [{"k": "leave", "e": 6, "n": 1}, "dropped"],
+        [{"k": "beat", "e": 6, "n": 1, "ready": true, "t": 1}, "dropped"],
+        [{"k": "beat", "e": 8, "n": 1, "ready": true, "t": 1}, "dropped"],
+        [{"k": "leave", "e": 7, "n": 1}, "read"]
+      ]
+    },
+    {
+      "why": "a kind that nobody knows yet is counted and passed over, and so are fields",
+      "messages": [[{"k": "sing", "e": 7, "n": 1, "song": "x"}, "read"], [{"k": "leave", "e": 7, "n": 2, "loudly": true}, "read"]]
+    },
+    {"why": "no number, no whole one, or none that fits", "messages": [[{"k": "leave", "e": 7}, "not_understood"]]},
+    {"why": "a number that is none", "messages": [[{"k": "leave", "e": 7, "n": true}, "not_understood"]]},
+    {"why": "a number below 1", "messages": [[{"k": "leave", "e": 7, "n": 0}, "not_understood"]]},
+    {"why": "a number that is too big", "messages": [[{"k": "leave", "e": 7, "n": 4294967296}, "not_understood"]]}
+  ],
+  "texts": [
+    {"why": "no JSON", "text": "{\"k\":\"leave\"", "code": "not_understood"},
+    {"why": "no object", "text": "[1]", "code": "not_understood"},
+    {"why": "no kind", "text": "{\"e\":7,\"n\":1}", "code": "not_understood"},
+    {"why": "not a number", "text": "{\"k\":\"act\",\"v\":[NaN,0,0]}", "code": "not_understood"},
+    {"why": "a number that is infinite when it is read", "text": "{\"k\":\"act\",\"v\":[1e999,0,0]}", "code": "not_understood"},
+    {"why": "8 levels, which is what there may be", "text": "{\"k\":\"act\",\"x\":[[[[[[[]]]]]]]}", "code": null},
+    {"why": "9 levels", "text": "{\"k\":\"act\",\"x\":[[[[[[[[]]]]]]]]}", "code": "not_understood"},
+    {"why": "thousands of levels", "code": "not_understood", "repeat": {"open": 5000}},
+    {"why": "as long as it may be", "fill": 65536, "code": null},
+    {"why": "one byte longer", "fill": 65537, "code": "too_long"}
+  ],
+  "commits": [
+    {
+      "why": "the example of the page: 43 comes before 42. The ball that was taken is let go of, its twin beside it is not touched, and the score goes up once",
+      "g": 3,
+      "rev": 40,
+      "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}},
+      "steps": [
+        {"at": 0, "comes": {"k": "commit", "g": 3, "prev": 40, "rev": 41, "tick": 90041, "changes": [{"c": "set", "i": 1007, "held": "r"}], "events": []}, "applies": [41], "says": []},
+        {
+          "at": 1,
+          "comes": {"k": "commit", "g": 3, "prev": 42, "rev": 43, "tick": 90043, "changes": [{"c": "game", "vars": {"score": 1}}], "events": [{"act": "banner", "text": "Goal!"}]},
+          "applies": [],
+          "says": [{"k": "want", "g": 3, "from": 42}],
+          "may_act": false
+        },
+        {
+          "at": 1.2,
+          "comes": {"k": "commit", "g": 3, "prev": 41, "rev": 42, "tick": 90042, "changes": [{"c": "set", "i": 1007, "held": null, "v": [0.2, 3.1, 4.8]}], "events": []},
+          "applies": [42, 43],
+          "says": [],
+          "may_act": true
+        },
+        {
+          "at": 1.2,
+          "comes": {"k": "commit", "g": 3, "prev": 42, "rev": 43, "tick": 90043, "changes": [{"c": "game", "vars": {"score": 1}}], "events": [{"act": "banner", "text": "Goal!"}]},
+          "applies": [],
+          "says": []
+        }
+      ],
+      "ends": {"rev": 43, "things": {"1006": {"held": null}, "1007": {"held": null, "v": [0.2, 3.1, 4.8]}}, "vars": {"score": 1}}
+    },
+    {
+      "why": "what is missing does not come: after 2 s it asks for everything",
+      "g": 3,
+      "rev": 41,
+      "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}},
+      "steps": [
+        {
+          "at": 1,
+          "comes": {"k": "commit", "g": 3, "prev": 42, "rev": 43, "tick": 90043, "changes": [{"c": "game", "vars": {"score": 1}}], "events": [{"act": "banner", "text": "Goal!"}]},
+          "applies": [],
+          "says": [{"k": "want", "g": 3, "from": 42}]
+        },
+        {"at": 1.5, "comes": {"k": "commit", "g": 3, "prev": 43, "rev": 44, "tick": 90044, "changes": [], "events": []}, "applies": [], "says": []},
+        {"at": 2.9, "applies": [], "says": []},
+        {"at": 3, "applies": [], "says": [{"k": "want", "g": 3, "from": 0}], "may_act": false}
+      ],
+      "ends": {"rev": 41}
+    },
+    {
+      "why": "one that is had already, and one of another world, change nothing",
+      "g": 3,
+      "rev": 42,
+      "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}},
+      "steps": [
+        {"at": 0, "comes": {"k": "commit", "g": 3, "prev": 40, "rev": 41, "tick": 90041, "changes": [{"c": "set", "i": 1007, "held": "r"}], "events": []}, "applies": [], "says": []},
+        {"at": 0, "comes": {"k": "commit", "g": 2, "prev": 42, "rev": 43, "tick": 90043, "changes": [{"c": "set", "i": 1007, "held": "l"}], "events": []}, "applies": [], "says": []},
+        {"at": 0, "comes": {"k": "commit", "g": 4, "prev": 42, "rev": 43, "tick": 90043, "changes": [{"c": "set", "i": 1007, "held": "l"}], "events": []}, "applies": [], "says": []}
+      ],
+      "ends": {"rev": 42, "things": {"1007": {"held": null}}}
+    }
+  ],
+  "actions": [
+    {
+      "why": "the example of the page: the outcome of 1 was lost with the connection, and it is asked after",
+      "world": {
+        "g": 3,
+        "rev": 40,
+        "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}, "1008": {"asset": "cup", "at": [9, 1, 0], "held": null}}
+      },
+      "steps": [
+        [{"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 1, "code": "done", "rev": 41}],
+        [
+          {"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0, "again": true},
+          {"a": 1, "code": "done", "rev": 41, "again": true}
+        ],
+        [
+          {
+            "k": "act",
+            "g": 3,
+            "a": 2,
+            "do": "release",
+            "hand": "r",
+            "i": 1007,
+            "rev": 40,
+            "t": 0,
+            "in": 0,
+            "at": [1.5, 1.1, -3, 0, 0, 0, 1],
+            "jump": 0,
+            "thrown": true,
+            "v": [0.2, 3.1, 4.8],
+            "spin": [0, 2, 0]
+          },
+          {"a": 2, "code": "done", "rev": 42}
+        ]
+      ],
+      "ends": {"rev": 42, "held": {"1006": null, "1007": null}}
+    },
+    {
+      "why": "the same number twice is done once, also when nobody asks after it",
+      "world": {
+        "g": 3,
+        "rev": 40,
+        "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}, "1008": {"asset": "cup", "at": [9, 1, 0], "held": null}}
+      },
+      "steps": [
+        [{"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 1, "code": "done", "rev": 41}],
+        [
+          {"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0},
+          {"a": 1, "code": "done", "rev": 41, "again": true}
+        ]
+      ],
+      "ends": {"rev": 41, "held": {"1007": "r"}}
+    },
+    {
+      "why": "the same number for something else",
+      "world": {
+        "g": 3,
+        "rev": 40,
+        "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}, "1008": {"asset": "cup", "at": [9, 1, 0], "held": null}}
+      },
+      "steps": [
+        [{"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 1, "code": "done", "rev": 41}],
+        [{"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1006, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 1, "code": "reused", "rev": null}]
+      ],
+      "ends": {"rev": 41, "held": {"1006": null}}
+    },
+    {
+      "why": "one that never came is not done when it is asked after, and its number is used",
+      "world": {
+        "g": 3,
+        "rev": 40,
+        "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}, "1008": {"asset": "cup", "at": [9, 1, 0], "held": null}}
+      },
+      "steps": [
+        [
+          {"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0, "again": true},
+          {"a": 1, "code": "given_up", "rev": null}
+        ],
+        [
+          {"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0, "again": true},
+          {"a": 1, "code": "given_up", "rev": null, "again": true}
+        ],
+        [{"k": "act", "g": 3, "a": 2, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 2, "code": "done", "rev": 41}]
+      ],
+      "ends": {"rev": 41, "held": {"1007": "r"}}
+    },
+    {
+      "why": "one is missing before it",
+      "world": {
+        "g": 3,
+        "rev": 40,
+        "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}, "1008": {"asset": "cup", "at": [9, 1, 0], "held": null}}
+      },
+      "steps": [
+        [
+          {"k": "act", "g": 3, "a": 2, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0},
+          {"a": 2, "code": "missing", "rev": null, "from": 1}
+        ],
+        [{"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1006, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 1, "code": "done", "rev": 41}],
+        [{"k": "act", "g": 3, "a": 2, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 2, "code": "done", "rev": 42}]
+      ],
+      "ends": {"rev": 42}
+    },
+    {
+      "why": "refused: in somebody's hand, too far, not there, not in that hand. Each is kept like any other",
+      "world": {
+        "g": 3,
+        "rev": 40,
+        "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}, "1008": {"asset": "cup", "at": [9, 1, 0], "held": null}}
+      },
+      "steps": [
+        [{"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 1, "code": "done", "rev": 41}],
+        [{"k": "act", "g": 3, "a": 2, "do": "grab", "hand": "l", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 2, "code": "held", "rev": null}],
+        [{"k": "act", "g": 3, "a": 3, "do": "grab", "hand": "r", "i": 1008, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 3, "code": "too_far", "rev": null}],
+        [{"k": "act", "g": 3, "a": 4, "do": "grab", "hand": "r", "i": 77, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 4, "code": "no_such", "rev": null}],
+        [
+          {
+            "k": "act",
+            "g": 3,
+            "a": 5,
+            "do": "release",
+            "hand": "r",
+            "i": 1006,
+            "rev": 40,
+            "t": 0,
+            "in": 0,
+            "at": [1.5, 1.1, -3, 0, 0, 0, 1],
+            "jump": 0,
+            "thrown": true,
+            "v": [0.2, 3.1, 4.8],
+            "spin": [0, 2, 0]
+          },
+          {"a": 5, "code": "not_yours", "rev": null}
+        ],
+        [
+          {
+            "k": "act",
+            "g": 3,
+            "a": 6,
+            "do": "release",
+            "hand": "l",
+            "i": 1007,
+            "rev": 40,
+            "t": 0,
+            "in": 0,
+            "at": [1.5, 1.1, -3, 0, 0, 0, 1],
+            "jump": 0,
+            "thrown": true,
+            "v": [0.2, 3.1, 4.8],
+            "spin": [0, 2, 0]
+          },
+          {"a": 6, "code": "not_yours", "rev": null}
+        ],
+        [
+          {"k": "act", "g": 3, "a": 3, "do": "grab", "hand": "r", "i": 1008, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0},
+          {"a": 3, "code": "too_far", "rev": null, "again": true}
+        ]
+      ],
+      "ends": {"rev": 41, "held": {"1007": "r", "1006": null, "1008": null}}
+    },
+    {
+      "why": "of the world before a load",
+      "world": {
+        "g": 3,
+        "rev": 40,
+        "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}, "1008": {"asset": "cup", "at": [9, 1, 0], "held": null}}
+      },
+      "steps": [
+        [{"k": "act", "g": 2, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 1, "code": "old_world", "rev": null}],
+        [{"k": "act", "g": 3, "a": 2, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 2, "code": "done", "rev": 41}]
+      ],
+      "ends": {"rev": 41}
+    },
+    {
+      "why": "after 256 more it is too old to be asked after",
+      "world": {
+        "g": 3,
+        "rev": 40,
+        "things": {"1006": {"asset": "ball", "at": [1.4, 1, -3], "held": null}, "1007": {"asset": "ball", "at": [1.5, 1, -3], "held": null}, "1008": {"asset": "cup", "at": [9, 1, 0], "held": null}}
+      },
+      "steps": [[{"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 1, "code": "done", "rev": 41}]],
+      "then": {"of": 256, "act": {"k": "act", "g": 3, "a": 0, "do": "grab", "hand": "r", "i": 77, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, "code": "no_such"},
+      "last": [
+        [{"k": "act", "g": 3, "a": 1, "do": "grab", "hand": "r", "i": 1007, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0}, {"a": 1, "code": "too_old", "rev": null}],
+        [
+          {"k": "act", "g": 3, "a": 2, "do": "grab", "hand": "r", "i": 77, "rev": 40, "t": 0, "in": 0, "at": [1.5, 1.1, -3, 0, 0, 0, 1], "jump": 0},
+          {"a": 2, "code": "no_such", "rev": null, "again": true}
+        ]
+      ],
+      "ends": {"rev": 41}
+    }
+  ]
+}

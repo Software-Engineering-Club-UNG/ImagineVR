@@ -1,0 +1,177 @@
+"""
+What became of a hosted game, one event a line, so that the three processes' stories can be joined by scripts/hosted_trace.py:
+docs/hosted-play.md, "Traces" (#305).
+
+Only what is named here is written: no words, no places, nothing that lets anybody in. What is not is counted. The writing has a thread
+of its own, so that a disk that is slow or full costs a line and never the game.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import logging
+import math
+import os
+import queue
+import re
+import threading
+import time
+from collections import Counter
+from collections.abc import Callable
+from pathlib import Path
+
+log = logging.getLogger("imagine.hosted")
+
+MOST_SESSIONS, MOST_BYTES = 20, 250_000_000
+MOST_OF_ONE = 50_000_000                    # a day and more of it
+WAITING, WAITING_SAMPLES = 1024, 512        # a sample goes first when the disk does not keep up
+_CODE, _ID = re.compile(r"[a-z0-9_]{1,24}"), re.compile(r"[0-9a-f]{16}")
+_FILE = re.compile(r"trace-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}\.ndjson")
+
+# the service's events, by their category, and what each may say
+EVENTS = {
+    "room": ("session", ("state", "why")), "link": ("session", ("what", "code")), "paired": ("session", ("way",)),
+    "transcribed": ("turn", ("seconds", "outcome")), "dispatched": ("turn", ()), "first_token": ("turn", ()), "turn_over": ("turn", ("seconds", "outcome")),
+    "sample": ("health", ("poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms")), "dropped": ("health", ("count", "why")),
+}
+NUMBERS = ("seconds", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "count")       # the others are codes
+
+
+def _fits(name: str, value) -> bool:
+    if value is None:
+        return True
+    if name in NUMBERS:
+        return type(value) in (int, float) and math.isfinite(value)
+    return isinstance(value, str) and _CODE.fullmatch(value) is not None
+
+
+class Traces:
+    def __init__(self, data: Path, process: str, build: str, now: Callable[[], float], utc: Callable[[], float] = time.time):
+        """`now`: the clock whose time goes out as `at`."""
+        self._folder, self._process, self._build, self._now, self._utc = data / "trace", process, build, now, utc
+        self._n: dict[str, int] = {}            # the last number, by trace. Only the last few can still come
+        self._lost: Counter = Counter()
+        self._counting = threading.Lock()
+        self._queue: queue.Queue = queue.Queue(WAITING)
+        self._thread: threading.Thread | None = None
+        self._warned = False
+        self._open: tuple[str, int, int] | None = None          # which trace, its file, how long that is
+
+    # ---- from the loop
+
+    def write(self, trace: str | None, event: str, *, epoch: int = 0, g: int = 0, rev: int | None = None, action: int | None = None, request: str | None = None, attempt: int | None = None, **details) -> None:
+        """Never waits and never raises. Without a trace nobody has the seat, and there is nothing to be told."""
+        if trace is None:
+            return
+        if event not in EVENTS:
+            return self._loses("unknown_event")
+        category, names = EVENTS[event]
+        for name, value in list(details.items()):
+            if name not in names or not _fits(name, value):
+                del details[name]
+                self._loses("unknown_field" if name not in names else "bad_value")
+        if request is not None and not (isinstance(request, str) and _ID.fullmatch(request)):
+            request = None
+            self._loses("bad_value")
+        self._n[trace] = n = self._n.pop(trace, 0) + 1
+        if len(self._n) > 8:
+            del self._n[next(iter(self._n))]
+        said = {
+            "schema_version": 1, "build_id": self._build, "session_id": trace, "device_role": "service", "process_id": self._process, "sequence": n, "event_id": f"{trace}-{self._process}-{n}",
+            "timestamp_utc": datetime.datetime.fromtimestamp(self._utc(), datetime.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"), "monotonic_ms": round(self._now() * 1000, 1),
+            "epoch": epoch or None, "world_generation": g or None, "revision": rev if g else None, "action": action, "request_id": request, "attempt": attempt,
+            "category": category, "event": event, "severity": "warning" if event == "dropped" or details.get("code") or details.get("why") else "info",
+        }
+        line = {name: value for name, value in said.items() if value is not None} | {"details": details}
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._writes, name="traces", daemon=True)
+            self._thread.start()
+        try:
+            if event == "sample" and self._queue.qsize() >= WAITING_SAMPLES:
+                raise queue.Full
+            self._queue.put_nowait((trace, event, details, json.dumps(line, separators=(",", ":")).encode() + b"\n"))
+        except queue.Full:
+            self._not_written(event, details, "busy")
+
+    def _loses(self, why: str, many: int = 1) -> None:
+        with self._counting:
+            self._lost[why] += many
+
+    def _not_written(self, event: str, details: dict, why: str) -> None:
+        self._loses(why)
+        if event == "dropped":          # what it would have told is still to be told
+            self._loses(details["why"], details["count"])
+
+    def tell_lost(self, trace: str | None) -> None:
+        if trace is None:
+            return
+        with self._counting:
+            lost, self._lost = self._lost, Counter()
+        for why, count in lost.items():
+            self.write(trace, "dropped", count=count, why=why)
+
+    def close(self) -> None:
+        """All that waits is written, if that takes no more than a second."""
+        if self._thread is not None:
+            try:
+                self._queue.put(None, timeout=0.5)
+                self._thread.join(0.5)
+            except queue.Full:
+                log.warning("the end of a trace could not be written")
+
+    # ---- the thread
+
+    def _writes(self) -> None:
+        while (said := self._queue.get()) is not None:
+            trace, event, details, line = said
+            try:
+                file, size = self._file(trace)
+                if size + len(line) > MOST_OF_ONE:
+                    self._not_written(event, details, "full")
+                    continue
+                if os.write(file, line) != len(line):
+                    raise OSError("not all of it")
+                self._open = (trace, file, size + len(line))
+            except OSError as exc:
+                if not self._warned:
+                    self._warned = True
+                    log.warning("a trace cannot be written: %s", type(exc).__name__)
+                self._shut()
+                self._not_written(event, details, "storage")
+        self._shut()
+
+    def _shut(self) -> None:
+        if self._open is not None:
+            os.close(self._open[1])
+            self._open = None
+
+    def _file(self, trace: str) -> tuple[int, int]:
+        if self._open is not None and self._open[0] == trace:
+            return self._open[1:]
+        self._shut()
+        self._folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = self._folder / f"trace-{trace}-service-{self._process}.ndjson"
+        if not path.exists():
+            self._make_room(trace)
+        file = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
+        self._open = (trace, file, size := os.fstat(file).st_size)
+        if size:
+            os.lseek(file, -1, os.SEEK_END)
+            if os.read(file, 1) != b"\n":       # the last line was cut off. The next one is not to be lost with it
+                size += os.write(file, b"\n")
+        return file, size
+
+    def _make_room(self, but: str) -> None:
+        """The oldest games go first, the world's trace with the service's. Nothing else in the folder is touched."""
+        games: dict[str, list[tuple[float, int, Path]]] = {}
+        for path in self._folder.iterdir():
+            if (named := _FILE.fullmatch(path.name)) and named[1] != but and not path.is_symlink():
+                about = path.stat()
+                games.setdefault(named[1], []).append((about.st_mtime, about.st_size, path))
+        old = sorted(games.values(), key=lambda files: max(files)[0])
+        size = sum(each[1] for files in old for each in files)
+        while old and (len(old) >= MOST_SESSIONS or size > MOST_BYTES - MOST_OF_ONE):
+            for _, bytes_, path in old.pop(0):
+                path.unlink(missing_ok=True)
+                size -= bytes_

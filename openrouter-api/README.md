@@ -44,7 +44,7 @@ model usage, and it exits 1 if the server has no key. Test a real audio upload
 and the Unity/headset path separately; the smoke script tests text turns.
 
 The desktop app starts a service of its own, `desktop_service.py`, which reads neither the environment nor `.env`, has a private way in for the app
-and a separate one for the headset, fetches the speech weights when it is told to, holds the key in memory only, and goes when the app does. `docs/desktop-service.md` is the contract between the two. Nothing in this
+and quite another one for a headset that plays in the app's world (`docs/hosted-play.md`), fetches the speech weights when it is told to, holds the key in memory only, and goes when the app does. `docs/desktop-service.md` is the contract between the two. Nothing in this
 file is needed for it, and nothing here changes with it.
 
 For local development, copy `.env.example` to `.env` and set provider keys.
