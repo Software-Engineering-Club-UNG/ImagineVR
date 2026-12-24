@@ -54,6 +54,10 @@ class PackTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="pack-test-")).resolve()
         self.addCleanup(shutil.rmtree, self.root, True)
+        (self.root / "tmp").mkdir()         # so that no other run of these tests is taken for this one
+        own = mock.patch.object(tempfile, "tempdir", str(self.root / "tmp"))
+        own.start()
+        self.addCleanup(own.stop)
         self.app = self.make(self.root / f"{packing.NAME}.app")
 
     def make(self, app: Path, how: str = "", state: str = "degraded", speech: str = "missing") -> Path:
@@ -127,10 +131,9 @@ class PackTest(unittest.TestCase):
     # ---- running it
 
     def test_one_that_does_as_it_should_is_run_and_leaves_nothing(self):
-        there = set(Path(tempfile.gettempdir()).glob("imaginevr-pack-*"))
         facts = packing.rehearse(self.app)
         self.assertEqual((facts["state"], facts["speech"]), ("degraded", "missing"))
-        self.assertEqual(set(Path(tempfile.gettempdir()).glob("imaginevr-pack-*")), there)
+        self.assertEqual(list((self.root / "tmp").iterdir()), [])
 
     def test_every_way_of_not_doing_so_is_found(self):
         for how, says in (("silent", "did not come up"), ("reads the source", "damaged_installation"), ("needs the network", "no_network Operation not permitted"), ("writes", "wrote into the app: Contents/MacOS"),
@@ -143,7 +146,7 @@ class PackTest(unittest.TestCase):
             packing.rehearse(self.make(self.root / "ready.app", "", "ready", "ready"))
         with self.subTest("and is not with them"), self.assertRaisesRegex(packing.Failed, "it is degraded"):
             packing.rehearse(self.app, weights=packing.SHARED / "playbook")
-        self.assertEqual(subprocess.run(["pgrep", "-f", "imaginevr-pack-"], capture_output=True, text=True).stdout, "")
+        self.assertEqual(subprocess.run(["pgrep", "-f", f"{self.root.name}/tmp/.+/Contents/"], capture_output=True, text=True).stdout, "")
 
     # ---- putting it in place
 

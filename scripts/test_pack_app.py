@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, os.environ.get("PACK_SCRIPTS") or str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pack_app as packing  # noqa: E402
 
@@ -50,6 +50,10 @@ class AppTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="app-test-")).resolve()
         self.addCleanup(shutil.rmtree, self.root, True)
+        (self.root / "tmp").mkdir()         # so that no other run of these tests is taken for this one
+        own = mock.patch.object(tempfile, "tempdir", str(self.root / "tmp"))
+        own.start()
+        self.addCleanup(own.stop)
         self.built = self.unity(self.root / "built.app")
         self.services = self.root / "services"
         self.serve(self.services / f"{packing.NAME}.app")
@@ -119,7 +123,7 @@ class AppTest(unittest.TestCase):
             facts = packing.rehearse(self.whole("good"), steady=0.5)
         self.assertEqual(facts["doors"], 2)
         self.assertIn(["defaults", "delete", "com.Hacklanta.Test.beta.rehearsal"], said)
-        self.assertEqual(list(Path(tempfile.gettempdir()).glob("imaginevr-app-*")), [])
+        self.assertEqual(list((self.root / "tmp").iterdir()), [])
 
     def test_every_way_of_not_doing_so_is_found(self):
         for app, service, says in (("falls over", "", "the app ended with 7"), ("no service", "", "did not come up"), ("other catalog", "", "wrong_catalog"), ("writes", "", "wrote into the app: Contents/MacOS"),
@@ -127,7 +131,7 @@ class AppTest(unittest.TestCase):
             with self.subTest(app or service), mock.patch.object(packing, "LINGERS", 1), self.assertRaisesRegex(packing.Failed, says):
                 packing.rehearse(self.whole(app or service, app, service), seconds=4, steady=1.5)
         for _ in range(20):         # what was ended takes a moment to be gone
-            if not (left := subprocess.run(["pgrep", "-fl", "imaginevr-app-[^/]+/.+/Contents/"], capture_output=True, text=True).stdout):
+            if not (left := subprocess.run(["pgrep", "-fl", f"{self.root.name}/tmp/.+/Contents/"], capture_output=True, text=True).stdout):
                 break
             time.sleep(0.1)
         self.assertEqual(left, "")
