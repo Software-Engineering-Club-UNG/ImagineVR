@@ -45,8 +45,13 @@ and the Unity/headset path separately; the smoke script tests text turns.
 For local development, copy `.env.example` to `.env` and set provider keys.
 Without a key every turn answers that no model is connected: there is no offline director.
 Production fails startup if the OpenRouter key/client token are missing or local
-Whisper cannot load. OpenRouter errors before any output are retried once;
-errors after partial output preserve the world already built and finish failed.
+Whisper cannot load. What it means when OpenRouter does not answer is in `imagine/provider.py`, for turns, pictures and voices alike:
+a rejected key, an empty balance, a model that is not there and a refused request are never asked again; a request that was turned away
+because the provider is down or busy, or that never left this machine, is asked once more after the time the provider names (or a second),
+if the turn still has the time; and one that may have been paid for, because it had been taken and broke off or went silent, is not asked
+again by itself. What was built stays, and the player is told what is wrong and what to do. The `error` statement has the `kind` beside its words.
+`GET /v1/health` says under `provider` whether something asked now would be built (`ready`, `not_ready`, `unknown`), `why`, and how many
+`seconds` ago that was learned. It is what the last answer said: looking asks nobody.
 Streams with `[DONE]` accept missing/provider-specific finish reasons; `length`,
 `error`, `content_filter`, and disconnection before `[DONE]` still fail explicitly.
 Provider-error diagnostics include a bounded, credential-redacted message.
@@ -76,8 +81,9 @@ for and does not price them.
 | `IMAGINE_PROMPT_LETTERS` | 80,000 | the most one call is told, instructions included; 0 for no limit |
 | `IMAGINE_PRICES` | none | `{"model": [in, out]}` or `[in, out, cached in]`, US dollars for a million tokens |
 
-What a call could write at most is set aside before it starts. The answer itself (and its one retry) is always asked for.
-Nothing else is begun, or asked for again, in the last 7% of the time (5 seconds of 70).
+What a call could write at most is set aside before it starts. The answer itself is always asked for.
+Nothing else is begun in the last 7% of the time (5 seconds of 70), and nothing at all is asked for again then. A request that was turned away
+(`"outcome":"turned away"`, with `why`) cost nothing.
 When there is no room for everything the finer models go first, then the dressing, then the game, then what the library
 lacks; the user is told that some of it was left out. Putting right a game that cannot be played (below) has what the others
 left. The default for tokens is what a turn takes when every call

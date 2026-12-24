@@ -28,11 +28,12 @@ from typing import Callable
 
 import httpx
 
-from . import config, llm, private
+from . import config, llm, private, provider
 
 log = logging.getLogger("imagine.tts")
 
 _KEEP_SECONDS = 5 * 60
+_SPEAK_SECONDS = 25.0       # for asking OpenRouter a second time too, where that may be done (provider.py)
 _clips: dict[str, tuple[float, asyncio.Task]] = {}
 _said: dict[tuple[str, str | None, str], str] = {}      # (how, voice, text) -> its clip, so that a line said again is not made again
 
@@ -116,16 +117,22 @@ async def _openrouter(text: str, voice: str | None) -> bytes:
     body = {"model": config.TTS_MODEL, "input": text, "voice": chosen["voice"], "response_format": "mp3"}
     if chosen.get("instructions"):
         body["instructions"] = chosen["instructions"]
-    headers = {"Authorization": f"Bearer {config.OPENROUTER_API_KEY}", "Content-Type": "application/json", "X-Title": "ImagineVR"}
-    async with httpx.AsyncClient(timeout=25.0) as client:
-        response = await client.post(config.OPENROUTER_BASE + "/audio/speech", headers=headers, json=body)
-        if response.status_code == 400 and "instructions" in body:
-            # a speech model that takes no direction still has the voice
-            body.pop("instructions")
+
+    async def once() -> bytes:
+        if not config.OPENROUTER_API_KEY:       # it was taken away while this one waited
+            raise llm.LLMError("there is no key", provider.NO_KEY, taken=False)
+        headers = {"Authorization": f"Bearer {config.OPENROUTER_API_KEY}", "Content-Type": "application/json", "X-Title": "ImagineVR"}
+        async with httpx.AsyncClient(timeout=_SPEAK_SECONDS) as client:
             response = await client.post(config.OPENROUTER_BASE + "/audio/speech", headers=headers, json=body)
-        if response.status_code != 200:
-            raise RuntimeError(f"speech API HTTP {response.status_code}: {llm.error_detail(response.text)}")
-        return response.content
+            if response.status_code == 400 and "instructions" in body:
+                # a speech model that takes no direction still has the voice
+                body.pop("instructions")
+                response = await client.post(config.OPENROUTER_BASE + "/audio/speech", headers=headers, json=body)
+            if response.status_code != 200:
+                raise provider.turned_away(response.status_code, response.headers, response.text, f"speech API HTTP {response.status_code}: {llm.error_detail(response.text)}")
+            return response.content
+
+    return await provider.asked(once, config.TTS_MODEL, _SPEAK_SECONDS)
 
 
 async def _elevenlabs(text: str, voice: str | None) -> bytes:

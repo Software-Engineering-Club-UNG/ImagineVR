@@ -11,17 +11,10 @@ from typing import AsyncIterator, Callable
 
 import httpx
 
-from . import config
+from . import config, provider
+from .provider import LLMError, LLMTimeout
 
 URL = config.OPENROUTER_URL
-
-
-class LLMError(Exception):
-    pass
-
-
-class LLMTimeout(LLMError):
-    """It was reached, and then said nothing for too long."""
 
 
 def error_detail(body: str) -> str:
@@ -105,7 +98,7 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
     }
     # A provider that hangs is worse than one that fails: the user stands waiting. So the model
     # gets a configurable start allowance and content-stall allowance (keep-alives do not count),
-    # and past that the caller is told, while there is still time to ask again.
+    # and past that the caller is told, who tells the user (provider.py says why it is not asked again).
     heard = time.monotonic()
     started = False
     tell = on_usage.get()
@@ -113,7 +106,7 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
         async with client().stream("POST", URL, headers=headers, json=body) as response:
             if response.status_code != 200:
                 body_text = (await response.aread()).decode("utf-8", "replace")
-                raise LLMError(f"OpenRouter HTTP {response.status_code}: {error_detail(body_text)}")
+                raise provider.turned_away(response.status_code, response.headers, body_text, f"OpenRouter HTTP {response.status_code}: {error_detail(body_text)}")
             buffer = ""
             finished = False
             reason = None
@@ -144,7 +137,7 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
                 if used and tell is not None:
                     tell(chunk["usage"])        # nobody has to ask for it: it comes last, in a frame that says again why the writing stopped
                 if "error" in chunk:
-                    raise LLMError("OpenRouter stream failed")
+                    raise provider.gone_wrong(chunk, "OpenRouter stream failed")
                 choices = chunk.get("choices") or []
                 if cut_short and used:
                     break
@@ -171,12 +164,10 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
                         yield line
                 heard = time.monotonic()        # only now: while its lines wait to be taken, it is not the provider that is quiet
             if cut_short:
-                raise LLMError(f"OpenRouter incomplete response: {reason}")
+                raise LLMError(f"OpenRouter incomplete response: {reason}", provider.REFUSED if reason == "content_filter" else provider.BROKE_OFF)
             if not finished:
                 raise LLMError("OpenRouter stream ended without successful completion")
             if buffer.strip():
                 yield buffer
-    except httpx.ReadTimeout as exc:
-        raise LLMTimeout("OpenRouter went quiet on the line") from exc
     except httpx.HTTPError as exc:
-        raise LLMError(f"network error talking to OpenRouter: {exc.__class__.__name__}") from exc
+        raise provider.unanswered(exc, f"network error talking to OpenRouter: {exc.__class__.__name__}") from exc

@@ -20,6 +20,7 @@ import uuid
 from typing import Callable, NamedTuple
 
 from . import config, private
+from .provider import LLMError
 from .language import STREAM_OPS
 
 log = logging.getLogger("imagine.budget")
@@ -82,7 +83,8 @@ class Request:
         self.cost_from = "unknown"          # or provider, prices, estimate
         self.estimated = True
         self.began, self.first, self.ended = None, None, None
-        self.outcome = ""                   # ok, failed, cut off or never sent, once it is over
+        self.outcome = ""                   # ok, failed, turned away, cut off or never sent, once it is over
+        self.why = ""                       # what kind of failure it was (provider.py)
         self._letters = 0
         self._usage: dict = {}
 
@@ -100,16 +102,22 @@ class Request:
         self.began = self.ledger.now()
         return self
 
-    def __exit__(self, kind, _exc, _trace) -> None:
-        self.over("ok" if kind is None else "failed" if issubclass(kind, Exception) else "cut off")
+    def __exit__(self, kind, exc, _trace) -> None:
+        self.why = exc.kind.name if isinstance(exc, LLMError) else ""
+        turned_away = isinstance(exc, LLMError) and not exc.taken
+        self.over("ok" if kind is None else "turned away" if turned_away else "failed" if issubclass(kind, Exception) else "cut off")
 
     def over(self, outcome: str) -> None:
         if self.outcome:
             return
-        if self.began is None:      # called off while it was still being got ready: this one is known to have cost nothing
-            self.outcome, self.read, self.cost, self.estimated = "never sent", 0, 0.0, False
+        if self.began is None:
+            outcome = "never sent"      # called off while it was still being got ready
+        else:
+            self.ended = self.ledger.now()
+        self.outcome = outcome
+        if outcome in ("never sent", "turned away"):        # these are known to have cost nothing
+            self.read, self.cost, self.estimated = 0, 0.0, False
             return
-        self.outcome, self.ended = outcome, self.ledger.now()
         read, wrote = _amount(self._usage.get("prompt_tokens")), _amount(self._usage.get("completion_tokens"))
         self.estimated = read is None or wrote is None
         self.read = self.read if read is None else int(read)
@@ -133,13 +141,13 @@ class Request:
         upstream = _amount(details.get("upstream_inference_cost")) if isinstance(details, dict) else None
         return None if upstream is None else cost + upstream
 
-    def again(self) -> "Request | None":
-        """The same asked once more, now that this one is over, or None when there is not the time or the room for that."""
-        return self.ledger.open(self.who, self.model, self.letters, self.most, self.core, self.attempt + 1)
+    def again(self, after: float) -> "Request | None":
+        """The same asked once more, `after` so many seconds from now that this one is over, or None when there is not the time or the room for that."""
+        return self.ledger.open(self.who, self.model, self.letters, self.most, self.core, self.attempt + 1, after)
 
     def row(self) -> dict:
         at = self.ledger.at
-        return {"who": self.who, "model": self.model, "attempt": self.attempt, "outcome": self.outcome, "in": self.read, "out": self.wrote,
+        return {"who": self.who, "model": self.model, "attempt": self.attempt, "outcome": self.outcome, **({"why": self.why} if self.why else {}), "in": self.read, "out": self.wrote,
                 "estimated": self.estimated, "cost": _dollars(self.cost), "cost_from": self.cost_from,
                 "began": at(self.began), "first": at(self.first), "ended": at(self.ended)}
 
@@ -160,11 +168,11 @@ class Ledger:
     """The one record of a turn."""
 
     def __init__(self, now: Callable[[], float], tokens: int | None = None, cost: float | None = None, table: dict[str, Price] | None = None,
-                 closing: Callable[[], bool] = lambda: False):
+                 closing: Callable[[float], bool] = lambda after: False):
         self.id = uuid.uuid4().hex[:8]
         self.request, self.attempt = "", 0                 # what the headset calls what was asked, and which try this is
         self.now = now
-        self.closing = closing                              # whether it is too late to begin what the turn can do without (deadline.py)
+        self.closing = closing                              # whether it is, or will be after so many seconds, too late to begin what the turn can do without (deadline.py)
         self.started = now()
         self.tokens = config.TURN_TOKENS if tokens is None else tokens      # the most it may write; 0 for no limit
         self.cost = config.TURN_COST if cost is None else cost              # and cost, in US dollars
@@ -181,10 +189,13 @@ class Ledger:
 
     # ---- room
 
-    def open(self, who: str, model: str, letters: int, most: int, core: bool = False, attempt: int = 1) -> Request | None:
-        """Sets aside all that a request could take and lets it go, or None: there is no time for it, or no room."""
+    def open(self, who: str, model: str, letters: int, most: int, core: bool = False, attempt: int = 1, after: float = 0.0) -> Request | None:
+        """
+        Sets aside all that a request could take and lets it go, or None: there is no time for it, or no room. `after`: it is
+        to wait so long first, and nobody, not even the answer itself, waits for a time in which nothing can be done any more.
+        """
         self.kept.pop(who, None)
-        if not core and self.closing():
+        if (after or not core) and self.closing(after):
             self.late.append(who)
             log.info("turn %s: no time left to begin the %s call (attempt %d)", self.id, who, attempt)
             return None

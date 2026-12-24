@@ -16,7 +16,7 @@ from typing import NamedTuple
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import LANGUAGE_VERSION, assets, budget, config, feedback, gen, guide, proposed, stt, tts, llm, v3, saves
+from . import LANGUAGE_VERSION, assets, budget, config, feedback, gen, guide, proposed, provider, stt, tts, llm, v3, saves
 from .catalog import Catalog
 from .fix import name_of, pick, text_of
 from .language import to_frame
@@ -187,6 +187,8 @@ async def health():
         "images": gen.enabled(),
         "depth": config.DEPTH,
         "capabilities": [v3.CAPABILITY, v3.GENERATED],
+        # from the last answers, whenever they came: looking here asks nobody anything
+        "provider": provider.known.tell(config.MODEL, not config.OFFLINE),
     }
 
 

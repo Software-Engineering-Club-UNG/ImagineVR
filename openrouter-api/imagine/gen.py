@@ -22,12 +22,13 @@ from pathlib import Path
 
 import httpx
 
-from . import config, llm, private
+from . import config, llm, private, provider
 from .catalog import Catalog
 
 log = logging.getLogger("imagine.gen")
 
 _KEEP_SECONDS = 30 * 60
+_MAKE_SECONDS = 90.0        # for asking a second time too, where that may be done (provider.py)
 _jobs: dict[str, tuple[float, asyncio.Task]] = {}
 
 # kind -> (aspect ratio, resolution tier, how it is asked for)
@@ -114,14 +115,21 @@ async def _make(kind: str, prompt: str, key: str) -> bytes | None:
         return cached
     aspect, resolution, wording = KINDS[kind]
     started = time.perf_counter()
-    async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=8.0)) as client:
-        response = await client.post(
-            config.OPENROUTER_BASE + "/images",
-            headers={"Authorization": f"Bearer {config.OPENROUTER_API_KEY}", "Content-Type": "application/json", "X-Title": "ImagineVR"},
-            json={"model": config.IMAGE_MODEL, "prompt": wording.format(prompt=prompt), "aspect_ratio": aspect, "resolution": resolution},
-        )
-    if response.status_code != 200:
-        raise RuntimeError(f"image API HTTP {response.status_code}: {llm.error_detail(response.text)}")
+
+    async def once() -> httpx.Response:
+        if not enabled():       # the key was taken away while this one waited
+            raise llm.LLMError("there is no key", provider.NO_KEY, taken=False)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(_MAKE_SECONDS, connect=8.0)) as client:
+            response = await client.post(
+                config.OPENROUTER_BASE + "/images",
+                headers={"Authorization": f"Bearer {config.OPENROUTER_API_KEY}", "Content-Type": "application/json", "X-Title": "ImagineVR"},
+                json={"model": config.IMAGE_MODEL, "prompt": wording.format(prompt=prompt), "aspect_ratio": aspect, "resolution": resolution},
+            )
+        if response.status_code != 200:
+            raise provider.turned_away(response.status_code, response.headers, response.text, f"image API HTTP {response.status_code}: {llm.error_detail(response.text)}")
+        return response
+
+    response = await provider.asked(once, config.IMAGE_MODEL, _MAKE_SECONDS)
     items = response.json().get("data") or []
     if not items or not items[0].get("b64_json"):
         raise RuntimeError("image API returned no picture")

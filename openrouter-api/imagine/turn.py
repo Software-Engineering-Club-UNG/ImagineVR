@@ -30,7 +30,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import area, config, exact, feedback, gen, history, llm, locks, parts, prefs, preview, private, quality, refine, rest, saves, structures, stt, style, tts, usable, v3, which
+from . import area, config, exact, feedback, gen, history, llm, locks, parts, prefs, preview, private, provider, quality, refine, rest, saves, structures, stt, style, tts, usable, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -184,16 +184,23 @@ class Ask(NamedTuple):
         return self.model or config.MODEL, len(self.system) + len(self.content), (self.options or {}).get("max_tokens", llm.MAX_TOKENS)
 
 
+class _Wait(dict):
+    """Not a line: the provider has too much to do, and is asked again in so many `seconds`."""
+
+
 async def _model_lines(ask: Ask, request: Request) -> AsyncIterator[dict]:
-    """Statements from the model. Asked once more if it fails before writing anything, and there is the time and the room for that."""
+    """Statements from the model. It is asked once more if that may be done and may help (provider.py), and there is the time and the room for it."""
+    model = ask.model or config.MODEL
     while True:
         wrote = False
         try:
             with request:
+                if config.OFFLINE:      # the key was taken away while this was on its way
+                    raise llm.LLMError("there is no key", provider.NO_KEY, taken=False)
                 llm.on_usage.set(request.told)
                 # closed by name, here and wherever a call's lines are passed on: whoever is dropped may be waiting to hand one
                 # over, and not for the model, which would then go on writing until somebody collected the garbage
-                async with aclosing(llm.stream_lines(ask.system, ask.content) if ask.model is None else llm.stream_lines(ask.system, ask.content, ask.model)) as lines:
+                async with aclosing(llm.stream_lines(ask.system, ask.content, model)) as lines:
                     async for line in lines:
                         request.heard(line)
                         stmt = parse_line(line)
@@ -202,13 +209,19 @@ async def _model_lines(ask: Ask, request: Request) -> AsyncIterator[dict]:
                             continue
                         wrote = True
                         yield stmt
+            if request.first is not None:
+                provider.known.worked(model)
             return
         except llm.LLMError as exc:
-            log.warning("model failed (attempt %d, %s): %s", request.attempt, "partway" if wrote else "before writing", private.failure(exc))
-            again = None if wrote or request.attempt >= ask.attempts else request.again()
+            log.warning("model failed (attempt %d, %s, %s): %s", request.attempt, "partway" if wrote else "before writing", exc.kind.name, private.failure(exc))
+            provider.known.failed(model, exc.kind)
+            wait = provider.again_in(exc) if request.attempt < ask.attempts else None
+            again = None if wait is None else request.again(wait)
             if again is None:
                 raise
             request = again
+        yield _Wait(seconds=wait)
+        await asyncio.sleep(wait)
 
 
 class _Lines:
@@ -411,15 +424,9 @@ def _names(session: Session, checker: Checker, catalog: Catalog, waiting) -> Nam
     return Names(given | waiting.ids(), spoken, session.world.made, lambda name: checker.knows(name) or catalog.resolve("asset", name)[0] is not None)
 
 
-def _sorry(message: str) -> dict:
-    return {"op": "error", "message": message, "retryable": True}
-
-
-def _why(failure: Exception | None, begun: bool, offer: str = "") -> str:
-    """What the user is told when the call the turn depends on did not finish. No failure means that time ran out."""
-    if failure is None or isinstance(failure, llm.LLMTimeout):
-        return f"The AI took too long and stopped partway. What's built so far stays{'. ' + offer if offer else '; try again.'}" if begun else "The AI took too long to answer. Try again."
-    return f"I lost my connection to the AI partway through. What's built so far stays{'. ' + offer if offer else '; try again.'}" if begun else "I couldn't get an answer from the AI. Try again."
+def _sorry(message: str, kind: provider.Kind | None = None) -> dict:
+    """`kind`: what went wrong with the provider, for a headset or an app that has more to say of it than the message."""
+    return {"op": "error", "message": message, "retryable": kind is None or kind.helps, **({"kind": kind.name} if kind else {})}
 
 
 async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, ledger: Ledger, end: dict, *, text: str | None = None,
@@ -695,6 +702,10 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     for stmt in make_missing():       # and what the extras named themselves
                         yield stmt
                 continue
+            if isinstance(raw, _Wait):
+                if source == lead and raw["seconds"] >= 3:
+                    yield {"op": "note", "text": f"the AI is busy: asking again in {round(raw['seconds'])} seconds"}
+                continue
             if source == lead and str(raw.get("op", "")).strip().lower() == "ignore":
                 ignored = True     # not addressed to us: silence is the right answer
                 continue
@@ -726,7 +737,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             offer = ""
             if build and turn.changed and not build.small:
                 offer, build.told, session.wanted.offered = build.offer(build.left(session.world)), True, time.monotonic()
-            yield _sorry(_why(lost, turn.changed or bool(turn.said), offer))
+            yield _sorry(*provider.told(lost, turn.changed or bool(turn.said), offer))
             return
         # everything is written, so now it shows whether the game can be played
         put_right = usable.kept if caps.ready else dict
@@ -867,7 +878,7 @@ def reset_stt_slots():
 async def run_turn(session: Session, catalog: Catalog, system_prompt, outcomes: str = "", request: tuple[str, int] = ("", 0), **kwargs) -> AsyncIterator[dict]:
     """A turn from first to last, and then one line in the log with what it asked of models and how long it took over what."""
     deadline = Deadline(config.TURN_SECONDS)
-    ledger = Ledger(asyncio.get_running_loop().time, closing=lambda: deadline.closing)
+    ledger = Ledger(asyncio.get_running_loop().time, closing=deadline.closing)
     report, line = feedback.read(outcomes), 0
     ledger.request, ledger.attempt = request
     try:

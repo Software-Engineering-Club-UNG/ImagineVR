@@ -10,7 +10,7 @@ import sys
 import httpx
 import pytest
 
-from imagine import gen, llm, stt, tts
+from imagine import gen, llm, provider, stt, tts
 from workflow_paths import ROOT, WORKFLOW, filters, watched
 
 # only what is committed: a virtual environment or a cache may well lie inside the repository
@@ -30,6 +30,12 @@ def _opened(event: str, args: tuple) -> None:
 
 
 sys.addaudithook(_opened)
+
+
+@pytest.fixture(autouse=True)
+def nothing_known():
+    """What one test found out about its provider is nothing to the next."""
+    provider.known.forget()
 
 
 @pytest.fixture

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from imagine import config, llm, turn
+from imagine import config, llm, provider, turn
 from imagine.catalog import Catalog
 from imagine.session import Session
 
@@ -86,8 +86,9 @@ def test_noise_is_met_with_silence(monkeypatch):
     assert not session.history
 
 
-def test_a_model_that_fails_before_writing_is_asked_again(monkeypatch):
-    out, calls, _ = run(monkeypatch, [llm.LLMError("timeout"), [{"op": "say", "text": "Hello."}]])
+def test_a_model_that_turned_the_request_away_is_asked_again(monkeypatch):
+    monkeypatch.setattr(provider, "again_in", lambda failure: 0.0)
+    out, calls, _ = run(monkeypatch, [llm.LLMError("down", provider.PROVIDER_DOWN, taken=False), [{"op": "say", "text": "Hello."}]])
     assert ops(out) == ["status", "say", "done"] and len(calls) == 2 and out[-1]["outcome"] == "answered"
 
 

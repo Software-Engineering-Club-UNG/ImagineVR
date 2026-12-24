@@ -9,7 +9,7 @@ import threading
 import pytest
 
 import test_writers
-from imagine import config, llm, stt, turn
+from imagine import config, llm, provider, stt, turn
 from imagine.session import Session
 from test_fanout import CATALOG, PLAYBOOK, PROMPTS, NEW, asked, ops
 from test_writers import BOB, CAR, LAMP, PLACE, RED, SAY, Clock, matches_what_was_sent, only, run
@@ -60,11 +60,11 @@ def test_what_was_built_before_the_model_went_silent_stays(monkeypatch):
     ([], llm.LLMError("down"), "couldn't get an answer"), ([SKY], llm.LLMError("cut"), "lost my connection to the AI partway")])
 def test_the_reason_given_is_the_one_there_was(monkeypatch, before, failure, says):
     out, calls, _, _ = timed(monkeypatch, {"director": [*before, 3, failure]})
-    assert says in out[-2]["message"] and out[-1]["outcome"] == "failed" and len(calls) == (1 if before else 2)
+    assert says in out[-2]["message"] and out[-1]["outcome"] == "failed" and len(calls) == 1
 
 
 def test_asking_again_is_part_of_the_same_time(monkeypatch):
-    out, calls, _, over = timed(monkeypatch, {"director": [[50, llm.LLMTimeout("quiet")], [50, SAY]]})
+    out, calls, _, over = timed(monkeypatch, {"director": [[50, llm.LLMError("down", provider.PROVIDER_DOWN, taken=False)], [50, SAY]]})
     assert len(calls) == 2 and ops(out) == ["status", "error", "done"] and over == pytest.approx(70)
 
 
