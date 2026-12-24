@@ -398,6 +398,11 @@ def test_a_headset_without_space(tmp_path):
         await it.puts(B)
         assert (await it.disk.hears("safe")).items() >= {"id": B, "code": "no_space", "message": keeping.WORDS["no_space"], "g": 1, "rev": 6}.items()
         assert it.disk.read("castle") == first and it.status.items() >= {"state": "unsaved", "rev": 6, "code": "no_space"}.items()
+        it.mac.hosting.traces.close()
+        [path] = (tmp_path / "trace").glob("trace-*.ndjson")
+        lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        assert [(line["category"], line["world_generation"], line["revision"], *line["details"].values()) for line in lines if line["event"] == "saved"] == \
+            [("save", 1, 6, "begun", None), ("save", 1, 6, "durable", None), ("save", 1, 7, "begun", None), ("save", 1, 7, "failed", "no_space")]
     saved(tmp_path, test)
 
 
@@ -455,6 +460,19 @@ def test_a_world_that_is_not_taken(tmp_path, data, how, status, code):
         assert it.mac.hosting.keeping._all == {} and it.mac.room.state == "active"
         assert (await asks(it.port, "POST", f"/v1/hosted/save/{it.wearer.admitted['participant']}/{A}", it.wearer.passes, GOOD, "application/x-ndjson", X_Imagine_Sha256=hashlib.sha256(GOOD).hexdigest()))[0] == 200
         assert (await it.app.hears("load"))["id"] == A and "load" not in [said["k"] for said in it.app.told[:-1]]
+    saved(tmp_path, test)
+
+
+def test_a_wish_can_have_brought_it(tmp_path):
+    """The world says of which one it is the end."""
+    async def test(it):
+        await it.begins()
+        for id, request in ((A, C), (B, "what I said")):
+            path = f"/v1/hosted/save/{it.wearer.admitted['participant']}/{id}"
+            assert (await asks(it.port, "POST", path, it.wearer.passes, GOOD, "application/x-ndjson", X_Imagine_Sha256=hashlib.sha256(GOOD).hexdigest(), X_Imagine_Request=request))[1]["over"] is False
+            assert (await it.app.hears("load")).items() >= {"id": id, "request": C if id == A else None}.items()
+            await it.app.say({"k": "cannot", "id": id, "code": "cannot_load"})
+            await it.disk.hears("safe")
     saved(tmp_path, test)
 
 

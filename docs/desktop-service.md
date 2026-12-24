@@ -57,7 +57,7 @@ other than 0, it crashed.
 ## Ending it
 
 Close its input, or `POST /control/stop`, then wait for the process. It is gone within 8 seconds, also while speech is loading, and usually in less than one; turns under way have two seconds to be
-over. Kill it only after 10, and only the process object that you started. It also ends by itself when the app is killed or crashes: its input is closed then, and it looks every second whether the process that started it is still there.
+over, and so has the last save of a headset that plays here. Kill it only after 10, and only the process object that you started. It also ends by itself when the app is killed or crashes: its input is closed then, and it looks every second whether the process that started it is still there.
 (On Windows only the closed input tells it: start it in a job object that is closed with the app.)
 
 ## Asking it

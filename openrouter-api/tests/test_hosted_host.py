@@ -335,8 +335,7 @@ async def playing(it):
     app.world.goal()
     await app.send_commits()
     app.has = app.world.rev
-    while (await it.ask("told"))["save"]["state"] != "unsaved":
-        await asyncio.sleep(0.01)
+    await it.becomes(state="active", save={"state": "unsaved", "g": None, "rev": None, "ago_ms": None, "code": None})
     return port, app, disk
 
 
