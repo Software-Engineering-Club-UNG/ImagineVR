@@ -627,6 +627,26 @@ async def write_feedback(request: Request):
     return await host.ask(host.record_feedback(said))
 
 
+@control.get("/control/export/preview")
+async def preview_export(request: Request):
+    host = _host(request)
+    query = request.query_params
+    return await host.ask(host.preview_export(query.get("session_id"), include_research=query.get("include_research") == "1", include_notes=query.get("include_notes") == "1"))
+
+
+@control.post("/control/export")
+async def create_export(request: Request):
+    said, host = await _said(request), _host(request)
+    usage = spending.purse.tell(settings.now().ceiling)
+    return await host.ask(host.export_diagnostics(said.get("session_id"), include_research=said.get("include_research") is True, include_notes=said.get("include_notes") is True, usage=usage))
+
+
+@control.post("/control/export/delete")
+async def delete_export(request: Request):
+    said, host = await _said(request), _host(request)
+    return await host.ask(host.delete_export(said.get("filename")))
+
+
 @control.get("/control/pairing")
 async def read_pairing(request: Request):
     host = _host(request)

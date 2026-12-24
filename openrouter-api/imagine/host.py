@@ -16,7 +16,7 @@ from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
 from pathlib import Path
 
-from . import doors, hosted, identity, nearby, pairing, private
+from . import doors, exporter, hosted, identity, nearby, pairing, private
 from .devices import Devices
 from .doors import Problem
 from .room import WORDS, Clock, Refused, bye
@@ -52,6 +52,7 @@ class Host:
                  addresses: Callable[[], list] = nearby.addresses, library: Callable = nearby.system):
         """An OSError if what it keeps cannot be written."""
         who = identity.own(data)
+        self._data = data
         self._name = nearby.Name(data)
         about = pairing.About(build, catalog, language, self._name.alias)
         self.hosting = hosted.Hosting(secret, instance, who, Devices(data, who.new), about, data, clock)
@@ -274,6 +275,31 @@ class Host:
         self._room.look()
         trace = self._room.trace
         return {"session_id": trace, "markers": await asyncio.to_thread(self.hosting.markers.list, trace)}
+
+    async def preview_export(self, session_id: str | None, *, include_research: bool = False, include_notes: bool = False) -> dict:
+        self._room.look()
+        target = session_id or self._room.trace
+        if not target:
+            raise _problem(409, "not_now")
+        try:
+            return await asyncio.to_thread(exporter.preview, self._data, target, include_research=include_research, include_notes=include_notes)
+        except ValueError as exc:
+            raise Problem(422, str(exc), "That diagnostic export cannot be prepared.") from None
+
+    async def export_diagnostics(self, session_id: str | None, *, include_research: bool = False, include_notes: bool = False, usage: dict | None = None) -> dict:
+        self._room.look()
+        target = session_id or self._room.trace
+        if not target:
+            raise _problem(409, "not_now")
+        try:
+            return await asyncio.to_thread(exporter.export, self._data, target, include_research=include_research, include_notes=include_notes, usage=usage)
+        except ValueError as exc:
+            raise Problem(422, str(exc), "That diagnostic export cannot be created.") from None
+        except OSError:
+            raise _problem(500, "not_saved") from None
+
+    async def delete_export(self, filename: str) -> dict:
+        return {"ok": await asyncio.to_thread(exporter.delete_export, self._data, filename)}
 
     async def call(self, alias) -> dict:
         if not isinstance(alias, str):
