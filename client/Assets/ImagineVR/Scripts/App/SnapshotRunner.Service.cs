@@ -27,7 +27,7 @@ namespace ImagineVR
             public string Spent = "\"session\":{\"requests\":0,\"confirmed\":0,\"calculated\":0,\"estimated\":0,\"unpriced\":0},\"last_turn\":null,\"under_way\":{\"requests\":0,\"at_most\":0,\"unpriced\":0},\"unresolved_at_most\":0,\"ceiling\":null,\"left\":null";
             public KeyAnswer Keychain = KeyAnswer.NotThere;
 
-            public string Said => "{\"event\":\"listening\",\"contract\":" + HostService.Contract + ",\"port\":1,\"pid\":1,\"instance\":\"played\"}";
+            public string Said => "{\"event\":\"listening\",\"contract\":" + HostService.Contract + ",\"port\":1,\"world\":2,\"pid\":1,\"instance\":\"played\"}";
             public int? Ended { get; private set; }
             public void LetGo() { Ended = 0; }
             public void Kill() { }
@@ -43,7 +43,7 @@ namespace ImagineVR
             {
                 switch (what)
                 {
-                    case "/control/status": return "{\"instance\":\"played\",\"state\":\"ready\",\"speech\":" + Of("speech") + ",\"generation\":{" + Building + "},\"hosting\":{\"state\":\"closed\"}}";
+                    case "/control/status": return "{\"instance\":\"played\",\"state\":\"ready\",\"speech\":" + Of("speech") + ",\"generation\":{" + Building + "},\"room\":{\"state\":\"closed\"}}";
                     case "speech": case "/control/speech/download": case "/control/speech/cancel": case "/control/speech/check": return "{" + Speech + ",\"download\":{\"from\":\"huggingface.co\",\"licence\":\"MIT\",\"size\":147769510," + Download + "}}";
                     case "/control/key": Building = Later ?? "\"key\":\"set\",\"state\":\"unknown\",\"why\":\"not_asked\",\"message\":\"Nothing has been asked of the AI yet.\""; return "{" + Building + "}";
                     case "/control/key/check": return "{" + Checked + ",\"generation\":{" + Building + "}}";

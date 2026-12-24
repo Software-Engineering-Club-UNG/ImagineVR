@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -54,12 +55,15 @@ namespace ImagineVR.Tests
                         yield return null;
                     }
                     Assert.AreEqual(run == 0 ? "ready" : "loading", host.Readiness.Of(Part.Speech).State);
+                    Assert.AreEqual("absent", host.Readiness.Of(Part.Headset).State);
                     Standing building = host.Readiness.Of(Part.Provider);
                     Assert.AreEqual("not_ready|no_key", building.State + "|" + building.Code);
                     double up = clock.Elapsed.TotalSeconds;
                     var told = MiniJson.ParseObject(File.ReadAllText(Path.Combine(folder, "service", "service.json")));
                     int pid = Convert.ToInt32(told["pid"]), port = service.Port;
                     Assert.IsTrue(LiveServer.Running(pid) && Answers(port));
+                    Assert.IsTrue(service.World != port && Answers(service.World), "the way in for the world");
+                    if (run == 0) yield return Settings(service);
 
                     clock.Restart();
                     while (!host.MayClose() && clock.Elapsed.TotalSeconds < HostService.Leaving + 2.0) yield return null;
@@ -81,6 +85,29 @@ namespace ImagineVR.Tests
                 ImagineApp.DataFolder = folderBefore;
                 if (Directory.Exists(folder)) Directory.Delete(folder, true);
             }
+        }
+
+        /// <summary>What the settings go by is as the real one says it. None of this asks anybody but the service.</summary>
+        static IEnumerator Settings(HostService service)
+        {
+            yield return PlayedService.Until(() => service.Choices != null, "what is chosen");
+            CollectionAssert.AreEqual(new[] { "fast", "balanced", "quality" }, service.Choices.Each("presets").Select(each => each.Text("id")));
+            Assert.IsTrue(service.Choices.Each("presets").All(each => !string.IsNullOrEmpty(each.Text("about"))));
+            foreach (var each in ChoicesSheet.Roles) Assert.IsNotEmpty(ChoicesSheet.Name(service.Choices.Under("models").Under(each.Role)), each.Role);
+            ServiceAnswer? said = null;
+            service.Choose(new Dictionary<string, object> { ["preset"] = "quality", ["ceiling"] = 2.5 }, answer => said = answer);
+            yield return PlayedService.Until(() => said != null, "a choice");
+            Assert.IsTrue(said.Value.Good, said.Value.Message);
+            Assert.AreEqual("quality|2.5", service.Choices.Text("preset") + "|" + service.Choices.Number("ceiling"));
+            said = null;
+            service.Choose(new Dictionary<string, object> { ["ceiling"] = 20000.0 }, answer => said = answer);
+            yield return PlayedService.Until(() => said != null, "a refusal");
+            Assert.AreEqual("422|ceiling", said.Value.Status + "|" + said.Value.Said.Each("problems").Single().Text("field"));
+            service.ReadModels();
+            service.ReadSpending();
+            yield return PlayedService.Until(() => service.Models != null && service.Spent != null, "the list and the amounts");
+            Assert.AreEqual("none|0", service.Catalogue.Text("state") + "|" + service.Models.Count, "nobody has had it fetched");
+            Assert.AreEqual("0|2.5", service.Spent.Under("session").Number("requests") + "|" + service.Spent.Number("left"));
         }
     }
 }

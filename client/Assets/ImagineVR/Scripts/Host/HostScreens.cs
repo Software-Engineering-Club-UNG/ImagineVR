@@ -115,7 +115,7 @@ namespace ImagineVR
 
             foreach (KeyValuePair<HostPage, RectTransform> page in _pages) page.Value.gameObject.SetActive(page.Key == HostPage.Home);      // (measured first, which takes text that is there)
 
-            string build = Application.isEditor ? "run in the editor" : "build " + Application.buildGUID.Substring(0, 8);
+            string build = Application.isEditor ? "run in the editor" : "build " + HostService.Which;
             Foot = HostLook.Place(frame, "Foot", 0f, 0f, HostApp.Width, HostApp.Height).gameObject.AddComponent<CanvasGroup>();
             HostLook.Write(Foot.transform, "Version", 690f, 676f, 518f, 22f, 14f, HostLook.Dim, "Version " + Application.version + ", " + build, TextAlignmentOptions.TopRight);
             _keys = HostLook.Write(Foot.transform, "Keys", Left, 676f, 560f, 22f, 14f, HostLook.Dim,

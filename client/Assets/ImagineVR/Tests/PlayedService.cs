@@ -42,11 +42,11 @@ namespace ImagineVR.Tests
 
         public PlayedService()
         {
-            Status = MiniJson.ParseObject("{\"contract\":1,\"pid\":7,\"state\":\"ready\",\"catalog\":\"c\",\"language\":3," +
+            Status = MiniJson.ParseObject("{\"contract\":2,\"pid\":7,\"state\":\"ready\",\"catalog\":\"c\",\"language\":3," +
                 "\"speech\":{\"state\":\"ready\",\"code\":null,\"message\":null,\"model\":\"base.en\",\"copy\":\"app\"," +
                 "\"download\":{\"state\":\"none\",\"code\":null,\"message\":null,\"from\":\"huggingface.co\",\"licence\":\"MIT\",\"size\":147769510,\"done\":0,\"lacking\":0}}," +
                 "\"generation\":{\"key\":\"none\",\"model\":\"anthropic/claude-haiku-5.5\",\"preset\":\"balanced\",\"revision\":0,\"state\":\"not_ready\",\"why\":\"no_key\",\"message\":\"There is no key for the AI provider.\",\"seconds\":null}," +
-                "\"hosting\":{\"state\":\"closed\",\"port\":null,\"headset_seen\":null}}");
+                "\"room\":{\"state\":\"closed\",\"why\":null,\"left_ms\":null,\"port\":null,\"world\":false}}");
             Speech = (Dictionary<string, object>)Status["speech"];
             Download = (Dictionary<string, object>)Speech["download"];
             Building = (Dictionary<string, object>)Status["generation"];
@@ -85,10 +85,12 @@ namespace ImagineVR.Tests
         /// <summary>Changes what it says, while nobody is being answered.</summary>
         public void Now(Action change) { lock (Status) change(); }
 
+        /// <summary>The port for the app's world, where nobody listens.</summary>
+        public const int World = 53790;
         public int Port => new Uri(Http.Url).Port;
 
         public string Listening(Run run) =>
-            "{\"event\":\"listening\",\"contract\":" + HostService.Contract + ",\"port\":" + Port + ",\"pid\":7,\"instance\":\"" + Instance(run) + "\"}";
+            "{\"event\":\"listening\",\"contract\":" + HostService.Contract + ",\"port\":" + Port + ",\"world\":" + World + ",\"pid\":7,\"instance\":\"" + Instance(run) + "\"}";
 
         string Instance(Run run) => "run-" + Runs.IndexOf(run);
 

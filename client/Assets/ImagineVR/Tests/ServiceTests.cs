@@ -63,9 +63,11 @@ namespace ImagineVR.Tests
             Assert.AreEqual("starting", Service);
             Tick();
             PlayedService.Run run = _played.Last;
-            CollectionAssert.AreEquivalent(new[] { "contract", "secret", "data", "catalog", "language" }, run.Hello.Keys);
+            CollectionAssert.AreEquivalent(new[] { "contract", "secret", "data", "catalog", "language", "build" }, run.Hello.Keys);
             StringAssert.IsMatch("^[A-Za-z0-9_-]{32,200}$", run.Secret);
-            Assert.AreEqual(1.0, run.Hello["contract"]);
+            Assert.AreEqual(2.0, run.Hello["contract"]);
+            StringAssert.IsMatch("^[0-9A-Za-z.+_-]{1,64}$", (string)run.Hello["build"]);
+            StringAssert.StartsWith(Application.version, (string)run.Hello["build"]);
             Assert.AreEqual("/Users/ana/Library/Application Support/ImagineVR/service", run.Hello["data"]);
             Assert.AreEqual(Resources.Load<TextAsset>("CatalogVersion").text.Trim(), run.Hello["catalog"]);
             Assert.AreEqual(MiniJson.ParseObject(File.ReadAllText(Path.Combine(Application.dataPath, "..", "..", "shared", "catalog.json")))["language_version"], run.Hello["language"]);
@@ -77,6 +79,7 @@ namespace ImagineVR.Tests
             _played.Now(() => _played.Builds("none", "unknown", "not_asked", "Nothing has been asked of the AI yet."));
             run.Said = _played.Listening(run);
             yield return Up();
+            Assert.AreEqual(PlayedService.World, _service.World);
             Assert.AreEqual("ready", _service.Of(Part.Speech).State);
             Standing building = _service.Of(Part.Provider);
             Assert.AreEqual("unknown|not_asked", building.State + "|" + building.Code, "that it runs says nothing of building");
@@ -167,6 +170,14 @@ namespace ImagineVR.Tests
         }
 
         [Test]
+        public void ABuildIsNamedInTheLettersThatTheContractHasForIt()
+        {
+            Assert.AreEqual("1.0-70f2c0e1", HostService.Lettered("1.0-70f2c0e1"));
+            Assert.AreEqual("1.0-beta-2--70f2c0e1", HostService.Lettered("1.0 beta/2 -70f2c0e1"));
+            Assert.AreEqual(new string('9', 55) + "-70f2c0e1", HostService.Lettered(new string('9', 80) + "-70f2c0e1"));
+        }
+
+        [Test]
         public void WhatStartingAgainCannotHelpIsSaidOnceAndLeftAlone()
         {
             _played.Listens = false;
@@ -174,7 +185,8 @@ namespace ImagineVR.Tests
             {
                 (PlayedService.Failed("wrong_catalog", "Not of the same version.", false), "wrong_catalog", "Not of the same version."),
                 (PlayedService.Failed("damaged_installation", "Files are missing.", false), "damaged_installation", "Files are missing."),
-                ("{\"event\":\"listening\",\"contract\":99,\"port\":" + _played.Port + ",\"pid\":7,\"instance\":\"x\"}", "wrong_contract", null),
+                ("{\"event\":\"listening\",\"contract\":99,\"port\":" + _played.Port + ",\"world\":2,\"pid\":7,\"instance\":\"x\"}", "wrong_contract", null),
+                ("{\"event\":\"listening\",\"contract\":2,\"port\":" + _played.Port + ",\"pid\":7,\"instance\":\"x\"}", "wrong_contract", null),
                 ("Traceback (most recent call last):", "wrong_contract", null)
             };
             foreach (var each in cannot)
@@ -410,7 +422,7 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator NothingOfItHoldsUpAFrame()
         {
-            _service.Start = hello => new ServiceProcess(Program("read -r hello; sleep 0.3; echo '" + "{\"event\":\"listening\",\"contract\":1,\"port\":" + _played.Port + ",\"pid\":7,\"instance\":\"x\"}'; cat > /dev/null; sleep 0.3"), hello);
+            _service.Start = hello => new ServiceProcess(Program("read -r hello; sleep 0.3; echo '" + "{\"event\":\"listening\",\"contract\":2,\"port\":" + _played.Port + ",\"world\":2,\"pid\":7,\"instance\":\"x\"}'; cat > /dev/null; sleep 0.3"), hello);
             _played.Http.Auto = null;       // every question hangs
             var watch = new Stopwatch();
             var clock = Stopwatch.StartNew();

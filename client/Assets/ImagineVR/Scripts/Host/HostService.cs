@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -17,7 +18,7 @@ namespace ImagineVR
     public sealed partial class HostService : IReadiness
     {
         /// <summary>The version of docs/desktop-service.md that this app knows.</summary>
-        public const int Contract = 1;
+        public const int Contract = 2;
 
         /// <summary>For how many seconds: a first line is waited for, one that was told to go may take, one has to run before its falls are counted anew, and an answer is believed.</summary>
         public const double Patience = 60.0, Leaving = 10.0, Steady = 60.0, Fresh = 10.0;
@@ -27,6 +28,17 @@ namespace ImagineVR
         /// <summary>Starts it, with this line on its input, or is null: there is no program, and `Without` says why.</summary>
         public Func<string, IServiceProcess> Start;
         public string Without;
+        /// <summary>What tells this build of the app from every other: Home shows it, and a headset is told it.</summary>
+        public static string Which => Application.isEditor ? "editor" : Application.buildGUID.Substring(0, 8);
+        /// <summary>That and the version, in the few letters that the contract has for it.</summary>
+        public static string Build => Lettered(Application.version + "-" + Which);
+
+        public static string Lettered(string build)
+        {
+            string plain = Regex.Replace(build, "[^0-9A-Za-z.+_-]", "-");
+            return plain.Length <= 64 ? plain : plain.Substring(plain.Length - 64);       // what tells two builds apart is at the end
+        }
+
         /// <summary>The folder that is the service's to write in.</summary>
         public string Data;
         /// <summary>The way in, by its port and the secret that it was given.</summary>
@@ -80,6 +92,8 @@ namespace ImagineVR
         public bool Runs => _phase == Phase.Running;
         /// <summary>The port of the app's own way in, or 0 as long as there is none.</summary>
         public int Port { get; private set; }
+        /// <summary>The port for the app's world, which nothing goes by yet (docs/hosted-play.md).</summary>
+        public int World { get; private set; }
         /// <summary>How many times it has been started. What it counts, it counts from the last.</summary>
         public int Starts { get; private set; }
         /// <summary>No process that this app started is there any more.</summary>
@@ -132,7 +146,8 @@ namespace ImagineVR
             TextAsset catalog = Resources.Load<TextAsset>("CatalogVersion");
             _process = Start(MiniJson.Serialize(new Dictionary<string, object>
             {
-                ["contract"] = Contract, ["secret"] = _secret, ["data"] = Data, ["catalog"] = catalog != null ? catalog.text.Trim() : "", ["language"] = Statement.Language
+                ["contract"] = Contract, ["secret"] = _secret, ["data"] = Data, ["catalog"] = catalog != null ? catalog.text.Trim() : "", ["language"] = Statement.Language,
+                ["build"] = Build
             }));
         }
 
@@ -141,12 +156,13 @@ namespace ImagineVR
         {
             Dictionary<string, object> said = MiniJson.ParseObject(line);
             string what = said.Text("event");
-            if (what == "listening" && said.Number("contract") == Contract && said.Number("port") is double port && said.Text("instance") is string instance)
+            if (what == "listening" && said.Number("contract") == Contract && said.Number("port") is double port && said.Number("world") is double world && said.Text("instance") is string instance)
             {
                 _phase = Phase.Running;
                 _since = _now;
                 _instance = instance;
                 Port = (int)port;
+                World = (int)world;
                 _door = Door(Port, _secret);
                 _code = _message = null;
                 _ask = _now;
@@ -177,7 +193,7 @@ namespace ImagineVR
             _door?.Shut();
             _door = null;
             _secret = _instance = null;
-            Port = 0;
+            Port = World = 0;
             _status = null;
             _heard = double.NegativeInfinity;
             _asking = false;
