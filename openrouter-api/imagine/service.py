@@ -173,7 +173,11 @@ class Folder:
     def say(self, instance: str, leaving: bool = False) -> None:
         with contextlib.suppress(OSError):
             made = self.path / "service.json.new"
-            made.write_text(json.dumps({"pid": os.getpid(), "instance": instance, "leaving": leaving}), encoding="utf-8")
+            if made.is_symlink():
+                made.unlink()
+            fd = os.open(made, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(json.dumps({"pid": os.getpid(), "instance": instance, "leaving": leaving}))
             made.replace(self.path / "service.json")
 
     def other(self) -> dict:
@@ -618,7 +622,7 @@ async def delete_research(request: Request):
 @control.get("/control/feedback")
 async def read_feedback(request: Request):
     host = _host(request)
-    return await host.ask(host.list_feedback())
+    return await host.ask(host.list_feedback(request.query_params.get("session_id")))
 
 
 @control.post("/control/feedback")

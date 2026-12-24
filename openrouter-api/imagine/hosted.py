@@ -52,7 +52,7 @@ HELLO = 5.0                 # so long the first message may take
 MOST_WAITING, MOST_WAITING_BYTES = 256, 1_048_576       # of what is ordered, for a headset
 MOST_UNANSWERED = 32
 MOST_SNAPSHOT, MOST_LINES = 4_194_304, 20_000
-MOST_SOUND, MOST_TYPED = 1_100_000, 4096
+MOST_SOUND, MOST_TYPED, MOST_FEEDBACK = 1_100_000, 4096, 8192
 LETTERS = 600               # of what was typed
 ARRIVES = 30.0              # so long what a headset sends up may take
 _ID = re.compile(r"[0-9a-f]{16}")
@@ -262,6 +262,7 @@ class Hosting:
                           waiting=len(line.waiting) if line else None, waited_ms=round(line.waited() * 1000, 1) if line else None, late_ms=round(max(0.0, late) * 1000, 1),
                           headset_queue=line.pressure() if line else None, world_queue=self.world.line.pressure() if self.world else None)
         self.traces.tell_lost(room.trace)
+        self.traces.tick()
 
     # ---- what the room has to say
 
@@ -488,7 +489,7 @@ class Hosting:
     async def _feedback(self, scope, receive, send) -> None:
         """Record a marker or note with zero turn, provider or world side effects (#308)."""
         try:
-            data = await _body(receive, MOST_TYPED)
+            data = await _body(receive, MOST_FEEDBACK)
         except _NotTaken as exc:
             await _refuse(send, exc.status, exc.code)
             return
@@ -498,11 +499,17 @@ class Hosting:
         if not self._passes(scope):
             await _answer(send, 401)
             return
+        self.room.look()
+        trace = self.room.trace
+        default_rev = self.room.rev if self.room.g else None
+        if trace is None:
+            await _refuse(send, 409, "not_now")
+            return
         try:
             said = json.loads(data or b"{}")
             if not isinstance(said, dict):
                 raise ValueError("not_json")
-            receipt = await asyncio.to_thread(self.record_feedback, said, source="headset")
+            receipt = await asyncio.to_thread(self.record_feedback, said, source="headset", trace=trace, default_rev=default_rev)
         except ValueError as exc:
             await _say(send, 400, {"code": str(exc), "message": "That feedback could not be recorded."})
         except Refused as exc:
@@ -542,13 +549,15 @@ class Hosting:
             return
         await _say(send, 200, {"text": text})
 
-    def record_feedback(self, said: dict, *, source: str) -> dict:
-        self.room.look()
-        trace = self.room.trace
+    def record_feedback(self, said: dict, *, source: str, trace: str | None = None, default_rev: int | None = None) -> dict:
+        if trace is None:
+            self.room.look()
+            trace = self.room.trace
+            default_rev = self.room.rev if self.room.g else None
         if trace is None:
             raise Refused("not_now")
         event_id = said.get("event_id") or secrets.token_hex(8)
-        revision = said["revision"] if "revision" in said else (self.room.rev if self.room.g else None)
+        revision = said["revision"] if "revision" in said else default_rev
         return self.markers.record(
             trace,
             event_id,

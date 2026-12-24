@@ -11,6 +11,7 @@ import datetime
 import errno
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -23,7 +24,9 @@ from pathlib import Path
 from . import private, retention
 
 _ID = re.compile(r"[0-9a-f]{16}")
+_CODE = re.compile(r"[a-z0-9_]{1,24}")
 _DATE = re.compile(r"[0-9]{8}")
+_PRESSURE = {f"{category}_{measure}" for category in ("ordered", "presence", "motion") for measure in ("bytes", "ms")}
 _TRACE_FILE = re.compile(r"trace-([0-9a-f]{16})-(headset|host|service)-[0-9a-f]{16}\.ndjson")
 _ARCHIVE = re.compile(r"ImagineVR-Feedback-[0-9a-f]{16}-[0-9]{8}\.zip")
 _USAGE_KEYS = ("requests", "in", "out", "confirmed", "calculated", "estimated", "unpriced")
@@ -118,7 +121,25 @@ def _discover(data: Path, session_id: str) -> dict:
     }
 
 
-def _parse_lines(raw: bytes, allowed_keys: set[str], text_key: str | None = None) -> tuple[list[dict], int]:
+def _clean_details(details) -> dict:
+    if not isinstance(details, dict):
+        return {}
+    clean = {}
+    for key, value in details.items():
+        if not isinstance(key, str) or _CODE.fullmatch(key) is None:
+            continue
+        if value is None or type(value) is bool:
+            clean[key] = value
+        elif type(value) in (int, float) and math.isfinite(value):
+            clean[key] = value
+        elif isinstance(value, str) and (_CODE.fullmatch(value) or (key == "to" and _ID.fullmatch(value))):
+            clean[key] = value
+        elif key in ("headset_queue", "world_queue") and isinstance(value, dict) and set(value) == _PRESSURE and all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in value.values()):
+            clean[key] = dict(value)
+    return clean
+
+
+def _parse_lines(raw: bytes, allowed_keys: set[str], text_key: str | None = None, *, sanitize_details: bool = False) -> tuple[list[dict], int]:
     rows: list[dict] = []
     unreadable = 0
     for line in raw.decode("utf-8", errors="replace").splitlines():
@@ -132,7 +153,17 @@ def _parse_lines(raw: bytes, allowed_keys: set[str], text_key: str | None = None
         if not isinstance(item, dict):
             unreadable += 1
             continue
-        clean = {key: value for key, value in item.items() if key in allowed_keys}
+        clean = {}
+        for key, value in item.items():
+            if key not in allowed_keys:
+                continue
+            if key in ("session_id", "process_id", "request_id"):
+                if not isinstance(value, str) or _ID.fullmatch(value) is None:
+                    continue
+            if key == "details" and sanitize_details:
+                clean[key] = _clean_details(value)
+                continue
+            clean[key] = value
         if text_key is not None and isinstance(item.get(text_key), str):
             clean[text_key] = private.redacted(item[text_key])[:1200]
         rows.append(clean)
@@ -158,13 +189,13 @@ def preview(data: Path, session_id: str, *, include_research: bool = False, incl
         raise ValueError("bad_session")
     found = _discover(data, session_id)
     roles = Counter(role for role, _, _ in found["traces"])
-    included = [f"diagnostics/{role}/{name}" for role, name, _ in found["traces"]]
+    included = ["README.txt", "summary.txt", "manifest.json", "timeline.json", "performance.json", "usage.json", "feedback.json"]
+    included += [f"diagnostics/{role}/{name}" for role, name, _ in found["traces"]]
     estimated = sum(size for _, _, size in found["traces"])
     if found["markers"] is not None:
         included.append(f"diagnostics/markers/markers-{session_id}.ndjson")
         estimated += found["markers"]
     if found["notes"] is not None:
-        included.append("feedback.json")
         estimated += found["notes"]
     excluded = ["raw_audio", "camera_frames", "saves", "credentials", "pairing_invitations", "unrelated_folders"]
     if include_research and found["research"] is not None:
@@ -259,13 +290,15 @@ def export(
 
     members: dict[str, bytes] = {}
     all_events: dict[str, dict] = {}
+    skipped_oversized: list[str] = []
     unreadable_total = 0
 
     for role, name, _ in found["traces"]:
         raw = _read_regular(data / "trace", name)
         if raw is None:
+            skipped_oversized.append(f"diagnostics/{role}/{name}")
             continue
-        rows, unreadable = _parse_lines(raw, _TRACE_KEYS)
+        rows, unreadable = _parse_lines(raw, _TRACE_KEYS, sanitize_details=True)
         rows = [row for row in rows if row.get("session_id") == session_id]
         unreadable_total += unreadable
         members[f"diagnostics/{role}/{name}"] = _ndjson_bytes(rows)
@@ -276,15 +309,20 @@ def export(
 
     if found["markers"] is not None:
         raw = _read_regular(data / "feedback", f"markers-{session_id}.ndjson")
-        if raw is not None:
-            rows, unreadable = _parse_lines(raw, _MARKER_KEYS)
+        if raw is None:
+            skipped_oversized.append(f"diagnostics/markers/markers-{session_id}.ndjson")
+        else:
+            rows, unreadable = _parse_lines(raw, _MARKER_KEYS, sanitize_details=True)
+            rows = [row for row in rows if row.get("session_id") == session_id]
             unreadable_total += unreadable
             members[f"diagnostics/markers/markers-{session_id}.ndjson"] = _ndjson_bytes(rows)
 
     feedback_items: list[dict] = []
     if found["notes"] is not None:
         raw = _read_regular(data / "feedback", f"notes-{session_id}.ndjson")
-        if raw is not None:
+        if raw is None:
+            skipped_oversized.append("feedback.json")
+        else:
             rows, unreadable = _parse_lines(raw, _FEEDBACK_KEYS | ({"note"} if include_notes else set()), text_key="note" if include_notes else None)
             unreadable_total += unreadable
             for row in rows:
@@ -297,7 +335,9 @@ def export(
     research_included = False
     if include_research and found["research"] is not None:
         raw = _read_regular(data / "research", f"research-{session_id}.ndjson")
-        if raw is not None:
+        if raw is None:
+            skipped_oversized.append(f"research/research-{session_id}.ndjson")
+        else:
             rows, unreadable = _parse_lines(raw, _RESEARCH_KEYS, text_key="text")
             rows = [row for row in rows if row.get("session_id") == session_id]
             unreadable_total += unreadable
@@ -350,15 +390,22 @@ def export(
         "consent_boundaries": {"research_included": research_included, "notes_included": include_notes},
         "sources": info["sources"],
         "coverage": coverage,
+        "skipped_oversized": skipped_oversized,
         "unreadable_lines": unreadable_total,
         "excluded_categories": info["excluded_categories"],
         "files": {name: {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()} for name, body in sorted(members.items())},
     }
     members["manifest.json"] = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
+    payload_bytes = sum(len(body) for body in members.values())
+    if shutil.disk_usage(dest_dir).free < max(required, payload_bytes + _MIN_FREE):
+        raise OSError(errno.ENOSPC, "Not enough free disk space for the diagnostic export.")
 
     filename = f"ImagineVR-Feedback-{session_id}-{stamp}.zip"
     final_path = dest_dir / filename
     tmp_path: Path | None = None
+    dest_fd = _open_dir(dest_dir)
+    if dest_fd is None:
+        raise OSError("export directory is not safe")
     try:
         with tempfile.NamedTemporaryFile(dir=dest_dir, prefix=".tmp-export-", suffix=".zip", delete=False) as tmp:
             tmp_path = Path(tmp.name)
@@ -366,25 +413,40 @@ def export(
                 for name, body in sorted(members.items()):
                     archive.writestr(name, body)
             tmp.flush()
+            os.fchmod(tmp.fileno(), 0o600)
             os.fsync(tmp.fileno())
-        os.chmod(tmp_path, 0o600)
         _verify_archive(tmp_path, manifest)
-        os.replace(tmp_path, final_path)
+        os.replace(tmp_path.name, filename, src_dir_fd=dest_fd, dst_dir_fd=dest_fd)
         tmp_path = None
     finally:
+        os.close(dest_fd)
         if tmp_path is not None:
             try:
                 tmp_path.unlink(missing_ok=True)
             except OSError:
                 pass
 
-    raw_zip = final_path.read_bytes()
+    digest = hashlib.sha256()
+    size = 0
+    fd = _open_dir(dest_dir)
+    if fd is None:
+        raise OSError("export directory is not safe")
+    try:
+        target_fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=fd)
+        try:
+            while chunk := os.read(target_fd, 65536):
+                digest.update(chunk)
+                size += len(chunk)
+        finally:
+            os.close(target_fd)
+    finally:
+        os.close(fd)
     return {
         "ok": True,
         "filename": filename,
         "path": str(final_path),
-        "bytes": len(raw_zip),
-        "sha256": hashlib.sha256(raw_zip).hexdigest(),
+        "bytes": size,
+        "sha256": digest.hexdigest(),
         "mac_only": info["mac_only"],
         "export_mode": info["export_mode"],
         "manifest": manifest,

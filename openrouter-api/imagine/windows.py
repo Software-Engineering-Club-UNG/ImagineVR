@@ -93,7 +93,7 @@ class MarkerWindows:
             return False
         if request_id is not None and _ID.fullmatch(request_id) is None:
             request_id = None
-        if revision is not None and type(revision) is not int:
+        if revision is not None and (type(revision) is not int or revision < 0):
             revision = None
         marked_ms = round(self._now() * 1000, 1) if at_ms is None else round(float(at_ms), 1)
         start_ms = max(0.0, round(marked_ms - BEFORE_MS, 1))

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import ipaddress
 import logging
 import threading
@@ -264,16 +265,21 @@ class Host:
         return {"ok": await pending if pending is not None else False}
 
     async def record_feedback(self, said: dict) -> dict:
+        self._room.look()
+        trace = self._room.trace
+        default_rev = self._room.rev if self._room.g else None
+        if trace is None:
+            raise _problem(409, "not_now")
         try:
-            return await asyncio.to_thread(self.hosting.record_feedback, said, source="host")
+            return await asyncio.to_thread(self.hosting.record_feedback, said, source="host", trace=trace, default_rev=default_rev)
         except ValueError as exc:
             raise Problem(422, str(exc), "That feedback could not be recorded.") from None
         except OSError:
             raise _problem(500, "not_saved") from None
 
-    async def list_feedback(self) -> dict:
+    async def list_feedback(self, session_id: str | None = None) -> dict:
         self._room.look()
-        trace = self._room.trace
+        trace = session_id or self._room.trace
         return {"session_id": trace, "markers": await asyncio.to_thread(self.hosting.markers.list, trace)}
 
     async def preview_export(self, session_id: str | None, *, include_research: bool = False, include_notes: bool = False) -> dict:
@@ -291,11 +297,14 @@ class Host:
         target = session_id or self._room.trace
         if not target:
             raise _problem(409, "not_now")
+        current_usage = usage if target == self._room.trace else None
         try:
-            return await asyncio.to_thread(exporter.export, self._data, target, include_research=include_research, include_notes=include_notes, usage=usage)
+            return await asyncio.to_thread(exporter.export, self._data, target, include_research=include_research, include_notes=include_notes, usage=current_usage)
         except ValueError as exc:
             raise Problem(422, str(exc), "That diagnostic export cannot be created.") from None
-        except OSError:
+        except OSError as exc:
+            if exc.errno == errno.ENOSPC:
+                raise Problem(507, "no_space", "There isn't enough free disk space for the diagnostic export.") from None
             raise _problem(500, "not_saved") from None
 
     async def delete_export(self, filename: str) -> dict:

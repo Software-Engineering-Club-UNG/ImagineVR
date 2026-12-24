@@ -53,16 +53,41 @@ class MarkerStore:
         if session_id in self._loaded:
             return self._loaded[session_id]
         found: dict[str, dict] = {}
-        path = self._path(session_id)
-        if path.exists() and not path.is_symlink():
+        try:
+            dir_fd = os.open(self.folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            dir_fd = None
+        if dir_fd is not None:
             try:
-                records, _ = retention.read_ndjson(path)
-                for record in records:
-                    event_id = record.get("event_id")
-                    if isinstance(event_id, str) and _EVENT_ID.fullmatch(event_id):
-                        found.setdefault(event_id, record)
+                fd = os.open(f"notes-{session_id}.ndjson", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+                try:
+                    about = os.fstat(fd)
+                    if stat.S_ISREG(about.st_mode) and about.st_nlink == 1:
+                        chunks, total = [], 0
+                        while total <= retention.MOST_OF_ONE:
+                            chunk = os.read(fd, 65536)
+                            if not chunk:
+                                break
+                            chunks.append(chunk)
+                            total += len(chunk)
+                        for raw in b"".join(chunks).decode("utf-8", errors="replace").splitlines():
+                            if not raw.strip():
+                                continue
+                            try:
+                                record = json.loads(raw)
+                            except (ValueError, RecursionError):
+                                continue
+                            if not isinstance(record, dict):
+                                continue
+                            event_id = record.get("event_id")
+                            if isinstance(event_id, str) and _EVENT_ID.fullmatch(event_id):
+                                found.setdefault(event_id, record)
+                finally:
+                    os.close(fd)
             except OSError:
                 pass
+            finally:
+                os.close(dir_fd)
         if len(self._loaded) >= 16:
             del self._loaded[next(iter(self._loaded))]
         self._loaded[session_id] = found
@@ -144,7 +169,7 @@ class MarkerStore:
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = self._path(session_id)
         if not path.exists():
-            retention.prune(self._data, keep=session_id, most_sessions=retention.MOST_SESSIONS, most_bytes=retention.MOST_BYTES, reserve=retention.MOST_OF_ONE)
+            retention.prune(self._data, keep=session_id, most_sessions=retention.MOST_SESSIONS, most_bytes=retention.MOST_BYTES, reserve=1_000_000)
         dir_fd = os.open(self.folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             target = os.open(path.name, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)

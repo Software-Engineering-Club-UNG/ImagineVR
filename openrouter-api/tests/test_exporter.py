@@ -41,7 +41,7 @@ def _seed_session(tmp_path: Path, sid: str, *, include_headset: bool = True) -> 
     secret_marker = "sk-or-test-secret-marker"
     path_marker = "/" + "Users" + "/synthetic/private.txt"
     _write_trace(tmp_path / "trace", sid, "service", "1" * 16, [
-        _event(sid, "service", "1" * 16, 1, "link", what="open"),
+        _event(sid, "service", "1" * 16, 1, "link", what="open", leak="should be stripped"),
         _event(sid, "service", "1" * 16, 2, "sample", poses=20),
         _event(sid, "service", "1" * 16, 4, "dropped", count=1, why="busy"),   # sequence 3 missing
     ], extra='{"broken_tail":')
@@ -105,7 +105,7 @@ def test_redacted_and_consented_exports_verify_manifest_and_block_secrets(tmp_pa
             body = archive.read(member)
             assert len(body) == meta["bytes"] and hashlib.sha256(body).hexdigest() == meta["sha256"]
         joined = b"\n".join(archive.read(name) for name in names).decode("utf-8")
-        for forbidden in ("research phrase", "free note phrase", "player save marker", "private key marker", "bearer-secret-marker", "must-not-appear", bad["secret"], bad["path"]):
+        for forbidden in ("should be stripped", "research phrase", "free note phrase", "player save marker", "private key marker", "bearer-secret-marker", "must-not-appear", bad["secret"], bad["path"]):
             assert forbidden not in joined
 
     # Consented export includes sanitized research text and redacted note only when selected

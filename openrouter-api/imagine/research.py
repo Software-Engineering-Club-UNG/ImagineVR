@@ -132,18 +132,27 @@ class Research:
                 log.warning("the research history could not be written")
 
     def _append(self, job: _Record) -> None:
-        if job.grant != self._grant:
-            return
+        with self._wake:
+            if job.grant != self._grant:
+                return
         self.folder.mkdir(mode=0o700, exist_ok=True)
         path = self.folder / f"research-{job.grant.trace}.ndjson"
         if not path.exists():
+            with self._wake:
+                if job.grant != self._grant:
+                    return
             retention.prune(self.folder.parent, keep=job.grant.trace, most_sessions=retention.MOST_SESSIONS, most_bytes=retention.MOST_BYTES, reserve=MOST_OF_ONE)
         directory = os.open(self.folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
+            with self._wake:
+                if job.grant != self._grant:
+                    return
             target = os.open(path.name, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
             with os.fdopen(target, "r+b") as stream:
                 found = os.fstat(target)
-                if job.grant == self._grant and stat.S_ISREG(found.st_mode) and found.st_nlink == 1:
+                with self._wake:
+                    still_granted = job.grant == self._grant
+                if still_granted and stat.S_ISREG(found.st_mode) and found.st_nlink == 1:
                     torn = retention.is_torn_tail(target, found.st_size)
                     payload = (b"\n" if torn else b"") + job.data
                     if found.st_size + len(payload) <= MOST_OF_ONE:

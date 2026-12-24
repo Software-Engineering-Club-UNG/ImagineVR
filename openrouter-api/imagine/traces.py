@@ -15,6 +15,7 @@ import math
 import os
 import queue
 import re
+import stat
 import threading
 import time
 from collections import Counter, deque
@@ -29,7 +30,7 @@ log = logging.getLogger("imagine.hosted")
 MOST_SESSIONS, MOST_BYTES = retention.MOST_SESSIONS, retention.MOST_BYTES
 MOST_OF_ONE = retention.MOST_OF_ONE        # a day and more of it
 WAITING, WAITING_SAMPLES = 1024, 512        # a sample goes first when the disk does not keep up
-_WAKE = object()
+_WAKE, _TICK = object(), object()
 _CODE, _ID = re.compile(r"[a-z0-9_]{1,24}"), re.compile(r"[0-9a-f]{16}")
 _FILE = re.compile(r"trace-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}\.ndjson")
 
@@ -120,6 +121,15 @@ class Traces:
         except queue.Full:
             pass
 
+    def tick(self) -> None:
+        """Close expired marker trailing windows on the writer thread even during quiet periods."""
+        if self._thread is None:
+            return
+        try:
+            self._queue.put_nowait(_TICK)
+        except queue.Full:
+            pass
+
     def _loses(self, why: str, many: int = 1) -> None:
         with self._counting:
             self._lost[why] += many
@@ -161,6 +171,10 @@ class Traces:
             if said is _WAKE:
                 self._drain_markers()
                 continue
+            if said is _TICK:
+                self._drain_markers()
+                self.windows.tick()
+                continue
             trace, event, details, line, monotonic_ms, event_id = said
             self.windows.observe(trace, event, event_id, monotonic_ms, line)
             self._drain_markers()
@@ -195,8 +209,16 @@ class Traces:
         path = self._folder / f"trace-{trace}-service-{self._process}.ndjson"
         if not path.exists():
             self._make_room(trace)
-        file = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
-        self._open = (trace, file, size := os.fstat(file).st_size)
+        dir_fd = os.open(self._folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            file = os.open(path.name, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+        finally:
+            os.close(dir_fd)
+        about = os.fstat(file)
+        if not stat.S_ISREG(about.st_mode) or about.st_nlink != 1:
+            os.close(file)
+            raise OSError("trace path is not a regular file")
+        self._open = (trace, file, size := about.st_size)
         if size:
             size = retention.ensure_newline(file, size)
             self._open = (trace, file, size)
