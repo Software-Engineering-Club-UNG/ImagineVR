@@ -119,14 +119,20 @@
    "by": [
     "service"
    ],
-   "details": [],
+   "details": [
+    "call",
+    "who"
+   ],
    "category": "turn"
   },
   "first_token": {
    "by": [
     "service"
    ],
-   "details": [],
+   "details": [
+    "call",
+    "who"
+   ],
    "category": "turn"
   },
   "turn_over": {
@@ -135,7 +141,9 @@
    ],
    "details": [
     "seconds",
-    "outcome"
+    "outcome",
+    "code",
+    "calls"
    ],
    "category": "turn"
   },
@@ -208,7 +216,8 @@
   "way",
   "code",
   "do",
-  "outcome"
+  "outcome",
+  "who"
  ],
  "logs": {
   "trace-5c0f9a1be2d34876-headset-a1a2a3a4a5a6a7a8.ndjson": [

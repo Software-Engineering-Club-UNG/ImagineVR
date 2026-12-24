@@ -22,7 +22,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, llm, private, provider, spending
+from . import config, leave, llm, private, provider, spending
 from .catalog import Catalog
 
 log = logging.getLogger("imagine.gen")
@@ -82,7 +82,7 @@ def _over(key: str, task: asyncio.Task) -> None:
     """A job that failed or was called off is not kept, whether or not anyone ever asks for it."""
     if not _came_to_nothing(task):      # looking is also what keeps asyncio from complaining that nobody did
         return
-    if not task.cancelled():
+    if not task.cancelled() and not isinstance(task.exception(), leave.NotWanted):
         log.error("making a picture failed: %s", private.failure(task.exception()))
     if key in _jobs and _jobs[key][1] is task:      # and not another that has taken its place since
         del _jobs[key]
@@ -117,17 +117,19 @@ async def _make(kind: str, prompt: str, key: str) -> bytes | None:
     started = time.perf_counter()
 
     async def once() -> httpx.Response:
-        if not enabled():       # the key was taken away while this one waited
-            raise llm.LLMError("there is no key", provider.NO_KEY, taken=False)
-        async with httpx.AsyncClient(timeout=httpx.Timeout(_MAKE_SECONDS, connect=8.0)) as client:
-            response = await client.post(
-                config.OPENROUTER_BASE + "/images",
-                headers={"Authorization": f"Bearer {config.OPENROUTER_API_KEY}", "Content-Type": "application/json", "X-Title": "ImagineVR"},
-                json={"model": config.IMAGE_MODEL, "prompt": wording.format(prompt=prompt), "aspect_ratio": aspect, "resolution": resolution},
-            )
-        if response.status_code != 200:
-            raise provider.turned_away(response.status_code, response.headers, response.text, f"image API HTTP {response.status_code}: {llm.error_detail(response.text)}")
-        return response
+        async with leave.to_ask("picture") as asked:
+            if not enabled():       # the key was taken away while this one waited
+                raise llm.LLMError("there is no key", provider.NO_KEY, taken=False)
+            async with httpx.AsyncClient(timeout=httpx.Timeout(_MAKE_SECONDS, connect=8.0)) as client:
+                response = await client.post(
+                    config.OPENROUTER_BASE + "/images",
+                    headers={"Authorization": f"Bearer {config.OPENROUTER_API_KEY}", "Content-Type": "application/json", "X-Title": "ImagineVR"},
+                    json={"model": config.IMAGE_MODEL, "prompt": wording.format(prompt=prompt), "aspect_ratio": aspect, "resolution": resolution},
+                )
+            if response.status_code != 200:
+                raise provider.turned_away(response.status_code, response.headers, response.text, f"image API HTTP {response.status_code}: {llm.error_detail(response.text)}")
+            asked.heard()
+            return response
 
     response = await spending.beside(once, config.IMAGE_MODEL, _MAKE_SECONDS, lambda answer: (answer.json().get("usage") or {}).get("cost"))
     items = response.json().get("data") or []

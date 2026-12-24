@@ -118,6 +118,7 @@ class Shown(NamedTuple):
     label: str
     way: str                # "qr", "code" or "device"
     more: dict
+    caps: tuple[str, ...] = ()          # what it can play
 
 
 class Pairing:
@@ -179,7 +180,7 @@ class Pairing:
 
     async def meet(self, end, receive: Callable[[], Awaitable[str]]) -> Shown:
         """
-        Everything between a connection and the seat. `receive` gives the next message, and `end.by` is until when. When this comes back
+        Everything between a connection and the seat, and what it can play. `receive` gives the next message, and `end.by` is until when. When this comes back
         the seat is still to be taken, in the same step, so that of two that are ready at the same time one has it.
         """
         many = 1
@@ -194,7 +195,8 @@ class Pairing:
             return said
 
         theirs = await receive()
-        label = self._fits(wire.read(theirs, wire.LONGEST_BEFORE))
+        hello = wire.read(theirs, wire.LONGEST_BEFORE)
+        label, caps = self._fits(hello), tuple(each for each in hello["caps"] if isinstance(each, str))
         ours = json.dumps({"k": "hello", "v": SPEAKS[1], "build": self.about.build, "alias": self.about.alias, "random": secrets.token_urlsafe(32)}, separators=(",", ":"))
         end.line.pass_on("hello", ours, None)
         self.asking[end] = label
@@ -205,12 +207,12 @@ class Pairing:
             self._room.look()
             self.look()
             if said.get("way") == "device":
-                return self._again(said)
+                return self._again(said)._replace(caps=caps)
             if said.get("way") == "qr":
-                return self._by_proof(said, label)
+                return self._by_proof(said, label)._replace(caps=caps)
             if said.get("way") == "code":
                 await self._by_code(end, said.get("spent") is True, binding(theirs, ours), hears)
-                return self._let_in(label, "code")
+                return self._let_in(label, "code")._replace(caps=caps)
             raise Fault("not_understood")
         finally:
             del self.asking[end]

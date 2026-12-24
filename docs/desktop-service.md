@@ -65,7 +65,7 @@ over. Kill it only after 10, and only the process object that you started. It al
 `http://127.0.0.1:<port>`, with `X-App-Token: <secret>` on every request. JSON both ways. This door answers on the loopback address only. Without the secret
 everything is a 401, except a `GET` of `/v1/audio/…`: those names cannot be guessed, and Unity's audio loader sends no headers.
 
-Under `/v1/` is all that the server has for a headset and for agents, as before; this door is the desktop app's own way to it. Under `/control/` is what this page is about.
+Under `/v1/` is all that the server has for a headset and for agents, as before; this door is the desktop app's own way to it. (Agreed, and not built yet: once a world has said `hello` for hosted play, `/v1/turn` here takes only what "Saying and building" in `docs/hosted-play.md` lets through, and `/v1/speak` is shut, until the service starts anew.) Under `/control/` is what this page is about.
 
 An error is `{"code": "…", "message": "…"}`, with a sentence that can be shown. Everywhere: `not_allowed` (401), `not_here` (404), `not_json` (400), `too_long` (413), `broke` (500).
 
@@ -113,7 +113,7 @@ Four things are ready or not, each by itself. **Never make one light of them.**
 - Say "Ready to build" only when `generation.state` is `ready`. With a key and `unknown`, show `message`. The most that may be said before the
   first world has been built is "Key accepted, model selected."
 - `generation.why` is `no_key`, `not_asked`, `key_accepted`, or how the provider failed: `key_rejected`, `out_of_credit`, `model_unavailable`, `busy`, `provider_down`, `no_network`,
-  `too_slow`, `broke_off`. An `error` in the answer to a turn has the same under `kind`, and besides them `refused`, `spending_limit`, `price_unknown` and `speech_not_ready`.
+  `too_slow`, `broke_off`. An `error` in the answer to a turn has the same under `kind`, and besides them `refused`, `spending_limit`, `price_unknown`, `speech_not_ready` and `not_made_out`. A `say` that takes the place of an answer has one too: `no_key`, or `not_heard` when there were no words in a recording.
 - None of it asks the provider anything. It is what the last answers said, `seconds` ago.
 - Compare `instance` with the `listening` line before believing an answer.
 - Setup, settings and pairing work in every state but `stopping`.

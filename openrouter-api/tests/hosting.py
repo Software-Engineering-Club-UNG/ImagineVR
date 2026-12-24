@@ -44,9 +44,10 @@ class Mac:
         if not pairs:
             self.pairing.meet = self._takes_their_word
         self.ends: list = []
+        self.caps = ("play-v1", "edits-v1", "structures-v2")
 
     async def _takes_their_word(self, end, receive):
-        return Shown(wire.read(await receive())["device"], "TEST", "device", {})
+        return Shown(wire.read(await receive())["device"], "TEST", "device", {}, self.caps)
 
     async def open(self) -> Mac:
         h = self.hosting

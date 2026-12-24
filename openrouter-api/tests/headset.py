@@ -48,6 +48,41 @@ async def carrier(port: int, pin: bytes | None = None, address: str = "127.0.0.1
     return line
 
 
+class Upload:
+    """A request at the headset's door that sends its body when it is told to."""
+
+    def __init__(self, port: int, method: str, path: str, passes: str | None, length: int = 0, kind: str = "application/json", **headers):
+        self.port, self.length = port, length
+        said = {"Host": "127.0.0.1", "Content-Length": str(length), "Content-Type": kind, "Connection": "close", **({} if passes is None else {"X-Imagine-Pass": passes}), **{name.replace("_", "-"): value for name, value in headers.items()}}
+        self.head = f"{method} {path} HTTP/1.1\r\n".encode() + b"".join(f"{name}: {value}\r\n".encode() for name, value in said.items()) + b"\r\n"
+
+    async def __aenter__(self) -> Upload:
+        self.reader, self.writer = await asyncio.open_connection("127.0.0.1", self.port, ssl=trusting())
+        self.writer.write(self.head)
+        await self.writer.drain()
+        return self
+
+    async def __aexit__(self, *_exc) -> None:
+        self.writer.transport.abort()
+
+    async def sends(self, data: bytes) -> None:
+        self.writer.write(data)
+        await self.writer.drain()
+
+    async def answer(self, seconds: float = 5.0) -> tuple[int, dict | bytes]:
+        """The status and what came with it, when the other end has closed."""
+        said = await asyncio.wait_for(self.reader.read(), seconds)
+        head, _, body = said.partition(b"\r\n\r\n")
+        kind = re.search(rb"(?i)content-type: ([^\r\n;]+)", head)
+        return int(head.split()[1]), json.loads(body) if kind and kind[1] == b"application/json" else body
+
+
+async def asks(port: int, method: str, path: str, passes: str | None, data: bytes = b"", kind: str = "application/json", **headers) -> tuple[int, dict | bytes]:
+    async with Upload(port, method, path, passes, len(data), kind, **headers) as line:
+        await line.sends(data)
+        return await line.answer()
+
+
 async def says(line: ClientConnection, seconds: float = 5.0) -> dict | bytes:
     """The next message."""
     said = await asyncio.wait_for(line.recv(), seconds)
@@ -202,6 +237,95 @@ class Replica:
         self.applied.append(self.rev)
 
 
+class Asked:
+    """What a headset does about its wishes: docs/hosted-play.md, "The words" and "What the wearer hears of it". `does` is what it would do now, `shows` what is new to see."""
+
+    ENDS = ("done", "stopped", "failed")
+
+    def __init__(self):
+        self.active, self.does, self.shows = True, [], []
+        self._to_send: list[str] = []           # the first is on its way
+        self._when = "now"                      # it is sent again: now, in a second, with another pass, when the world goes
+        self._sent: set[str] = set()
+        self.told: dict[str, int] = {}          # those of which there was no end yet, and how much of them is known
+        self._asking: set[str] = set()
+
+    def says(self, request: str) -> None:
+        self._to_send.append(request)
+        if len(self._to_send) == 1:
+            self._post()
+
+    def _post(self) -> None:
+        if self._to_send:
+            self._when = "sent"
+            self._sent.add(self._to_send[0])
+            self.does.append({"post": self._to_send[0]})
+
+    def answered(self, turn: dict | None = None, status: int | None = None, code: str | None = None) -> None:
+        """Neither: there was no answer."""
+        request = self._to_send[0]
+        if turn is None and status in (None, 401) or code == "not_now":
+            self._when = {None: "second", 401: "pass"}.get(status, "room")
+            return
+        self._to_send.pop(0)
+        if turn is not None:
+            self.told[request] = 0
+            self.turn({**turn, "request": request})
+        else:
+            self.shows.append([request, code])
+        self._post()
+
+    def second(self) -> None:
+        if self._when == "second":
+            self._post()
+
+    def passed(self) -> None:
+        if self._when in ("pass", "second"):
+            self._post()
+
+    def room(self, active: bool) -> None:
+        self.active = active
+        if active:
+            for request in self.told:
+                self._ask(request)
+            if self._when == "room":
+                self._post()
+
+    def _ask(self, request: str) -> None:
+        self._asking.add(request)
+        self.does.append({"ask": request, "had": self.told[request]})
+
+    def turn(self, said: dict) -> None:
+        request, state = said["request"], said["state"]
+        if request not in self.told:
+            return
+        self._asking.discard(request)
+        if said.get("told", 0) > self.told[request]:
+            self._ask(request)
+            if state in self.ENDS:              # when all of it is there
+                return
+        self.shows.append([request, state])
+        if state in self.ENDS or state == "unknown":
+            del self.told[request]
+            if state in ("stopped", "failed") and "asked" in said:
+                self.shows.append([request, "may have cost something" if said["asked"] else "cost nothing"])
+
+    def tells(self, said: dict) -> None:
+        request, i = said["request"], said["i"]
+        if request not in self.told or i <= self.told[request]:
+            return
+        if i > self.told[request] + 1 and request not in self._asking:
+            self._ask(request)
+            return
+        self.told[request] = i
+        self.shows.append([request, said["s"].get("text")])
+
+    def stranger(self) -> None:
+        """Whoever has the seat now has asked for nothing."""
+        self.shows += [[request, "unknown"] for request in self.told] + [[request, "unknown" if request in self._sent else "not_sent"] for request in self._to_send]
+        self.told, self._to_send, self._when = {}, [], "now"
+
+
 class Wearer:
     """A headset that is let in: it counts what it says, and takes what it is told. `held`: what each hand squeezes."""
 
@@ -218,6 +342,11 @@ class Wearer:
         self._n += 1
         await self.line.send(json.dumps({"k": kind, "e": self.e, "n": self._n, **said}))
         return self._n
+
+    async def wishes(self, port: int, request: str, said: str | bytes, **headers) -> tuple[int, dict]:
+        """Types it, or sends a recording."""
+        data, kind = (said, "audio/wav") if isinstance(said, bytes) else (json.dumps({"text": said}).encode(), "application/json")
+        return await asks(port, "POST", f"/v1/hosted/wish/{self.admitted['participant']}/{request}", self.passes, data, kind, **headers)
 
     async def beat(self, ready: bool = True) -> None:
         self._beats += 1

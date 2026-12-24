@@ -113,6 +113,149 @@ class World:
         return "".join(json.dumps(line) + "\n" for line in lines).encode()
 
 
+class Turn:
+    """A wish that the world has in hand, or that waits. `event`: a story asks, and not the wearer."""
+
+    def __init__(self, request: str, event: str | None = None):
+        self.request, self.event = request, event
+        self.attempt, self.state = 1, "waits"           # asked, restoring, begun
+        self.lines: list[dict] = []
+        self.line = self.landed = 0
+        self.closed, self.usable, self.needs, self.stands = False, False, None, set()
+
+
+class Builds:
+    """What the world does about wishes: docs/hosted-play.md, "The turn". `does` is what it would do now, for whoever has its connections."""
+
+    BARE = ("transcript", "think", "note", "say", "error", "prefs", "saves")
+
+    def __init__(self, commit=lambda changes, request, line: (1, 0)):
+        """`commit` says of which world, and what its revision is then."""
+        self.commit, self.lease = commit, False
+        self.turns: list[Turn] = []             # the first is the one whose turn it is
+        self.does: list[dict] = []
+        self._at = (1, 0)
+        self._quiet = 0.0
+
+    def _of(self, request: str) -> Turn | None:
+        return next((turn for turn in self.turns if turn.request == request), None)
+
+    def _next(self) -> None:
+        if self.turns and self.lease and self.turns[0].state == "waits":
+            turn = self.turns[0]
+            turn.state = "asked"
+            self.does.append({"ask": turn.request, "attempt": turn.attempt})
+
+    def _says(self, turn: Turn, over: str | None = None, code: str | None = None) -> None:
+        self._quiet = 0.0
+        self.does.append({"played": turn.request, "line": turn.line, "landed": turn.landed, "usable": turn.usable, "over": over, "code": code, "g": self._at[0], "rev": self._at[1]})
+        if over is not None:
+            self.turns.remove(turn)
+
+    def wish(self, request: str) -> None:
+        if self._of(request) is None:
+            self.turns.append(Turn(request))
+            self._next()
+
+    def story(self, request: str, event: str) -> None:
+        self.turns.append(Turn(request, event))
+        self._next()
+
+    def stop(self, request: str) -> None:
+        turn = self._of(request)
+        if turn is None:
+            return
+        if turn.state == "waits":
+            self.turns.remove(turn)
+        else:
+            self._says(turn, "stopped")
+            if turn.state == "begun":
+                self.does.append({"restore": request})
+        self._told_first = turn.state == "begun"
+        if not self._told_first:
+            self._next()
+
+    _told_first = False         # the builder is told what stands before anything else is asked of it
+
+    def gone(self) -> None:
+        """Whom they were for is not here any more. The builder has forgotten the place as well, and says so to whoever asks it next."""
+        self.turns, self.does, self._told_first = [], [], False
+
+    def leased(self, on: bool) -> None:
+        self.lease = on
+        if on and not self._told_first:
+            self._next()
+
+    def answered(self, status: int, code: str | None = None) -> None:
+        turn = next(turn for turn in self.turns if turn.state == "asked")
+        if status == 200:
+            turn.state = "begun"
+        elif status == 409 and turn.attempt == 1:
+            turn.state, turn.attempt = "restoring", 2
+            self.does.append({"restore": turn.request})
+        elif code == "not_now":
+            turn.state, self.lease = "waits", False     # until a lease comes that is newer than this answer
+        else:
+            self.turns.remove(turn)
+            self._next()
+
+    def told(self) -> None:
+        """The builder has the place again."""
+        self._told_first = False
+        for turn in self.turns:
+            if turn.state == "restoring":
+                turn.state = "waits"
+        self._next()
+
+    def comes(self, request: str, stmt: dict) -> None:
+        if turn := self._of(request):
+            turn.lines.append(stmt)
+
+    def closed(self, request: str) -> None:
+        if turn := self._of(request):
+            turn.closed = True
+
+    def play(self) -> bool:
+        """The next line, if there is one and the world goes."""
+        turn = self.turns[0] if self.turns else None
+        if turn is None or not self.lease or turn.state != "begun":
+            return False
+        if turn.line == len(turn.lines):
+            if turn.closed:
+                self._says(turn, "failed", "broke")
+                self._next()
+            return turn.closed
+        stmt = turn.lines[turn.line]
+        turn.line += 1
+        op = stmt["op"]
+        if op == "done":
+            self._says(turn, "done")
+            self._next()
+        elif op in self.BARE:
+            self._says(turn)
+        elif op == "ready":
+            turn.needs = set(stmt["needs"])
+        elif op != "status":
+            turn.landed += 1
+            turn.stands.add(stmt.get("id"))
+            self._at = self.commit([{"c": "put", "statement": stmt}], turn.request, turn.line)
+            usable = turn.needs is not None and turn.needs <= turn.stands
+            if turn.landed == 1 or usable and not turn.usable:
+                turn.usable = usable
+                self._says(turn)
+        return True
+
+    def passes(self, seconds: float) -> None:
+        self._quiet += seconds
+        if self.turns and self._quiet >= 10:
+            self._says(self.turns[0])
+
+    def again(self) -> None:
+        for turn in self.turns:
+            if turn.state != "waits":
+                self._says(turn)
+
+
 class App:
     """The connection of the app that has that world."""
 
@@ -177,7 +320,9 @@ class App:
 
     async def stands(self) -> None:
         """Does what `prepare` asks for."""
-        said = await self.hears("prepare")
+        await self.prepares(await self.hears("prepare"))
+
+    async def prepares(self, said: dict) -> None:
         self.world.holding(said["holding"])
         sent = self.has
         await self.send_commits()
