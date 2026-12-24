@@ -1,0 +1,5 @@
+# What the packed service is made of, and what packs it. requirements.txt beside this is made from it, with all that comes along
+# and its checksums (scripts/pack_service.py --lock):
+-r ../requirements.txt
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11

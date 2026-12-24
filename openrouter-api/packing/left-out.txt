@@ -1,0 +1,2 @@
+# Never installed: instead/av stands in for it, and says why.
+av ; python_version < "3"
