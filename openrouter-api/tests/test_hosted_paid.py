@@ -3,8 +3,10 @@ One request is one paid turn, whatever the network does (#302), and the words ar
 The server's own turn is behind the doors here, and what a provider is asked is counted.
 """
 
+import ast
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 
@@ -273,3 +275,18 @@ def test_all_of_it_with_what_hosts_in_its_own_thread(tmp_path, monkeypatch, at_o
         await it.player.wearer.say("leave")
         await settles(lambda: not tts._clips and main.state.sessions.find(it.site.session) is None)
     built(tmp_path, monkeypatch, test, kind=Apart)
+
+
+def test_there_is_no_request_that_costs_anything_but_by_leave():
+    """Whoever adds one has to send it within `leave.to_ask`: else it is paid for while the world stands, and in nobody's count."""
+    free = {"account.py": "/key", "offered.py": "/models", "weights.py": "speech files"}         # questions, and no work of a model
+    seen = []
+    for path in sorted((Path(__file__).resolve().parents[1] / "imagine").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        gated = {id(inside) for block in ast.walk(tree) if isinstance(block, ast.AsyncWith) and any("leave.to_ask" in ast.unparse(each.context_expr) for each in block.items) for inside in ast.walk(block)}
+        for call in (each for each in ast.walk(tree) if isinstance(each, ast.Call) and isinstance(each.func, ast.Attribute)):
+            who = ast.unparse(call.func)
+            if who in ("client.post", "client.get", "client.stream", "client.request", "client.send", "client().stream", "client().post", "llm.stream_lines", "httpx.post", "httpx.get", "httpx.stream") and path.name not in free:
+                seen.append((path.name, who, id(call) in gated))
+    assert ("llm.py", "client().stream", False) in seen         # which only turn.py asks for, and by leave
+    assert [each for each in seen if not each[2]] == [("llm.py", "client().stream", False)] and {each[0] for each in seen} == {"gen.py", "llm.py", "tts.py", "turn.py"}
