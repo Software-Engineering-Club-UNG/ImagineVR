@@ -71,7 +71,7 @@ class PackTest(unittest.TestCase):
     def make(self, app: Path, how: str = "", state: str = "degraded", speech: str = "missing") -> Path:
         inside = app / "Contents" / "Resources"
         shutil.copytree(packing.SERVER / "imagine" / "prompts", inside / "imagine" / "prompts", ignore=lambda _, names: [name for name in names if not name.endswith(".md")])
-        for name in ("prompt.md", "known.pcm"):
+        for name in ("prompt.md", "known.pcm", "workshop.ndjson"):
             shutil.copy(packing.SERVER / "imagine" / name, inside / "imagine" / name)
         shutil.copytree(packing.SHARED / "playbook", inside / "shared" / "playbook")
         shutil.copy(packing.SHARED / "catalog.json", inside / "shared" / "catalog.json")
@@ -94,6 +94,7 @@ class PackTest(unittest.TestCase):
     def test_what_is_missing_of_another_version_or_has_no_business_there_is_named(self):
         inside = self.app / "Contents" / "Resources"
         (inside / "imagine" / "known.pcm").unlink()
+        (inside / "imagine" / "workshop.ndjson").unlink()
         (inside / "NOTICES.txt").unlink()
         shutil.rmtree(inside / "faster_whisper")
         (inside / "shared" / "catalog.json").write_text("{}")
@@ -107,10 +108,10 @@ class PackTest(unittest.TestCase):
         (inside / "log.txt").write_text(f"opened {Path.home()}/x")
         (self.app / "Contents" / "MacOS" / packing.NAME).chmod(0o644)
         faults = "\n".join(packing.file_faults(self.app))
-        for says in ("imagine/known.pcm is missing", "NOTICES.txt is missing", "voice detector", "shared/catalog.json is not the one", "/.env has no business", "/tests has no business",
+        for says in ("imagine/known.pcm is missing", "imagine/workshop.ndjson is missing", "NOTICES.txt is missing", "voice detector", "shared/catalog.json is not the one", "/.env has no business", "/tests has no business",
                      "/away is a link", "/up is a link", "/nowhere is a link", "/here is a link", "/log.txt has the folder", "may not be run"):
             self.assertIn(says, faults)
-        self.assertEqual(len(faults.splitlines()), 12, faults)
+        self.assertEqual(len(faults.splitlines()), 13, faults)
 
     def test_what_runs_on_no_other_mac_is_named(self):
         libraries = self.app / "Contents" / "Frameworks"
