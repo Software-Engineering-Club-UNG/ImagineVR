@@ -1,0 +1,617 @@
+# Hosted play
+
+The contract between the three processes of a hosted game, protocol version **1**. One headset plays, a Mac does the rest.
+
+| | Process | Has |
+|---|---|---|
+| **H** | the app on the Quest | tracking, the picture, the wearer's hands as they see them, their saves and preferences |
+| **S** | the service on the Mac (`docs/desktop-service.md`) | pairing, the seat, every deadline, the order of what was accepted, speech, all that asks a provider |
+| **W** | the Mac's Unity app | the one world: its clock, physics, rules, creatures, score, who holds what |
+
+H talks to S only, over the local network, always inside TLS. W talks to S only, on the loopback address. H and W never talk to each other: S passes on what this page says it passes on.
+What each may never do is in `docs/beta/hosted-simulation.md`; the numbers here are the ones that hold.
+
+Nothing here is built yet. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
+
+## Names of things
+
+| Name | Form | Made by, and when there is another | Secret | In a trace |
+|---|---|---|---|---|
+| `host` | SHA-256 of the Mac's certificate (DER), base32 | S, once for an installation. Another one is another Mac | no | **never** |
+| `alias` | "ImagineVR K7Q2" | S, once; the user may change it | no | never |
+| `instance` | 16 hex | S, every start of the service | no | yes |
+| `room` | 16 hex | S, every return to `waiting` | no | yes |
+| `device` | 16 hex | S, every pairing | no | **never** |
+| `participant` | 16 hex | S, when a device gets the seat; the same until the room ends | no | yes |
+| `e`, epoch | 1, 2, 3 … | S, counted through one `instance`: one more at every admission, and at an `enter` that ends a suspension on the same connection | no | yes |
+| `g`, generation | 1, 2, 3 … | W, one more whenever the world is replaced (load, reset, history). 1 when a room opens | no | yes |
+| `rev`, revision | 0, 1, 2 … | W, one more with every commit; 0 in a new generation | no | yes |
+| `i`, instance of a thing | 1 to 2³¹−1 | W; never used twice in a generation | no | yes |
+| `a`, action | 1, 2, 3 … | H, counted through one `participant`, over reconnects and generations | no | yes |
+| `request` | 16 hex | H, one for each thing said or typed, the same when it is sent again (as today, #272) | no | yes |
+| builder session | 32 hex | as today (`X-Session-Id`). It may change at any time and says nothing about who is here | no | never |
+| `trace` | 16 hex | S, with `participant`: the diagnostic session. It lets nobody in | no | yes |
+| `code`, `proof` | 6 digits; 16 bytes | S, for one pairing | **yes** | never |
+| `secret` | 32 bytes | S, for one `device` | **yes** | never |
+| `pass` | 32 bytes | S, for one epoch | **yes** | never |
+
+`base32` is RFC 4648, upper case, without `=`. `secret`, `pass` and `random` are base64url without `=`. Hex is lower case. An epoch belongs to one room, one participant and one connection of one instance, so `e` stands for all of them.
+
+## The room
+
+S keeps it. Every deadline is measured on S's clock, which goes on while the Mac sleeps: `CLOCK_MONOTONIC` on a Mac. (`time.monotonic()` stands still in sleep there, and so does Unity's clock.) At a deadline it is over: 5.000 seconds is too late for a beat, 60.000 for a return.
+
+| `state` | The seat | The world |
+|---|---|---|
+| `closed` | the door is shut, nothing is advertised | stands |
+| `waiting` | free. A remembered device may take it | stands |
+| `pairing` | free, and there is a code and a QR to take it with | stands |
+| `connected` | taken. The wearer is in the lobby and has not entered | stands |
+| `active` | taken | **goes**, as long as W has a lease |
+| `suspended` | kept for the same device | stands |
+| `recovering` | taken: H is being brought into step | stands |
+| `ending` | nobody else's yet | stands |
+
+"Stands" means: no step, no timer, no rule, no creature thinks, nothing is asked of a provider, nothing is watched. That a device is paired, connected or lately active changes nothing about it.
+
+| From | To | Because | Not later than |
+|---|---|---|---|
+| `closed` | `waiting` | the app opens the room | |
+| `waiting` | `pairing` | the app shows the pairing panel | |
+| `pairing` | `waiting` | the panel is closed, or nobody came | 30 min |
+| `waiting`, `pairing` | `connected` | a device was admitted. The code and the QR are void from then on | |
+| `connected` | `active` | `enter`, and H and W are in step | 30 s after `enter`, else it stays `connected` and H gets `no` `too_slow` |
+| `connected`, `active`, `recovering` | `suspended` | the connection closed; a beat says `ready: false` (only from `active`, `recovering`); no fresh beat for **5 s**; W is gone; the Mac slept | at once |
+| `suspended` | `recovering` | the same device is admitted again, or sends `enter` on the connection it still has | **60 s** after it was suspended |
+| `suspended` | `connected` | instead, if the wearer had never entered | the same 60 s |
+| `recovering` | `active` | H has what W has (`applied`) | the same 60 s: they are not begun anew |
+| `active` | `recovering` | a new generation, or `resync` | 60 s |
+| any with the seat taken | `ending` | `leave`; the app ends it; the device is forgotten; the 60 s are over; W is gone for 5 s; the service stops | |
+| `ending` | `waiting` | the last save has been handed over (later, #283), or there is none | 10 s |
+
+- **Beats.** H sends one a second, whatever else is said or done. It is fresh if its `e` is the current one and its `n` is greater than the last. Any other is ignored and extends nothing. What counts is when S read it. S reads everything that has arrived before it looks at a deadline. After 5 s of silence S also closes the connection (`silent`); H does the same after 5 s without an answer to its beats, and connects again.
+- **Suspended** counts from the loss, and for a silence from the last fresh beat + 5 s, also when S notices later: after ten minutes of sleep the seat is free at once. If S finds its own look at the clock more than 2 s late, the Mac slept or hung: a room that is `active` is `suspended`.
+- **Coming back** is a new admission, or, if the connection held (the headset was taken off, the Mac slept), an `enter` on it. Then `room` `recovering` is the first message of the new epoch, with a new `pass`; the old one is void and `n` begins anew.
+- **One seat.** The device that has it and connects again gets the same `participant` and a new epoch, and its old connection is closed with `replaced`; in `active` that is a loss and a return. Any other device is told `occupied`.
+- Reset, undo, load, silence of the voice and a new builder session are none of them reasons to leave.
+- After `ending` there is a new `room`, no code, no permission to watch, nothing of the wearer's world, and a device that was not remembered is unknown.
+
+Example: last beat at 0 s. `suspended` at 5 s, with 2 s left on a door's timer. Admitted at 35 s, in step at 37 s: `active`, and the door opens at 39 s. Not in step by 65 s: `ending`.
+
+## The lease
+
+W may step the world only while it holds a lease, and S gives one only while the room is `active`.
+
+- W sends `{"k":"renew","n":812,"t":90412}` every **250 ms**; `t` is its own clock in ms. S answers `{"k":"lease","n":812,"t":90412,"at":5512300,"for_ms":1000,"e":7,"g":3,"rev":42}`, or not at all. `rev` is the last commit that S took: W keeps every later one until it reads here, or in `room`, that S has it.
+- It holds until `for_ms` after W **sent** that `renew`, on W's clock. So W always thinks it is over before S does. An answer to an older `renew` than the last one answered changes nothing.
+- W asks before every fixed step, every start of something and every commit whether it still holds. `room` with any state but `active` ends it at once.
+- Unity's clock stands still while the Mac sleeps. If the time of day has moved on by over 1 s more than that clock since the last frame, the lease is over.
+
+When it is over, by a message or by itself:
+
+- **W** begins no further step. A step that is under way is finished, since half a step is no state of the world. What it changed is real, as the lease held when it began. It is put into commits with the next numbers, and these wait in W.
+- **S** takes no commit (until `prepare`, below), starts no request to a provider and passes on no action, from the moment the room is not `active`, whatever lease W may still believe in. A commit that comes then is answered `no` `not_now`, and W keeps it. A provider's answer that comes then is not played (#302 says what is remembered of it).
+- When the room comes back, W sends the commits it kept, in order and with nothing changed but `e` and `n`, before anything new. So nothing is lost, nothing is done twice, and H never sees a result that was later taken back.
+- Time that went by is never made up. The clock of the world is its `tick`, which counts steps really taken, 90 a second at normal speed.
+
+A missing lease never needs a reason: a service that hangs stops the world within a second.
+
+## The headset's door
+
+`wss://<address>:<port>/v1/hosted`, a WebSocket (RFC 6455) over TLS 1.2 or later, with ECDHE and AES-GCM or ChaCha20 only. No extensions, no compression, no WebSocket pings: beats do that. The Mac's certificate is its own, P-256, signed by itself, and the only thing about it that H looks at is `host`.
+The door listens on one address of the Mac, never on all of them. There is nothing on it without TLS, and besides the WebSocket only this, all with `X-Imagine-Pass: <pass>`:
+
+| Request | |
+|---|---|
+| `GET /v1/hosted/snapshot/<id>` | a snapshot that was announced |
+| later | what is said and what comes back (#282), clips and pictures, saves (#283) |
+
+Whatever is long goes by a request of its own, so that nothing on the WebSocket waits behind it. Without the right `pass` everything is a 401 with no body, before anything is read or looked up; a wrong path is a 404.
+
+### Why this carrier
+
+- **WebSocket over TLS**, because it goes both ways at once on one connection, uvicorn serves it with one more library, and Unity's own class library has all it takes.
+- **Not UnityWebRequest with streamed lines both ways.** It works on the Quest today and stays as the spare, below. A pose would be a request each time: at 150 ms there and back that is 6 a second and not 30.
+- **Not UDP** (QUIC, DTLS): neither Unity nor Python brings it, so a native library for two systems would have to be packed and looked after.
+
+What a bad network does then. Everything goes through one TCP connection, so a lost packet holds up what is behind it until it has been sent again.
+
+- **Actions, commits, consent** arrive once and in order, later. Nothing has to be sent again by hand, and nothing is reordered. At 75 ms and 2 %, now and then one waits for one more round trip or two; at 150 ms and 5 % a wait of a second has to be expected.
+- **Poses and motion** stop for that long and then jump to the newest: only one of each ever waits to be sent, and a newer one takes its place. What the system has already taken for sending does arrive, and is passed over by its number.
+- **Beats** may be held up in the same way. Five in a row have to be late before the room is suspended.
+
+Those are expectations. #314 measures them, by queue and by delay.
+
+### What Unity has to be able to do, to be tried first
+
+On a Quest 3S with IL2CPP, against `python -m tests.hosted_echo` (the first commit of step 2):
+
+1. `TcpClient` (`NoDelay`), then `SslStream` with a `RemoteCertificateValidationCallback`, `SslProtocols.Tls12`. In the callback `SHA256(certificate.GetRawCertData())` is the `host` that the server printed. When the callback says no, no byte is sent.
+2. The upgrade written by hand over that stream, then `WebSocket.CreateFromStream(stream, false, null, Timeout.InfiniteTimeSpan)`. Text and binary, one reader and one writer at the same time, off the main thread.
+3. Ten minutes of 30 binary messages a second each way and 64 KB of text now and then: what it costs in garbage and in frame time.
+4. How soon a read ends when Wi-Fi goes, the headset is taken off, the server is killed.
+5. `HMACSHA256`, `SHA256` and `RandomNumberGenerator`.
+6. `NsdManager` finds `_imaginevr._tcp` and tells address, port and text. An app that targets Android 17 (API 37) needs a permission for the local network; the project's target is "highest installed", so set it to a fixed one.
+7. The spare: `UnityWebRequest` with a `CertificateHandler` that compares the same hash, for the snapshot too.
+8. On the Mac: `ClientWebSocket` to `ws://127.0.0.1` with the header `X-App-Token`.
+
+Do **not** use `ClientWebSocket` on the headset: in 6000.3 its `RemoteCertificateValidationCallback` is stored and never handed to TLS. 6000.3 has no TLS 1.3 either. Items 1, 2 and 5 work against uvicorn in the Mono that Unity 6000.3.26 brings, on a Mac; IL2CPP is what is not known.
+
+### The spare
+
+The same messages, if the WebSocket cannot be had. Nothing else on this page changes.
+
+- `POST /v1/hosted/line`, body: H's `hello`. The answer is streamed, one message a line; the first line is `{"line":"<32 bytes>"}`, then S's `hello`. A binary message is `{"b":"<base64>"}`.
+- `POST /v1/hosted/line/up` with `X-Imagine-Line` and `X-Imagine-Part: 1, 2, 3 …`, body: messages, one a line. One request at a time. If its answer is lost it is sent again under the same number, and taken once.
+- Closing either side closes the connection.
+
+## Messages
+
+Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose` and `motion`, are binary. After admission every message has the epoch `e` and a number `n`, and what is about the world has `g`.
+
+- Fields that are not known are passed over, and so are kinds, after admission. Numbers are finite. At most 8 levels deep.
+- A message with another `e` than the connection's is dropped unread. One with another `g` than the current is dropped, but for `act`, which is answered `old_world`.
+- **Ordered** kinds share one count `n` for each direction, 1, 2, 3 …, begun anew with each epoch. On W's connection it is counted through the connection, and `e` is the epoch of the last `room`, 0 while the seat is free. One that was had already is dropped. If one is missing the carrier is at fault: `bye` `out_of_order`.
+- **Latest** kinds count for themselves. Only the newest matters: it takes the place of one that still waits, and one that is not newer than the last is dropped.
+
+| Kind | Way | | Fields besides `k`, `e`, `n` |
+|---|---|---|---|
+| `hello`, `pair`, `pass`, `admitted` | H↔S | before admission | see Pairing. No `e` and no `n` |
+| `bye` | S→H, S→W | last | `code`, `message`, and what the code brings. Then the connection is closed |
+| `no` | S→H, S→W | ordered | `of` (the `n` that was refused), `code`, `message`. The connection goes on |
+| `beat` | H→S | latest | `ready`, `focus`, `t`, `rev` |
+| `beat` | S→H | latest | the same `n` and `t`, `at`, `state` |
+| `room` | S→H, S→W | ordered | `state`, `why`, `left_ms` (of the 60 s, or null), `g`, `rev`, `tick`; to H `pass`, if the epoch is new; to W also `room`, `participant`, `trace` |
+| `enter` | H→S | ordered | `g`, `rev`, `holding` |
+| `leave` | H→S | ordered | |
+| `remember`, `forget` | H→S | ordered | answered by `remembered`, `forgotten` |
+| `pose` | H→S→W | latest | binary |
+| `act` | H→S→W | ordered | see Actions |
+| `outcome` | W→S→H | ordered | see Actions |
+| `commit` | W→S→H | ordered | see Commits |
+| `motion` | W→S→H | latest | binary |
+| `want` | H→S | ordered | `g`, `from` |
+| `resync` | S→H | ordered | `why` |
+| `snapshot` | S→H | ordered | see Snapshot |
+| `applied` | H→S | ordered | `g`, `rev` |
+| `renew`, `lease` | W↔S | latest | see above |
+| `prepare`, `ready`, `world` | S→W, W→S, W→S→H | ordered | see Coming into step |
+| `watch`, `stop`, `ask` and what they are answered with | H→S→W | ordered | later: #286 #306, #282, #302 |
+
+`ready` in a beat: the headset is worn and the app is in front. `focus` is false while the system's menu is over it: then nothing the hands do counts, and the room goes on. `t` and `at` are the sender's own clock in ms, from its start.
+
+When several wait, a beat goes first, then what is ordered, then the latest pose or motion.
+
+### Bounds
+
+They belong to version 1; none of them is negotiated.
+
+| | At most | Beyond it |
+|---|---|---|
+| a message before admission | 4 KB, and 64 of them | `bye` `too_long`, `too_many` |
+| a message after it | 64 KB; `pose` 128 bytes; `motion` 16 KB | `bye` `too_long` |
+| poses | 30 a second (S and W work with the newest) | the older are dropped |
+| `motion` | 30 a second, at least 20 while something moves | the older are dropped |
+| commits | one a tick; W gathers for up to 33 ms unless one answers an action | |
+| actions | 100 a second | `bye` `too_fast` |
+| actions without an outcome | 32 | H does nothing more until one has come |
+| ordered messages that wait for H | 256, or 1 MB | S throws them away and sends `resync` |
+| ordered messages that wait for W, or for S from W | 256, or 4 MB | the world stands until they are through |
+| commits that S keeps to repair a gap | 1024, or 4 MB, of this generation | a snapshot instead |
+| outcomes that W keeps | 256 of the participant | `too_old` |
+| a snapshot | 4 MB, 20 000 lines | `no` `too_big` to W and H, and H does not get in |
+
+What is ordered is never dropped to make room for something else: either it all arrives, or H is told by `resync` that it did not.
+
+## The one frame
+
+Metres, seconds, degrees where a field says yaw. Unity's axes: left-handed, y up, z forward; yaw is clockwise seen from above. Rotations are x, y, z, w. The world's frame is the one `Statement.Frame()` turns everything into.
+
+- **The rig** is where the wearer's floor and play space stand in the world, `Rig.transform`: a place and a yaw. **Head and hands** are measured in the rig, as the headset tracks them.
+- **H owns the rig on foot.** Walking, climbing and snap turns are done in the headset at once, and W learns of them by the poses. W never answers with a correction of where the wearer is.
+- **In or on something**, the rig is measured in *that* thing: `in` is its `i`. W moves the thing, H draws itself on the thing as it draws it, so a delay never makes the wearer slide on their seat. On foot `in` is 0, the world.
+- **W moves the wearer** only by the change `player` (a rule's teleport, getting up again, the middle of a new place) or `ride`. H does it at the next frame, with its fade.
+- **`jump`** counts every place where the poses do not go on from the one before: a snap turn, recentring, a teleport, getting on or off, tracking that was lost. Nobody interpolates or takes a speed across a change of it. After `player` W counts no pose with the old `jump`.
+- **Recentring** by the system moves head and hands in the rig all at once. H either moves the rig against it, so that the wearer stays where they were in the world, or counts `jump`.
+- A hand or head that is not tracked has no pose: W takes no target from it, not the last one, not the rig, and not 0,0,0. A tracked player at 0,0,0 is one.
+
+### `pose`, 128 bytes, little-endian
+
+| At | | |
+|---|---|---|
+| 0 | u8, u8 | 1 (`pose`), 1 (its version) |
+| 2 | u16 | bits: 0 head tracked, 1 left, 2 right, 3 `focus`. The rest are 0 |
+| 4 | u32 × 5 | `e`, `g`, `n`, `t`, `in` |
+| 24 | u16, u16 | `jump`, 0 |
+| 28 | f32 × 4 | rig: x, y, z, yaw |
+| 44 | f32 × 3, i16 × 4 | head: place, rotation × 32767 |
+| 64 | f32 × 3, i16 × 4, i16 × 4 | left hand: place, rotation, and which way the controller points |
+| 92 | the same | right hand |
+| 120 | u8 × 4 | grip left, right, trigger left, right: 0 to 255 |
+| 124 | i8 × 4 | stick left x, y, right x, y: −127 to 127 |
+
+H sends them from admission on. S passes them to W only while the room is `active`, and else looks only whether the head is tracked. Sticks and triggers here are for what goes on by degrees: steering, a stroke of paint. What happens *once* is an action.
+
+### `motion`, 28 bytes and 32 for each thing
+
+| At | | |
+|---|---|---|
+| 0 | u8, u8, u16 | 2 (`motion`), 1, how many things (up to 511) |
+| 4 | u32 × 5 | `e`, `g`, `n`, `tick`, `rev` |
+| 24 | u16, u16 | how fast the world goes × 1000 (1000, 300 in slow motion), 0 |
+| 28 | u32, f32 × 3, i16 × 4, i16 × 3, u16 | `i`; place; rotation × 32767; speed in cm/s; what it is doing: 0, or for a creature 1 walking, 2 striking, 3 falling, 4 down |
+
+It holds everything that moves just then and is in nobody's hand. H draws about 100 ms behind the newest, goes on by the speed for up to 100 ms more, then holds. It leaves out things it does not know, and any whose `at` was set by a commit of a later tick. Where something comes to rest is a commit.
+
+## Commits
+
+A commit is everything that changed for good in one tick. W numbers them, S takes them only in order, keeps them and passes them on, H plays them only in order.
+
+```json
+{"k":"commit","e":7,"n":112,"g":3,"prev":41,"rev":42,"tick":90431,"acts":[13],"changes":[{"c":"set","i":1007,"held":null,"v":[0.2,3.1,4.8]}],"events":[{"act":"sound","name":"release","at":[1.5,1.2,-3]}]}
+```
+
+`rev` is `prev` + 1. S takes it if `g` is the current one and `prev` is the last it took, and answers a wrong one with `no` `out_of_order`; the same `rev` again is dropped. H applies all `changes` in one frame. **H runs no rules, no physics that counts and no creature's mind**: what a rule did arrives as changes.
+
+| `c` | Fields | |
+|---|---|---|
+| `put` | `s`, `by` | a statement of the language as it was accepted, as the ledger keeps it: resolved, with its `_id`, with `seed` always written. `by`: `[request, line]`, or null for a rule's |
+| `made` | `list` of things | what is loose, alive or travels |
+| `scenery` | `of`, `first`, `list` of `[x,y,z,yaw,size]` | what stands still. The first has the `i` `first`, the next one more. H puts each exactly there and looks for no place itself |
+| `set` | `i`, and what changed of a thing | |
+| `gone` | `list` of `i` | |
+| `door` | `id`, `open`, `locked` | |
+| `joint` | `id`, `holds` | which links still hold, as `Joints.Holds` |
+| `ground` | `edits` | as in a save |
+| `game` | what changed of `vars` (null: gone), `stage`, `elapsed`, `objective`, `goal`, `hp`, `max`, `down`, `checkpoint`, `hour` | as in a save's `game`; `hour` is the sky's |
+| `ride` | `i` or null, `seat` | what the wearer is in or on, and where in it the rig is |
+| `player` | `at`, `yaw` | the wearer is put there |
+
+**A thing**: `i`; `as`: `prop`, `creature`, `mover`; `of`, the id of the statement that made it; `asset`; `at`; `q`; `size` `[x,y,z]`; `v`; `tint` `#RRGGBBAA`; `flags` (1 given, 2 floating, 4 asleep); `held` (null, `l`, `r`); `hp` `[left, most]`; `role`. What is left out is nothing, white, 1 or null. Two balls of one asset and one name differ by `i`, and by nothing else that anybody may rely on.
+
+`events` are what is seen or heard once: the action of a rule as `do` writes it (`sound`, `burst`, `speak`, `banner`, `shake` …) with `at` and its texts filled in, and `{"act":"haptic","hand":"r","strength":0.5,"seconds":0.05}`. They are played with their commit and are not in a snapshot, so nothing is told twice.
+
+A commit has to fit into a message. What does not goes on in the next one, with the same `tick`: a wood is a `put` and as many `scenery` as it takes.
+
+### A gap
+
+H has 41 and gets 43. It keeps 43 (up to 64 of them) and sends `{"k":"want","g":3,"from":42}` once. S sends 42 again, as a new message with the old `rev`, and everything after it that H may lack; H applies 42, 43, and drops what it has. If S has 42 no more, or it has not come within 2 s, S sends `resync`. Until the gap is closed H sends no action but `release`.
+
+### Coming into step
+
+The one way for entering, for coming back, after `resync` and for a new world:
+
+1. H sends `enter` with the `g` and `rev` it has (0, 0 for nothing) and `holding`: `{"l":null,"r":1007}`, what each hand still squeezes. The first `enter` is the wearer's own choice. The others H sends when the head is tracked again.
+2. S looks: the connection is the current one, the last beat is fresh and `ready`, a pose with a tracked head came in the last second, W is there. Else `no` with `not_ready`, `not_tracked` or `world_not_ready`.
+3. S sends W `{"k":"prepare","holding":{…},"snapshot":true}`; `snapshot` is false if S has every commit since H's `rev` in this `g`. **This allows commits, and no step.** W sends the commits it kept, then puts down, and never throws, what H does not hold any more (what H says it holds and W knows nothing of, it does not get), and sends `{"k":"ready","g":3,"rev":43,"tick":90431,"snapshot":"<id>"}`, or null for the last.
+4. H gets the commits it lacks, or `snapshot`, and answers `{"k":"applied","g":3,"rev":43}`.
+5. S sends `room` `active` to both. W asks for a lease and goes on at that tick. Then H asks after the actions that never got an outcome: it sends each once more, in order, as it was, with `"again":true`. W answers with the outcome it kept. One that never came it does not do any more: `given_up`, and its number is used.
+
+A new world: W sends `{"k":"world","g":4,"why":"load"}` (`load`, `reset`, `history`), with `g` one more than before. The room is `recovering`, everything of `g` 3 is void, and H answers with `enter`.
+
+### Snapshot
+
+W puts it to `PUT /control/world/snapshot/<id>`; S says `{"k":"snapshot","id":"…","g":3,"rev":43,"tick":90431,"bytes":81233,"sha256":"…"}` and H fetches it. H builds it aside, holds length and digest against that, and only then puts it in the place of what it shows. If it breaks off or is not whole, H fetches it again, three times at most, and what is shown stays.
+
+It is NDJSON, all of one tick, in this order:
+
+1. `{"op":"snapshot","v":1,"g":3,"rev":43,"tick":90431,"catalog":"…","language":3,"lines":214}`
+2. the statements, as `Ledger.Lines()` writes them, with `seed`;
+3. the state lines, as `Saves.State.cs` writes them. H does nothing with `later`, `spent`, `off` and `fired` but keep them for a save;
+4. `{"op":"state","k":"scenery","of":…,"first":…,"list":[…]}` for what stands, and `{"op":"state","k":"now","list":[…]}` with every thing as in `made`, where it is **now**. Where these and the lines of 3 say something different about a thing, these hold.
+
+Two worlds are the same when they have the same `i`, and for each the same `asset`, `held`, `hp` and `flags`, places within 1 cm, turns within 1°, and the same doors, joints, ground and `game` (`elapsed` within a tick).
+
+### What the code has, and what it lacks
+
+| There is | Missing |
+|---|---|
+| `Rules.NextNumber()`: `Prop`, `Creature`, `Placement`, `Hittable` have a number that no other has | it is `readonly` and drawn by whoever makes the thing, so a replica draws others. H has to be able to give it. `Mover` has only `Member` |
+| `Ledger.Lines()`, `World.ApplyAgain` | a scatter or a row without `seed` takes `id.GetHashCode()`, and roads always do. Nothing promises the same number on both devices: W writes `seed`, and roads have to read it |
+| `Saves.State.cs`: loose and living things, doors, joints, damage, ground, score, what is put off | things are told apart by their **row** in a line, which moves when one goes. A creature is saved at `Home`, not where it is. No speeds, no `tick`, no hour of a moving sky; `later` and `elapsed` are seconds |
+| the flags `Held` and `InLeft` | whose hand: enough for one wearer |
+| `World.Outcomes`, `Outcomes.Header` | that is what became of *statements*, for the builder. The outcome of an *action* is something else and is new |
+| `Statement.Turn`, `Line`, `Turn.Request` | `by` is made of them |
+
+## Actions
+
+What a wearer does once. H sends it at once, shows its own hand doing it, and waits for the outcome before it believes it.
+
+```json
+{"k":"act","e":7,"n":58,"g":3,"a":13,"do":"release","hand":"r","i":1007,"rev":41,"t":5512,"in":0,"at":[1.5,1.2,-3,0,0.707,0,0.707],"jump":4,"thrown":true,"v":[0.2,3.1,4.8],"spin":[0,2,0]}
+{"k":"outcome","e":7,"n":113,"g":3,"a":13,"code":"done","rev":42}
+```
+
+`at` is the hand in the frame `in` at that moment, since the pose of that moment may never have been sent. `rev` is what H had applied. `v` and `spin` (radians a second) are in the world, and measured by the headset: W sees too few poses for a throw.
+
+| `do` | Besides `hand` | W looks whether |
+|---|---|---|
+| `grab` | `i`, `how`: `touch`, `point` | it is in nobody's hand and within 0.16 m, or pointed at within 9 m |
+| `release` | `i`, `thrown`, `v`, `spin` | that hand holds it. `v` is cut to 30 m/s |
+| `use` | `i`, `on` | that hand holds it. `on: false` is the trigger let go |
+| `press` | `i` | it is pointed at within 3.5 m and a rule is about it |
+| `door` | `id` | it is pointed at within 2 m |
+| `board` | `i` | it is within 3.5 m and can be ridden. `i` null: get off |
+| `undo`, `redo`, `reset` | no hand | |
+
+To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked, and `at` within 1 m of where the newest pose has it.
+
+- **Once.** W does each `a` once, in order, when its turn comes, and looks again at everything at that moment. The outcome is kept. The same `a` with the same content (all but `e`, `n` and `again`), on any connection, gets the same outcome with `"again":true` and does nothing. With another content: `reused`. No longer kept: `too_old`. If one is missing before it: `missing` with `from`, and it is not done.
+- `rev` in the outcome is the commit it is in; H gets that commit first. Without a commit `rev` is null.
+- **Refused**: H puts the thing back where the last commit has it, says why, and moves neither hand nor head.
+- **Tracking or focus lost**: H sends a `release` with `thrown: false` for what the hand holds, and takes the next squeeze only after the grip has been let go of.
+- **Connection lost**: H guesses nothing. `holding` in the next `enter` settles it.
+
+| `code` | |
+|---|---|
+| `done` | |
+| `held` | somebody has it already |
+| `too_far`, `not_tracked` | |
+| `not_yours` | that hand does not hold it |
+| `no_such` | it is gone, or is none that this can be done with |
+| `locked` | the door is |
+| `old_world` | another generation |
+| `not_now` | the room is not `active`. S says so itself, and the number is not used |
+| `given_up` | it was asked after, and had never come |
+| `reused`, `too_old`, `missing` | above |
+
+Example, from the specification. The wearer grips ball B (1007), which lies beside ball A (1006), at revision 40. `a` 12, `grab`: commit 41, and its outcome is lost with the connection. H is back within the 60 s, has 41, sends 12 again: `done`, `rev` 41, `again`. `a` 13, `release`: 42. The goal fires: 43, with `vars` `score` 1. If 43 comes first, H wants 42 and plays both. The score went up once.
+
+## Pairing
+
+Three ways to the same admission. H tries one at a time; S admits one at a time, and the first that is complete gets the seat, also when two are complete in the same moment.
+
+1. H connects and sends `hello`; S answers with its own or with `bye`. These two and `bye` keep their form in every version to come.
+
+```json
+{"k":"hello","v":[1,1],"build":"1.0.0-70f2c0e","catalog":"1.416.1f600467","language":3,"caps":["play-v1","edits-v1","structures-v2"],"label":"M4T9","random":"…32 bytes…"}
+{"k":"hello","v":1,"build":"1.0.0-70f2c0e","alias":"ImagineVR K7Q2","random":"…32 bytes…"}
+```
+
+2. H sends `pair`: `{"k":"pair","way":"qr","proof":"…"}`, `{"k":"pair","way":"device","device":"…","secret":"…"}` or `{"k":"pair","way":"code"}`, and for the last come the rounds below.
+3. S sends `admitted`, and from then on every message has `e` and `n`:
+
+```json
+{"k":"admitted","e":7,"instance":"…","room":"…","participant":"…","trace":"…","pass":"…","state":"connected","device":"…","secret":"…"}
+```
+
+`device` and `secret` are there only after `qr` and `code`. `label` is four of `23456789ABCDEFGHJKMNPQRSTVWXYZ`, made once by the headset's app: S shows "Headset M4T9" on the Mac, and the headset shows the Mac's `alias`, so that both screens name both. That is for the eyes and proves nothing.
+
+**Before `qr` and `device` H has compared the certificate with the `host` it knows, in the TLS handshake, and closed if it is another one.** Only then may the proof or the secret be sent. With `code` it knows no `host` yet: it accepts any certificate, sends nothing but `hello`, `pair` and the rounds, and keeps the `host` only after the last round.
+
+Versions: S takes the highest that both have. `caps` is what `X-Client-Capabilities` says today. `catalog` and `language` have to be equal, and `caps` have to hold `play-v1`, `edits-v1` and `structures-v2`. If not, H is told so before any code is typed: `bye` with `wrong_version`, `wrong_catalog` or `lacks`, `build` of the Mac, and `update`: `headset` or `mac`. H shows both builds and stays where it is.
+
+### By QR
+
+The text is `IVR1:<address>:<port>:<host>:<proof>`, for example `IVR1:192.168.1.20:53792:GKBVHO…TCSYQ:…26 letters…`. It has 106 characters at most and only those of a QR code's alphanumeric mode: **version 5 at level M**. S makes the pattern, the app draws it black on white with a border of four modules.
+
+H takes a text only if it matches `IVR1:[0-9.]{7,15}:[0-9]{4,5}:[A-Z2-7]{52}:[A-Z2-7]{26}` as a whole and the address is a private or link-local one. Nothing in it is ever opened. The same text seen again in the next frames is one attempt. H connects, compares `host`, shows the `alias` from `hello` for the wearer to confirm, and only then sends `pair`.
+
+### By the list of nearby computers
+
+The Mac shows six digits. The wearer reads them, puts on the headset, chooses the Mac by its `alias`, and types them with the controller. Nobody clicks anything on the Mac.
+
+A code that is only compared lets in whoever's headset is there, and a short code that is sent, or its hash, can be tried out at leisure by a machine in the middle. So this follows Bluetooth's **Passkey Entry**, Core Specification 6.0, Vol 2, Part H. The Mac shows the passkey and the headset enters it; the headset is the side that begins (A).
+
+| There | Here |
+|---|---|
+| 7.2.3: a random passkey of 6 digits for one pairing, never used again; 20 rounds, one for each bit; each side commits to the bit with a fresh nonce of 128 bits, then they reveal in turn; at the first commitment that is wrong, stop | the same. Bit 0 in round 1. S draws the code evenly from 000000 to 999999 |
+| 7.7.1: f1(U, V, X, Z) = the first 16 bytes of HMAC-SHA-256 with the key X over U ‖ V ‖ Z, with 32 bytes for U and V, 16 for X; Z is 0x80 for a bit 0 and 0x81 for a bit 1 | the same |
+| 7.2.3: Ca = f1(PKa, PKb, Na, ra), Cb = f1(PKb, PKa, Nb, rb) | Ca = f1(**U**, **V**, Na, r), Cb = f1(**V**, **U**, Nb, r) |
+| 7.1: stop if both public keys have the same x | stop if U = V, or if a nonce or a commitment comes back that one sent oneself in that round |
+| 7.1, 7.3: the keys make a shared secret, and check values prove that both have it | TLS has done that: whoever answers has the key of the certificate in V |
+
+The public keys stand there for the two ends of the connection. Here these are:
+
+- **V** = SHA-256 of the certificate's DER, as each side has it: H what it was shown, S its own (the binding `tls-server-end-point`, RFC 5929). With a machine in the middle these are two different ones.
+- **U** = SHA-256( SHA-256(H's `hello`) ‖ SHA-256(S's `hello`) ), each over the bytes of the message as sent. Both have 32 random bytes in them, so it is this connection and no other, and nobody has changed what versions were offered.
+
+That replacement is the only thing here that is not in the specification.
+
+```
+H → S  {"k":"pass","i":1,"c":"<Ca, 32 hex>"}
+S → H  {"k":"pass","i":1,"c":"<Cb>"}
+H → S  {"k":"pass","i":1,"x":"<Na>"}      S: f1(U,V,Na,r) = Ca, or it stops and reveals nothing
+S → H  {"k":"pass","i":1,"x":"<Nb>"}      H: f1(V,U,Nb,r) = Cb, or it stops
+```
+
+After round 20 S sends `admitted`; H believes it only if its own twenty checks were right. The wearer types the whole code before round 1. In all three ways: if S has closed a connection that waited for the wearer, H opens a new one and says nothing.
+
+For the code `042137`, whose bits 1, 2 and 3 are 1, 0, 0, and
+
+```
+U  f7f09ee47b32c34a35569a717dffbe73698246100fcfd86591f23da42865b41e
+V  328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1
+```
+
+| Round | Na | Ca | Nb | Cb |
+|---|---|---|---|---|
+| 1 (0x81) | `9b6332920f7435018c0db5a9c7c4b3a7` | `103dc01afe6823e80e6ae5d5a6fe2e14` | `b229031ff6d2a549a452bcd22b0db180` | `7f5447408a71b449d50e6f689695587a` |
+| 2 (0x80) | `a3860d63e09ae08b96d90226d2a26e19` | `2e6780d227ca2b70d97bb66a7760c4c3` | `071b7c816af398a54b0164bac83f4b41` | `df0e969dd48fc7c4be46ff45ba84c69f` |
+
+V is the SHA-256 of the 25 bytes `a certificate stands here`, in place of a certificate. U is made of these two, byte for byte:
+
+```
+{"k":"hello","v":[1,1],"build":"1.0.0","random":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}
+{"k":"hello","v":1,"build":"1.0.0","random":"ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8"}
+```
+
+We computed these ourselves, and OpenSSL gives the same. They have not been compared with the specification's own example of f1; that goes into the fixture.
+
+### Attempts
+
+- A code and a proof hold for **5 minutes**, and one new pair takes their place by itself while the panel is open. A code whose rounds have begun may finish them.
+- **A code is used up with the first message of round 1**, whatever comes of it, because each round gives away a bit. Then there is another code on the screen. A guess is right once in a million.
+- **H never begins the rounds twice with the same code**, whatever Mac it is for: it says "That code wasn't right" and wants another. A false Mac gets about two bits out of each try, and after ten tries with one code it would have the code. The real Mac knows nothing of such a try and still shows the old code, so the panel has a button "New code", which is `pairing/open` again.
+- After the 3rd attempt that failed since the panel was opened, S takes no code for 10 s, then 20, 40 … up to 5 minutes (`wait`, with `wait_ms`). **The QR is not affected**, and neither are remembered devices, so nobody can lock the owner out.
+- A proof is used up when it is taken. A wrong one uses up nothing, but closes the connection.
+- One at a time goes through the rounds: another is told `busy` and tries again after a second. Rounds may take 30 s in all, one message 5 s.
+- Before admission S does nothing but this. `hello` has to come within 5 s of the connection. 8 connections may wait, for 3 minutes; a ninth closes the oldest that is not in its rounds.
+
+### Remembering and forgetting
+
+- By itself nothing is remembered: `device` and `secret` hold until the room ends, for coming back within the 60 s. When the wearer says so, H sends `remember`, S writes the device down and answers `remembered`, and only then does H keep it.
+- **H keeps** `host`, `alias`, the last address and port, `device`, `secret`, in the app's own private folder (`Context.getNoBackupFilesDir()`). Not in `Application.persistentDataPath`: on a Quest anyone with a cable can read that. Not in `imagine.json`, which pairing never touches.
+- **S keeps** in `data/hosted/`, a folder with mode 0700: `devices.json` (0600) with `device`, `label`, the day it was paired and last seen, and the **SHA-256** of `secret`: whoever reads it cannot come in with it. At most 16; the one not seen for longest goes. And `host.pem` (0600), the Mac's key and certificate. Whoever reads *that* can pass for this Mac, as with the key of an SSH server. Neither goes into a report or a trace.
+- If `host.pem` is gone or damaged, S makes another and empties `devices.json`.
+- **Another `host` at a known alias or address**: H closes before it has said anything, tells the wearer, and pairs anew if they want to. It never takes the new one by itself.
+- **Forgetting**, on the Mac or by `forget` from H: the record goes first, then the connection gets `bye` `forgotten`, its `pass` is void and the room ends. That holds within a second, also in the middle of a game, and for every later attempt: `unknown_device`.
+- To be paired or remembered allows nothing but to take the seat. Watching is asked for each time (#286).
+
+## Being found
+
+While the door is open, S registers `_imaginevr._tcp` in `local.` with the system (`DNSServiceRegister`):
+
+| | |
+|---|---|
+| name | `alias`. By itself "ImagineVR" and four characters. The user may choose another: letters, digits, spaces and hyphens, 24 at most. **Never the computer's name**, which is mostly its owner's |
+| host | `imaginevr-k7q2.local.`, an address record of our own for the one address, made with the first `alias` and kept. The Mac's own `.local` name would tell the computer's name |
+| port, text | the door's; `v=1`, the versions it speaks (`v=1-2`) |
+
+Nothing else: no state, no label, no fingerprint. A Mac that shows up on two interfaces has one name and is one entry; the system sees to it that two have not the same. Nothing found by this is believed until it has shown its `host`.
+
+If the address changes, S opens the door on the new one of the same interface with the same port if it can, registers it, and replaces the QR. A headset that is away finds the new address by the alias and checks `host`.
+
+macOS asks the user once whether ImagineVR may find devices on the local network, in the name of the app, also when the service does it. Listening needs no permission, registering does. The app's `Info.plist` needs `NSLocalNetworkUsageDescription` and `NSBonjourServices` with `_imaginevr._tcp`. If it is refused, `advertised` is `denied` and the QR works all the same.
+
+## What the app asks
+
+All behind the app's own door (`docs/desktop-service.md`), on the loopback address, with `X-App-Token`. That door is never opened to the network. These routes take the place of `/control/hosting/open` and `/control/hosting/close`, and `room` the place of `hosting` in the status: contract version 2 of that page. No client uses the old ones yet, and they are plain HTTP.
+
+| Route | |
+|---|---|
+| `POST /control/room/open` | `{"address": "192.168.1.20", "port": 0}`, both may be left out: the address of the network that the Mac uses, any port. Answers as `GET /control/room`. Errors as `hosting/open` had, and `no_network`: there is no address |
+| `POST /control/room/close` | ends what goes on and shuts the door |
+| `POST /control/room/end` | ends what goes on; the door stays open |
+| `GET /control/room` | below |
+| `POST /control/room/alias` | `{"alias": "…"}`; 422 `bad_alias` |
+| `POST /control/pairing/open`, `/close` | shows and hides the panel. `open` while it is open makes a new code and a new proof. 409 `occupied` while the seat is taken |
+| `GET /control/pairing` | `{"code": "042137", "qr": ["1111111011…", …37 rows], "left_ms": 211000, "asking": ["M4T9"]}`, or 409 `not_pairing`. **Both are secrets**: never in a window's title, a log, an event or a picture for a report |
+| `GET /control/devices` | `[{"device", "label", "paired", "seen", "here"}]` |
+| `POST /control/devices/forget` | `{"device": "…"}` |
+| `PUT /control/world/snapshot/<id>` | the snapshot W announced |
+| `GET /control/world` | becomes the WebSocket of W |
+
+```json
+{"state": "suspended", "why": "silent", "left_ms": 41200, "alias": "ImagineVR K7Q2", "address": "192.168.1.20", "port": 53792, "label": "M4T9",
+ "addresses": [{"address": "192.168.1.20", "interface": "en0"}], "advertised": "on", "world": true, "trace": "…"}
+```
+
+`advertised`: `on`, `off`, `denied`, `failed`. `world`: W is there. `why` as in `room`: `silent`, `closed`, `not_ready`, `slept`, `world_lost`, `resync`, `new_world`; and for the last end `left`, `ended`, `forgotten`, `too_late`, `world_gone`, `stopping`.
+
+**W** connects to `ws://127.0.0.1:<port>/control/world` and sends `{"k":"hello","authority":"<16 hex>","g":1,"rev":0}`; S answers with `{"k":"hello","instance":"…","g":1,"rev":0}`, the last it has of this `authority` (0, 0 for none), and a `room`. `rev` from W is the last it made. `authority` is made with the world, in memory. One W at a time: another is told `busy`.
+If W's connection breaks the room is suspended. The same `authority` with the same `g` within 5 s goes on, if W still has every commit after the `rev` that S has: H is sent `resync`, and W sends them after `prepare`. Anything else is another world, and the room ends.
+
+## Codes
+
+`message` can be shown as it is. "Ends" means that the connection is closed.
+
+| `code` | | Say, and offer |
+|---|---|---|
+| `wrong_version`, `wrong_catalog`, `lacks` | ends | "Install the matching app and headset build." Both builds |
+| `not_pairing` | ends | "Open pairing on the Mac." |
+| `wrong_code` | ends | "That code wasn't right. Look at the Mac for a new one." |
+| `wrong_proof`, `expired` | ends | "Show a new code on the Mac." For one that was used, replaced or too old |
+| `wait` (`wait_ms`), `busy` | ends | wait and try again by itself; offer the QR |
+| `unknown_device` | ends | "This Mac doesn't know this headset any more. Pair again." H throws away what it kept |
+| `occupied` | ends | "Someone else is playing on this Mac." |
+| `forgotten` | ends | the same as `unknown_device` |
+| `replaced` | ends | nothing: this headset has a newer connection |
+| `left`, `ended`, `world_gone`, `stopping` | ends | the way back to their own place |
+| `too_late` | ends | "The Mac waited a minute and closed the room." Pair, or connect again if remembered |
+| `silent` | ends | S heard no beat, or no `hello`: connect again |
+| `too_long`, `too_many`, `too_fast`, `out_of_order`, `not_understood` | ends | a fault of ours: connect again, and log it |
+| `not_ready`, `not_tracked`, `world_not_ready`, `too_slow`, `too_big`, `not_now` | goes on | try again when it has changed |
+
+What H finds out by itself: another `host` ("This computer's identity has changed. Pair again to continue."), and an address from a QR that does not answer within 5 s ("The code worked. Your headset can't reach this Mac.").
+
+A connection that breaks is opened again by H after 0.5, 1, 2, 2 … s for as long as the seat is kept, with the wearer told "Reconnecting. Your world is paused." and the seconds that are left; H counts them from the last beat that was answered, and S has the last word. After any `bye` H does not try again by itself, but for `wait`, `busy`, `silent` and the faults, once.
+
+## Who might attack, and what stops them
+
+| Somebody on the same Wi-Fi who | |
+|---|---|
+| listens | TLS from the first byte. What is advertised has nobody's name in it |
+| answers in the Mac's place | `host` is known from the QR or from before. With a code, they have to guess each bit before it is revealed, and the wearer sees that it failed. Who first poses as the Mac and then goes to the real one with what they learnt gets in with 1 in 50 000 |
+| sits in the middle | the same: they show another certificate, so V differs, and no commitment can be passed on |
+| guesses codes | one guess for each code, then longer and longer waits; the panel closes after 30 minutes. About a dozen guesses in that time |
+| replays | TLS; `random` in U; codes and proofs for one use; `e`, `n` and `a` |
+| pairs their own headset with somebody's Mac | they have to see its screen while the panel is open. Then the label on the screen is not the wearer's, the wearer's is told `occupied`, and the app ends it |
+| wants the Mac to work | nothing before admission reaches turns, sound, worlds or files, and the bounds above hold |
+
+What this does **not** stop: somebody on the network can use up every code as it is shown. That keeps the code from working, not the QR. Somebody can also fill the network or cut the Wi-Fi. A program that runs as the same user on the Mac can read `host.pem`. And whoever owns the Mac can see what is played on it: pairing says so.
+
+## Traces
+
+Beside the session log that there is, each of the three writes a trace of its own: one event a line, NDJSON, the fields of `docs/beta/feedback.md`. S and W write to `data/trace/`, H to its folder of logs; the file is `trace-<trace>-<role>-<process>.ndjson`. Old headset logs stay as they are, and `scripts/headset_log.py` goes on reading them.
+
+| Field | |
+|---|---|
+| `schema_version`, `build_id` | 1, and the build |
+| `session_id` | `trace`. The same on all three, over reconnects, new builder sessions and new worlds; another for another participant |
+| `device_role` | `headset`, `host` (W), `service` |
+| `process_id`, `sequence` | 16 hex, new with every start of the process (S: `instance`); 1, 2, 3 … in it, so that what is missing can be counted |
+| `event_id` | `<process_id>-<sequence>`. The same event twice is one |
+| `timestamp_utc`, `monotonic_ms` | the time of day, for showing only; ms since the process began, for every duration |
+| `epoch`, `world_generation`, `revision`, `action`, `request_id`, `attempt`, `object_id` | where there is one |
+| `category`, `event`, `severity`, `details` | `details` has the fields named here for each event, and no others |
+
+| `event` | By | `details` |
+|---|---|---|
+| `room` | S | `state`, `why` |
+| `link` | H, S | `what`: `open`, `closed`; `code` |
+| `paired` | S | `way`, `code` |
+| `clock` | H, W | `low_ms`, `high_ms`, `to`: the `process_id` of S |
+| `input`, `confirmed` | H | `do`, `code`: an action sent, its outcome seen |
+| `acted` | W | `do`, `code` |
+| `committed`, `applied` | W, H | `changes`, `bytes` |
+| `transcribed`, `dispatched`, `first_token`, `turn_over` | S | `seconds`, `outcome` (#272, #282) |
+| `first_placed`, `first_shown`, `usable` | W, H, H | |
+| `saved` | H | `what`: `begun`, `durable`, `failed` |
+| `sample` | all, once a second | counts and the longest wait of each queue; frames; how many poses, never where |
+| `dropped` | all | `count`, `why` |
+
+**Joining them.** Nobody's time of day is believed.
+
+- Inside one process, order is `sequence` and time is `monotonic_ms`. A duration is only ever taken from one process. A stage that nobody wrote is *unknown*, not 0.
+- Between two, order comes from what cannot be otherwise: `input`, `acted`, `committed`, `applied`, `confirmed` have the same `action` or `revision`, and what was sent is before what was received.
+- For the clocks, each beat answered is a bound. H sent it at `t`, S read it at `at`, H had the answer at `r`: S's clock less H's is between `at − r` and `at − t`, whichever way was the slower one. H keeps the narrowest that all beats of the last minute allow, wider by 0.1 ms for each second of age, and writes it as `clock` every 10 s and when it changes by more than 5 ms. W does the same with `renew` and `lease`.
+- What is said about two devices is therefore a range: "the Mac did it 18 ms later, ± 6". It is cut off at 0 where one caused the other. With no `clock` for that process it is unknown.
+- `timestamp_utc` less `monotonic_ms` stays the same in one process. Where it moves by over 1 s the clock was set or the device slept, and that is shown.
+
+**Never written**, by any of the three: sound, words that were said or written, prompts; names of saves and places; where a head or a hand is; everything marked "never" under Names of things; `Ca`, `Cb`, `Na`, `Nb`; addresses, paths, headers; the text of an exception. What has no field above is left out and counted. A trace may be read by whoever helps the tester, and lets nobody in anywhere.
+
+## What stays as it is
+
+- **A headset with a developer's server**: `uvicorn imagine.main:app`, `imagine.json`, `X-App-Token`, all of `/v1/`. `main.py` learns nothing of rooms, and nothing here is needed for it.
+- **Playing alone**: one world in the headset, its own rules, its own saves. The app decides whether it hosts, joins or plays alone before it makes a player. Joining leaves the wearer's own place where it was.
+- **The app's door** for setup, keys, speech and settings.
+
+A headset that is told `wrong_version` goes on playing in all the old ways.
+
+## Libraries
+
+| | For | Why not something else |
+|---|---|---|
+| `websockets==17.4` (BSD) | uvicorn's WebSocket, `ws="websockets-sansio"` | `wsproto` would do; uvicorn itself prefers this one |
+| `cryptography==51.0.1` (Apache/BSD, 4 MB) | makes the certificate, once | Python's `ssl` can use a certificate and not make one |
+| `segno==1.6.6` (BSD, no dependencies) | the pattern of the QR | Unity has none either |
+| none | being found: `DNSServiceRegister` and `DNSServiceRegisterRecord` in libSystem, by `ctypes` | `zeroconf` is LGPL, which is awkward inside one signed app, and runs a second responder beside the system's |
+
+## Fixtures
+
+Played by `openrouter-api/tests` and by Unity's tests, both from the same files. Times are on a clock that the test moves.
+
+| `shared/` | |
+|---|---|
+| `hosted-room.json` | what happens at which second, and the state, codes and lease after it: every transition and refusal above, 4.999 and 5.000 s, 59.999 and 60.000 s, old and repeated beats, two devices, sleep, 31 minutes without speech, a step under way as the lease ends |
+| `hosted-pairing.json` | `hello` to `admitted` byte for byte, all 20 rounds; a wrong bit in rounds 1 and 20; another certificate; a commitment sent back; a code used twice and by two at once; texts of QR codes, good and bad; version answers |
+| `hosted-wire.json` | `pose` and `motion` as hex and as fields; messages and what becomes of them: dropped, repeated, late, too long; commits with gaps; the ball example; actions again, reused, too old, missing |
+| `hosted-trace.json` | three traces 90 s apart, one clock set anew, events twice and missing, a reload; and what they join to |
+
+One `motion` with a ball at (1.5, 0.25, −3), a quarter turn to the right, falling at 1.25 m/s and moving at 2.5 m/s along z, `e` 7, `g` 3, `n` 512, `tick` 90210, `rev` 41:
+
+```
+02010100 07000000 03000000 00020000 62600100 29000000 e8030000
+ef030000 0000c03f 0000803e 000040c0 0000825a 0000825a 000083ff fa000000
+```
