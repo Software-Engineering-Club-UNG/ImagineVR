@@ -137,7 +137,7 @@ namespace ImagineVR.Tests
             Assert.AreEqual(before, _mac.Commits.Count);
             Assert.IsFalse(_mac.Play("{'op':'remove','id':'nothing'}").Landed);
 
-            _mac.Play("{'op':'ready','needs':['lamp']}");
+            _mac.Play("{'op':'ready','needs':['thing:lamp']}");
             Assert.IsFalse(_mac.Play("{'op':'spawn','id':'chair','asset':'chair','at':[5,0,5]}").Usable);
             Assert.IsTrue(_mac.Play("{'op':'spawn','id':'lamp','asset':'street_lamp','at':[6,0,5]}").Usable);
             Assert.IsNotNull(_mac.Changes("scenery").Single(each => each.Text("of") == "lamp"));

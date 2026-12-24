@@ -101,6 +101,13 @@ namespace ImagineVR
         /// <summary>The name that the other world made up for what has none.</summary>
         public string Name(Statement s) => Follows ? s?.AutoId : null;
 
+        /// <summary>Nobody sees or hears it, or everybody does.</summary>
+        public void Hide(bool hidden)
+        {
+            foreach (Renderer r in GetComponentsInChildren<Renderer>(true)) r.forceRenderingOff = hidden;
+            foreach (AudioSource a in GetComponentsInChildren<AudioSource>(true)) a.mute = hidden;
+        }
+
         /// <summary>This is the world from now on.</summary>
         public void Shows() { Instance = this; }
 
@@ -555,6 +562,7 @@ namespace ImagineVR
                 Instance = this;
                 try { Terrain.Tick(dt); Objects.Tick(dt); }
                 finally { Instance = shown; }
+                Hide(true);
                 return;
             }
             Player.Tick();

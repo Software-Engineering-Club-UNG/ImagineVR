@@ -77,7 +77,7 @@ namespace ImagineVR
         public static int NextNumber() => ++_made;
 
         /// <summary>From now on the numbers drawn here are none that a world on another machine has given.</summary>
-        public static void Elsewhere() { _made = System.Math.Max(_made, 1 << 30); }
+        public static void Elsewhere() { _made = System.Math.Max(_made, 1 << 29); }
 
         public Rules(World world) { _world = world; }
 

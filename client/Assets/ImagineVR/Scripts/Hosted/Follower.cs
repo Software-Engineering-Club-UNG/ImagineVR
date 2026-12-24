@@ -219,9 +219,9 @@ namespace ImagineVR
                 if (moves.G != G) return;
                 if (moves.Tick > _newest)
                 {
+                    // nothing had come for so long that this stood: it begins anew. Else those that come late don't count, and one that is ahead finds back by and by
+                    _head = _head >= _newest + Behind + On ? moves.Tick : Math.Max(moves.Tick, _head + (moves.Tick - _head) * 0.1);
                     _newest = moves.Tick;
-                    // those that come late don't count, and one that is ahead of what comes finds back to it by and by
-                    _head = Math.Max(_newest, _head + (_newest - _head) * 0.1);
                 }
                 _rate = moves.Rate;
                 for (int k = 0; k < moves.Count; k++)
@@ -468,19 +468,12 @@ namespace ImagineVR
                         case "ground": Dig(line); break;
                         case "scenery": Stood(line); break;
                         case "hurt":
-                            foreach (object each in List(line, "list")) if (each is List<object> h && h.Count == 3) _hurt[(int)HostedState.Number(h, 0)] = (HostedState.Number(h, 1), HostedState.Number(h, 2));
+                            foreach (object each in List(line, "list")) if (each is List<object> h && h.Count == 3 && h[0] is double i) _hurt[(int)i] = (HostedState.Number(h, 1), HostedState.Number(h, 2));
                             break;
                         case "now": foreach (Dictionary<string, object> row in line.Each("list")) Made(row, _newest); break;
                     }
                 }
                 finally { World.Quiet = false; }
-            }
-
-            /// <summary>Nobody sees or hears it, or everybody does.</summary>
-            public void Hides(bool hides)
-            {
-                foreach (Renderer r in World.GetComponentsInChildren<Renderer>(true)) r.forceRenderingOff = hides;
-                foreach (AudioSource a in World.GetComponentsInChildren<AudioSource>(true)) a.mute = hides;
             }
         }
 
@@ -573,7 +566,7 @@ namespace ImagineVR
             finally { if (was != null) was.Shows(); }
             if (good && !done)
             {
-                _next.Hides(true);
+                _next.World.Hide(true);
                 _shown?.World.Structures.Lit();
                 return;
             }
@@ -589,7 +582,7 @@ namespace ImagineVR
                 }
                 _shown.World.Shows();
                 _shown.World.Aside = false;
-                _shown.Hides(false);
+                _shown.World.Hide(false);
                 _shown.World.Structures.Lit();
                 Shown?.Invoke(_shown.World);
             }
