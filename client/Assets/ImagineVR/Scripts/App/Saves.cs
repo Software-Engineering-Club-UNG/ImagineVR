@@ -562,7 +562,7 @@ namespace ImagineVR
             return _replaying ?? ForServer(Ledger.Lines(true));
         }
 
-        static string ForServer(List<string> lines)
+        internal static string ForServer(List<string> lines)
         {
             Fit(lines, new List<string>(), MaxBytes);
             return lines.Count > 0 ? string.Join("\n", lines) + "\n" : "";

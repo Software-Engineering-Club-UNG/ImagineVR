@@ -67,7 +67,9 @@ namespace ImagineVR
         public float Scale = 1f;
         public bool Taken;                  // some of what it made has been taken or broken: a save lists what is left
         /// <summary>Its meshes need combining again. Setting it also has the triangle budget looked at again.</summary>
-        public bool Dirty { get => _dirty; set { _dirty = value; if (value) Changed = true; } }
+        public bool Dirty { get => _dirty; set { _dirty = value; if (value) { Changed = true; Changes++; } } }
+        /// <summary>How often that has been: whoever finds the same number finds the same items.</summary>
+        public int Changes { get; private set; }
         bool _dirty = true;
         internal bool Changed = true;
         /// <summary>How each item is drawn when the scene is over its budget (see ObjectSystem.Budget); null: all in full.</summary>

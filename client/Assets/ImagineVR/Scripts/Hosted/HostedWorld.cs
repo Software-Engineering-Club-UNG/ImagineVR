@@ -31,6 +31,16 @@ namespace ImagineVR
         byte[] Snapshot();
     }
 
+    /// <summary>Who says whether the world may go on, and takes what it has to say.</summary>
+    public interface IUplink
+    {
+        bool HasLease { get; }
+        /// <summary>Once in each frame, before anything in the world goes on.</summary>
+        void Tick();
+        void Commit(long rev, string commit);
+        void Moves(HostedMotion moves);
+    }
+
     /// <summary>
     /// Leave to step the world, docs/hosted-play.md, "The lease": in ms of the world's own clock, from when it was asked for. Openrouter-api/tests/macworld.py
     /// has the same, and shared/hosted-room.json what both have to do.
@@ -83,7 +93,7 @@ namespace ImagineVR
     /// The Mac's world and its service, docs/hosted-play.md: the lease, the commits, what `prepare` asks for, and the turns. Threads of its own only
     /// carry bytes; all that is decided is decided in `Tick`, on Unity's. Has no rig, microphone, terminal or keys.
     /// </summary>
-    public sealed class HostedWorld : IDisposable
+    public sealed class HostedWorld : IUplink, IDisposable
     {
         public const double RenewMs = 250, SilentMs = 15000;
         const int AgainMs = 250, MostLines = 256;
@@ -94,9 +104,13 @@ namespace ImagineVR
             public readonly ClientWebSocket Socket = new ClientWebSocket();
             readonly ConcurrentQueue<string> _said = new ConcurrentQueue<string>();
             readonly SemaphoreSlim _there = new SemaphoreSlim(0);
+            byte[] _newest;
             public long N;
 
             public void Say(string text) { _said.Enqueue(text); _there.Release(); }
+
+            /// <summary>Of these only the newest is worth sending, and after all that was said.</summary>
+            public void Newest(byte[] data) { Volatile.Write(ref _newest, data); _there.Release(); }
 
             public async Task Write(CancellationToken over)
             {
@@ -106,6 +120,7 @@ namespace ImagineVR
                     {
                         await _there.WaitAsync(over).ConfigureAwait(false);
                         if (_said.TryDequeue(out string text)) await Socket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(text)), WebSocketMessageType.Text, true, over).ConfigureAwait(false);
+                        else if (Interlocked.Exchange(ref _newest, null) is byte[] data) await Socket.SendAsync(new ArraySegment<byte>(data), WebSocketMessageType.Binary, true, over).ConfigureAwait(false);
                     }
                 }
                 catch (Exception) { Socket.Abort(); }       // and whoever reads there hears of it
@@ -141,7 +156,7 @@ namespace ImagineVR
         Link _link;                     // null: there is none
         Dictionary<string, object> _prepare;
         Answer _answer;
-        long _e, _refused;
+        long _e, _moves, _refused;
         long _has, _sent;               // the last commit that the service is known to have, and the last that was said on this connection
         double _renewed = double.NegativeInfinity;
         bool _disposed;
@@ -336,12 +351,13 @@ namespace ImagineVR
             if (RoomState == "active") Send();
         }
 
-        /// <summary>Another world has taken the place of the one there was. `request`: the wish that it came of.</summary>
-        public void NewWorld(string why, string request = null)
+        /// <summary>Where that which moves is now. An older one that nobody has sent yet is not worth it any more.</summary>
+        public void Moves(HostedMotion moves)
         {
-            _kept.Clear();
-            _has = _sent = 0;
-            if (Connected) Say(new Dictionary<string, object> { ["k"] = "world", ["g"] = _world.Generation, ["why"] = why, ["request"] = request });
+            if (RoomState != "active") return;
+            moves.E = _e;
+            moves.N = ++_moves;
+            _link.Newest(Wire.Motion(moves));
         }
 
         void Say(Dictionary<string, object> said)

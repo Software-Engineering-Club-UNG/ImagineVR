@@ -69,6 +69,12 @@ namespace ImagineVR
         public event Action<Prop> Given;
         /// <summary>The world went back to the dark room with nothing left in it.</summary>
         public event Action Emptied;
+        /// <summary>A statement, as the world begins with it, and again when it is done with it and has written into it what it settled: a rule's as well, and one within another.</summary>
+        public event Action<Statement> Applying, Applied;
+        /// <summary>What is heard or seen once and leaves nothing behind it, written as an action of a rule is. Asked for only where somebody else has to be told of it.</summary>
+        public event Action<Dictionary<string, object>> Once;
+        /// <summary>The user is to be somewhere else, and nothing here carries them about: their feet, and which way they face or NaN.</summary>
+        public event Action<Vector3, float> Sent;
 
         /// <summary>What became of the statements given to `Apply`, for the server to be told.</summary>
         public readonly Outcomes Outcomes = new Outcomes();
@@ -148,8 +154,24 @@ namespace ImagineVR
             Play.Zones.Resettle();
         }
 
-        public void Note(string text) { SessionLog.Write("note", "text", text); Noted?.Invoke(text); }
-        public void Emit(string text) { Happened?.Invoke(text); }
+        public void Note(string text) { SessionLog.Write("note", "text", text); Noted?.Invoke(text); Tell("note", null, "text", text); }
+        public void Emit(string text) { Happened?.Invoke(text); Tell("note", null, "text", text); }
+
+        /// <summary>Somebody is told of what happens once, and so of all that nobody sees or hears here.</summary>
+        public bool Told => Once != null;
+
+        /// <summary>Tells of something that happens once. Null among `more` is left out.</summary>
+        public void Tell(string act, Vector3? at, params object[] more)
+        {
+            if (Once == null) return;
+            var said = new Dictionary<string, object> { ["act"] = act };
+            if (at is Vector3 p) said["at"] = HostedState.Numbers(p.x, p.y, p.z);
+            for (int i = 0; i < more.Length; i += 2)
+                if (more[i + 1] != null) said[(string)more[i]] = more[i + 1] is float f ? Math.Round(f, 3) : more[i + 1] is Color c ? "#" + ColorUtility.ToHtmlStringRGBA(c) : more[i + 1];
+            Once(said);
+        }
+
+        internal void Send(Vector3 feet, float yaw) { Sent?.Invoke(feet, yaw); }
 
         /// <summary>
         /// Applies one world statement. Unknown operations are ignored. A fault in what a statement
@@ -159,6 +181,7 @@ namespace ImagineVR
         public void Apply(Statement s)
         {
             object outer = Outcomes.Begin(s);
+            Applying?.Invoke(s);
             try { ApplyOne(s); }
             catch (Exception e)
             {
@@ -166,7 +189,7 @@ namespace ImagineVR
                 SessionLog.Write("fault", "op", s.Op, "error", e.GetType().Name, "message", e.Message, "at", e.StackTrace != null && e.StackTrace.Length > 300 ? e.StackTrace.Substring(0, 300) : e.StackTrace);
                 Debug.LogException(e);
             }
-            finally { Outcomes.End(outer); }
+            finally { Outcomes.End(outer); Applied?.Invoke(s); }
         }
 
         /// <summary>

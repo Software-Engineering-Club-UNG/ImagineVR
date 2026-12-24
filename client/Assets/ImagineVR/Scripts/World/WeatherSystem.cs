@@ -132,6 +132,8 @@ namespace ImagineVR
 
         public static ParticleSystem Burst(Vector3 position, Color a, Color b, int count, float speed, float size, float life, float gravity, bool additive)
         {
+            if (World.Instance != null)
+                World.Instance.Tell("particles", position, "from", a, "to", b, "count", (double)count, "speed", speed, "size", size, "life", life, "gravity", gravity, "additive", additive);
             ParticleSystem ps = Make("Burst", position, additive, count);
             ParticleSystem.MainModule main = ps.main;
             main.duration = 1f;
@@ -154,6 +156,7 @@ namespace ImagineVR
 
         public static ParticleSystem Confetti(Vector3 position, int count = 80, float life = 2.6f, float size = .06f, Color? tint = null)
         {
+            if (World.Instance != null) World.Instance.Tell("confetti", position, "count", (double)count, "life", life, "size", size, "color", tint);
             ParticleSystem ps = Make("Confetti", position, false, count);
             ParticleSystem.MainModule main = ps.main;
             main.duration = 1f;

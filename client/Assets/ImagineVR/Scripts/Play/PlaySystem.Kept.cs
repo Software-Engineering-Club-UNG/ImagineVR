@@ -21,6 +21,9 @@ namespace ImagineVR
             return all;
         }
 
+        /// <summary>By how much a counter changes in a second by itself.</summary>
+        public double RateOf(string name) => _defs.TryGetValue(name, out VarDef d) ? d.Rate : 0.0;
+
         /// <summary>Puts the numbers back as they were: nothing is announced, entered or won again.</summary>
         public void Resume(Statement s)
         {

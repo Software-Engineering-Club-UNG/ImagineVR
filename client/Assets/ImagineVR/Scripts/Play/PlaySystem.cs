@@ -41,7 +41,7 @@ namespace ImagineVR
         bool _goal;         // what the line says to do is a stage's goal, and nothing else has been said since
         /// <summary>How long whoever has fallen lies there, if no rule brings them back.</summary>
         const float Fallen = 2.5f;
-        float _stageStarted, _deadUntil = -1f, _slowUntil = -1f, _baseFixed = 1f / 90f;
+        float _stageStarted, _deadUntil = -1f, _slow, _baseFixed = 1f / 90f;
         int _frame, _deaths;
 
         /// <summary>The headset's own view of the game, drawn in front of the user. Null in tests and without a rig.</summary>
@@ -259,8 +259,9 @@ namespace ImagineVR
         {
             if (string.IsNullOrEmpty(text)) return;
             SessionLog.Write("banner", "text", text);
+            _world.Tell("banner", null, "text", text, "seconds", seconds, "color", color);
             if (Hud != null) Hud.Banner(text, seconds, color);
-            else _world.Emit(text);
+            else if (!_world.Told) _world.Emit(text);
         }
 
         public void Finish(bool won, string text, string sound)
@@ -352,6 +353,7 @@ namespace ImagineVR
             _deadUntil = -1f;
             PlayerHealth = Mathf.Clamp(PlayerHealth - amount, 0f, PlayerMax);
             if (Hud != null) { Hud.Changed(); if (amount > 0f) Hud.Hurt(from); }
+            if (amount > 0f) _world.Tell("hurt", from);
             ImagineApp app = ImagineApp.Instance;
             if (amount > 0f && app != null && app.Rig != null) { app.Rig.Haptic(true, 0.8f, 0.12f); app.Rig.Haptic(false, 0.8f, 0.12f); }
             if (amount > 0f) { Sfx.Play("hurt", _world.Player.Eyes, 0.7f); _world.Rules.Fire("hurt", _world.Rules.OfPlayer()); }
@@ -367,7 +369,7 @@ namespace ImagineVR
 
         public void MovePlayer(Vector3 feet, float yaw)
         {
-            if (_world.Vehicle == null) return;
+            if (_world.Vehicle == null) { _world.Send(feet, yaw); return; }
             Transform rig = _world.Vehicle.transform;
             _world.Vehicle.PlaceAt(feet, float.IsNaN(yaw) ? rig.eulerAngles.y : yaw);
         }
@@ -381,10 +383,11 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ moments
 
-        public void Fade(float seconds, Color color) { if (Hud != null) Hud.Fade(seconds, color); }
+        public void Fade(float seconds, Color color) { if (Hud != null) Hud.Fade(seconds, color); _world.Tell("fade", null, "seconds", seconds, "color", color); }
 
         public void Shake(float amount)
         {
+            _world.Tell("shake", null, "amount", amount);
             // never a moving camera in a headset: it is felt in both hands instead
             ImagineApp app = ImagineApp.Instance;
             if (app == null || app.Rig == null) return;
@@ -394,16 +397,29 @@ namespace ImagineVR
 
         public void SlowMotion(float scale, float seconds)
         {
-            if (_slowUntil < 0f) _baseFixed = Time.fixedDeltaTime;
-            Time.timeScale = Mathf.Clamp(scale, 0.1f, 1f);
-            Time.fixedDeltaTime = _baseFixed * Time.timeScale;
-            _slowUntil = Time.unscaledTime + Mathf.Clamp(seconds, 0.2f, 10f);
+            if (_slow <= 0f && !Paced) _baseFixed = Time.fixedDeltaTime;
+            _slow = Mathf.Clamp(seconds, 0.2f, 10f);
+            Go(Mathf.Clamp(scale, 0.1f, 1f));
+        }
+
+        /// <summary>How fast the world goes: 1, or less in slow motion.</summary>
+        public float Rate { get; private set; } = 1f;
+        /// <summary>Somebody else runs Unity's clock, and goes by `Rate` (Authority.cs).</summary>
+        public bool Paced;
+
+        void Go(float rate)
+        {
+            Rate = rate;
+            if (Paced) return;
+            Time.timeScale = rate;
+            Time.fixedDeltaTime = _baseFixed * rate;
         }
 
         public void Speak(string id, string text, string voice, string audio = null)
         {
             if (string.IsNullOrEmpty(text)) return;
             SessionLog.Write("speak", "id", id, "text", text);
+            _world.Tell("speak", null, "id", id, "text", text, "voice", voice, "audio", audio, "passing", InPassing ? true : (object)null);
             if (Hud != null) Hud.Speech(id, text, Speaker(id));
             Spoke?.Invoke(id, text, string.IsNullOrEmpty(audio) ? voice : "url:" + audio);
         }
@@ -646,7 +662,8 @@ namespace ImagineVR
         public void Tick(float dt)
         {
             _frame++;
-            if (_slowUntil > 0f && Time.unscaledTime >= _slowUntil) { Time.timeScale = 1f; Time.fixedDeltaTime = _baseFixed; _slowUntil = -1f; }
+            // slow motion lasts by the clock on the wall, but no longer than the world goes: one that stands isn't in it
+            if (_slow > 0f && dt > 0f && (_slow -= Mathf.Min(Time.unscaledDeltaTime, Time.maximumDeltaTime)) <= 0f) Go(1f);
             // while a saved place is put back no time goes by in it: nothing runs out before it can be played
             if (!_world.Restoring) Clocks(dt);
             else { _stageStarted += dt; if (_deadUntil > 0f) _deadUntil += dt; }
@@ -785,7 +802,7 @@ namespace ImagineVR
             Checkpoint = Vector3.zero;
             Team = "player";
             _deadUntil = -1f;
-            if (_slowUntil > 0f) { Time.timeScale = 1f; Time.fixedDeltaTime = _baseFixed; _slowUntil = -1f; }
+            if (_slow > 0f) { _slow = 0f; Go(1f); }
             if (Hud != null) Hud.Clear();
         }
     }

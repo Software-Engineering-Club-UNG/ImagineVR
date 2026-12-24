@@ -41,6 +41,7 @@ namespace ImagineVR
         public static void Play(string name, Vector3 position, float volume = 1f, float pitch = 1f)
         {
             Creature.Heard(Known(name), position);
+            if (World.Instance != null) World.Instance.Tell("sound", position, "name", name, "volume", volume, "pitch", pitch);
             if (_pool == null) return;
             AudioClip clip = Get(name);
             if (clip == null) return;

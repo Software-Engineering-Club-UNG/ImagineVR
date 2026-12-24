@@ -83,6 +83,8 @@ namespace ImagineVR
         Vector3 _half, _middle;     // its size and middle as it stands
         Articulated _parts;
         AssetDef _def;
+        public AssetDef Def => _def;
+        public Color Tint { get; private set; } = Color.white;
         ShadowCaster _shadow;
         static readonly Collider[] Ahead = new Collider[12];
 
@@ -109,6 +111,7 @@ namespace ImagineVR
         void Fit(AssetDef def, Color tint)
         {
             _def = def;
+            Tint = tint;
             // wheels roll, propellers spin, rotors turn: whatever moves on it moves
             _parts = Articulated.Attach(gameObject, def, tint);
             Bounds b = def.Bounds;

@@ -38,6 +38,11 @@ namespace ImagineVR
         Mode _mode;
         State _state;
         bool _rises;                 // climbs out of the ground, as the undead do
+        float _going;                // how fast it means to go just now
+
+        /// <summary>What it is doing, for whoever only shows it: 0 standing, 1 walking, 2 striking, 3 falling, 4 down, 5 out of sight until it comes back.</summary>
+        public int Does =>
+            _state == State.Falling ? 3 : _state == State.Down ? 4 : _state == State.Gone ? 5 : _state != State.Walking ? 0 : Time.time < _windupUntil ? 2 : _going > 0f ? 1 : 0;
         bool _still;
 
         public void SetBehavior(string behavior)
@@ -226,8 +231,11 @@ namespace ImagineVR
             if (_state != State.Gone) _visual.localScale = Vector3.one * size;
         }
 
+        public Color Tint { get; private set; } = Color.white;
+
         public void SetTint(Color tint)
         {
+            Tint = tint;
             _props.SetColor("_Tint", tint);
             _renderer.SetPropertyBlock(_props);
         }
@@ -311,6 +319,7 @@ namespace ImagineVR
             c._phase = Random.value * 10f;
             c._lift = def.Airborne ? Mathf.Clamp(position.y, 1.5f, 6f) : 0f;
             c._props = props;
+            c.Tint = tint;
             c._shadow = Shadows.Cast(go.transform, new Bounds(Vector3.zero, new Vector3(b.size.x, 0f, b.size.z) * scale));
             c.Limbs(b);
             c.Quicken(b);
@@ -424,6 +433,7 @@ namespace ImagineVR
                     if (!battle && _mode != Mode.Chase && !Passable(p)) { p = new Vector3(transform.position.x, 0f, transform.position.z); _goal = p; _drift = Vector3.zero; }
                     if (_mode == Mode.Flee) _centre = Vector3.Lerp(_centre, p, dt * 0.5f);
 
+                    _going = pace;
                     Animate(pace, dt);
                     if (_rises && _t > _nextSound)
                     {
