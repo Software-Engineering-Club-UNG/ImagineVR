@@ -20,6 +20,8 @@ namespace ImagineVR
         /// <summary>A group this numerous can spare its farthest; one thing put somewhere on its own cannot.</summary>
         const int Crowd = 8;
         const byte Full = 0, Plainer = 1, Left = 2;
+        /// <summary>Is this placement not drawn at all, for the scene's being over its budget?</summary>
+        internal static bool NotDrawn(Group g, int item) => g.Detail != null && item < g.Detail.Length && g.Detail[item] == Left;
 
         struct Entry
         {

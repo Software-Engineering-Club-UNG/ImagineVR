@@ -14,6 +14,7 @@
 # prove that a build draws the same thing: when a shader or a material changes, use `build` as well.
 # `look` and `build` pass only if Unity exits well and this run made every picture: one at each of
 # $SNAP_TIMES and a `_final_` one, each way in $SNAP_YAWS. What it made before failing is kept.
+# A script with `name.see.json` beside it also fails unless what that names can be seen (SnapshotRunner.See).
 # A step that hangs is stopped; $CHECK_TIMEOUT, in seconds, replaces the limit on each step.
 set -u
 cd "$(dirname "$0")/.." || exit 2
@@ -21,7 +22,7 @@ VERSION=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion
 # Named every time: an APK build leaves the project set to Android, where the controller tests cannot run.
 MAC="-buildTarget StandaloneOSX"
 UNITY=${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}
-case "${1:-}" in play|look|build|catalog|server|apk) ;; *) sed -n '2,17p' "$0"; exit 2 ;; esac
+case "${1:-}" in play|look|build|catalog|server|apk) ;; *) sed -n '2,18p' "$0"; exit 2 ;; esac
 if [ -n "${CHECK_OUT:-}" ]; then
     OUT=$CHECK_OUT; mkdir -p "$OUT" || exit 2
 else

@@ -1,0 +1,5 @@
+{"op":"sky","preset":"clear_noon","t":0.2}
+{"op":"terrain","type":"flat","material":"grass","t":0.2}
+{"op":"spawn","id":"lighthouse","asset":"lighthouse","at":[0,0,40]}
+{"op":"spawn","id":"crates","asset":"crate","at":[-3,0,8],"scale":1.5,"repeat":2,"step":[6,0,0]}
+{"op":"spawn","id":"wall","asset":"cube","at":[0,0,10],"scale":[30,30,0.5]}

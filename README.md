@@ -246,6 +246,15 @@ them: `name_t8_y0.png`, or `name-folder_...` where two scripts have one file nam
 where two times or yaws would read the same. Each script starts in a fresh app, and saved worlds and session logs go to `profile/` under
 the output folder, never to your own. `python3 scripts/test_check.py` tests the wrapper without Unity.
 
+A picture can be fine and the lighthouse in it behind a wall. A script with `name.see.json` beside it
+is also asked whether what that names can be seen:
+`[{"id":"lighthouse"}, {"id":"trees","instance":1,"min":0.6,"yaw":90}]`. `id` is a thing or a group,
+`instance` one of them, `min` the least part of it that must be in view (a quarter), `area` the least
+part of the picture (0.0002; give both as 0 for what is small or half hidden on purpose), `yaw` and
+`pitch` the way the player looks. It fails as occluded, off camera or absent, and leaves the view and
+a picture of what was measured. Scripts with no such file are as before;
+`scripts/fixtures/visibility/` has one that passes and one that must not.
+
 The output folder is `$CHECK_OUT`. With none given, every run makes a new one under `$TMPDIR` and
 prints its path, so runs at once do not touch each other's results. A folder you name yourself is one
 run's at a time: a second is refused while the first is going.
