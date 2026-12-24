@@ -9,6 +9,7 @@ namespace ImagineVR
         /// <summary>
         /// Service: `starting` and `failed` before it has said that it listens, then its `state`. Speech: `speech.state`. Provider: `generation.state`.
         /// Headset: `hosting.state`. `absent` where this version has no such thing, and null as long as nothing has been heard of it.
+        /// (Of the app's own there is, for the code of a service that starts, `again`: it fell over before.)
         /// </summary>
         public string State;
         /// <summary>The `code` or `why` that goes with it.</summary>
@@ -29,23 +30,6 @@ namespace ImagineVR
         Standing Of(Part part);
         /// <summary>The button beside that part was pressed: set it up, or try it again.</summary>
         void Mend(Part part);
-    }
-
-    /// <summary>This version: there is no service behind the screens yet, and nothing here says otherwise.</summary>
-    public sealed class NothingBehind : IReadiness
-    {
-        public Standing Of(Part part)
-        {
-            switch (part)
-            {
-                case Part.Service: return new Standing { State = "absent", Message = "Nothing is running yet. Hosting comes in a later version." };
-                case Part.Speech: return new Standing { State = "absent", Message = "It comes with the service. Nothing here listens." };
-                case Part.Provider: return new Standing { State = "absent", Message = "No key is needed, and nothing is sent to an AI." };
-                default: return new Standing { State = "absent", Message = "This version can't connect to a headset." };
-            }
-        }
-
-        public void Mend(Part part) { }
     }
 
     /// <summary>What a row of the home screen says of a part. The word says it; the mark and the colour only repeat it.</summary>
@@ -85,11 +69,11 @@ namespace ImagineVR
                 case Part.Service:
                     switch (s.State)
                     {
-                        case "starting": return As(Kind.Busy, "Starting", "The first start after an installation can take a minute.");
+                        case "starting": return As(Kind.Busy, s.Code == "again" ? "Starting again" : "Starting", "The first start after an installation can take a minute.");
                         // it runs, and that is all: what it still loads, or does without, is told beside it
                         case "loading_speech": case "ready": case "degraded": return As(Kind.Good, "Running", "It runs on this Mac.");
                         case "stopping": return As(Kind.Busy, "Stopping");
-                        case "failed": return As(Kind.Wrong, s.Retry ? "Stopped" : "Can't start", "It ended without saying why.");
+                        case "failed": return As(Kind.Wrong, s.Code == "already_running" ? "Already open" : s.Retry ? "Stopped" : "Can't start", "It ended without saying why.");
                     }
                     break;
                 case Part.Speech:

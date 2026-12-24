@@ -31,8 +31,12 @@ namespace ImagineVR
         public HostScreens Screens { get; private set; }
         /// <summary>The opening is being shown, and Home is not there yet.</summary>
         public bool IsOpening { get; private set; }
-        /// <summary>How ready everything is. In this version there is nothing to be ready.</summary>
-        public IReadiness Readiness = new NothingBehind();
+        /// <summary>The service that does the work. It is started when this opens and ended when it closes.</summary>
+        public HostService Service { get; private set; }
+        /// <summary>Which one that is. (Only tests and pictures put another here.)</summary>
+        public static Func<HostService> Made = HostService.OfThisMac;
+        /// <summary>How ready everything is: what the service says. (Only tests and pictures put another here.)</summary>
+        public IReadiness Readiness;
         /// <summary>In seconds, and never slower than it is: what is shown at what time goes by it. Tests and pictures have one of their own.</summary>
         public Func<double> Clock = () => Time.realtimeSinceStartupAsDouble;
         public Action Quit = () => Application.Quit();
@@ -44,7 +48,7 @@ namespace ImagineVR
         InputActionAsset _input;
         InputAction _back, _next, _other;
         InputSystemUIInputModule _module;
-        bool _held;
+        bool _held, _closing;
 
         IntPtr _going;
         bool _behindWas;
@@ -62,6 +66,9 @@ namespace ImagineVR
             Time.maximumDeltaTime = LongestStep;
 
             FirstWindow();
+            Service = Made();
+            Readiness = Service;
+            Application.wantsToQuit += MayClose;
 
             Camera = Child("Camera").AddComponent<Camera>();
             Camera.clearFlags = CameraClearFlags.SolidColor;
@@ -167,6 +174,12 @@ namespace ImagineVR
         {
             Fit();
             double now = Clock();
+            Service.Tick(now);
+            if (_closing)
+            {
+                if (Service.Gone) Quit();
+                return;
+            }
             if (_began < 0.0) _began = now;     // when it is first seen, and not when it was made
             float shown = (float)(now - _began);
             if (IsOpening)
@@ -219,8 +232,27 @@ namespace ImagineVR
             if (!Mathf.Approximately(_canvas.scaleFactor, scale)) _canvas.scaleFactor = scale;
         }
 
+        /// <summary>How long the last frame may stay up while the service goes. It is nearly always gone by then.</summary>
+        const double LastFrame = 1.0;
+
+        /// <summary>
+        /// Somebody closes the app, by whatever way there is. The service goes first. If that takes longer than a moment the app stays, says so,
+        /// and closes when it is gone.
+        /// </summary>
+        public bool MayClose()
+        {
+            Service.End();
+            if (Service.Wait(LastFrame)) return true;
+            _closing = true;
+            LetGo();
+            Screens.Closing();
+            return false;
+        }
+
         void OnDestroy()
         {
+            Application.wantsToQuit -= MayClose;
+            Service.EndNow();
             foreach (InputActionReference each in new[] { _module.point, _module.leftClick, _module.move, _module.submit }) Destroy(each);
             _input.Disable();
             Destroy(_input);

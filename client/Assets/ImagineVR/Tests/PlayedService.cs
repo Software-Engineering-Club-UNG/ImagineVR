@@ -1,0 +1,100 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using NUnit.Framework;
+
+namespace ImagineVR.Tests
+{
+    /// <summary>
+    /// The service as a test plays it (docs/desktop-service.md): its process, started as often as the app sees fit, says and does what the
+    /// test tells it to, and its door is a real one on this machine. No python, no weights, and nobody else on the network.
+    /// </summary>
+    public sealed class PlayedService : IDisposable
+    {
+        public sealed class Run : IServiceProcess
+        {
+            public readonly Dictionary<string, object> Hello;
+            public readonly string Line;
+            public string Said { get; set; }
+            public int? Ended { get; set; }
+            /// <summary>It goes as soon as it is told to.</summary>
+            public bool Goes = true;
+            public bool Told, Killed;
+
+            public Run(string line) { Line = line; Hello = MiniJson.ParseObject(line); }
+            public string Secret => (string)Hello["secret"];
+            public void LetGo() { Told = true; if (Goes && Ended == null) Ended = 0; }
+            public void Kill() { Killed = true; }
+        }
+
+        public readonly List<Run> Runs = new List<Run>();
+        public Run Last => Runs[Runs.Count - 1];
+        public readonly FakeServer Http = new FakeServer();
+        /// <summary>"POST /control/key" and what is answered to it: a status and the JSON, or null to leave it unanswered.</summary>
+        public readonly Dictionary<string, Func<FakeServer.Request, (int, string)?>> Answers = new Dictionary<string, Func<FakeServer.Request, (int, string)?>>();
+        /// <summary>What the status says, to be changed by the test.</summary>
+        public readonly Dictionary<string, object> Status, Speech, Download, Building;
+        /// <summary>It says that it listens as soon as it is started.</summary>
+        public bool Listens = true;
+        /// <summary>What it gets to see of a run before the app does.</summary>
+        public Action<Run> Begun;
+
+        public PlayedService()
+        {
+            Status = MiniJson.ParseObject("{\"contract\":1,\"pid\":7,\"state\":\"ready\",\"catalog\":\"c\",\"language\":3," +
+                "\"speech\":{\"state\":\"ready\",\"code\":null,\"message\":null,\"model\":\"base.en\",\"copy\":\"app\"," +
+                "\"download\":{\"state\":\"none\",\"code\":null,\"message\":null,\"from\":\"huggingface.co\",\"licence\":\"MIT\",\"size\":147769510,\"done\":0,\"lacking\":0}}," +
+                "\"generation\":{\"key\":\"none\",\"model\":\"anthropic/claude-haiku-5.5\",\"preset\":\"balanced\",\"revision\":0,\"state\":\"not_ready\",\"why\":\"no_key\",\"message\":\"There is no key for the AI provider.\",\"seconds\":null}," +
+                "\"hosting\":{\"state\":\"closed\",\"port\":null,\"headset_seen\":null}}");
+            Speech = (Dictionary<string, object>)Status["speech"];
+            Download = (Dictionary<string, object>)Speech["download"];
+            Building = (Dictionary<string, object>)Status["generation"];
+            Answers["GET /control/status"] = _ => (200, MiniJson.Serialize(Status));
+            Http.Auto = request =>
+            {
+                if (Runs.Count == 0 || request.Header("X-App-Token") != Last.Secret) { request.Answer(401, "{\"code\":\"not_allowed\",\"message\":\"bad app token\"}"); return; }
+                if (!Answers.TryGetValue(request.Method + " " + request.Path, out var how)) { request.Answer(404, "{\"code\":\"not_here\",\"message\":\"There is nothing here.\"}"); return; }
+                (int Status, string Said)? answer;
+                lock (Status) answer = how(request);
+                if (answer.HasValue) request.Answer(answer.Value.Status, answer.Value.Said);
+            };
+        }
+
+        public int Port => new Uri(Http.Url).Port;
+
+        public string Listening(Run run) =>
+            "{\"event\":\"listening\",\"contract\":" + HostService.Contract + ",\"port\":" + Port + ",\"pid\":7,\"instance\":\"" + Instance(run) + "\"}";
+
+        string Instance(Run run) => "run-" + Runs.IndexOf(run);
+
+        public static string Failed(string code, string message, bool retry) =>
+            MiniJson.Serialize(new Dictionary<string, object> { ["event"] = "failed", ["code"] = code, ["message"] = message, ["retry"] = retry });
+
+        /// <summary>The app's side of it, which starts this one.</summary>
+        public HostService Service() => new HostService { Start = Begin, Data = "/Users/ana/Library/Application Support/ImagineVR/service" };
+
+        IServiceProcess Begin(string hello)
+        {
+            var run = new Run(hello);
+            Runs.Add(run);
+            lock (Status) Status["instance"] = Instance(run);
+            if (Listens) run.Said = Listening(run);
+            Begun?.Invoke(run);
+            return run;
+        }
+
+        /// <summary>Frames until it is so, for ten seconds at most.</summary>
+        public static IEnumerator Until(Func<bool> so, string what)
+        {
+            var watch = Stopwatch.StartNew();
+            while (!so())
+            {
+                Assert.Less(watch.Elapsed.TotalSeconds, 10.0, what);
+                yield return null;
+            }
+        }
+
+        public void Dispose() { Http.Dispose(); }
+    }
+}

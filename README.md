@@ -207,9 +207,21 @@ must stay squeezed to hold any item; release drops or throws it. Trigger uses he
 
 A build for the Mac opens as the **host**, which is no player: it has no world, hands, microphone or saves of its own, and none of the keys above do
 anything in it (`Startup.cs` decides what a run is, `HostApp.cs` is what opens). It goes on at full speed when its window is minimised. It begins with an opening of three
-seconds at most, which a click, Enter, Space or Esc skips, and goes on to its home screen. There it says what is ready, each part by itself; there is no service behind it yet,
-so in this version it says that, and hosts nothing. What is chosen in its settings (skip the opening, reduce motion; it also does as the Mac's own setting says) is in `host.json`
-in the app's folder. For the player that Play in the editor gives, ask for it:
+seconds at most, which a click, Enter, Space or Esc skips, and goes on to its home screen. There it says what is ready, each part by itself. Hosting is not in this version.
+What is chosen in its settings (skip the opening, reduce motion; it also does as the Mac's own setting says) is in `host.json` in the app's folder.
+
+The host starts the server by itself, as a process of its own that ends with it ([the contract](docs/desktop-service.md)). It is started from two places and no other: the one that is packed
+in the app (nothing is packed yet), or the one that a developer names. So, with the app from `scripts/check.sh build host` and the server out of this repository:
+
+```
+client/Builds/ImagineVRCheck.app/Contents/MacOS/ImagineVR -imagineService "$PWD/scripts/service.sh"
+```
+
+It needs `uv`. It reads no `.env` and nothing of your own server's: what it keeps is in `service/` in the app's folder, its log in `service/logs`. Without a service the app says so, and can be looked at.
+`scripts/check.sh service` starts the app and the real service, hears that speech is ready, and sees that nothing is left running. It is not among the tests of `play`, as it reads the real
+speech weights from your Hugging Face cache.
+
+For the player that Play in the editor gives, ask for it:
 
 ```
 open client/Builds/ImagineVRCheck.app --args -imaginePlayer
@@ -275,6 +287,7 @@ scripts/check.sh look a.ndjson        # play a script and save a picture, about 
 scripts/check.sh build a.ndjson       # the same from a real Mac player: after changing shaders or materials
 scripts/check.sh look host            # the opening and the screens of the Mac app that hosts, in every state (or: build host)
 scripts/check.sh server               # server tests, a few seconds
+scripts/check.sh service              # the Mac app with the real service, by hand
 ```
 
 `play` passes only if Unity exits well, no test failed and at least one passed; it prints how many
@@ -392,7 +405,8 @@ client/Assets/ImagineVR/Scripts/
              Vehicle (ride), Conductor (plays statements at a readable pace), Hints,
              SessionLog, SnapshotRunner (pictures, in the editor or a built player)
   Host/      HostApp (the Mac app that hosts), Opening and Clearing (what it begins with, drawn in code),
-             HostScreens (Home, settings, help), Readiness (what Home is told of the service: the one thing to put behind it),
+             HostScreens (Home, settings, help), Readiness (what Home is told of the service),
+             HostService (starts the service, watches it and ends it), ServiceProcess and ServiceDoor (its process, and the way to ask it),
              MacSystem (asks the Mac whether it wants less motion, and not to slow the host down)
   Core/      MiniJson, Statement
   Net/       TurnClient (POST, streamed NDJSON reply), ImagineSettings

@@ -42,7 +42,7 @@ namespace ImagineVR
         readonly Row[] _rows = new Row[4];
         readonly Box _panel;
         HostButton _cameFrom, _skip, _still;
-        TextMeshProUGUI _kept;
+        TextMeshProUGUI _kept, _keys;
         bool _laid;
 
         sealed class Row
@@ -100,9 +100,12 @@ namespace ImagineVR
             string build = Application.isEditor ? "run in the editor" : "build " + Application.buildGUID.Substring(0, 8);
             Foot = HostLook.Place(frame, "Foot", 0f, 0f, HostApp.Width, HostApp.Height).gameObject.AddComponent<CanvasGroup>();
             HostLook.Write(Foot.transform, "Version", 690f, 676f, 518f, 22f, 14f, HostLook.Dim, "Version " + Application.version + ", " + build, TextAlignmentOptions.TopRight);
-            HostLook.Write(Foot.transform, "Keys", Left, 676f, 560f, 22f, 14f, HostLook.Dim,
+            _keys = HostLook.Write(Foot.transform, "Keys", Left, 676f, 560f, 22f, 14f, HostLook.Dim,
                 Key(HostApp.Next) + " next   " + Key(HostApp.Choose) + " choose   " + Key(HostApp.Back) + " back");
         }
+
+        /// <summary>From now on there is nothing to press, and this is all there is to say.</summary>
+        public void Closing() { _keys.text = Terminal.Tag(Terminal.Text, "Closing. The service is finishing first."); }
 
         static string Key(Control control) => Terminal.Tag(Terminal.Text, control.Name(false));
 

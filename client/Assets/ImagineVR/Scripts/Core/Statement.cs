@@ -11,6 +11,9 @@ namespace ImagineVR
     /// </summary>
     public sealed class Statement
     {
+        /// <summary>Which version of the language this app plays. The catalog says it, and a service of another version is not talked to.</summary>
+        public const int Language = 3;
+
         public string Op;
         public Dictionary<string, object> Fields;
         /// <summary>The id the world made up for what this statement made, when it named none (see Saves).</summary>

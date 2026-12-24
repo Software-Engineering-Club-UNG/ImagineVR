@@ -241,6 +241,9 @@ The file `settings.json` has no key either. Everything here may be put into a re
 
 Found out from the running process; nothing has been packed yet.
 
+- **Where it goes**: `Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service` in the app's bundle (`ServiceProgram.Packed` in the app). It is an app within the app, so it is signed by itself, and what it needs lies in its own
+  bundle. The app starts that file with no arguments, or the one that a developer names after `-imagineService`, and looks for it nowhere else.
+
 - **Python 3.13** and what `openrouter-api/requirements.txt` brings, resolved and pinned. These have native code: `ctranslate2`, `onnxruntime` (83 MB, the largest), `av` with the FFmpeg libraries in `av/.dylibs`, `numpy`,
   `tokenizers`, `pydantic_core`, `PIL`, and small ones like `ujson`, `yaml`, `hf_xet` and `google.protobuf` that came along; a packing tool that follows imports misses `faster_whisper`, which is only imported when speech is loaded.
 - **Data files that are not Python**: `faster_whisper/assets/silero_vad_v6.onnx` (without it speech loads, and fails at the first recording), `certifi/cacert.pem`, `tzdata` if the system has none.

@@ -36,6 +36,7 @@ namespace ImagineVR.Tests
         double _time;
         int _quits;
         string _data, _dataBefore;
+        Func<HostService> _madeBefore;
         Keyboard _keys;
         Mouse _mouse;
         InputSettings.EditorInputBehaviorInPlayMode _focus;
@@ -50,6 +51,7 @@ namespace ImagineVR.Tests
             ImagineApp.DataFolder = _data;
             _macBefore = HostSettings.Mac;
             HostSettings.Mac = () => false;
+            _madeBefore = HostApp.Made;
             _focus = InputSystem.settings.editorInputBehaviorInPlayMode;
             _behind = InputSystem.settings.backgroundBehavior;
             InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
@@ -68,6 +70,7 @@ namespace ImagineVR.Tests
             InputSystem.settings.editorInputBehaviorInPlayMode = _focus;
             InputSystem.settings.backgroundBehavior = _behind;
             HostSettings.Mac = _macBefore;
+            HostApp.Made = _madeBefore;
             ImagineApp.DataFolder = _dataBefore;
             if (Directory.Exists(_data)) Directory.Delete(_data, true);
         }
@@ -475,7 +478,7 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
-        public IEnumerator ThisVersionSaysThatItCannotHostYet()
+        public IEnumerator ACopyWithoutItsServiceSaysSoAndCanBeLookedAt()
         {
             using (var server = new FakeServer { Auto = r => r.Answer(204) })
             {
@@ -483,7 +486,7 @@ namespace ImagineVR.Tests
                 string address = Path.Combine(_data, "imagine.json"), given = "{\"server_url\":\"" + server.Url + "\",\"app_token\":\"token\"}";
                 File.WriteAllText(address, given);
                 yield return OpenAtHome();
-                Assert.AreEqual(4, Regex.Matches(Read(), "Not in this version").Count, Read());
+                StringAssert.IsMatch("(?s)Service.*Can't start.*is not in this copy.*Speech.*Not known yet.*AI provider.*Not known yet.*Headset.*Not in this version", Read());
                 StringAssert.IsMatch(@"Version \d", Read());
                 yield return Press(Key.Enter);
                 StringAssert.Contains("Hosting isn't in this version yet", Read());
@@ -494,6 +497,46 @@ namespace ImagineVR.Tests
                 Assert.AreEqual(0, server.All.Count, "nobody is asked anything");
                 Assert.AreEqual(given, File.ReadAllText(address));
                 CollectionAssert.AreEquivalent(new[] { "host.json", "imagine.json" }, Directory.GetFileSystemEntries(_data).Select(Path.GetFileName), "and nothing is saved or logged");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator HomeSaysWhatTheServiceSaysAndClosingTheAppEndsIt()
+        {
+            using (var played = new PlayedService())
+            {
+                HostApp.Made = played.Service;
+                played.Listens = false;
+                yield return OpenAtHome();
+                StringAssert.Contains("Starting", Read());
+                played.Last.Said = played.Listening(played.Last);
+                IEnumerator Until(string text) => PlayedService.Until(() => { _time += 0.05; return Regex.IsMatch(Read(), text); }, text);
+                yield return Until("(?s)Service.*Running.*Speech.*Ready.*AI provider.*Needs setup.*There is no key for the AI provider.*Headset.*Not in this version");
+                played.Last.Ended = 9;
+                yield return Until("(?s)Starting again.*stopped by itself.*Not known yet");
+                yield return PlayedService.Until(() => { _time += 0.05; return played.Runs.Count == 2; }, "another start");
+                Assert.IsTrue(_host.MayClose(), "it goes at once, and there is nothing to wait for");
+                Assert.IsTrue(played.Runs.All(run => run.Told || run.Ended != null));
+
+                // one that takes longer: the app stays, says so, and closes when it is gone
+                yield return OpenAtHome();
+                PlayedService.Run slow = played.Last;
+                slow.Goes = false;
+                Assert.IsFalse(_host.MayClose());
+                Assert.IsTrue(slow.Told);
+                yield return Frames(3);
+                StringAssert.Contains("Closing.", Read());
+                yield return Press(Key.Enter);
+                Assert.AreEqual(HostPage.Home, Screens.Page, "nothing begins any more");
+                Assert.AreEqual(0, _quits);
+                Assert.IsFalse(slow.Killed);
+                _time += HostService.Leaving + 0.1;
+                yield return Frames(2);
+                Assert.IsTrue(slow.Killed);
+                slow.Ended = 137;
+                yield return Frames(2);
+                Assert.GreaterOrEqual(_quits, 1);
+                Assert.IsTrue(_host.MayClose());
             }
         }
 

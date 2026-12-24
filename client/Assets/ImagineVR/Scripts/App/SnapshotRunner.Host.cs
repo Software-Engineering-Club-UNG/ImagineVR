@@ -36,8 +36,10 @@ namespace ImagineVR
 
         static readonly Dictionary<string, IReadiness> States = new Dictionary<string, IReadiness>
         {
-            ["this-version"] = new NothingBehind(),
+            ["this-version"] = null,       // what this copy says by itself, with no service in it
             ["starting"] = new Played(As("starting"), As("loading"), As("unknown", "not_asked"), As("closed")),
+            ["starting-again"] = new Played(As("starting", "again", "The service stopped by itself."), As(null), As(null), As("absent", null, "This version can't connect to a headset yet.")),
+            ["already-open"] = new Played(As("failed", "already_running", "ImagineVR is already running for this user.", true), As(null), As(null), As("absent", null, "This version can't connect to a headset yet.")),
             ["ready"] = new Played(As("ready"), As("ready"), As("ready"), As("open", seen: 0.4f)),
             ["setup-needed"] = new Played(As("degraded"), As("missing", "no_weights"), As("not_ready", "no_key", "Add your OpenRouter key to build worlds."), As("open")),
             ["error-to-try-again"] = new Played(As("failed", "cannot_listen", "This Mac gave the service no port to listen on.", true), As(null), As(null), As(null)),
@@ -62,6 +64,7 @@ namespace ImagineVR
         IEnumerator ShootHost()
         {
             Application.logMessageReceived += Threw;
+            HostApp.Made = () => new HostService { Without = "The part of ImagineVR that builds and listens is not in this copy. You can look around, and nothing can be built." };
             // nothing is lit up because of where the mouse of this computer happens to be
             if (Mouse.current != null) InputSystem.DisableDevice(Mouse.current);
             foreach (Vector2Int size in Windows)
@@ -88,13 +91,13 @@ namespace ImagineVR
                 host = Open();
                 foreach (KeyValuePair<string, IReadiness> state in States)
                 {
-                    host.Readiness = state.Value;
+                    host.Readiness = state.Value ?? host.Service;
                     yield return Picture(host, at + "home-" + state.Key, _hostTime);
                     if (state.Key == "never-answers") yield return Picture(host, at + "home-" + state.Key + "-after-a-while", _hostTime + Told.Patience);
                 }
                 host.Readiness = States["error-to-try-again"];
                 yield return Focused(host, at + "home");
-                host.Readiness = States["this-version"];
+                host.Readiness = host.Service;
                 foreach (HostPage page in new[] { HostPage.Hosting, HostPage.Settings, HostPage.Help })
                 {
                     host.Screens.Go(page);
