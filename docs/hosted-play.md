@@ -11,7 +11,7 @@ The contract between the three processes of a hosted game, protocol version **1*
 H talks to S only, over the local network, always inside TLS. W talks to S only, on the loopback address. H and W never talk to each other: S passes on what this page says it passes on.
 What each may never do is in `docs/beta/hosted-simulation.md`; the numbers here are the ones that hold.
 
-Nothing here is built yet. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
+The service's half is built. The headset's and the world's are not yet. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
 
 ## Names of things
 

@@ -63,8 +63,9 @@ class Strangers:
     def known(self, client: tuple) -> None:
         self.here.pop(tuple(client), None)
 
-    def gone(self, client: tuple, one: Stranger) -> None:
-        if self.here.get(client) is one:
+    def gone(self, client: tuple, one: Stranger | None) -> None:
+        """None: it had been sent away before its connection was made."""
+        if one is not None and self.here.get(client) is one:
             del self.here[client]
 
     def opened(self, client: tuple, end) -> None:

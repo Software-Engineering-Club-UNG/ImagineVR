@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 
 import pytest
+import uvicorn
+from uvicorn.server import ServerState
 
 import headset
 from headset import Entering, Knocks, NotThisMac, Wearer, carrier, of_qr, says
@@ -580,6 +582,34 @@ def test_one_address_that_fills_the_door_makes_the_room_itself():
     clock.by(5)
     strangers.look()
     assert list(strangers.here) == [("10.0.0.9", 14)]
+
+
+def test_one_that_was_sent_away_just_as_it_had_shaken_hands_leaves_nothing_behind():
+    """The door is shut on it in the same moment in which its connection is made: then that is ended, and forgotten like any other."""
+    async def goes():
+        config = uvicorn.Config(lambda *_: None, interface="asgi3", lifespan="off", log_config=None)
+        config.load()
+        state = ServerState()
+        speaks = gate.before(Strangers(Moved()))(config=config, server_state=state, app_state={})
+
+        class Carrier(asyncio.Transport):
+            ended = 0
+
+            def get_extra_info(self, name, default=None):
+                return {"peername": ("10.0.0.9", 5000), "sockname": ("10.0.0.1", 443)}.get(name, default)
+
+            def abort(self):
+                self.ended += 1
+
+            def close(self):
+                pass
+
+        carrier = Carrier()
+        speaks.connection_made(carrier)
+        assert carrier.ended == 1
+        speaks.connection_lost(None)
+        assert not state.connections
+    asyncio.run(goes())
 
 
 def test_whoever_never_finishes_the_handshake_does_not_fill_the_door(tmp_path):
