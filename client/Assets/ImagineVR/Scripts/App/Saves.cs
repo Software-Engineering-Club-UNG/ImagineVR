@@ -302,6 +302,12 @@ namespace ImagineVR
             if (fields.Count > 1) Put("weather", "weather", fields, false);
         }
 
+        /// <summary>Is there a statement here that makes a thing of this id?</summary>
+        public bool Has(string id) => id != null && Find("thing:" + id) >= 0;
+
+        /// <summary>Is there one here that a `remove` of this name would take away, or that joins it to something?</summary>
+        public bool Names(string id) => id != null && _entries.Exists(e => e.Op != "remove" && (Named(e, id) || e.Op == "joint" && (Field(e, "a") == id || Field(e, "to") == id)));
+
         static string Field(Entry e, string name) => e.Fields.TryGetValue(name, out object v) ? v as string : null;
 
         /// <summary>The ids of the things these statements make.</summary>
@@ -505,6 +511,7 @@ namespace ImagineVR
         {
             Conclude();
             KeepProgress();
+            LetGo();
         }
 
         void OnApplicationPause(bool paused) { if (paused) Leave(); }
@@ -557,6 +564,7 @@ namespace ImagineVR
         public void TurnEnded()
         {
             _turning = false;
+            Confirm();
             Ledger.EndTurn();
             Autosave();
         }
@@ -694,6 +702,7 @@ namespace ImagineVR
                 }
             }
             Mark();
+            _loaded = true;
             IEnumerator up = PutUp(statements, name);
             while (up.MoveNext()) yield return up.Current;
             _world.Note(label + " is back");

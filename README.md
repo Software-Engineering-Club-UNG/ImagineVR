@@ -163,15 +163,18 @@ and not only what is new, so one that is late or comes twice changes nothing. Ea
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
 Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw
 (while you type, letters are only letters: what you hold stays in your hand, and is put down when you are done if you let go of the key),
-click uses, **C** folds the terminal, **F12** starts over, **Esc** stops what is being built, **U** (or hold **Esc**) undoes the last change. Headset: hold **A** to speak,
+click uses, **C** folds the terminal, **F12** starts over, **Esc** stops what is being built, **U** (or hold **Esc**) undoes the last change and **Y** redoes it. Headset: hold **A** to speak,
 **Y** folds the terminal, **X** recentres it, hold **X** two seconds to start over, press **menu** (on the left
-controller) to stop what is being built, hold it to undo the last change, grip
+controller) to stop what is being built, hold it to undo the last change (and press **B** while you hold it to redo), grip
 must stay squeezed to hold any item; release drops or throws it. Trigger uses held items, left stick moves/strafes, and right stick turns 45 degrees both on foot and while riding. Touch and trigger alone do not grab. Grip a ladder or anything made climbable and pull to climb, hand over hand (desktop: hold E or Q at it, then WASD). Point an empty hand at a nearby door and press trigger to open it (desktop: look and press F). See [explorable interiors](INTERIORS.md).
 
 Stopping and undoing are done by the headset itself, with or without a server. What was built
 before a stop stays, and what comes later is ignored. Undo takes back the last turn that changed
 the place, all of it, whether the user or the story started it, and puts back what had happened there
-(score, doors, damage, what was held) and what a rule had still to do after a `delay`. It goes back one turn, once, and leaves saved places alone.
+(score, doors, damage, what was held) and what a rule had still to do after a `delay`. Again goes back one more, and redo comes forward again,
+until something new is changed; talk, and an edit that comes to nothing, leave both as they were. The last 20 changes are kept, in no more
+than 4 MB of memory (eight places as big as a save can be), and the oldest go first. Starting over forgets them, a restart too, and saved places are left alone.
+"Undo that", "undo the last three" and "redo" do the same by asking (`imagine/history.py`): the server hears it and the headset does it, with no model call.
 
 What is asked for while something is being built waits its turn at the foot of the terminal, under a number. One of
 those can be taken back before it is sent, and nothing else changes: press its number (**1** to **9**), or in a headset point

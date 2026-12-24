@@ -27,6 +27,7 @@ namespace ImagineVR
             public Vector3? At;
             public int Stand = -1;      // how many of a scatter there are, when that is fewer than it says
             public float? Rot;          // its `rot_y`, once it has been moved by itself
+            public bool Idle;
             public (int Turn, int Line) By;
         }
 
@@ -34,6 +35,8 @@ namespace ImagineVR
         readonly Dictionary<string, (int, int)> _by = new Dictionary<string, (int, int)>();     // the line of which reply put each thing there
         Outcome _now;           // what is becoming of the statement being applied
         (int Turn, int Line) _played;   // the last one from the server that was
+        /// <summary>The last statement did nothing to what stands: nothing was there for it to change, or no room for what it was to put there. (Of one with an id that was in use, what was there may have gone.)</summary>
+        public bool Idle { get; private set; }
         string _session;        // the conversation of the last request
         int _since;             // and the first request in it: a line of any before it means nothing there
 
@@ -56,6 +59,7 @@ namespace ImagineVR
         {
             Outcome done = _now;
             _now = (Outcome)outer;
+            if (_now == null) Idle = done != null && done.Idle;
             if (done == null || done.Key == null) return;
             // what a rule does is not what the server asked for, and is told to nobody: but it may have put there what was missing
             bool own = done.Of.Turn < 0;
@@ -85,9 +89,10 @@ namespace ImagineVR
         }
 
         /// <summary>The statement did nothing, and why, in a few words the AI can act on.</summary>
-        public void Skipped(Statement s, string why) { if (_now != null && _now.Of == s) { _now.Did = "skipped"; _now.Why = why; } }
+        public void Skipped(Statement s, string why) { if (_now != null && _now.Of == s) { _now.Did = "skipped"; _now.Why = why; _now.Idle = true; } }
 
-        public void Failed(string why) { if (_now != null) { _now.Did = "failed"; _now.Why = why; _now.Used = null; _now.At = null; } }
+        /// <summary>It was not done, or not all of it. `idle`: none of it.</summary>
+        public void Failed(string why, bool idle = false) { if (_now != null) { _now.Did = "failed"; _now.Why = why; _now.Used = null; _now.At = null; _now.Idle = idle; } }
 
         /// <summary>
         /// Something stands there, or `problem` says why nothing does: see World.Placed. `stand` is how many of a scatter do. `moved` is

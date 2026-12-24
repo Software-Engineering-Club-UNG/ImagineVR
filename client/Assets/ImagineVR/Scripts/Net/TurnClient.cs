@@ -74,6 +74,8 @@ namespace ImagineVR
         public Func<int, string, int, string> Outcomes;
         /// <summary>What the user prefers in every place, as far as they have it switched on, or null (see Preferences). Sent with every turn, and kept by no one but this headset.</summary>
         public Func<string> Preferences;
+        /// <summary>How many changes can be undone and how many redone here, as "3,1" (see Saves.Undo.cs). Sent with every turn; it also says that a `history` statement means something here.</summary>
+        public Func<string> History;
         /// <summary>For what the headset says of itself in one request: some proxies take no more than 8 KB of headers.</summary>
         const int MostSaid = 6500;
         /// <summary>The id of the character the user is facing and close to, whom what they say is addressed to; null for the builder.</summary>
@@ -265,6 +267,7 @@ namespace ImagineVR
                 string play = PlayState != null ? PlayState() : null;
                 if (!string.IsNullOrEmpty(play)) request.SetRequestHeader("X-Play-State", Ascii(play));
                 if (!string.IsNullOrEmpty(turn.Recipient)) request.SetRequestHeader("X-Talk-To", turn.Recipient);
+                if (History != null) request.SetRequestHeader("X-History", History());
                 string preferences = Preferences?.Invoke();
                 if (!string.IsNullOrEmpty(preferences)) request.SetRequestHeader("X-Preferences", preferences);
                 turn.Preferred = !string.IsNullOrEmpty(preferences);

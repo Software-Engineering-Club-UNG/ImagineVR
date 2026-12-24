@@ -30,7 +30,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import area, config, exact, feedback, gen, llm, parts, prefs, private, quality, refine, rest, saves, stt, style, tts, usable, v3, which
+from . import area, config, exact, feedback, gen, history, llm, parts, prefs, private, quality, refine, rest, saves, stt, style, tts, usable, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -383,7 +383,7 @@ def _why(failure: Exception | None, begun: bool, offer: str = "") -> str:
 async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, ledger: Ledger, end: dict, *, text: str | None = None,
                     audio: bytes | None = None, base_url: str = "", frame: list | None = None,
                     user_state: str = "", capabilities: str = "", play_state: str = "", talk_to: str = "",
-                    event: str = "", playbook: Playbook | None = None, preferences: str = "", wanted: str = "") -> AsyncIterator[dict]:
+                    event: str = "", playbook: Playbook | None = None, preferences: str = "", wanted: str = "", history_kept: str = "") -> AsyncIterator[dict]:
     """Everything a turn sends but its `done`: `end` is that, and says it failed until it is known not to have."""
     started = time.perf_counter()
     caps = Caps(capabilities)
@@ -408,6 +408,10 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     text = (event or text or "").strip()[:600]
     preferring = caps.prefs and not event and not talking and prefs.asks(text)
     log.info("turn %.8s heard %s, user at %s", session.id, "(what they prefer)" if preferring else private.content(text), frame or "the middle")
+    if not event and not talking and (step := history.read(text, history.kept(history_kept))):
+        yield step      # theirs to do, and nothing here changes until they say what place they are in
+        end["outcome"] = "answered"
+        return
     yield {"op": "status", "state": "thinking"}
 
     if config.OFFLINE:

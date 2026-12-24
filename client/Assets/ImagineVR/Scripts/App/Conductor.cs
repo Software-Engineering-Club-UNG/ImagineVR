@@ -26,7 +26,7 @@ namespace ImagineVR
         bool _problem;
         bool _firstLight = true;
         AudioSource _voice;
-        int _worldStatements;
+        int _worldStatements, _landed;      // of the turn being played: how many it had for the world, and how many of those did something there
 
         public bool Busy => _current != null || _turns.Count > 0;
         public bool IsCurrent(Turn turn) => _current == turn;
@@ -156,7 +156,7 @@ namespace ImagineVR
                 _turns.RemoveAt(0);
                 ShowWaiting();
                 _problem = false;
-                _worldStatements = 0;
+                _worldStatements = _landed = 0;
                 _begunAt = Time.time;
                 BeginTiming();
                 if (Saves != null) Saves.BeginTurn(_current.Said);
@@ -215,7 +215,7 @@ namespace ImagineVR
                     LogTimes();
                     if (_current == _event) _event = null;   // before the turn is ended: its rules may ask again
                     World.EndTurn();
-                    if (Saves != null) Saves.TurnEnded();
+                    if (Saves != null) { if (_landed == 0) Saves.Unmark(); Saves.TurnEnded(); }
                     if (!_problem)
                     {
                         if (Terminal.State != TerminalState.Listening) Terminal.SetState(TerminalState.Ready);
@@ -238,6 +238,13 @@ namespace ImagineVR
                 if (Saves != null) Saves.Handle(s);
                 return;
             }
+            if (s.Op == "history")
+            {
+                Showing?.Invoke();
+                Terminal.Tool(s);
+                if (Saves != null) Saves.Retrace(s);
+                return;
+            }
             if (s.Op == "prefs")        // it is of no place, so the world and what is written down of it have no part in this
             {
                 Showing?.Invoke();
@@ -252,7 +259,11 @@ namespace ImagineVR
             Terminal.Tool(s);
             if (Saves != null && s.Op != "speak" && s.Op != "narrate") Saves.Mark();     // what is only said changes nothing
             if (s.Op == "clear") Unsay();
+            // (what has an id that is in use takes the place of what had it, even where it finds no room itself)
+            bool over = s.Op == "ride" ? World.Vehicle != null && World.Vehicle.Riding : Saves != null && (s.Op == "spawn" || s.Op == "scatter" || s.Op == "give") && Saves.Ledger.Has(s.Str("id"));
+            bool vain = s.Op == "remove" && Saves != null && !Saves.Ledger.Names(s.Str("id")) && World.Objects.Targets(s.Str("id")).Count == 0 && s.Str("id") != World.Structures.Id;
             World.Apply(s);
+            if (over || !vain && !World.Outcomes.Idle) _landed++;
             if (Saves != null) Saves.Record(s);
             _worldStatements++;
             Announce();

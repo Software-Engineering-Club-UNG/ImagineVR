@@ -4,12 +4,13 @@ using UnityEngine.InputSystem;
 namespace ImagineVR
 {
     /// <summary>
-    /// What the user can do about a turn without asking anyone: stop it, undo what it did, and take back one
-    /// that still waits. All of it is the headset's own doing and works with no server there.
+    /// What the user can do about a turn without asking anyone: stop it, undo what it did, redo that, and take back
+    /// one that still waits. All of it is the headset's own doing and works with no server there.
     ///
     ///              headset                                  desktop
     ///   stop       press menu (left controller)             Esc
     ///   undo       hold menu                                hold Esc, or U at once
+    ///   redo       hold menu and press B                    Y
     ///   take back  point an empty hand at the request in    its number, 1 to 9
     ///              the terminal, and pull the trigger
     ///
@@ -42,7 +43,7 @@ namespace ImagineVR
             _conductor = conductor;
             _saves = saves;
             saves.Rig = rig;
-            saves.Undone += () => Show("Undone");
+            saves.Stepped += undo => Show(undo ? "Undone. " + (rig.XrActive ? "Menu + B" : "Y") + " redoes it" : "Redone");
             rig.Pointing = Point;
         }
 
@@ -66,6 +67,7 @@ namespace ImagineVR
                 for (int n = 1; n <= 9; n++) if (Keyboard.current[Key.Digit1 + (n - 1)].wasPressedThisFrame) Withdraw(n);
             Tidy();
             if (_rig.UndoPressed) { Undo(); return; }
+            if (_rig.RedoPressed) { Redo(); return; }
             if (_rig.HaltPressed && !_typing)
             {
                 _heldSince = Time.unscaledTime;
@@ -73,12 +75,19 @@ namespace ImagineVR
             }
             if (_undoing) _heldSince = -1f;     // one is enough
             if (_heldSince < 0f) return;
+            if (_rig.HaltHeld && _rig.AltPressed)
+            {
+                _heldSince = -1f;
+                _terminal.SetOverride(null);
+                Redo();
+                return;
+            }
             float held = Time.unscaledTime - _heldSince;
             if (!_rig.HaltHeld)
             {
                 _heldSince = -1f;
                 if (held >= UndoGrace) _terminal.SetOverride(null);
-                else if (!_stopped && !_saves.Loading) Show("Nothing to stop. Hold to undo");
+                else if (!_stopped && !_saves.Loading) Show("Nothing to stop. Hold to undo" + (_saves.CanRedo && _rig.XrActive ? ", and B to redo" : ""));
             }
             else if (held >= UndoHold)
             {
@@ -92,7 +101,8 @@ namespace ImagineVR
                 int lit = Mathf.Clamp(Mathf.CeilToInt((held - UndoGrace) / (UndoHold - UndoGrace) * dots), 0, dots);
                 _shownUntil = -1f;
                 _terminal.SetOverride(Terminal.Tag(Terminal.Yellow, _saves.CanUndo ? "Keep holding to undo " : "Nothing to undo ") +
-                    (_saves.CanUndo ? Terminal.Tag(Terminal.Accent, new string(_terminal.Dot[0], lit)) + Terminal.Tag(Terminal.Faint, new string(_terminal.Dot[0], dots - lit)) : ""));
+                    (_saves.CanUndo ? Terminal.Tag(Terminal.Accent, new string(_terminal.Dot[0], lit)) + Terminal.Tag(Terminal.Faint, new string(_terminal.Dot[0], dots - lit)) : "") +
+                    (_saves.CanRedo ? Terminal.Tag(Terminal.Dim, _rig.XrActive ? " B redoes" : " Y redoes") : ""));
                 if (_saves.CanUndo && Time.frameCount % 6 == 0) _rig.Haptic(false, 0.15f + 0.5f * lit / dots, 0.03f);
             }
         }
@@ -151,27 +161,33 @@ namespace ImagineVR
         }
 
         /// <summary>Takes back the last turn that changed the place, after ending the one in hand. False when there is none, which is said.</summary>
-        public bool Undo()
+        public bool Undo() => Go(true);
+
+        /// <summary>Brings back what was undone last. What is being built then stops as well, and if it had changed anything there is nothing to redo.</summary>
+        public bool Redo() => Go(false);
+
+        bool Go(bool undo)
         {
+            string what = undo ? "undo" : "redo";
             if (_saves.Loading)
             {
-                if (!_undoing) _terminal.Note("a saved place is still being put up: undo when it is there");
+                if (!_undoing) _terminal.Note("a saved place is still being put up: " + what + " when it is there");
                 return false;
             }
             _conductor.Stop();      // or what is on its way would be built on the place that is put back
-            if (!_saves.Undo())
+            if (!(undo ? _saves.Undo() : _saves.Redo()))
             {
-                SessionLog.Write("undo", "result", "nothing");
-                _terminal.Note(_saves.NoUndo);
-                Show("Nothing to undo");
+                SessionLog.Write(what, "result", "nothing");
+                _terminal.Note(undo ? _saves.NoUndo : _saves.NoRedo);
+                Show("Nothing to " + what);
                 _rig.Haptic(false, 0.3f, 0.05f);
                 return false;
             }
-            SessionLog.Write("undo", "result", "begun");
+            SessionLog.Write(what, "result", "begun");
             _undoing = true;
             _shownUntil = float.PositiveInfinity;
-            _terminal.SetOverride(Terminal.Tag(Terminal.Accent, "Undoing" + _terminal.Ellipsis));
-            Sfx.Play("whoosh", _terminal.transform.position, 0.6f, 0.8f);
+            _terminal.SetOverride(Terminal.Tag(Terminal.Accent, (undo ? "Undoing" : "Redoing") + _terminal.Ellipsis));
+            Sfx.Play("whoosh", _terminal.transform.position, 0.6f, undo ? 0.8f : 1.1f);
             _rig.Haptic(false, 0.7f, 0.15f);
             return true;
         }

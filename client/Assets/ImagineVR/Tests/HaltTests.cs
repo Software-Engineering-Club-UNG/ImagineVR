@@ -96,7 +96,7 @@ namespace ImagineVR.Tests
             }
         }
 
-        ButtonControl Button(string which) => which == "menu" ? (ButtonControl)_left["menu"] : which == "right menu" ? (ButtonControl)_right["menu"] : _keys[which == "Esc" ? Key.Escape : Key.U];
+        ButtonControl Button(string which) => which == "menu" ? (ButtonControl)_left["menu"] : which == "right menu" ? (ButtonControl)_right["menu"] : _keys[which == "Esc" ? Key.Escape : which == "B" ? Key.B : which == "Y" ? Key.Y : Key.U];
 
         IEnumerator Tap(string which)
         {
@@ -295,9 +295,56 @@ namespace ImagineVR.Tests
             yield return Until(() => !_app.Saves.Loading, "the place");
             Assert.IsTrue(There("a") && !There("b"));
             yield return Tap("U");
+            yield return Until(() => !_app.Saves.Loading, "the dark room");
+            Assert.IsFalse(There("a"));
+            yield return Tap("U");
             yield return null;
             StringAssert.Contains("Nothing to undo", Says("Status"));
-            Assert.IsTrue(There("a"));
+        }
+
+        [UnityTest]
+        public IEnumerator WhatWasUndoneIsRedoneWithYOrWithBWhileMenuIsHeld([Values("Y", "menu and B")] string how)
+        {
+            yield return null;
+            yield return Built("a", 0f);
+            yield return Built("b", 3f);
+            IEnumerator Redo()
+            {
+                if (how == "Y") { yield return Tap("Y"); yield break; }
+                Set(Button("menu"), true);
+                yield return Seconds(0.7f);
+                if (_app.Saves.CanRedo) StringAssert.Contains("redoes", Says("Status"), "it is said where the undoing is");
+                Assert.LessOrEqual(Wide(Named("Status")) + Wide(Named("Hint")), 1.44f, "the status line");
+                yield return Tap("B");
+                yield return Seconds(1.5f);     // held on to: nothing is undone by it
+                Set(Button("menu"), false);
+                yield return null;
+            }
+            yield return Redo();
+            yield return null;
+            Assert.IsTrue(There("a") && There("b"));
+            StringAssert.Contains("Nothing to redo", Says("Status"));
+            yield return Tap("U");
+            yield return Until(() => !_app.Saves.Loading, "the undoing");
+            Assert.IsFalse(There("b"));
+            yield return null;
+            StringAssert.Contains("Undone. Y redoes it", Says("Status"));
+            ImagineApp.Typing = true;
+            yield return Tap("Y");
+            Assert.IsFalse(_app.Saves.Loading, "that was a letter");
+            ImagineApp.Typing = false;
+            yield return null;
+            yield return Redo();
+            yield return Until(() => !_app.Saves.Loading, "the redoing");
+            Assert.IsTrue(There("a") && There("b"));
+            Assert.IsFalse(_app.Saves.CanRedo);
+
+            yield return Tap("U");
+            yield return Until(() => !_app.Saves.Loading, "the undoing");
+            Assert.AreEqual("1,1", _app.Client.History());
+            _app.BackToDark();      // for the next person, who is to have nothing of it
+            Assert.AreEqual("0,0", _app.Client.History());
+            Assert.AreEqual(0, _app.Saves.BytesHeld);
         }
     }
 }
