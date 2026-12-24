@@ -144,6 +144,7 @@ namespace ImagineVR
             World.Happened += OnWorldEvent;
             World.Emptied += Conductor.ResetFirstLight;
             World.Emptied += Conductor.Unsay;
+            World.Emptied += () => Terminal.SetRecap(null);      // undone, loaded over or started over
             Conductor.TurnEnded += _ => NextIdea();
             Conductor.Showing += OnShowing;
             Conductor.TurnEnded += OnTurnEnded;

@@ -180,6 +180,10 @@ What is asked for while something is being built waits its turn at the foot of t
 those can be taken back before it is sent, and nothing else changes: press its number (**1** to **9**), or in a headset point
 an empty hand at it and pull the trigger. One that has started is stopped like any other.
 
+Above that stands what the last build came to: what was built, set, changed and removed, and what is not as it was asked for.
+It is counted from what really stands there (`Recap.cs`), without the server or the AI, and one that was stopped or failed says so.
+**I**, or an empty hand pointed at it and the trigger, prints all of it.
+
 The terminal can be read back while the building goes on: **Page Up** and **Page Down**, or in a headset the right stick up and
 down while on foot (hold it to go on turning). The lines stay where they are while more come in, and the terminal says how many;
 **End** or **C**, or **Y** in a headset, goes to the latest. The last 300 lines are kept.

@@ -13,6 +13,8 @@ namespace ImagineVR
     ///   redo       hold menu and press B                    Y
     ///   take back  point an empty hand at the request in    its number, 1 to 9
     ///              the terminal, and pull the trigger
+    ///   what came  the same, at what the terminal says      I
+    ///   of it      of the last build
     ///
     /// Stopping is done as the button goes down. Held on to, it counts down and then undoes, so what was
     /// just stopped can be taken back in one go, and nobody undoes anything by leaning on a button.
@@ -63,8 +65,12 @@ namespace ImagineVR
         {
             _terminal.StopKey = _conductor.Busy ? _rig.XrActive ? "menu" : "Esc" : null;
             _terminal.SetRequestHint(_rig.XrActive ? "point at one and pull the trigger to take it back" : "press its number to take it back");
-            if (_conductor.Busy && !_rig.XrActive && !ImagineApp.Typing && !_typing && Keyboard.current != null)
-                for (int n = 1; n <= 9; n++) if (Keyboard.current[Key.Digit1 + (n - 1)].wasPressedThisFrame) Withdraw(n);
+            _terminal.SetRecapKey(_rig.XrActive ? "trigger" : "I");
+            if (!_rig.XrActive && !ImagineApp.Typing && !_typing && Keyboard.current != null)
+            {
+                for (int n = 1; n <= 9 && _conductor.Busy; n++) if (Keyboard.current[Key.Digit1 + (n - 1)].wasPressedThisFrame) Withdraw(n);
+                if (Keyboard.current.iKey.wasPressedThisFrame) _terminal.TellRecap();
+            }
             Tidy();
             if (_rig.UndoPressed) { Undo(); return; }
             if (_rig.RedoPressed) { Redo(); return; }
@@ -151,7 +157,13 @@ namespace ImagineVR
             if (!pulled) return false;
             if (Time.unscaledTime - aim.Since >= Steady)
             {
-                if (number == 0) return false;
+                if (number == 0)
+                {
+                    if (!_terminal.RecapAt(hand.transform.position, hand.transform.forward)) return false;
+                    _terminal.TellRecap();
+                    _rig.Haptic(hand.Right, 0.3f, 0.04f);
+                    return true;
+                }
                 if (Withdraw(number)) _rig.Haptic(hand.Right, 0.6f, 0.08f);
                 return true;
             }

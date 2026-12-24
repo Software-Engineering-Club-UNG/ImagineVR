@@ -35,6 +35,7 @@ namespace ImagineVR
             if (!loading)       // a place on its way back up is ended by whoever is putting it there
             {
                 World.EndTurn();
+                Recount(true);
                 if (Saves != null) { if (turn != null && !changed) Saves.Unmark(); Saves.TurnEnded(); }
             }
             // the server remembers what it sent, and not what was played: what is here is what there is

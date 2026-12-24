@@ -156,7 +156,7 @@ namespace ImagineVR
             try { ApplyOne(s); }
             catch (Exception e)
             {
-                Outcomes.Failed(e.GetType().Name + ": " + e.Message);
+                Outcomes.Failed(e.GetType().Name + ": " + e.Message, false, true);
                 SessionLog.Write("fault", "op", s.Op, "error", e.GetType().Name, "message", e.Message, "at", e.StackTrace != null && e.StackTrace.Length > 300 ? e.StackTrace.Substring(0, 300) : e.StackTrace);
                 Debug.LogException(e);
             }

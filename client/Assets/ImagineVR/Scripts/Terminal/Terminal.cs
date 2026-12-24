@@ -512,18 +512,79 @@ namespace ImagineVR
                 _foot.Add("  " + Tag(Accent, number) + Tag(picked ? Accent : Text, text) + Tag(Dim, to));
             }
             if (_requests.Count > 0) _foot.Add(Tag(Dim, "waiting") + Tag(Faint, _requestHint.Length > 0 ? "  ·  " + _requestHint : ""));
+            _recapRow = _foot.Count;
+            if (_recap != null)
+            {
+                const string not = "not as asked: ";
+                string head = _recap.Partial ? "last build, cut short: " : "last build: ", more = "  ·  " + _recapKey + ": more";
+                string lacking = _recap.Lacking(_cols - 2 - not.Length, out _);
+                string brief = _recap.Brief(_cols - head.Length, out bool all);
+                if (!all || lacking.Length > 0) brief = _recap.Brief(_cols - head.Length - more.Length, out _); else more = "";
+                if (lacking.Length > 0) _foot.Add("  " + Tag(Yellow, not) + Tag(Dim, lacking));
+                _foot.Add(Tag(_recap.Partial ? Yellow : Green, head) + Tag(Dim, brief) + Tag(Faint, more));
+            }
+            _recapRows = _foot.Count - _recapRow;
             if (_reading) _foot.Add(Tag(Accent, "reading back") + (_unread > 0 ? Tag(Yellow, "  ·  " + _unread + " new below") : "") + Tag(Dim, "  ·  " + _foldKey + " goes to the latest"));
         }
 
         /// <summary>The number of the waiting request that is pointed at from there, or 0.</summary>
         public int RequestAt(Vector3 from, Vector3 along)
         {
-            if (_requests.Count == 0 || _fold > 0f) return 0;
+            int row = _requests.Count > 0 ? RowAt(from, along) : -1;
+            return row >= 0 && row < _requests.Count ? _requests[_requests.Count - 1 - row].Number : 0;
+        }
+
+        /// <summary>The row that is pointed at from there, counted from the lowest, or -1.</summary>
+        int RowAt(Vector3 from, Vector3 along)
+        {
+            if (_fold > 0f) return -1;
             Vector3 at = transform.InverseTransformPoint(from), way = transform.InverseTransformDirection(along);
-            if (at.z >= 0f || way.z < 0.01f) return 0;      // it is read from the front
+            if (at.z >= 0f || way.z < 0.01f) return -1;      // it is read from the front
             at += way * (-at.z / way.z);
             int row = Mathf.FloorToInt((at.y - RowY(0)) / _rowHeight + 0.5f);
-            return Mathf.Abs(at.x) < Width * 0.5f && row >= 0 && row < _requests.Count ? _requests[_requests.Count - 1 - row].Number : 0;
+            return Mathf.Abs(at.x) < Width * 0.5f && row < _rows.Count ? Mathf.Max(row, -1) : -1;
+        }
+
+        // ------------------------------------------------------------------ what the last build came to
+        //
+        // It stands above what waits, a line or two, for as long as it is so: whatever is said or folded in between.
+        // All of it is printed when that is asked for.
+
+        Recap _recap;
+        int _recapRow, _recapRows;      // where it is in the footer
+        string _recapKey = "I";
+
+        /// <summary>What the last build came to; null when the place is no longer what that made of it.</summary>
+        public void SetRecap(Recap recap)
+        {
+            if (recap == null && _recap == null) return;
+            _recap = recap;
+            Footer();
+        }
+
+        /// <summary>What the user presses to be told all of it, as they know it.</summary>
+        public void SetRecapKey(string key)
+        {
+            if (key == _recapKey) return;
+            _recapKey = key;
+            Footer();
+        }
+
+        /// <summary>Is that what is pointed at from there?</summary>
+        public bool RecapAt(Vector3 from, Vector3 along)
+        {
+            int row = _recap != null ? RowAt(from, along) : -1;
+            return row >= _recapRow && row < _recapRow + _recapRows;
+        }
+
+        /// <summary>Prints all of it.</summary>
+        public void TellRecap()
+        {
+            Latest();
+            SetCollapsed(false);
+            if (_recap == null) { Note("nothing has been built since the place was last put up"); return; }
+            Note(_recap.Partial ? "the last build, which did not get to its end:" : "the last build:");
+            foreach (string line in _recap.Whole()) Note(line);
         }
 
         // ------------------------------------------------------------------ state
@@ -590,6 +651,7 @@ namespace ImagineVR
         {
             _lines.Clear();
             Latest();
+            SetRecap(null);
             _revealing = 0;
             _scroll = 0f;
             _override = null;

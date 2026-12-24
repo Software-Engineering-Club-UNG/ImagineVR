@@ -27,6 +27,7 @@ namespace ImagineVR
         bool _firstLight = true;
         AudioSource _voice;
         int _worldStatements, _landed;      // of the turn being played: how many it had for the world, and how many of those did something there
+        Recap _recap;       // of the turn being played, when it is the user's and for the builder, from its first statement for the world on
 
         public bool Busy => _current != null || _turns.Count > 0;
         public bool IsCurrent(Turn turn) => _current == turn;
@@ -157,6 +158,7 @@ namespace ImagineVR
                 ShowWaiting();
                 _problem = false;
                 _worldStatements = _landed = 0;
+                _recap = null;
                 _begunAt = Time.time;
                 BeginTiming();
                 if (Saves != null) Saves.BeginTurn(_current.Said);
@@ -215,6 +217,7 @@ namespace ImagineVR
                     LogTimes();
                     if (_current == _event) _event = null;   // before the turn is ended: its rules may ask again
                     World.EndTurn();
+                    Recount(_problem || s.Str("outcome") == "failed");
                     if (Saves != null) { if (_landed == 0) Saves.Unmark(); Saves.TurnEnded(); }
                     if (!_problem)
                     {
@@ -236,6 +239,7 @@ namespace ImagineVR
                 Showing?.Invoke();
                 Terminal.Tool(s);
                 if (Saves != null) Saves.Handle(s);
+                if (Saves != null && Saves.Loading) _recap = null;      // what was built before it has gone
                 return;
             }
             if (s.Op == "history")
@@ -259,11 +263,15 @@ namespace ImagineVR
             Terminal.Tool(s);
             if (Saves != null && s.Op != "speak" && s.Op != "narrate") Saves.Mark();     // what is only said changes nothing
             if (s.Op == "clear") Unsay();
+            if (_recap == null && !_current.IsEvent && _current.Recipient == null) _recap = new Recap(World);
+            _recap?.Before(s);
             // (what has an id that is in use takes the place of what had it, even where it finds no room itself)
             bool over = s.Op == "ride" ? World.Vehicle != null && World.Vehicle.Riding : Saves != null && (s.Op == "spawn" || s.Op == "scatter" || s.Op == "give") && Saves.Ledger.Has(s.Str("id"));
             bool vain = s.Op == "remove" && Saves != null && !Saves.Ledger.Names(s.Str("id")) && World.Objects.Targets(s.Str("id")).Count == 0 && s.Str("id") != World.Structures.Id;
             World.Apply(s);
-            if (over || !vain && !World.Outcomes.Idle) _landed++;
+            bool landed = over || !vain && !World.Outcomes.Idle;
+            if (landed) _landed++;
+            _recap?.After(s, landed);
             if (Saves != null) Saves.Record(s);
             _worldStatements++;
             Announce();
@@ -282,6 +290,16 @@ namespace ImagineVR
                 else Sfx.Play("blip", Terminal.transform.position, 0.35f, PitchFor(s.Op));
                 if (Rig != null) Rig.Haptic(true, 0.15f, 0.03f);
             }
+        }
+
+        /// <summary>The turn is over: what it made of the place is there to read, until another has changed it. One that did nothing leaves the one before it.</summary>
+        void Recount(bool partial)
+        {
+            if (_recap == null) return;
+            _recap.Close(partial);
+            SessionLog.Write("recap", "partial", partial, "of", string.Join("; ", _recap.Whole()));
+            if (!_recap.Idle) Terminal.SetRecap(_recap);
+            _recap = null;
         }
 
         static float PitchFor(string op)
