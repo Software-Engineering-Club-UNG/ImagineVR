@@ -43,6 +43,7 @@ namespace ImagineVR
         void Tick();
         void Commit(long rev, string commit);
         void Moves(HostedMotion moves);
+        void NewWorld(long generation, string why);
     }
 
     /// <summary>
@@ -153,6 +154,7 @@ namespace ImagineVR
         readonly HttpClient _http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
         readonly ConcurrentQueue<Action> _came = new ConcurrentQueue<Action>();
         readonly CancellationTokenSource _over = new CancellationTokenSource();
+        Dictionary<string, object> _replacement;
         readonly List<(long Rev, string Text)> _kept = new List<(long, string)>();
         readonly List<Dictionary<string, object>> _held = new List<Dictionary<string, object>>();       // what waits behind them
         readonly string _authority = Crypto.Hex(Crypto.Random(8));
@@ -296,6 +298,8 @@ namespace ImagineVR
                     // (nought: it has nothing of this world, and takes it from where it was said to be)
                     if (said.Number("g") == _world.Generation) _has = (long)(said.Number("rev") ?? 0);
                     _sent = _has;
+                    if (said.Number("g") == _world.Generation) _replacement = null;
+                    else if (_replacement != null) Say(_replacement);
                     _queue.Again();
                     break;
                 case "room": Room(said); break;
@@ -331,6 +335,7 @@ namespace ImagineVR
             if (e != _e) _prepare = null;
             _e = e;
             RoomState = state;
+            if (said.Number("g") == _world.Generation) _replacement = null;
             Has(said);
             if (Participant != null && participant != Participant)
             {
@@ -380,6 +385,19 @@ namespace ImagineVR
             moves.E = _e;
             moves.N = ++_moves;
             _link.Newest(Wire.Motion(moves));
+        }
+
+        public void NewWorld(long generation, string why)
+        {
+            _queue.Gone();
+            _lease.Over();
+            _prepare = null;
+            _kept.Clear();
+            _held.Clear();
+            _has = _sent = 0;
+            RoomState = "recovering";
+            _replacement = new Dictionary<string, object> { ["k"] = "world", ["g"] = generation, ["why"] = why };
+            if (_link != null) Say(_replacement);
         }
 
         void Say(Dictionary<string, object> said)

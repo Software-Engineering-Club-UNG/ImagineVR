@@ -221,7 +221,7 @@ namespace ImagineVR
             Statement Of(string kind) => state.Find(s => s.Str("k") == kind);
             Guard("ground", () => Dig(Of("ground")));
             // the ground, and what stands on it, must be solid before anything is put on it
-            for (float wait = 0f; wait < 3f && (wait < 0.2f || _world.Terrain.Settling); wait += Time.deltaTime) yield return null;
+            for (float wait = 0f; wait < 3f && (wait < 0.2f || _world.Terrain.Settling); wait += ReplayDelta) yield return null;
 
             // the user first: moving them brings along what waits in the air, and that is then put where it was
             _put.Clear();
@@ -243,7 +243,7 @@ namespace ImagineVR
             Guard("later", () => _world.Rules.Await(Of("later"), who => Whom(who, renamed)));
             _put.Clear();
             Physics.SyncTransforms();
-            for (float wait = Settle; wait > 0f; wait -= Time.deltaTime) yield return null;
+            for (float wait = Settle; wait > 0f; wait -= ReplayDelta) yield return null;
             HandBack();
             _world.Play.Forget();
             _world.Restoring = false;

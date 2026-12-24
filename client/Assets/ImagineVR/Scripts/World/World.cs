@@ -91,6 +91,7 @@ namespace ImagineVR
         /// It only shows another one, on the Mac (docs/hosted-play.md, Follower.cs). No rule fires here, nobody is hurt, nothing falls, thinks or travels: all of that is told.
         /// </summary>
         public bool Follows;
+        internal bool RebuildingHosted;
         /// <summary>The seconds that went by in that other world since the frame before: its clocks run here as well.</summary>
         public float Passes;
         /// <summary>It is being built while another one is shown: nobody sees or hears it yet, and `Instance` is the other.</summary>
@@ -577,6 +578,12 @@ namespace ImagineVR
                 try { Terrain.Tick(dt); Objects.Tick(dt); }
                 finally { Instance = shown; }
                 Hide(true);
+                return;
+            }
+            if (RebuildingHosted)
+            {
+                Terrain.Tick(Time.unscaledDeltaTime);
+                Objects.Tick(Time.unscaledDeltaTime);
                 return;
             }
             Player.Tick();

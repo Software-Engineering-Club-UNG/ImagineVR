@@ -45,7 +45,7 @@ namespace ImagineVR
             if (!_up.HasLease || !Stands) return Refuses("not_now");
 
             string code = said.Yes("again") ? "given_up" : Does(Statement.Wrap(said));
-            if (code == "done")
+            if (code == "done" && _replacing == null)
             {
                 Look(act: a);
                 outcome["rev"] = Revision;
@@ -59,6 +59,7 @@ namespace ImagineVR
         string Does(Statement act)
         {
             string what = act.Str("do"), side = act.Str("hand");
+            if (what is "undo" or "redo" or "reset") return Replace(what);
             if (side != "l" && side != "r") return "no_such";
             bool right = side == "r";
             Grabber hand = right ? Wearer.RightGrabber : Wearer.LeftGrabber;

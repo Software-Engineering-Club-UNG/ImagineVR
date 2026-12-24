@@ -253,18 +253,18 @@ namespace ImagineVR.Tests
             yield return Frames(3);
             World world = _play.Follower.World;
             Commit("c", "player", "at", new List<object> { 12.0, (double)world.SurfaceHeight(12f, -7f), -7.0 }, "yaw", 90.0);
-            yield return Frames(3);
             Vector3 head = _rig.Head.position;
             Assert.AreEqual(12f, head.x, 0.01f);
             Assert.AreEqual(-7f, head.z, 0.01f);
             Assert.AreEqual(90f, _rig.transform.eulerAngles.y, 0.1f);
             Assert.AreEqual(world.SurfaceHeight(12f, -7f), _rig.transform.position.y, 0.01f);
 
-            // the ground under them is raised
+            yield return Frames(3);
+            // the ground under them is raised while the local character controller stands on it
             float was = _rig.transform.position.y;
             Commit("c", "ground", "edits", new List<object> { new List<object> { 0.0, 12.0, -7.0, 6.0, 2.0 } });
             yield return PlayedService.Until(() => { _play.Tick(Time.deltaTime, true); return Mathf.Abs(_rig.transform.position.y - was) > 0.5f; }, "they are not where it was");
-            Assert.AreEqual(world.SurfaceHeight(12f, -7f), _rig.transform.position.y, 0.05f);
+            Assert.AreEqual(world.SurfaceHeight(_rig.Head.position.x, _rig.Head.position.z), _rig.transform.position.y, 0.05f);
 
             _play.Follower.Gone();
             yield return Frames(2, false);

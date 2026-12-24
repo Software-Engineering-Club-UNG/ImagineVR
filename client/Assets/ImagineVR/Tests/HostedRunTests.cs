@@ -646,6 +646,15 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1.0, Score(_follower.World));
             Note("the app was opened again, and has the same world");
 
+            yield return Until(() => _real.Authority.Wearer.Here, "the Mac does not see the wearer after reentry");
+            HostedAct reset = _link.Act("reset", null);
+            Assert.IsNotNull(reset);
+            yield return Until(() => reset.Code != null, "no reset outcome");
+            Assert.AreEqual("done", reset.Code);
+            yield return Until(() => _real.Authority.Generation == 2 && _link.State == LinkState.Playing &&
+                _follower.World != null && _follower.World != shown && !_follower.World.Props.All.Any(p => p.GroupId == "ball"), "reset did not show a new empty world");
+            yield return Same("after reset");
+
             // they leave, and nothing of it is shown any more. Another one comes with another headset, gets in, and there is nothing of theirs
             _link.Leave();
             yield return Until(LinkState.Idle);

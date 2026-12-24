@@ -465,7 +465,7 @@ namespace ImagineVR
         const string Extension = ".ndjson", Prefix = "w-", AutoFile = "_auto", LastFile = "_last", Part = "_part", Begun = "_begun";
         static readonly Encoding Utf8 = new UTF8Encoding(false);
 
-        public readonly Ledger Ledger = new Ledger();
+        public Ledger Ledger { get; private set; } = new Ledger();
         public bool Loading { get; private set; }
         /// <summary>The saved names as a short sentence for the model; null when there are none.</summary>
         public string Summary { get; private set; }
@@ -479,6 +479,18 @@ namespace ImagineVR
         Coroutine _loading;
         string _replaying;      // what the server is to know of the place on its way back up, while it is
         string _refused;        // the load last turned down because this place could not be kept first: asked for again, it is meant
+
+        bool _memoryOnly;
+        float ReplayDelta => _memoryOnly ? Time.unscaledDeltaTime : Time.deltaTime;
+
+        internal void InMemory(World world, Ledger ledger)
+        {
+            _memoryOnly = true;
+            _world = world;
+            Ledger = ledger;
+            _world.Emptied += OnEmptied;
+            enabled = false;
+        }
 
         public void Init(World world, TurnClient client, string folder)
         {
@@ -748,7 +760,7 @@ namespace ImagineVR
             foreach (Statement s in statements) all.Add(Ledger.ForServer(s.Fields));
             _replaying = ForServer(all);
             if (_client != null) _client.Restore();
-            for (float wait = 0.6f; wait > 0f; wait -= Time.deltaTime) yield return null;
+            for (float wait = 0.6f; wait > 0f; wait -= ReplayDelta) yield return null;
             foreach (Statement s in statements)
             {
                 while (_world.Terrain.Generating) yield return null;

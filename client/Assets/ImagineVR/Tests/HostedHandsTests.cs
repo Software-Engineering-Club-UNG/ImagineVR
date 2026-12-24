@@ -132,5 +132,41 @@ namespace ImagineVR.Tests
             Assert.AreEqual(2.0, _mac.World.Play.Number("uses"));
             yield return null;
         }
+
+        [UnityTest]
+        public IEnumerator UndoRedoAndResetReplaceTheWorldWithoutTakingASimulationStep()
+        {
+            _mac.Play("{'op':'give','id':'ball','asset':'ball'}");
+            _mac.Authority.Ends();
+            _mac.Authority.Posed(_wearer, 1000);
+
+            string History(long g, string what) => _mac.Authority.Acted(new Dictionary<string, object>
+            {
+                ["g"] = (double)g, ["a"] = 1.0, ["do"] = what
+            }).Text("code");
+
+            Assert.AreEqual("done", History(1, "undo"));
+            long tick = _mac.Authority.Tick;
+            yield return PlayedService.Until(() =>
+            {
+                if (_mac.NewGeneration >= 2) return true;
+                Assert.AreEqual(tick, _mac.Authority.Tick, "the simulation advanced during undo");
+                return false;
+            }, "undo did not publish a world");
+            Assert.AreEqual(0, _mac.World.Props.All.Count);
+            Assert.AreEqual("old_world", History(1, "undo"));
+
+            _mac.Authority.Posed(_wearer, 1033);
+            Assert.AreEqual("done", History(2, "redo"));
+            yield return PlayedService.Until(() => _mac.NewGeneration >= 3, "redo did not publish a world");
+            Assert.IsNotNull(_mac.Only("ball"));
+
+            _mac.Authority.Posed(_wearer, 1066);
+            Assert.AreEqual("done", History(3, "reset"));
+            yield return PlayedService.Until(() => _mac.NewGeneration >= 4, "reset did not publish a world");
+            Assert.AreEqual(0, _mac.World.Props.All.Count);
+            _mac.Authority.Posed(_wearer, 1099);
+            Assert.AreEqual("no_such", History(4, "undo"));
+        }
     }
 }

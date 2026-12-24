@@ -33,6 +33,7 @@ namespace ImagineVR
         Trouble _trouble;
         int _selected, _listPage, _digit;
         bool _stickHeld, _placed, _placedInXr, _paused, _switching, _leaving, _focused = true, _menu;
+        bool _reset;
         bool _scanning, _askedPermission, _permissionPending, _startAfterPermission;
         string _scanNotice;
         double _scanEnds;
@@ -90,8 +91,8 @@ namespace ImagineVR
             if (_page == Page.Scan && !_paused && _focused) ReadScan();
             LinkState state = _link.State;
             World world = _play.Follower.World;
-            if (state != LinkState.Playing) _menu = false;
-            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; }
+            if (state != LinkState.Playing) _menu = _reset = false;
+            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = false; }
             // in the world the panel is only there when they want it
             bool plays = state == LinkState.Playing && world != null && !_menu;
             _play.Tick(Time.deltaTime, plays && _focused && !_paused);
@@ -215,7 +216,24 @@ namespace ImagineVR
                     break;
                 case LinkState.Playing:
                     title = "Playing on " + alias;
-                    if (_menu) Option("Back to the world", () => _menu = false);
+                    if (_menu)
+                    {
+                        if (_reset)
+                        {
+                            title = "Start over?";
+                            text = "This clears the hosted world and its undo history.";
+                            Option("Keep playing", () => { _reset = false; _selected = 0; });
+                            Option("Clear world", () =>
+                            {
+                                if (_link.Act("reset", null) != null) _menu = _reset = false;
+                            });
+                        }
+                        else
+                        {
+                            Option("Back to the world", () => _menu = false);
+                            Option("Start over…", () => { _reset = true; _selected = 0; });
+                        }
+                    }
                     break;
                 case LinkState.Paused:
                     title = "Session paused";

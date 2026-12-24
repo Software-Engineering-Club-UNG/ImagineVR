@@ -30,6 +30,7 @@ namespace ImagineVR
         Wearer _wearer;
         TMP_FontAsset _font;
         TypeBox _box;
+        float _haltAt = -1f;
         bool _plays, _told, _stood;       // `_stood`: they have been in the place of this seat, and stand where they do in it by their own feet
 
         public static HostedPlay Of(Transform parent, Rig rig)
@@ -62,7 +63,8 @@ namespace ImagineVR
 
             rig.Elsewhere = this;
             Follower = new Follower(Make, rig);
-            Follower.Refused += action => Terminal.Note(Refusal(action.Code));
+            Follower.Refused += action => Terminal.Note(action.Code == "no_such" && action.Do is "undo" or "redo"
+                ? "There is nothing to " + action.Do + "." : Refusal(action.Code));
             Follower.Shown += Shows;
             Follower.Happened += once =>
             {
@@ -218,12 +220,21 @@ namespace ImagineVR
             if (!plays)
             {
                 if (_walk != null) _walk.HoldWalking();
+                _haltAt = -1f;
                 return;
             }
 
             Terminal.StopKey = _open.Count > 0 ? Controls.Halt.Name(_rig.XrActive) : null;
             Terminal.SetFoldKey(Controls.Fold.Name(_rig.XrActive));
-            if (_rig.HaltPressed) { Voice.Cancel(); Stops(); }
+            if (_rig.HaltPressed)
+            {
+                Voice.Cancel();
+                Stops();
+                _haltAt = Time.unscaledTime;
+            }
+            if (_rig.RedoHeld || _rig.RedoPressed) History("redo");
+            else if (_rig.UndoPressed || _haltAt >= 0f && _rig.HaltHeld && Time.unscaledTime - _haltAt >= Halt.UndoHold) History("undo");
+            else if (!_rig.HaltHeld) _haltAt = -1f;
             if (_rig.FoldPressed) Terminal.Toggle();
             if (world == null || world.Terrain.Settling || _rig.XrActive && !_wearer.Tracked) return;
             float yaw = _rig.transform.eulerAngles.y;
@@ -234,6 +245,12 @@ namespace ImagineVR
                 _rig.LeftGrabber.Leaps();
                 _rig.RightGrabber.Leaps();
             }
+        }
+
+        void History(string what)
+        {
+            _haltAt = -1f;
+            Acts(what, null);
         }
 
         void Play(bool plays)
