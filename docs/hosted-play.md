@@ -11,7 +11,7 @@ The contract between the three processes of a hosted game, protocol version **1*
 H talks to S only, over the local network, always inside TLS. W talks to S only, on the loopback address. H and W never talk to each other: S passes on what this page says it passes on.
 What each may never do is in `docs/beta/hosted-simulation.md`; the numbers here are the ones that hold.
 
-The service's half is built, but for "Saying and building". The headset's and the world's are not yet. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
+The service's half is built. The headset's and the world's are not yet. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
 
 ## Names of things
 
@@ -108,7 +108,7 @@ The door listens on one address of the Mac, never on all of them. There is nothi
 |---|---|
 | `GET /v1/hosted/snapshot/<id>` | a snapshot that was announced |
 | `POST /v1/hosted/wish/<participant>/<request>` | what was said or typed: "Saying and building" |
-| `POST /v1/speak` | the voice for a line that a rule speaks, as at a developer's server: `{"text":"…","voice":"warm"}`, answered with `{"audio":"…/v1/audio/<name>"}`, or null where nothing can speak. 409 `not_now` while the room is not `active` |
+| `POST /v1/speak` | the voice for a line that a rule speaks, as at a developer's server: `{"text":"…","voice":"warm"}`, answered with `{"audio":"…/v1/audio/<name>"}`, or null where nothing can speak. 409 `not_now` while the room is not `active`; 429 `too_often`; 400 `nothing_said`, 413 `wish_too_long` (over 4 KB), 500 `broke`: the words are there to read |
 | `GET /v1/audio/<name>`, `GET /v1/gen/<key>` | a voice or a picture that a statement names. 404: there is none. 202: the picture is still being made, ask again |
 | later | saves (#283) |
 
@@ -378,7 +378,7 @@ Example, from the specification. The wearer grips ball B (1007), which lies besi
 
 ## Saying and building
 
-What the wearer says or types is a **wish**. One wish is one turn of the builder and is paid for once, whatever the network does. (Inside a turn a provider may be asked for several things, as today.) Agreed, and not built yet: #282, #302.
+What the wearer says or types is a **wish**. One wish is one turn of the builder and is paid for once, whatever the network does. (Inside a turn a provider may be asked for several things, as today.) #282, #302.
 
 W goes on asking for turns as it does today: `POST /v1/turn` at the app's door, with all that it knows of the world, and it plays the answer. New is only where the words come from, and who hears what.
 

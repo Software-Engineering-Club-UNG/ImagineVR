@@ -106,6 +106,10 @@ class SessionStore:
                 session.reset()
                 session.touch()
 
+    def forget(self, session_id: str) -> None:
+        """As if it had never been here. A turn in it that is not over yet keeps it to itself."""
+        self._sessions.pop(session_id, None)
+
     @staticmethod
     def _idle(session: Session, now: float) -> bool:
         return session.last_active < now - config.SESSION_IDLE_SECONDS and not session.lock.locked()

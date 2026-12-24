@@ -101,6 +101,13 @@ async def fetch(key: str, wait: float = 25.0):
     return None if _came_to_nothing(task) else task.result()
 
 
+def forget() -> None:
+    """All that was made and kept in memory. What is still being made is called off."""
+    for _made, task in _jobs.values():
+        task.cancel()
+    _jobs.clear()
+
+
 async def concept(prompt: str, wait: float = 20.0) -> str | None:
     """A sketch of something about to be modelled, as a data URL a model that sees can be shown."""
     if not enabled():

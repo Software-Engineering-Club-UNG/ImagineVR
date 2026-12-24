@@ -378,7 +378,7 @@ class Service:
             world = await asyncio.to_thread(self.host.start)
         except OSError as exc:
             raise Failed("cannot_listen", "ImagineVR can't open a connection on this computer.", retry=True, detail=type(exc).__name__) from exc
-        self._turns = HostedTurns(server.app, self.host)
+        self._turns = HostedTurns(server.app, self.host)       # before anybody can be told where a door is
         self.local = Door(listener, self.hello.secret, self._route)
         await self.local.open()
         _here_to_stay()

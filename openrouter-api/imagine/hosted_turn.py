@@ -1,7 +1,7 @@
 """
 What stands between the Mac's world and the server's own /v1/turn while the Mac hosts: docs/hosted-play.md, "The turn". The world asks for a
 turn by the name of a wish. Whether it begins, whether a provider may be asked and what the world hears of the answer is said by hosted.py, in
-its own loop; this is in the loop that builds, and changes nothing about how that is done.
+its own loop; this is in the loop that builds, and changes nothing about how that is done. A headset's voices and pictures are fetched here too.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import json
 import logging
 import re
 
-from . import leave, private
+from . import config, gen, leave, main, private, tts
 from .turn import Caps
 from .wishes import WORDS
 
@@ -87,18 +87,63 @@ class HostedTurns:
 
     def __init__(self, app, host):
         self._app, self._host = app, host
+        self.loop = asyncio.get_running_loop()
+        self._sessions: set[str] = set()        # in which something was built for the wearer who is here
+        host.hosting.builder = self
 
     async def __call__(self, scope, receive, send) -> None:
         hosting, path = self._host.hosting, scope["path"]
         if not hosting.hosts or scope["method"] != "POST" or path not in (TURN, SPEAK, RESTORE):
             await self._app(scope, receive, send)
         elif path == RESTORE:
+            self._sessions.add(_head(scope, b"x-session-id"))
             self._host.tell(hosting.wishes.word, _head(scope, b"x-request-id"))
             await self._app(scope, receive, send)
         elif path == SPEAK:
             await _say(send, 403, "unknown")            # who hears a line asks for its voice, and the world hears nothing
         else:
             await self._turn(scope, receive, send)
+
+    # ---- for the headset's door, from the loop that hosts
+
+    async def speak(self, participant: str, said: bytes) -> tuple[int, bytes, bytes]:
+        """The voice of a line that a rule speaks. It is paid for as any other, and nobody's wish."""
+        leave.of.set(_Going(self._host, None, participant))
+        return await self.fetch(SPEAK, "POST", said, {b"x-session-id": participant.encode(), b"content-type": b"application/json"})
+
+    async def fetch(self, path: str, method: str = "GET", data: bytes = b"", more: dict | None = None) -> tuple[int, bytes, bytes]:
+        """What the server answers to that: the status, the kind and what there is of it."""
+        headers = {b"x-app-token": config.APP_TOKEN.encode(), b"content-length": str(len(data)).encode(), **(more or {})}
+        scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1", "method": method, "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"",
+                 "root_path": "", "headers": list(headers.items()), "client": ("127.0.0.1", 0), "server": ("127.0.0.1", 0)}
+        status, kind, body = 500, b"", bytearray()
+
+        async def receive():
+            return {"type": "http.request", "body": data, "more_body": False}
+
+        async def send(message) -> None:
+            nonlocal status, kind
+            if message["type"] == "http.response.start":
+                status, kind = message["status"], next((value for name, value in message["headers"] if name == b"content-type"), b"")
+            else:
+                body.extend(message.get("body", b""))
+
+        try:
+            await self._app(scope, receive, send)
+        except Exception as exc:  # noqa: BLE001 - it is told as a 500
+            log.error("a voice or a picture broke: %s", private.failure(exc))
+            status = 500
+        return status, kind, bytes(body)
+
+    def forget(self, participant: str) -> None:
+        """They have gone, and all that they said and that was said to them goes too."""
+        for session in (*self._sessions, participant, f"speech {participant}"):
+            main.state.sessions.forget(session)
+        self._sessions.clear()
+        tts.forget()
+        gen.forget()
+
+    # ---- the world's
 
     async def _turn(self, scope, receive, send) -> None:
         hosting, request = self._host.hosting, _head(scope, b"x-request-id")
@@ -113,6 +158,7 @@ class HostedTurns:
             await _say(send, 429 if begun == "too_often" else 403, begun)
             return
         words, going.participant, caps = begun
+        self._sessions.add(_head(scope, b"x-session-id"))
         kind, data = (words.kind, words.data) if words else ("application/json", json.dumps({"event": event}).encode())
         both = sorted(set(caps).intersection(Caps(_head(scope, b"x-client-capabilities")).names))
         theirs = {b"content-type": kind, b"content-length": str(len(data)), b"x-client-capabilities": ",".join(both), b"x-talk-to": words.to if words else "", b"x-preferences": words.preferences if words else ""}

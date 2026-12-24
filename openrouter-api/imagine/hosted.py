@@ -16,7 +16,7 @@ import logging
 import re
 import socket
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import NamedTuple
 
@@ -38,6 +38,7 @@ log = logging.getLogger("imagine.hosted")
 
 PATH, SNAPSHOTS = "/v1/hosted", "/v1/hosted/snapshot/"
 WISH = re.compile(r"/v1/hosted/wish/([0-9a-f]{16})/([0-9a-f]{16})")
+SPEAK, MADE = "/v1/speak", re.compile(r"/v1/audio/[0-9a-f]{32}\.(?:mp3|wav)|/v1/gen/[0-9a-f]{24}")
 WORLD_PATH, WORLD_SNAPSHOTS = "/control/world", "/control/world/snapshot/"
 WAITING_BYTES = 32_768      # what may lie between us and the system before a sender has to wait
 SYSTEM_BYTES = 131_072      # and what the system may hold: enough for 850 KB a second at 150 ms there and back
@@ -211,7 +212,8 @@ class Hosting:
         self.room = Room(self.clock)
         self.identity, self.strangers = identity, Strangers(self.clock)
         self.pairing = Pairing(self.room, self.clock, devices, identity.pin, about)
-        self.wishes = Wishes(self.room, self.clock)
+        self.wishes = Wishes(self.room, self.clock, self._left)
+        self.builder = None                     # in the loop that builds, once there is one: hosted_turn.py
         self.label: str | None = None           # of the headset that has the seat
         self.caps: tuple[str, ...] = ()         # and what it can play
         self.world: End | None = None
@@ -372,6 +374,12 @@ class Hosting:
         self.strangers.known(scope["client"])
         if scope["method"] == "POST" and (wish := WISH.fullmatch(scope["path"])):
             await self._wished(*wish.groups(), scope, receive, send)
+        elif scope["method"] == "POST" and scope["path"] == SPEAK:
+            await self._speaks(scope, receive, send)
+        elif scope["method"] == "GET" and self.builder is not None and MADE.fullmatch(scope["path"]):
+            if there := await self._built(receive, self.builder.fetch(scope["path"])):
+                status, kind, data = there
+                await _answer(send, status, data if status == 200 else b"", kind)
         elif scope["method"] == "GET" and self.snapshot is not None and scope["path"] == SNAPSHOTS + self.snapshot.id:
             await _answer(send, 200, self.snapshot.data)
         else:
@@ -409,6 +417,48 @@ class Hosting:
         finally:
             if refused is None:
                 self.wishes.went(request)
+
+    async def _speaks(self, scope, receive, send) -> None:
+        """A line that a rule speaks, which only who hears it asks for."""
+        participant = self.room.participant
+        try:
+            data = await _body(receive, MOST_TYPED)
+        except _NotTaken as exc:
+            await _refuse(send, exc.status, exc.code)
+            return
+        if data is None:
+            await _answer(send, 408, close=True)
+        elif not self._passes(scope):
+            await _answer(send, 401)
+        elif self.room.state != "active":
+            await _refuse(send, 409, "not_now")
+        elif self.builder is None:
+            await _answer(send, 404)
+        elif there := await self._built(receive, self.builder.speak(participant, data)):
+            status, kind, said = there
+            if status == 200:
+                await _answer(send, 200, said, kind)
+            else:
+                await _refuse(send, *{400: (400, "nothing_said"), 429: (429, "too_often")}.get(status, (500, "broke")))
+
+    async def _built(self, receive, wanted: Coroutine) -> tuple[int, bytes, bytes] | None:
+        """It comes to that in the loop that builds, or to nothing: whoever asked has hung up."""
+        async def hangs_up() -> None:
+            while (await receive())["type"] != "http.disconnect":
+                pass
+
+        job, gone = asyncio.wrap_future(asyncio.run_coroutine_threadsafe(wanted, self.builder.loop)), asyncio.create_task(hangs_up())
+        try:
+            await asyncio.wait({job, gone}, return_when=asyncio.FIRST_COMPLETED)
+            return job.result() if job.done() else None
+        finally:
+            job.cancel()
+            gone.cancel()
+
+    def _left(self, participant: str) -> None:
+        if self.builder is not None:
+            with contextlib.suppress(RuntimeError):         # it is over
+                self.builder.loop.call_soon_threadsafe(self.builder.forget, participant)
 
     async def _hear_headset(self, end: End, receive) -> None:
         self.admit(end, await self.pairing.meet(end, lambda: self._text(receive)))
