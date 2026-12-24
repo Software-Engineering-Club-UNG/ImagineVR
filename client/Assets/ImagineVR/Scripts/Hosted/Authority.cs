@@ -277,7 +277,6 @@ namespace ImagineVR
             _changes.Clear();
             _events.Clear();
             _actions.Clear();
-            _lastAction = 0;
             if (why == "history") Wearer.Goes(_historyFeet, _historyYaw);
             Wearer.Unposed();
             _up.NewWorld(Generation, why);

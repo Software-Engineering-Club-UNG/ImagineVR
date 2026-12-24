@@ -140,12 +140,12 @@ namespace ImagineVR.Tests
             _mac.Authority.Ends();
             _mac.Authority.Posed(_wearer, 1000);
 
-            string History(long g, string what) => _mac.Authority.Acted(new Dictionary<string, object>
+            string History(long g, long action, string what) => _mac.Authority.Acted(new Dictionary<string, object>
             {
-                ["g"] = (double)g, ["a"] = 1.0, ["do"] = what
+                ["g"] = (double)g, ["a"] = (double)action, ["do"] = what
             }).Text("code");
 
-            Assert.AreEqual("done", History(1, "undo"));
+            Assert.AreEqual("done", History(1, 1, "undo"));
             long tick = _mac.Authority.Tick;
             yield return PlayedService.Until(() =>
             {
@@ -154,19 +154,19 @@ namespace ImagineVR.Tests
                 return false;
             }, "undo did not publish a world");
             Assert.AreEqual(0, _mac.World.Props.All.Count);
-            Assert.AreEqual("old_world", History(1, "undo"));
+            Assert.AreEqual("old_world", History(1, 1, "undo"));
 
             _mac.Authority.Posed(_wearer, 1033);
-            Assert.AreEqual("done", History(2, "redo"));
+            Assert.AreEqual("done", History(2, 2, "redo"));
             yield return PlayedService.Until(() => _mac.NewGeneration >= 3, "redo did not publish a world");
             Assert.IsNotNull(_mac.Only("ball"));
 
             _mac.Authority.Posed(_wearer, 1066);
-            Assert.AreEqual("done", History(3, "reset"));
+            Assert.AreEqual("done", History(3, 3, "reset"));
             yield return PlayedService.Until(() => _mac.NewGeneration >= 4, "reset did not publish a world");
             Assert.AreEqual(0, _mac.World.Props.All.Count);
             _mac.Authority.Posed(_wearer, 1099);
-            Assert.AreEqual("no_such", History(4, "undo"));
+            Assert.AreEqual("no_such", History(4, 4, "undo"));
         }
 
         [UnityTest]
