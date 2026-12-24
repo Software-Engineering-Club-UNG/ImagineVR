@@ -430,16 +430,11 @@ namespace ImagineVR
             var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
             bool worn = !head.TryGetFeatureValue(CommonUsages.userPresence, out bool present) || present;
             bool tracked = head.TryGetFeatureValue(CommonUsages.isTracked, out bool valid) && valid && _rig.Tracked;
-            return new Wearer
-            {
-                Ready = _focused && !_paused && _rig.XrActive && worn,
-                Focus = _focused && !_paused,
-                Tracked = tracked,
-                Head = _rig.transform.InverseTransformPoint(_rig.Head.position),
-                Turn = Quaternion.Inverse(_rig.transform.rotation) * _rig.Head.rotation,
-                Rig = _rig.transform.position
-            };
+            return _play.Wearing(_focused && !_paused && _rig.XrActive && worn, _focused && !_paused, tracked, Held(XRNode.LeftHand), Held(XRNode.RightHand));
         }
+
+        /// <summary>The headset knows where that hand is.</summary>
+        static bool Held(XRNode node) => InputDevices.GetDeviceAtXRNode(node).TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && tracked;
 
         void OnApplicationFocus(bool focused)
         {

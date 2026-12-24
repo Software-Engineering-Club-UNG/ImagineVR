@@ -23,10 +23,11 @@ namespace ImagineVR
 
         readonly HostedWishView _view = new HostedWishView();
         readonly Dictionary<string, object> _open = new Dictionary<string, object>();       // what has had no end yet, and its place in the terminal
+        readonly Worn _worn = new Worn();
         Rig _rig;
         TMP_FontAsset _font;
         TypeBox _box;
-        bool _plays, _told;
+        bool _plays, _told, _stood;       // `_stood`: they have been in the place of this seat, and stand where they do in it by their own feet
 
         public static HostedPlay Of(Transform parent, Rig rig)
         {
@@ -88,18 +89,25 @@ namespace ImagineVR
             Hud.transform.SetParent(transform, false);
             Hud.Build(_rig.Head, _font, world.Play, world);
             world.Play.Hud = Hud;
+            // an app that has been closed since doesn't know where they stood, and the Mac may have put them elsewhere while it could not say so
+            if (Follower.Wearer is (Vector3 feet, float yaw, bool put) && (put || !_stood)) Goes(feet, yaw);
+            _stood = true;
         }
+
+        /// <summary>How they are now, for the Mac. `head`, `left` and `right`: whether the headset knows where that is.</summary>
+        public Wearer Wearing(bool ready, bool focus, bool head, bool left, bool right) => _worn.Of(_rig, ready, focus, head, left, right, Time.unscaledDeltaTime);
 
         /// <summary>Somebody else decides that the wearer stands there: their head is over it, and looks that way.</summary>
         void Goes(Vector3 feet, float yaw)
         {
             Transform rig = _rig.transform;
             Vector3 old = rig.position;
-            float turn = Mathf.DeltaAngle(rig.eulerAngles.y, yaw);
+            float turn = float.IsNaN(yaw) ? 0f : Mathf.DeltaAngle(rig.eulerAngles.y, yaw);
             rig.RotateAround(_rig.Head.position, Vector3.up, turn);
             Vector3 head = _rig.Head.position;
             rig.position += new Vector3(feet.x - head.x, feet.y - rig.position.y, feet.z - head.z);
             Terminal.Carry(rig.position - old, turn, feet);
+            _worn.Leaps();
         }
 
         /// <summary>
@@ -144,7 +152,7 @@ namespace ImagineVR
         {
             _view.Clear();
             _open.Clear();
-            _told = false;
+            _told = _stood = false;
             Terminal.Clear();
             Terminal.SetState(TerminalState.Ready);
         }

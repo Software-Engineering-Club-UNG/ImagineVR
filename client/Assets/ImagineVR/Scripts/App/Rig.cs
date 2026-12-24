@@ -38,17 +38,19 @@ namespace ImagineVR
     ///                      turns 45 degrees
     ///   get off a ride     click right thumbstick      hold Q
     ///   look                                           hold right mouse button
+    ///
+    /// Somebody who wears a headset elsewhere is another one of these, which hears none of that (Proxy.cs).
     /// </summary>
     [DefaultExecutionOrder(-50)]      // the hands are where the user's are before anything asks: climbing pulls by them
-    public sealed class Rig : MonoBehaviour
+    public class Rig : MonoBehaviour
     {
-        public Transform Head { get; private set; }
+        public Transform Head { get; protected set; }
         public Camera Cam { get; private set; }
-        public Transform LeftHand { get; private set; }
-        public Transform RightHand { get; private set; }
-        public Grabber LeftGrabber { get; private set; }
-        public Grabber RightGrabber { get; private set; }
-        public bool XrActive { get; private set; }
+        public Transform LeftHand { get; protected set; }
+        public Transform RightHand { get; protected set; }
+        public Grabber LeftGrabber { get; protected set; }
+        public Grabber RightGrabber { get; protected set; }
+        public bool XrActive { get; protected set; }
 
         /// <summary>
         /// Roughly where the A button is on the right controller, in the hand's own space, for the
@@ -75,13 +77,13 @@ namespace ImagineVR
         GameObject _handVisualL, _handVisualR;
 
         // On the desktop, keys typed into the prompt box must not also act as controller buttons.
-        internal bool Blocked => !XrActive && ImagineApp.Typing;
+        internal virtual bool Blocked => !XrActive && ImagineApp.Typing;
 
         public bool TalkHeld => !Blocked && _talk.IsPressed();
         public bool TalkPressed => !Blocked && _talk.WasPressedThisFrame();
         public bool TalkReleased => _talk.WasReleasedThisFrame();
         /// <summary>B, for whatever it does where they are. While menu is held it is to redo, and does nothing else.</summary>
-        public bool AltPressed => !Blocked && !HaltHeld && _alt.WasPressedThisFrame();
+        public virtual bool AltPressed => !Blocked && !HaltHeld && _alt.WasPressedThisFrame();
         public bool MenuPressed => !Blocked && _menu.WasPressedThisFrame();
         public bool MenuHeld => !Blocked && _menu.IsPressed();
         public bool FoldPressed => !Blocked && _fold.WasPressedThisFrame();
@@ -108,17 +110,17 @@ namespace ImagineVR
             }
         }
         public Vector2 Stick => _stickR.ReadValue<Vector2>();
-        public Vector2 MoveStick => Blocked ? Vector2.zero : _stickL.ReadValue<Vector2>();
-        public Vector2 TurnStick => Blocked ? Vector2.zero : _stickR.ReadValue<Vector2>();
-        public bool StickClicked => !Blocked && _stickClick.WasPressedThisFrame();
+        public virtual Vector2 MoveStick => Blocked ? Vector2.zero : _stickL.ReadValue<Vector2>();
+        public virtual Vector2 TurnStick => Blocked ? Vector2.zero : _stickR.ReadValue<Vector2>();
+        public virtual bool StickClicked => !Blocked && _stickClick.WasPressedThisFrame();
 
-        public float Grip(bool right) => Blocked ? 0f : (right ? _gripR : _gripL).ReadValue<float>();
-        public float Trigger(bool right) => Blocked ? 0f : (right ? _triggerR : _triggerL).ReadValue<float>();
+        public virtual float Grip(bool right) => Blocked ? 0f : (right ? _gripR : _gripL).ReadValue<float>();
+        public virtual float Trigger(bool right) => Blocked ? 0f : (right ? _triggerR : _triggerL).ReadValue<float>();
         /// <summary>The grip itself, even while its key is only a letter being typed: what the hands go by then (see Grabber.Rests).</summary>
-        internal float Squeeze(bool right) => (right ? _gripR : _gripL).ReadValue<float>();
+        internal virtual float Squeeze(bool right) => (right ? _gripR : _gripL).ReadValue<float>();
 
         /// <summary>Is the head where the user's is? Not while the headset has lost track of it.</summary>
-        public bool Tracked { get; private set; } = true;
+        public bool Tracked { get; protected set; } = true;
 
         /// <summary>Does the headset say that it knows where the head is? From one that has never said so it is no news that it does not.</summary>
         public bool Knows()
@@ -157,8 +159,7 @@ namespace ImagineVR
             _known = Heard(new InputAction("HeadKnown", InputActionType.Value, "<XRHMD>/trackingState", expectedControlType: "Integer"));
             _headDriver.enabled = false;   // switched on once a headset is actually running
 
-            LeftHand = MakeHand(offset.transform, "LeftHand", false, out _handVisualL);
-            RightHand = MakeHand(offset.transform, "RightHand", true, out _handVisualR);
+            Hands(offset.transform);
 
             _talk = Button("Talk", Controls.Talk);
             _alt = Button("Alt", Controls.Alt);
@@ -187,15 +188,21 @@ namespace ImagineVR
             _look = Heard(new InputAction("Look", InputActionType.Value, "<Mouse>/delta", expectedControlType: "Vector2"));
             _lookHold = Button("LookHold", Controls.LookHold);
 
+            Application.onBeforeRender += UpdateHandPoses;
+        }
+
+        /// <summary>Two hands that can take things.</summary>
+        protected void Hands(Transform parent)
+        {
+            LeftHand = MakeHand(parent, "LeftHand", false, out _handVisualL);
+            RightHand = MakeHand(parent, "RightHand", true, out _handVisualR);
             LeftGrabber = LeftHand.gameObject.AddComponent<Grabber>();
             LeftGrabber.Init(this, false);
             RightGrabber = RightHand.gameObject.AddComponent<Grabber>();
             RightGrabber.Init(this, true);
-
-            Application.onBeforeRender += UpdateHandPoses;
         }
 
-        void OnDestroy()
+        protected virtual void OnDestroy()
         {
             Application.onBeforeRender -= UpdateHandPoses;
             // nobody else does it, and until it is done the input system goes on listening for a player who has gone
@@ -258,7 +265,7 @@ namespace ImagineVR
             if (v != null && v.activeSelf != show) v.SetActive(show);
         }
 
-        void Update()
+        protected virtual void Update()
         {
             bool xr = XRSettings.isDeviceActive;
             if (xr != XrActive)
@@ -352,7 +359,7 @@ namespace ImagineVR
         /// a gun held like a sword has its barrel in the air. Nothing to turn by when no headset
         /// is on, or when the controller does not say where it points.
         /// </summary>
-        public Quaternion AimOffset(bool right)
+        public virtual Quaternion AimOffset(bool right)
         {
             if (!XrActive) return Quaternion.identity;
             Quaternion aim = (right ? _aimR : _aimL).ReadValue<Quaternion>();
@@ -363,7 +370,7 @@ namespace ImagineVR
         /// <summary>When the user last did something in the world with their hands or the stick.</summary>
         public float ActedAt { get; internal set; } = -100f;
 
-        public void Haptic(bool right, float amplitude, float seconds)
+        public virtual void Haptic(bool right, float amplitude, float seconds)
         {
             if (!XrActive) return;
             UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(right ? XRNode.RightHand : XRNode.LeftHand);
@@ -448,6 +455,20 @@ namespace ImagineVR
             _right = right;
             _lastPos = transform.position;
             _lastHere = rig.transform.InverseTransformPoint(transform.position);
+        }
+
+        /// <summary>The hand is somewhere else all at once, with what it holds. It has not moved there, and nothing in between was struck.</summary>
+        public void Leaps()
+        {
+            _lastPos = transform.position;
+            _lastRot = transform.rotation;
+            _lastHere = _rig.transform.InverseTransformPoint(transform.position);
+            _velocity = _swing = _angular = Vector3.zero;
+            for (int i = 0; i < Samples; i++) _recentAt[i] = float.NegativeInfinity;
+            _swung = null;
+            if (_held == null || _held.Body == null) return;
+            _held.transform.SetPositionAndRotation(TargetPosition, TargetRotation);
+            (_held.Body.position, _held.Body.rotation) = (TargetPosition, TargetRotation);
         }
 
         void Update()

@@ -759,11 +759,10 @@ namespace ImagineVR
             else Health.Smash(_world, at, radius, force, source.Object);
             if (source.Creature != null) source.Creature.Vanish();
             else if (source.Prop != null) _world.Props.Destroy(source.Prop);
-            ImagineApp app = ImagineApp.Instance;
-            if (app != null && app.Rig != null && _world.Player.Here && (_world.Player.Eyes - at).magnitude < 25f)
+            if (_world.Player.Here && (_world.Player.Eyes - at).magnitude < 25f)
             {
-                app.Rig.Haptic(true, 1f, 0.18f);
-                app.Rig.Haptic(false, 1f, 0.18f);
+                _world.Pulse(true, 1f, 0.18f);
+                _world.Pulse(false, 1f, 0.18f);
             }
         }
 

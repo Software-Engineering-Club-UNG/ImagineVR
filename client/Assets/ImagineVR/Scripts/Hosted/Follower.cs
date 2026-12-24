@@ -70,6 +70,8 @@ namespace ImagineVR
             }
 
             public bool Stands => !World.Terrain.Generating;
+            /// <summary>Where the wearer stands on the Mac, and which way: null if it knows of none. `Put`: it put them there itself, and they have not been there yet.</summary>
+            public (Vector3 Feet, float Yaw, bool Put)? Wearer;
             public double Clock => _clock;
 
             // -------------------------------------------------------------- what is told
@@ -484,6 +486,7 @@ namespace ImagineVR
                             if (line.Get("src") is Dictionary<string, object> source && MiniJson.Serialize(source) != Said(World.Objects.Get(id)?.Source ?? World.Play.Source(id))) Put(source);
                             break;
                         case "game": World.Play.Keep(line, 0f); break;
+                        case "player": if (Statement.Wrap(line) is Statement p && p.TryVec3("at", out Vector3 at)) Wearer = (at, p.Num("yaw"), p.Flag("put")); break;
                         case "joints":
                             if (line.Get("holds") is Dictionary<string, object> holds) foreach (var each in holds) if (each.Value is List<object> links) _holds[each.Key] = links;
                             break;
@@ -507,6 +510,8 @@ namespace ImagineVR
 
         /// <summary>The world that is shown, or null.</summary>
         public World World => _shown?.World;
+        /// <summary>Where the wearer stood in it when it was put down, and which way: null if the Mac knew of none. `Put`: it had put them there itself, and they were not there yet.</summary>
+        public (Vector3 Feet, float Yaw, bool Put)? Wearer => _shown?.Wearer;
         /// <summary>The step of the Mac's world that its clocks are at.</summary>
         public double Clock => _shown != null ? _shown.Clock : 0;
         /// <summary>Another one is shown from now on.</summary>

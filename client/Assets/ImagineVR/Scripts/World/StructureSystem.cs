@@ -510,7 +510,7 @@ namespace ImagineVR
         public void Tick()
         {
             if (!Active) return;
-            Rig rig = world.Head != null ? world.Head.GetComponentInParent<Rig>() : null;
+            Rig rig = world.Rig;
             if (rig != null && !rig.XrActive && !ImagineApp.Typing && Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
                 TryInteract(rig.Head, true);
             PublishLighting();

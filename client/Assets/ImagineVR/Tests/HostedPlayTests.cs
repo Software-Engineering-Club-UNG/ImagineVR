@@ -54,7 +54,9 @@ namespace ImagineVR.Tests
         IEnumerator Frames(int n, bool plays = true) { for (int i = 0; i < n; i++) { yield return null; _play.Tick(Time.deltaTime, plays); } }
 
         /// <summary>They are in a world of these lines.</summary>
-        IEnumerator Enters(params string[] lines)
+        IEnumerator Enters(params string[] lines) => EntersAs(_ => { }, lines);
+
+        IEnumerator EntersAs(Action<OwnWorld> does, params string[] lines)
         {
             HostedSnapshot all;
             using (var mac = new OwnWorld())
@@ -65,6 +67,7 @@ namespace ImagineVR.Tests
                     mac.Play(line);
                 }
                 yield return PlayedService.Until(() => mac.Authority.Stands && !mac.World.Terrain.Settling, "all of it is there");
+                does(mac);
                 all = new HostedSnapshot { Id = "0", G = 1, Rev = _rev = mac.Authority.Revision, Tick = mac.Authority.Tick, Lines = mac.Authority.Snapshot() };
             }
             bool? stands = null;
@@ -154,6 +157,40 @@ namespace ImagineVR.Tests
             InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.Escape));
             yield return Frames(2, false);
             Assert.AreEqual(1, stopped);
+        }
+
+        static string Stands(Rig rig) => new Vector3(rig.Head.position.x, rig.transform.position.y, rig.Head.position.z).ToString("F1") + " " + rig.transform.eulerAngles.y.ToString("F0");
+
+        [UnityTest]
+        public IEnumerator WhoComesBackWithAnAppThatWasClosedStandsWhereTheyStood()
+        {
+            void At(OwnWorld mac, float x, float z, float yaw)
+            {
+                Wearer wearer = Hosted.Wearing();
+                (wearer.Rig, wearer.Yaw) = (new Vector3(x, 0f, z), yaw);
+                mac.Authority.Posed(wearer, 1000);
+            }
+            const string ground = "{'op':'terrain','type':'flat','t':0.1}";
+            yield return EntersAs(mac => At(mac, 5f, -8f, 90f), ground);
+            Assert.AreEqual("(5.0, 0.0, -8.0) 90", Stands(_rig));
+
+            // one who was there all the time stands where they do by now, whatever the last pose to arrive said
+            _rig.transform.position = new Vector3(6f, 0f, -8f);
+            yield return EntersAs(mac => At(mac, 5f, -8f, 90f), ground);
+            Assert.AreEqual("(6.0, 0.0, -8.0) 90", Stands(_rig));
+
+            // unless the Mac has put them elsewhere since
+            Wearer before = _play.Wearing(true, true, true, true, true), after = default;
+            yield return EntersAs(mac => { At(mac, 6f, -8f, 90f); mac.World.Play.MovePlayer(new Vector3(0f, 0f, 3f), 0f); }, ground);
+            Assert.AreEqual("(0.0, 0.0, 3.0) 0", Stands(_rig));
+            after = _play.Wearing(true, true, true, true, true);
+            Assert.AreNotEqual(before.Jump, after.Jump, "and the poses say so");
+
+            // another room is another matter
+            _play.Follower.Gone();
+            _play.Forget();
+            yield return EntersAs(mac => At(mac, -4f, 1f, 180f), ground);
+            Assert.AreEqual("(-4.0, 0.0, 1.0) 180", Stands(_rig));
         }
 
         [UnityTest]

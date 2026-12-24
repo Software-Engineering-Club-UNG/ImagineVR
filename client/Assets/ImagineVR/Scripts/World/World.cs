@@ -315,8 +315,22 @@ namespace ImagineVR
         void Home()
         {
             if (Follows) return;
-            if (Vehicle != null) Vehicle.Home();
-            else Send(Vector3.zero, 0f);
+            if (Vehicle != null) { Vehicle.Home(); return; }
+            // as they stand in their own room they are to look along the place
+            Rig rig = Rig;
+            Vector3 look = rig != null ? Quaternion.Inverse(rig.transform.rotation) * Head.forward : Vector3.forward;
+            Send(Vector3.zero, new Vector2(look.x, look.z).sqrMagnitude < 0.01f ? 0f : -Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg);
+        }
+
+        /// <summary>The one that `Head` is of: whoever plays here, or stands here for one who wears a headset elsewhere. Null in a world drawn without.</summary>
+        public Rig Rig => Head == null ? null : _rig != null && _rig.Head == Head ? _rig : _rig = Head.GetComponentInParent<Rig>();
+        Rig _rig;
+
+        /// <summary>Felt in a hand of theirs.</summary>
+        public void Pulse(bool right, float amplitude, float seconds)
+        {
+            Rig rig = Rig;
+            if (rig != null) rig.Haptic(right, amplitude, seconds);
         }
 
         /// <summary>Defines a thing, and makes what already goes by that name into it where it stands.</summary>

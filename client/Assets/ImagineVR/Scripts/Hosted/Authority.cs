@@ -50,6 +50,8 @@ namespace ImagineVR
         World _world;
         Ledger _ledger;
         IUplink _up;
+        /// <summary>Whoever plays in it.</summary>
+        public Proxy Wearer { get; private set; }
         bool _goes;
         float _stepWas, _longestWas, _scaleWas;
         long _looked, _moved;
@@ -86,6 +88,7 @@ namespace ImagineVR
             var it = world.gameObject.AddComponent<Authority>();
             it._world = world;
             it._ledger = ledger;
+            it.Wearer = Proxy.Of(world);
             return it;
         }
 
@@ -201,6 +204,8 @@ namespace ImagineVR
 
         public string Statements() => Saves.ForServer(_ledger.Lines(true));
 
+        public void Posed(in Wearer wearer, long t) { Wearer.Posed(wearer, t); }
+
         public void Holding(long? left, long? right)
         {
             foreach (Prop p in new List<Prop>(_world.Props.All))
@@ -235,6 +240,7 @@ namespace ImagineVR
 
         void Sent(Vector3 feet, float yaw)
         {
+            Wearer.Goes(feet, yaw);
             _puts.Add(MiniJson.Serialize(new Dictionary<string, object> { ["c"] = "player", ["at"] = HostedState.Numbers(feet.x, feet.y, feet.z), ["yaw"] = float.IsNaN(yaw) ? null : (object)Math.Round(yaw, 2) }));
         }
 
@@ -549,6 +555,13 @@ namespace ImagineVR
             foreach (var pair in _world.Rules.History()) game[pair.Key] = pair.Value;
             if (!_world.Sky.IsDark) game["hour"] = (double)_world.Sky.Hour;
             Line("game", game);
+            if (Wearer.Known)
+            {
+                Vector3 feet = Wearer.Feet;
+                var player = new Dictionary<string, object> { ["at"] = HostedState.Numbers(feet.x, feet.y, feet.z), ["yaw"] = Math.Round(Wearer.transform.eulerAngles.y, 2) };
+                if (Wearer.Put) player["put"] = true;
+                Line("player", player);
+            }
             Line("joints", new Dictionary<string, object> { ["holds"] = _world.Joints.Holds() });
             var open = new List<object>();
             var locked = new List<object>();
