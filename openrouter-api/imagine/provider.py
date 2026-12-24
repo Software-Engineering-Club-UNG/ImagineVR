@@ -53,7 +53,11 @@ TOO_SLOW = Kind("too_slow", "The AI took too long to answer. Try again.")
 BROKE_OFF = Kind("broke_off", "I couldn't get an answer from the AI. Try again.")
 NO_KEY = Kind("no_key", "There's no AI key on this server any more, so I can't build anything. Put in an OpenRouter key, then ask again.",
               helps=False, lasts=None, everywhere=True)
-KINDS = (KEY_REJECTED, OUT_OF_CREDIT, MODEL_UNAVAILABLE, REFUSED, BUSY, PROVIDER_DOWN, NO_NETWORK, TOO_SLOW, BROKE_OFF, NO_KEY)
+# not the provider's doing: it was not asked, because of the limit on what may be spent (spending.py)
+SPENDING_LIMIT = Kind("spending_limit", "That could cost more than the spending limit still allows, so I haven't asked the AI. Raise the limit in the settings, then ask again.", helps=False)
+PRICE_UNKNOWN = Kind("price_unknown", "I don't know what the AI model that is set here costs, so with a spending limit I can't ask it. "
+                     "Choose a model with a known price or turn the limit off, then ask again.", helps=False)
+KINDS = (KEY_REJECTED, OUT_OF_CREDIT, MODEL_UNAVAILABLE, REFUSED, BUSY, PROVIDER_DOWN, NO_NETWORK, TOO_SLOW, BROKE_OFF, NO_KEY, SPENDING_LIMIT, PRICE_UNKNOWN)
 
 STAYS = "What's built so far stays"
 # what stopped partway, of the kinds that can only be told so

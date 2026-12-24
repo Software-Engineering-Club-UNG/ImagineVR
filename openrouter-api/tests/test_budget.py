@@ -70,7 +70,7 @@ def told(*usage):
 def provider(monkeypatch, replies):
     """
     `replies`: who is asked -> the frames it answers with, or a list of such lists, one for each time. A number is a silence, a
-    string sent raw. A `Status`, or an error in connecting, is instead of an answer.
+    string sent raw, and a function is called when it is its turn. A `Status`, or an error in connecting, is instead of an answer.
     """
     asked = []
 
@@ -96,7 +96,9 @@ def provider(monkeypatch, replies):
             await asyncio.sleep(part if isinstance(part, (int, float)) else 0)
             if isinstance(part, Exception):
                 raise part
-            if isinstance(part, str):
+            if callable(part):
+                part()
+            elif isinstance(part, str):
                 yield part
             elif isinstance(part, Frame):
                 yield "data: " + json.dumps(part)

@@ -11,7 +11,7 @@ from typing import AsyncIterator, Callable
 
 import httpx
 
-from . import config, provider
+from . import config, offered, provider
 from .provider import LLMError, LLMTimeout
 
 URL = config.OPENROUTER_URL
@@ -89,7 +89,7 @@ async def stream_lines(system_prompt: str, user_content: str, model: str | None 
     if config.REASONING in ("low", "medium", "high"):
         # not excluded from the stream: its arrival is how a model that is thinking is told from one that has hung
         body["reasoning"] = {"effort": config.REASONING}
-    elif config.REASONING == "off":
+    elif config.REASONING == "off" and not offered.thinks(model):       # (one that cannot do without turns the request away)
         body["reasoning"] = {"enabled": False}
     headers = {
         "Authorization": f"Bearer {config.OPENROUTER_API_KEY}",

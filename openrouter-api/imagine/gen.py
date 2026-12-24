@@ -22,7 +22,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, llm, private, provider
+from . import config, llm, private, provider, spending
 from .catalog import Catalog
 
 log = logging.getLogger("imagine.gen")
@@ -129,7 +129,7 @@ async def _make(kind: str, prompt: str, key: str) -> bytes | None:
             raise provider.turned_away(response.status_code, response.headers, response.text, f"image API HTTP {response.status_code}: {llm.error_detail(response.text)}")
         return response
 
-    response = await provider.asked(once, config.IMAGE_MODEL, _MAKE_SECONDS)
+    response = await spending.beside(once, config.IMAGE_MODEL, _MAKE_SECONDS, lambda answer: (answer.json().get("usage") or {}).get("cost"))
     items = response.json().get("data") or []
     if not items or not items[0].get("b64_json"):
         raise RuntimeError("image API returned no picture")

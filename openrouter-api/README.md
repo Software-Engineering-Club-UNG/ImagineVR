@@ -90,6 +90,29 @@ left. The default for tokens is what a turn takes when every call
 writes all it may, so it only stops retries from adding up. With `IMAGINE_TURN_COST` set, a call to a model with no known price is not
 made unless it is the answer itself.
 
+### What can be chosen while it runs
+
+The environment says how a server begins. The desktop app can lay a preset, models and a limit on spending over that
+(`imagine/settings.py`). Each change is another numbered revision, checked as a whole. A turn takes one as it begins and keeps it for every
+call it makes, retries and repairs included; the next turn takes the next. Its number is `settings` in the log line. With nothing chosen
+everything is as the environment says.
+
+| Preset | |
+|---|---|
+| Fast | a new place is a quick sketch (below), a change is one call; "add detail" still sets the others to work |
+| Balanced | the settings of the environment as they are |
+| Quality | up to six things modelled in detail (`IMAGINE_CRAFTS`, if that is more), with the tokens for it unless `IMAGINE_TURN_TOKENS` is set |
+
+No preset chooses a model or turns pictures on. `imagine/offered.py` reads OpenRouter's public list of models, when somebody asks for it and
+without the key: what each costs, and whether it can do what a turn needs. A chosen model that is no longer offered stays chosen, and
+is reported with something to take instead. `IMAGINE_PRICES` goes before the prices of the list.
+
+`imagine/spending.py` adds up what was spent since the server started, and keeps what the provider confirmed, what was worked out from
+its tokens, what is estimated and what nobody has a price for apart. The limit covers all of it, over all turns and players. With one set, a request,
+the answer itself too, is sent only if the most it could cost still fits beside what is under way. The most is one token for each
+byte it reads and everything it may write, which is several times what most requests come to. A model with no known price is not asked, and no
+pictures or paid voices are made. It is this server's limit: only one set at OpenRouter holds for the key.
+
 ### A game that cannot be played
 
 When everything is written, `imagine/playable.py` looks at the whole game for what can never happen: a rule that waits for

@@ -16,7 +16,7 @@ from typing import NamedTuple
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import LANGUAGE_VERSION, assets, budget, config, feedback, gen, guide, proposed, provider, stt, tts, llm, v3, saves
+from . import LANGUAGE_VERSION, assets, budget, config, feedback, gen, guide, proposed, provider, settings, stt, tts, llm, v3, saves
 from .catalog import Catalog
 from .fix import name_of, pick, text_of
 from .language import to_frame
@@ -176,19 +176,20 @@ async def http_error(_request: Request, exc: HTTPException):
 
 @app.get("/v1/health")
 async def health():
+    chosen = settings.now()
     return {
         "ok": True,
         "language_version": LANGUAGE_VERSION,
         "catalog_version": state.files.catalog.version,
-        "model": "offline" if config.OFFLINE else config.MODEL,
+        "model": "offline" if config.OFFLINE else chosen.model,
         "stt": f"local:{config.STT_MODEL}" if config.STT == "local" else config.STT,
         "tts": tts.enabled(),
         "voice": tts.mode(),
         "images": gen.enabled(),
-        "depth": config.DEPTH,
+        "depth": chosen.depth,
         "capabilities": [v3.CAPABILITY, v3.GENERATED],
         # from the last answers, whenever they came: looking here asks nobody anything
-        "provider": provider.known.tell(config.MODEL, not config.OFFLINE),
+        "provider": provider.known.tell(chosen.model, not config.OFFLINE),
     }
 
 
@@ -419,7 +420,7 @@ async def speak(request: Request, x_app_token: str | None = Header(default=None)
     line = text_of(payload.get("text") if isinstance(payload, dict) else None, 300)
     if not line:
         raise HTTPException(status_code=400, detail="nothing to say")
-    if not tts.enabled():
+    if not tts.enabled() or tts.paid() and settings.now().ceiling:       # what a line costs is not known beforehand
         return {"audio": None}
     voice = pick(payload.get("voice"), v3.VOICES)
 

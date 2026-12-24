@@ -1,4 +1,4 @@
-"""Server settings, read once from the environment (and openrouter-api/.env)."""
+"""Server settings, read once from the environment (and openrouter-api/.env). What can be chosen while it runs is laid over them in settings.py."""
 
 from __future__ import annotations
 
@@ -85,6 +85,7 @@ TTS_LOCAL_WORKERS = _int("IMAGINE_TTS_LOCAL_WORKERS", 1, 1, 4)     # lines the l
 # 3: and each custom asset is modelled from a picture drawn of it first (needs IMAGINE_IMAGES=on).
 DEPTH = _int("IMAGINE_DEPTH", 2, 0, 3)
 CRAFTS = _int("IMAGINE_CRAFTS", 4, 0, 8)                 # custom assets modelled in detail per turn, at most
+CRAFT_TOKENS = 9000                                      # the most that modelling one of them may write
 EXAMPLES = _int("IMAGINE_EXAMPLES", 2, 0, 3)             # worked examples shown to the model for a request like them
 CRAFT_MODEL = _env("IMAGINE_CRAFT_MODEL") or MODEL       # who models assets
 PASS_MODEL = _env("IMAGINE_PASS_MODEL") or MODEL         # who dresses places and writes their games
@@ -104,7 +105,8 @@ PROMPT_LETTERS = _int("IMAGINE_PROMPT_LETTERS", 80_000, 0, 10_000_000)
 # the library lacks and another for what the others name (7,000 each), the two passes (4,500 each), a modeller (9,000)
 # for each of CRAFTS, and putting right a game that cannot be played (2,000). So it changes nothing until calls have failed
 # after writing, and then stops them adding up.
-TURN_TOKENS = _int("IMAGINE_TURN_TOKENS", 32_000 + 9_000 * CRAFTS, 0, 10_000_000)
+TURN_TOKENS = _int("IMAGINE_TURN_TOKENS", 32_000 + CRAFT_TOKENS * CRAFTS, 0, 10_000_000)
+TURN_TOKENS_SET = bool(_env("IMAGINE_TURN_TOKENS"))      # somebody has said so, and it does not grow with what a turn may do (settings.py)
 # And US dollars, 0 (the default) for no limit. It needs IMAGINE_PRICES: a call whose price is not known cannot be shown to
 # fit, so with a limit set only the answer itself is asked for.
 TURN_COST = max(0.0, float(_env("IMAGINE_TURN_COST", "0") or 0))
@@ -131,6 +133,17 @@ EVENT_GAP_SECONDS = 4.0
 
 # True when there is no key: turns answer that no model is connected. There is no offline director.
 OFFLINE = not OPENROUTER_API_KEY or MODEL.lower() in ("offline", "fallback", "none")
+
+
+def use_key(key: str) -> None:
+    """
+    Another key from now on, or none (""). It is held here and nowhere else, and every request looks here as it is sent: one that is
+    taken away stops what has not been sent yet, whatever turn it is of.
+    """
+    global OPENROUTER_API_KEY, OFFLINE
+    OPENROUTER_API_KEY, OFFLINE = key, not key or MODEL.lower() in ("offline", "fallback", "none")
+
+
 PRODUCTION = _env("IMAGINE_ENV") == "production"
 STT_CACHE = _env("IMAGINE_STT_CACHE") or None
 

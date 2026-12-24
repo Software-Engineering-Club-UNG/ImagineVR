@@ -28,7 +28,7 @@ from typing import Callable
 
 import httpx
 
-from . import config, llm, private, provider
+from . import config, llm, private, provider, spending
 
 log = logging.getLogger("imagine.tts")
 
@@ -99,6 +99,11 @@ def enabled() -> bool:
     return mode() != "off"
 
 
+def paid() -> bool:
+    """Whether each line is made somewhere else and paid for."""
+    return mode() in ("openrouter", "elevenlabs")
+
+
 def _voices() -> dict:
     """The table of voices, with whatever IMAGINE_TTS_VOICES says laid over it."""
     table = {name: {"voice": voice, "instructions": how} for name, (voice, how) in OPENROUTER_VOICES.items()}
@@ -132,7 +137,7 @@ async def _openrouter(text: str, voice: str | None) -> bytes:
                 raise provider.turned_away(response.status_code, response.headers, response.text, f"speech API HTTP {response.status_code}: {llm.error_detail(response.text)}")
             return response.content
 
-    return await provider.asked(once, config.TTS_MODEL, _SPEAK_SECONDS)
+    return await spending.beside(once, config.TTS_MODEL, _SPEAK_SECONDS)
 
 
 async def _elevenlabs(text: str, voice: str | None) -> bytes:
@@ -146,6 +151,7 @@ async def _elevenlabs(text: str, voice: str | None) -> bytes:
             json={"text": text, "model_id": "eleven_flash_v2_5"},
         )
         response.raise_for_status()
+        spending.purse.beside(None)
         return response.content
 
 
