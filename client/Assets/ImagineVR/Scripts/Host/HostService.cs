@@ -47,7 +47,7 @@ namespace ImagineVR
         string _secret, _instance;
         double _now, _since, _again, _ask, _heard = double.NegativeInfinity;
         int _falls;
-        bool _asking;
+        bool _asking, _stale;
         string _code, _message;     // how the last one fell, until one runs
         bool _retry;
         Dictionary<string, object> _status;
@@ -62,8 +62,18 @@ namespace ImagineVR
             {
                 Start = program != null ? hello => new ServiceProcess(program, hello) : (Func<string, IServiceProcess>)null,
                 Without = why,
-                Data = Path.Combine(ImagineApp.Data, "service")
+                Data = Path.Combine(ImagineApp.Data, "service"),
+                Keys = KeysOfThisMac()
             };
+        }
+
+        /// <summary>The user's own Keychain is for the app that they opened, and for no test, picture or editor.</summary>
+        static IKeyStore KeysOfThisMac()
+        {
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+            if (!Profile.Disposable && !Application.isBatchMode) return new MacKeychain(Application.identifier);
+#endif
+            return new NoKeychain();
         }
 
         /// <summary>It has said that it listens, and hasn't ended since.</summary>
@@ -81,6 +91,7 @@ namespace ImagineVR
         public void Tick(double now)
         {
             _now = now;
+            if (_status != null && Known == null != _stale) { _stale = !_stale; News++; }
             for (int n = _done.Count; n > 0 && _done.TryDequeue(out Action each); n--) each();        // (what they ask for is for the next)
             SeeOut();
             switch (_phase)
@@ -244,6 +255,8 @@ namespace ImagineVR
                 {
                     _status = answer.Said;
                     _heard = _now;
+                    News++;
+                    Forgotten();
                 }
                 _ask = _now + (!news || Busy ? 1.0 : 3.0);
             });
@@ -274,9 +287,6 @@ namespace ImagineVR
             }));
         }
 
-        partial void Up();
-        partial void Down();
-
         // ------------------------------------------------------------------ how everything is
 
         /// <summary>What it last said of itself, unless that is too long ago to go by.</summary>
@@ -290,9 +300,13 @@ namespace ImagineVR
                 case Part.Speech:
                     Dictionary<string, object> speech = Known.Under("speech");
                     string code = speech.Text("code");
+                    Dictionary<string, object> coming = speech.Under("download");
+                    if (speech.Text("state") == "missing" && coming.Text("state") == "running")
+                        return new Standing { State = "fetching", Message = HostWords.Of(coming.Number("done") ?? 0.0, coming.Number("size") ?? 0.0) + " are here." };
                     return new Standing { State = speech.Text("state"), Code = code, Message = speech.Text("message"), Retry = code == "load_failed" || code == "not_heard" };
                 case Part.Provider:
                     Dictionary<string, object> building = Known.Under("generation");
+                    if (building != null && Key == KeyPlace.Reading) return new Standing { State = "unknown", Code = "reading" };
                     return new Standing { State = building.Text("state"), Code = building.Text("why"), Message = building.Text("message") };
                 default: return new Standing { State = "absent", Message = "This version can't connect to a headset yet." };
             }
@@ -313,7 +327,7 @@ namespace ImagineVR
         public void Mend(Part part)
         {
             if (part == Part.Service) TryAgain();
-            else if (part == Part.Speech) Ask("/control/speech/check", true, null, 90f, answer => { _ask = _now; });
+            else if (part == Part.Speech) TrySpeech(null);
         }
     }
 }

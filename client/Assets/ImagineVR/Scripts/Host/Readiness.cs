@@ -9,7 +9,8 @@ namespace ImagineVR
         /// <summary>
         /// Service: `starting` and `failed` before it has said that it listens, then its `state`. Speech: `speech.state`. Provider: `generation.state`.
         /// Headset: `hosting.state`. `absent` where this version has no such thing, and null as long as nothing has been heard of it.
-        /// (Of the app's own there is, for the code of a service that starts, `again`: it fell over before.)
+        /// (Three are the app's own: a service that is `starting` with the code `again` fell over before, speech is `fetching` while its files come, and a
+        /// provider that is `unknown` with `reading` waits for the Keychain.)
         /// </summary>
         public string State;
         /// <summary>The `code` or `why` that goes with it.</summary>
@@ -81,6 +82,7 @@ namespace ImagineVR
                     {
                         case "loading": return As(Kind.Busy, "Loading", "Typing works already.");
                         case "ready": return As(Kind.Good, "Ready", "What is said in the headset is understood on this Mac.");
+                        case "fetching": return As(Kind.Busy, "Downloading", "Its files are on their way.");
                         case "missing": return As(Kind.Setup, "Needs setup", "What it needs has not been downloaded. Typing works without it.");
                         case "failed": return As(Kind.Wrong, "Not working", "Speech can't be understood. Typing works without it.");
                     }
@@ -89,7 +91,7 @@ namespace ImagineVR
                     switch (s.State)
                     {
                         case "ready": return As(Kind.Good, "Ready to build", "The last request was built.");
-                        case "unknown": return s.Code == "key_accepted" ? As(Kind.Waiting, "Key accepted", "Key accepted, model selected.") : As(Kind.Waiting, "Not tried yet", "Nothing has been asked of the AI yet.");
+                        case "unknown": return s.Code == "reading" ? As(Kind.Busy, "Checking", "Waiting for this Mac's Keychain.") : s.Code == "key_accepted" ? As(Kind.Waiting, "Key accepted", "Key accepted, model selected.") : As(Kind.Waiting, "Not tried yet", "Nothing has been asked of the AI yet.");
                         case "not_ready":
                             switch (s.Code)
                             {

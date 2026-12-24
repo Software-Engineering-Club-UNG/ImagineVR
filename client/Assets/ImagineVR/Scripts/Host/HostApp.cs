@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -49,6 +50,8 @@ namespace ImagineVR
         InputAction _back, _next, _other;
         InputSystemUIInputModule _module;
         bool _held, _closing;
+        Keyboard _typing;
+        readonly StringBuilder _typed = new StringBuilder();
 
         IntPtr _going;
         bool _behindWas;
@@ -95,7 +98,7 @@ namespace ImagineVR
             wood.rectTransform.sizeDelta = Vector2.zero;
             RectTransform frame = HostLook.Place(_canvas.transform, "Frame", 0f, 0f, Width, Height);
             frame.anchorMin = frame.anchorMax = frame.pivot = new Vector2(0.5f, 0.5f);
-            Screens = new HostScreens(frame, _settings, () => Readiness, () => Quit());
+            Screens = new HostScreens(frame, _settings, Service, () => Readiness, () => Quit());
             _opening = new Opening(frame, Screens, wood);
             IsOpening = !_settings.SkipOpening;
             if (IsOpening) Show(0f);
@@ -123,6 +126,7 @@ namespace ImagineVR
             InputAction point = map.AddAction("Point", InputActionType.PassThrough, "<Mouse>/position", expectedControlLayout: "Vector2");
             point.wantsInitialStateCheck = true;        // a mouse that has not moved since is somewhere all the same
             InputAction click = map.AddAction("Click", InputActionType.PassThrough, "<Mouse>/leftButton", expectedControlLayout: "Button");
+            InputAction scroll = map.AddAction("Scroll", InputActionType.PassThrough, "<Mouse>/scroll", expectedControlLayout: "Vector2");
             InputAction move = map.AddAction("Move", InputActionType.Value, expectedControlLayout: "Vector2");
             move.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/upArrow").With("Down", "<Keyboard>/downArrow").With("Left", "<Keyboard>/leftArrow").With("Right", "<Keyboard>/rightArrow");
             InputAction choose = map.AddAction("Choose", InputActionType.Button, Choose.Desktop);
@@ -139,6 +143,7 @@ namespace ImagineVR
             _module.actionsAsset = _input;
             _module.point = InputActionReference.Create(point);
             _module.leftClick = InputActionReference.Create(click);
+            _module.scrollWheel = InputActionReference.Create(scroll);
             _module.move = InputActionReference.Create(move);
             _module.submit = InputActionReference.Create(choose);
             _module.deselectOnBackgroundClick = false;
@@ -155,6 +160,17 @@ namespace ImagineVR
             _held = true;
             _module.enabled = false;
         }
+
+        /// <summary>Letters come from the keyboard that is in use, as they are on it, and are kept until the frame has come to them.</summary>
+        void Hear(Keyboard keys)
+        {
+            if (keys == _typing) return;
+            if (_typing != null) _typing.onTextInput -= Typed;
+            _typing = keys;
+            if (_typing != null) _typing.onTextInput += Typed;
+        }
+
+        void Typed(char letter) { _typed.Append(letter); }
 
         /// <summary>One of what the screens are used with: a click, or a key that chooses or goes back.</summary>
         static bool Any(Func<ButtonControl, bool> how)
@@ -173,6 +189,7 @@ namespace ImagineVR
         void Update()
         {
             Fit();
+            Hear(Keyboard.current);
             double now = Clock();
             Service.Tick(now);
             if (_closing)
@@ -199,9 +216,11 @@ namespace ImagineVR
             }
             else if (!_held)
             {
-                if (_back.WasPressedThisFrame()) Screens.Back();
+                if (_back.WasPressedThisFrame()) Screens.Escape();
                 if (_next.WasPressedThisFrame()) Screens.Step(_other.IsPressed());
+                if (_typing != null) Screens.Type(_typed.Length > 0 ? _typed.ToString() : null, _typing, shown);
             }
+            _typed.Clear();
             Screens.Look(shown);
             Screens.Host.Cursor.canvasRenderer.SetAlpha(_settings.Still ? 1f : HostLook.Breath(shown));
         }
@@ -253,7 +272,8 @@ namespace ImagineVR
         {
             Application.wantsToQuit -= MayClose;
             Service.EndNow();
-            foreach (InputActionReference each in new[] { _module.point, _module.leftClick, _module.move, _module.submit }) Destroy(each);
+            Hear(null);
+            foreach (InputActionReference each in new[] { _module.point, _module.leftClick, _module.scrollWheel, _module.move, _module.submit }) Destroy(each);
             _input.Disable();
             Destroy(_input);
             MacSystem.Rest(_going);

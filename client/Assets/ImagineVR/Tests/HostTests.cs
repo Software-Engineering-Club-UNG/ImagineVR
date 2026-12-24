@@ -20,7 +20,7 @@ namespace ImagineVR.Tests
     /// The host's opening and its screens (#277), with a mouse and a keyboard, and a service that a test plays. No player's app
     /// is made here: StartupTests looks at that.
     /// </summary>
-    public sealed class HostTests
+    public sealed class HostTests : OnHost
     {
         /// <summary>A service that is as the test says, and remembers what it was asked to mend.</summary>
         sealed class Played : IReadiness
@@ -31,116 +31,6 @@ namespace ImagineVR.Tests
             public void Mend(Part part) { Mended.Add(part); }
             public Played All(string state) { for (int i = 0; i < 4; i++) Is[i] = new Standing { State = state }; return this; }
         }
-
-        HostApp _host;
-        double _time;
-        int _quits;
-        string _data, _dataBefore;
-        Func<HostService> _madeBefore;
-        Keyboard _keys;
-        Mouse _mouse;
-        InputSettings.EditorInputBehaviorInPlayMode _focus;
-        InputSettings.BackgroundBehavior _behind;
-        Func<bool> _macBefore;
-
-        [SetUp]
-        public void SetUp()
-        {
-            _dataBefore = ImagineApp.DataFolder;
-            _data = Path.Combine(Path.GetTempPath(), "imaginevr-host-tests-" + Guid.NewGuid().ToString("N"));
-            ImagineApp.DataFolder = _data;
-            _macBefore = HostSettings.Mac;
-            HostSettings.Mac = () => false;
-            _madeBefore = HostApp.Made;
-            _focus = InputSystem.settings.editorInputBehaviorInPlayMode;
-            _behind = InputSystem.settings.backgroundBehavior;
-            InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
-            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
-            _keys = InputSystem.AddDevice<Keyboard>();
-            _mouse = InputSystem.AddDevice<Mouse>();
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            Close();
-            Time.timeScale = 1f;
-            InputSystem.RemoveDevice(_keys);
-            InputSystem.RemoveDevice(_mouse);
-            InputSystem.settings.editorInputBehaviorInPlayMode = _focus;
-            InputSystem.settings.backgroundBehavior = _behind;
-            HostSettings.Mac = _macBefore;
-            HostApp.Made = _madeBefore;
-            ImagineApp.DataFolder = _dataBefore;
-            if (Directory.Exists(_data)) Directory.Delete(_data, true);
-        }
-
-        string SettingsFile => Path.Combine(_data, "host.json");
-
-        void Settled(string json)
-        {
-            Directory.CreateDirectory(_data);
-            File.WriteAllText(SettingsFile, json);
-        }
-
-        /// <summary>The app as somebody opens it, with a clock that only the test moves.</summary>
-        IEnumerator Open(IReadiness readiness = null)
-        {
-            Close();
-            _time = 0.0;
-            _quits = 0;
-            _host = new GameObject("Host").AddComponent<HostApp>();
-            _host.Clock = () => _time;
-            _host.Quit = () => _quits++;
-            if (readiness != null) _host.Readiness = readiness;
-            yield return Frames(2);
-        }
-
-        IEnumerator OpenAtHome(IReadiness readiness = null)
-        {
-            yield return Open(readiness);
-            _time = Opening.Longest;
-            yield return Frames(3);
-            Assert.IsFalse(_host.IsOpening);
-        }
-
-        void Close()
-        {
-            if (_host == null) return;
-            RenderTexture window = _host.Camera.targetTexture;
-            _host.Camera.targetTexture = null;
-            Object.DestroyImmediate(_host.gameObject);
-            if (window != null) Object.DestroyImmediate(window);
-        }
-
-        static IEnumerator Frames(int n) { for (int i = 0; i < n; i++) yield return null; }
-
-        IEnumerator Hold(params Key[] down)
-        {
-            InputSystem.QueueStateEvent(_keys, new KeyboardState(down));
-            yield return Frames(2);
-        }
-
-        IEnumerator Press(params Key[] down)
-        {
-            yield return Hold(down);
-            yield return Hold();
-        }
-
-        IEnumerator Mouse(HostButton over, bool down)
-        {
-            var rect = (RectTransform)over.transform;
-            var state = new MouseState { position = _host.Camera.WorldToScreenPoint(rect.TransformPoint(rect.rect.center)) };
-            InputSystem.QueueStateEvent(_mouse, state.WithButton(MouseButton.Left, down));
-            yield return Frames(2);
-        }
-
-        HostScreens Screens => _host.Screens;
-        HostButton Button(string label) => Screens.Order.Single(b => b.name == label);
-        static string Plain(string rich) => Regex.Replace(rich, "<[^>]*>", "");
-
-        /// <summary>Everything that can be read on the page.</summary>
-        string Read() => string.Join("\n", _host.GetComponentsInChildren<TextMeshProUGUI>().Where(t => t.canvasRenderer.GetInheritedAlpha() * t.alpha > 0.5f && t.enabled).Select(t => Plain(t.text)));
 
         // ------------------------------------------------------------------ the opening
 
@@ -283,6 +173,7 @@ namespace ImagineVR.Tests
             yield return Press(Key.Tab);
             yield return Press(Key.Enter);
             Assert.AreEqual(HostPage.Settings, Screens.Page);
+            while (Screens.Focus != Button("Skip the opening")) yield return Press(Key.Tab);
             StringAssert.Contains("[ ] Skip the opening  off", Read());
             yield return Press(Key.Space);
             StringAssert.Contains("[x] Skip the opening  on", Read());
@@ -313,6 +204,7 @@ namespace ImagineVR.Tests
             File.WriteAllText(_data, "a file, where the folder should be");
             yield return OpenAtHome();
             Screens.Go(HostPage.Settings);
+            Screens.Select(Button("Skip the opening"));
             yield return Press(Key.Enter);
             StringAssert.Contains("couldn't be saved", Read());
             StringAssert.Contains("[x] Skip the opening", Read());
@@ -443,7 +335,10 @@ namespace ImagineVR.Tests
             for (int i = 0; i < 5; i++) yield return Press(Key.Tab);
             Assert.AreEqual("AI provider button", Screens.Focus.name);
             yield return Press(Key.Enter);
-            CollectionAssert.AreEqual(new[] { Part.Provider }, service.Mended);
+            Assert.AreEqual(HostPage.Key, Screens.Page, "what is to be set up has a page");
+            yield return Press(Key.Escape);
+            Assert.AreEqual("AI provider button", Screens.Focus.name);
+            Assert.IsEmpty(service.Mended);
 
             // something went wrong, and can be tried again
             service.Is[0] = new Standing { State = "failed", Code = "cannot_listen", Message = "This Mac gave the service no port.", Retry = true };
@@ -454,7 +349,7 @@ namespace ImagineVR.Tests
             Assert.AreSame(Screens.Host, Screens.Focus, "the button that had it is gone");
             yield return Mouse(Button("Service button"), true);
             yield return Mouse(Button("Service button"), false);
-            CollectionAssert.AreEqual(new[] { Part.Provider, Part.Service }, service.Mended);
+            CollectionAssert.AreEqual(new[] { Part.Service }, service.Mended);
 
             service.All("ready");
             service.Is[3] = new Standing { State = "open", Seen = 1f };
@@ -510,11 +405,10 @@ namespace ImagineVR.Tests
                 yield return OpenAtHome();
                 StringAssert.Contains("Starting", Read());
                 played.Last.Said = played.Listening(played.Last);
-                IEnumerator Until(string text) => PlayedService.Until(() => { _time += 0.05; return Regex.IsMatch(Read(), text); }, text);
-                yield return Until("(?s)Service.*Running.*Speech.*Ready.*AI provider.*Needs setup.*There is no key for the AI provider.*Headset.*Not in this version");
+                yield return UntilRead("Service.*Running.*Speech.*Ready.*AI provider.*Needs setup.*There is no key for the AI provider.*Headset.*Not in this version");
                 played.Last.Ended = 9;
-                yield return Until("(?s)Starting again.*stopped by itself.*Not known yet");
-                yield return PlayedService.Until(() => { _time += 0.05; return played.Runs.Count == 2; }, "another start");
+                yield return UntilRead("Starting again.*stopped by itself.*Not known yet");
+                yield return Until(() => played.Runs.Count == 2, "another start");
                 Assert.IsTrue(_host.MayClose(), "it goes at once, and there is nothing to wait for");
                 Assert.IsTrue(played.Runs.All(run => run.Told || run.Ended != null));
 
@@ -556,14 +450,6 @@ namespace ImagineVR.Tests
             Assert.AreEqual(new Vector2Int(1280, 720), HostApp.Fitting(Vector2Int.zero));
         }
 
-        static Rect On(Camera camera, RectTransform rect)
-        {
-            var corners = new Vector3[4];
-            rect.GetWorldCorners(corners);
-            Vector2 low = camera.WorldToScreenPoint(corners[0]), high = camera.WorldToScreenPoint(corners[2]);
-            return new Rect(low, high - low);
-        }
-
         [UnityTest]
         public IEnumerator NothingIsCutOffInAnyWindow()
         {
@@ -582,23 +468,7 @@ namespace ImagineVR.Tests
                     Screens.Go(page);
                     yield return Frames(2);
                     string where = page + " at " + size + ": ";
-                    var window = new Rect(-0.5f, -0.5f, size.x + 1f, size.y + 1f);
-                    var taken = new List<Rect>();
-                    foreach (HostButton button in Screens.Order)
-                    {
-                        Rect at = On(_host.Camera, (RectTransform)button.transform);
-                        Assert.IsTrue(window.Contains(at.min) && window.Contains(at.max), where + button.name + " is at " + at);
-                        Assert.IsFalse(taken.Any(each => each.Overlaps(at)), where + button.name + " is on top of another");
-                        taken.Add(at);
-                    }
-                    foreach (TextMeshProUGUI text in _host.GetComponentsInChildren<TextMeshProUGUI>())
-                    {
-                        text.ForceMeshUpdate();
-                        Rect at = On(_host.Camera, text.rectTransform);
-                        Assert.IsTrue(window.Contains(at.min) && window.Contains(at.max), where + text.text + " is at " + at);
-                        if (text.name != "Message") Assert.IsFalse(text.isTextTruncated, where + "not all of it is there: " + text.text);
-                        else Assert.AreEqual(4, text.textInfo.lineCount, where + "a long message is four lines, and dots");
-                    }
+                    Whole(where);
                 }
                 Screens.Go(HostPage.Home);
             }

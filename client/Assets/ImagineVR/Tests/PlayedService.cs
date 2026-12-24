@@ -51,6 +51,14 @@ namespace ImagineVR.Tests
             Download = (Dictionary<string, object>)Speech["download"];
             Building = (Dictionary<string, object>)Status["generation"];
             Answers["GET /control/status"] = _ => (200, MiniJson.Serialize(Status));
+            Answers["POST /control/key"] = request =>
+            {
+                string key = MiniJson.ParseObject(request.Body).Text("key") ?? "";
+                if (key.Trim().Length < 8) return (422, "{\"code\":\"not_a_key\",\"message\":\"That doesn't look like a key. Copy it from OpenRouter once more.\"}");
+                Given.Add(key);
+                return (200, Builds("set", "unknown", "not_asked", "Nothing has been asked of the AI yet."));
+            };
+            Answers["POST /control/key/forget"] = _ => (200, Builds("none", "not_ready", "no_key", "There is no key for the AI provider."));
             Http.Auto = request =>
             {
                 if (Runs.Count == 0 || request.Header("X-App-Token") != Last.Secret) { request.Answer(401, "{\"code\":\"not_allowed\",\"message\":\"bad app token\"}"); return; }
@@ -60,6 +68,22 @@ namespace ImagineVR.Tests
                 if (answer.HasValue) request.Answer(answer.Value.Status, answer.Value.Said);
             };
         }
+
+        /// <summary>Every key that it was given, oldest first.</summary>
+        public readonly List<string> Given = new List<string>();
+
+        /// <summary>What the status says of building from now on, as it is answered.</summary>
+        public string Builds(string key, string state, string why, string message)
+        {
+            Building["key"] = key;
+            Building["state"] = state;
+            Building["why"] = why;
+            Building["message"] = message;
+            return MiniJson.Serialize(Building);
+        }
+
+        /// <summary>Changes what it says, while nobody is being answered.</summary>
+        public void Now(Action change) { lock (Status) change(); }
 
         public int Port => new Uri(Http.Url).Port;
 
@@ -72,13 +96,18 @@ namespace ImagineVR.Tests
             MiniJson.Serialize(new Dictionary<string, object> { ["event"] = "failed", ["code"] = code, ["message"] = message, ["retry"] = retry });
 
         /// <summary>The app's side of it, which starts this one.</summary>
-        public HostService Service() => new HostService { Start = Begin, Data = "/Users/ana/Library/Application Support/ImagineVR/service" };
+        public HostService Service() => new HostService { Start = Begin, Data = "/Users/ana/Library/Application Support/ImagineVR/service", Keys = Keys };
+        public IKeyStore Keys = new NoKeychain();
 
         IServiceProcess Begin(string hello)
         {
             var run = new Run(hello);
             Runs.Add(run);
-            lock (Status) Status["instance"] = Instance(run);
+            lock (Status)
+            {
+                Status["instance"] = Instance(run);
+                Builds("none", "not_ready", "no_key", "There is no key for the AI provider.");       // no service has the key of the one before it
+            }
             if (Listens) run.Said = Listening(run);
             Begun?.Invoke(run);
             return run;

@@ -74,8 +74,7 @@ namespace ImagineVR.Tests
             Tick(HostService.Patience - 1.0);
             Assert.AreEqual("starting", Service, "the first start after an installation is slow");
             Assert.AreEqual(0, _played.Http.All.Count);
-            _played.Building["state"] = "unknown";
-            _played.Building["why"] = "not_asked";
+            _played.Now(() => _played.Builds("none", "unknown", "not_asked", "Nothing has been asked of the AI yet."));
             run.Said = _played.Listening(run);
             yield return Up();
             Assert.AreEqual("ready", _service.Of(Part.Speech).State);
@@ -95,7 +94,7 @@ namespace ImagineVR.Tests
             before = _played.Http.All.Count;
             for (int i = 0; i < 60; i++) { Tick(0.1); yield return null; Thread.Sleep(2); }
             Assert.That(_played.Http.All.Count - before, Is.InRange(4, 7), "in six seconds");
-            CollectionAssert.AreEqual(new[] { "GET /control/status" }, _played.Http.All.Select(r => r.Method + " " + r.Path).Distinct());
+            CollectionAssert.AreEqual(new[] { "GET /control/settings", "GET /control/status" }, _played.Http.All.Select(r => r.Method + " " + r.Path).Distinct().OrderBy(each => each));
             Assert.IsTrue(_played.Http.All.All(r => r.Header("X-App-Token") == run.Secret));
         }
 
@@ -259,7 +258,7 @@ namespace ImagineVR.Tests
         sealed class Held : IServiceDoor
         {
             public readonly List<Action<ServiceAnswer>> Asked = new List<Action<ServiceAnswer>>();
-            public void Ask(string path, bool post, string body, float seconds, Action<ServiceAnswer> then) { Asked.Add(then); }
+            public void Ask(string path, bool post, string body, float seconds, Action<ServiceAnswer> then) { if (path == "/control/status") Asked.Add(then); }
             public void Shut() { }
         }
 

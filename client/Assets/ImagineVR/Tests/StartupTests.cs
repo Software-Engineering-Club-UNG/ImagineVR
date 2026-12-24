@@ -133,7 +133,7 @@ namespace ImagineVR.Tests
             CollectionAssert.AreEqual(new[] { "Host" }, own);
             foreach (InputAction action in Bound().Except(before))
                 foreach (InputBinding binding in action.bindings)
-                    if (!binding.isComposite) StringAssert.IsMatch("^<Mouse>/(position|leftButton)$|^<Keyboard>/(enter|numpadEnter|space|escape|tab|shift|(up|down|left|right)Arrow)$", binding.path);
+                    if (!binding.isComposite) StringAssert.IsMatch("^<Mouse>/(position|leftButton|scroll)$|^<Keyboard>/(enter|numpadEnter|space|escape|tab|shift|(up|down|left|right)Arrow)$", binding.path);
             foreach (FieldInfo field in typeof(ImagineVR.Controls).GetFields(BindingFlags.Static | BindingFlags.Public))
                 if (field.GetValue(null) is Control control && control.Desktop != null && control.Desktop.StartsWith("<Keyboard>")) yield return Press(control.Desktop);
             foreach (string key in new[] { "w", "a", "s", "d", "f", "1", "leftShift" }) yield return Press("<Keyboard>/" + (key == "1" ? "digit1" : key));
@@ -193,7 +193,7 @@ namespace ImagineVR.Tests
                 _made.Add(go);
                 HostApp host = go.AddComponent<HostApp>();
                 yield return null;
-                foreach (HostPage page in new[] { HostPage.Settings, HostPage.Help, HostPage.Hosting, HostPage.Home }) { host.Screens.Go(page); yield return null; }
+                foreach (HostPage page in new[] { HostPage.Settings, HostPage.Help, HostPage.Hosting, HostPage.Key, HostPage.Speech, HostPage.Home }) { host.Screens.Go(page); yield return null; }
                 int[] now = Left();
                 if (i == 1) open = now;
                 if (i > 1) CollectionAssert.AreEqual(open, now, "open for the " + (i + 1) + "th time");

@@ -1,21 +1,24 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace ImagineVR
 {
-    public enum HostPage { Home, Hosting, Settings, Help }
+    public enum HostPage { Home, Hosting, Settings, Help, Key, Speech }
 
     /// <summary>
-    /// The host's screens: Home and the three that lead from it. They are made once and shown one at a time, laid out by hand for a
-    /// window of HostApp.Width by Height. Everything is a button, and each page has them in one order, which the keyboard goes by.
+    /// The host's screens: Home, and those that lead from it. They are made once and shown one at a time, laid out by hand for a
+    /// window of HostApp.Width by Height. Everything is a button, or a line to type in, and each page has them in one order, which the keyboard goes by.
+    /// Those that go by what the service says are each a HostSheet.
     /// </summary>
     public sealed class HostScreens
     {
-        const float Left = 72f;
+        public const float Left = 72f;
 
         /// <summary>Where the name of the app stands on Home, and how large it is there compared with the opening.</summary>
         public static readonly Vector2 NameAt = new Vector2(Left, 40f);
@@ -34,6 +37,11 @@ namespace ImagineVR
         /// <summary>What the keyboard goes through on the page that is shown, in that order.</summary>
         public IReadOnlyList<HostButton> Order => _order;
 
+        /// <summary>What the setup and the settings are about.</summary>
+        public HostService Service { get; }
+        /// <summary>Opens a page in the browser, because somebody pressed for it. (A test puts another here.)</summary>
+        public Action<string> Open = Application.OpenURL;
+
         readonly HostSettings _settings;
         readonly Func<IReadiness> _readiness;
         readonly Dictionary<HostPage, RectTransform> _pages = new Dictionary<HostPage, RectTransform>();
@@ -41,9 +49,13 @@ namespace ImagineVR
         readonly List<HostButton> _order = new List<HostButton>();
         readonly Row[] _rows = new Row[4];
         readonly Box _panel;
-        HostButton _cameFrom, _skip, _still;
+        readonly Dictionary<HostPage, HostSheet> _sheets = new Dictionary<HostPage, HostSheet>();
+        /// <summary>The pages that led here, and what had the focus there.</summary>
+        readonly Stack<(HostPage Page, HostButton Focus)> _from = new Stack<(HostPage, HostButton)>();
+        HostButton _toKey, _toSpeech, _skip, _still, _typedInto;
         TextMeshProUGUI _kept, _keys;
         bool _laid;
+        int _news = -1;
 
         sealed class Row
         {
@@ -55,8 +67,9 @@ namespace ImagineVR
             public float Since = -1f;       // when it began that nothing is heard of it
         }
 
-        public HostScreens(RectTransform frame, HostSettings settings, Func<IReadiness> readiness, Action quit)
+        public HostScreens(RectTransform frame, HostSettings settings, HostService service, Func<IReadiness> readiness, Action quit)
         {
+            Service = service;
             _settings = settings;
             _readiness = readiness;
             foreach (HostPage page in (HostPage[])Enum.GetValues(typeof(HostPage)))
@@ -94,6 +107,8 @@ namespace ImagineVR
                 "The ImagineVR app on a Quest works without this one. It uses a server that a developer runs: the README beside the code says how.",
                 "When hosting comes, this Mac and the Quest 3S will have to be on the same private Wi-Fi. A guest network often keeps devices apart.");
             Choices();
+            _sheets[HostPage.Key] = new KeySheet(this);
+            _sheets[HostPage.Speech] = new SpeechSheet(this);
 
             foreach (KeyValuePair<HostPage, RectTransform> page in _pages) page.Value.gameObject.SetActive(page.Key == HostPage.Home);      // (measured first, which takes text that is there)
 
@@ -114,7 +129,7 @@ namespace ImagineVR
         /// <summary>A page that only says something.</summary>
         void Words(HostPage page, string title, params string[] said)
         {
-            Transform at = Sheet(page, title, out Box sheet);
+            Transform at = Sheet(page, title, 768f, out Box sheet);
             float y = 84f;
             foreach (string each in said)
             {
@@ -126,34 +141,57 @@ namespace ImagineVR
             _fixed[page] = new[] { Finish(sheet, y) };
         }
 
-        Transform Sheet(HostPage page, string title, out Box sheet)
+        public Transform Sheet(HostPage page, string title, float width, out Box sheet)
         {
-            sheet = HostLook.Block(_pages[page], "Sheet", Left, 124f, 768f, 100f, HostLook.Panel, 10f);
+            sheet = HostLook.Block(_pages[page], "Sheet", Left, 124f, width, 100f, HostLook.Panel, 10f);
             sheet.Set(HostLook.Panel, HostLook.Edge, 1.25f, 10f);
-            HostLook.Write(sheet.transform, "Title", 32f, 28f, 704f, 36f, 25f, HostLook.Bright, title);
+            HostLook.Write(sheet.transform, "Title", 32f, 28f, 600f, 36f, 25f, HostLook.Bright, title);
             return sheet.transform;
         }
 
         HostButton Finish(Box sheet, float y)
         {
             HostButton back = HostButton.Make(sheet.transform, "Back", 32f, y + 8f, 160f, 50f, 18f, Back);
-            sheet.rectTransform.sizeDelta = new Vector2(768f, y + 8f + 50f + 32f);
+            sheet.rectTransform.sizeDelta = new Vector2(sheet.rectTransform.sizeDelta.x, y + 8f + 50f + 32f);
             return back;
         }
 
+        /// <summary>What there is to set up on the left, and how the app itself is on the right.</summary>
         void Choices()
         {
-            Transform at = Sheet(HostPage.Settings, "Settings", out Box sheet);
-            _skip = HostButton.Make(at, "Skip the opening", 32f, 84f, 704f, 50f, 18f, () => { _settings.SkipOpening = !_settings.SkipOpening; Chosen(); });
-            float y = 84f + _skip.Explain("ImagineVR starts with the home screen.") + 16f;
-            _still = HostButton.Make(at, "Reduce motion", 32f, y, 704f, 50f, 18f, () => { _settings.ReduceMotion = !_settings.ReduceMotion; Chosen(); });
+            const float Wide = 520f, Right = 584f;
+            Transform at = Sheet(HostPage.Settings, "Settings", 1136f, out Box sheet);
+            float left = 84f;
+            HostButton To(string label, HostPage page)
+            {
+                HostButton to = HostButton.Make(at, label, 32f, left, Wide, 50f, 18f, () => Go(page));
+                left += to.Explain(NotKnown) + 12f;
+                return to;
+            }
+            _toKey = To("AI key", HostPage.Key);
+            _toSpeech = To("Speech", HostPage.Speech);
+            _skip = HostButton.Make(at, "Skip the opening", Right, 84f, Wide, 50f, 18f, () => { _settings.SkipOpening = !_settings.SkipOpening; Chosen(); });
+            float y = 84f + _skip.Explain("ImagineVR starts with the home screen.") + 12f;
+            _still = HostButton.Make(at, "Reduce motion", Right, y, Wide, 50f, 18f, () => { _settings.ReduceMotion = !_settings.ReduceMotion; Chosen(); });
             // room for the longer of the two things it may say
-            y += Mathf.Max(_still.Explain(MacAsks), _still.Explain(OwnChoice)) + 14f;
-            _kept = HostLook.Write(at, "Kept", 32f, y, 704f, 24f, 14.5f, HostLook.Yellow);
-            _fixed[HostPage.Settings] = new[] { _skip, _still, Finish(sheet, y + 22f) };
+            y += Mathf.Max(_still.Explain(MacAsks), _still.Explain(OwnChoice)) + 12f;
+            _kept = HostLook.Write(at, "Kept", Right, y, Wide, 40f, 14.5f, HostLook.Yellow);
+            _fixed[HostPage.Settings] = new[] { _toKey, _toSpeech, _skip, _still, Finish(sheet, Mathf.Max(left, y + 26f)) };
             Mark();
         }
 
+        /// <summary>What each of them leads to is at, in a few words.</summary>
+        void Lead()
+        {
+            KeyPlace key = Service.Key;
+            string first = NotKnown, speech = Service.Speech.Text("state"), fetching = Service.Speech.Under("download").Text("state");
+            _toKey.Note.text = !Service.Runs ? first : key == KeyPlace.None ? "There is no key yet." : key == KeyPlace.Reading ? "Waiting for the Keychain." :
+                key == KeyPlace.Keychain ? "There is one, and it is remembered on this Mac." : "There is one, until ImagineVR is closed.";
+            _toSpeech.Note.text = speech == null ? first : fetching == "running" || fetching == "checking" ? "Its files are being fetched." : speech == "ready" ? "Ready." : speech == "loading" ? "Getting ready." :
+                speech == "missing" ? "Its files are not here yet." : "It isn't working.";
+        }
+
+        const string NotKnown = "Not known until the service runs.";
         const string OwnChoice = "The opening is a still picture, and the cursor doesn't blink. It is on by itself when this Mac asks for less motion.";
         const string MacAsks = "This Mac asks for less motion in System Settings, so nothing moves by itself, whatever is chosen here.";
 
@@ -177,19 +215,42 @@ namespace ImagineVR
         {
             if (page == Page) return;
             HostButton to = null;
-            if (page == HostPage.Home) to = _cameFrom;
-            else if (Page == HostPage.Home) _cameFrom = Focus;
+            if (_from.Any(each => each.Page == page))       // it led here, so this is the way back
+                while (_from.Count > 0)
+                {
+                    (HostPage was, HostButton focus) = _from.Pop();
+                    to = focus;
+                    if (was == page) break;
+                }
+            else _from.Push((Page, Focus));
+            if (_sheets.TryGetValue(Page, out HostSheet left)) left.Closed();
             _pages[Page].gameObject.SetActive(false);
             _pages[page].gameObject.SetActive(true);
             Page = page;
             _settings.Look();
             _kept.text = "";
             Mark();
+            Lead();
+            if (_sheets.TryGetValue(page, out HostSheet sheet))
+            {
+                sheet.Opened();
+                sheet.Look(0f);
+            }
             Line();
-            Select(to != null ? to : _order[0]);
+            Select(to != null && _order.Contains(to) ? to : First);
         }
 
-        public void Back() { if (Page != HostPage.Home) Go(HostPage.Home); }
+        /// <summary>Esc, or the button that says so: what was typed goes first, and then the page.</summary>
+        public void Back()
+        {
+            if (_from.Count > 0) Go(_from.Peek().Page);
+        }
+
+        public void Escape()
+        {
+            HostButton focus = Focus;
+            if (focus == null || !focus.Clear()) Back();
+        }
 
         // ------------------------------------------------------------------ the keyboard
 
@@ -202,7 +263,18 @@ namespace ImagineVR
             }
         }
 
-        static void Select(HostButton button) { if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(button.gameObject); }
+        public void Select(HostButton button) { if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(button.gameObject); }
+
+        /// <summary>Where the keyboard begins on this page, and where it goes when what it was at has gone.</summary>
+        HostButton First => _sheets.TryGetValue(Page, out HostSheet sheet) ? sheet.First : _order[0];
+
+        /// <summary>Each frame that keys are heard: for what has the focus, and has a use for more than Enter. What was typed before it had is not for it.</summary>
+        public void Type(string typed, Keyboard keys, float now)
+        {
+            HostButton focus = Focus;
+            if (focus != null) focus.Keys(focus == _typedInto ? typed : null, keys, now);
+            _typedInto = focus;
+        }
 
         /// <summary>To the next, or the one before, and from the last to the first.</summary>
         public void Step(bool back)
@@ -215,7 +287,7 @@ namespace ImagineVR
         void Line()
         {
             _order.Clear();
-            _order.AddRange(_fixed[Page]);
+            _order.AddRange(_sheets.TryGetValue(Page, out HostSheet sheet) ? sheet.Order : (IEnumerable<HostButton>)_fixed[Page]);
             if (Page == HostPage.Home) foreach (Row row in _rows) if (row.Shown.Button != null) _order.Add(row.Button);
             for (int i = 0; i < _order.Count; i++)
             {
@@ -234,13 +306,17 @@ namespace ImagineVR
             HostLook.Write(row.At, "Name", 52f, 12f, 170f, 24f, 17f, HostLook.Bright, Told.Name(part));
             row.Word = HostLook.Write(row.At, "Word", 214f, 12f, 280f, 24f, 16f, HostLook.Text, "", TextAlignmentOptions.TopRight);
             row.Message = HostLook.Write(row.At, "Message", 52f, 37f, 442f, 20f, 14.5f, HostLook.Dim);
-            row.Button = HostButton.Make(row.At, Told.Name(part) + " button", 368f, 42f, 126f, 34f, 14.5f, () => _readiness().Mend(part), false, true);
+            row.Button = HostButton.Make(row.At, Told.Name(part) + " button", 368f, 42f, 126f, 34f, 14.5f, () => Press(row), false, true);
             row.Button.gameObject.SetActive(false);
             return row;
         }
 
-        static readonly string[] Marks = { "○", "…", "✓", "○", "!", "✗" };
-        static readonly Color[] Colours = { HostLook.Dim, HostLook.Blue, HostLook.Green, HostLook.Text, HostLook.Yellow, HostLook.Red };
+        /// <summary>What there is to set up has a page. The rest is tried again.</summary>
+        void Press(Row row)
+        {
+            if (row.Shown.Is == Told.Kind.Setup) Go(row.Part == Part.Speech ? HostPage.Speech : HostPage.Key);
+            else _readiness().Mend(row.Part);
+        }
 
         /// <summary>Four lines of a message at most: the rest of it ends in dots, and all four parts are always there to see.</summary>
         const float MessageLine = 19.2f, MostLines = 4f;
@@ -261,14 +337,12 @@ namespace ImagineVR
                 row.Shown = told;
                 changed = true;
             }
-            if (changed)
-            {
-                Lay();
-                Line();
-            }
+            if (changed) Lay();
+            if (_news != Service.News) { _news = Service.News; Lead(); }
+            if (changed | (_sheets.TryGetValue(Page, out HostSheet sheet) && sheet.Look(now))) Line();
             // a button that has gone away, or none at all: there is always one that the keyboard is at
             HostButton focus = Focus;
-            if (EventSystem.current != null && (focus == null || !_order.Contains(focus))) Select(_order[0]);
+            if (EventSystem.current != null && (focus == null || !_order.Contains(focus))) Select(First);
         }
 
         void Lay()
@@ -279,8 +353,8 @@ namespace ImagineVR
             {
                 Told t = row.Shown;
                 bool button = t.Button != null;
-                row.Mark.text = Marks[(int)t.Is];
-                row.Mark.color = row.Word.color = Colours[(int)t.Is];
+                row.Mark.text = Notice.Mark(t.Is);
+                row.Mark.color = row.Word.color = Notice.Colour(t.Is);
                 row.Word.text = t.Word;
                 row.Message.text = Terminal.Plain(t.Message);
                 RectTransform message = row.Message.rectTransform;
