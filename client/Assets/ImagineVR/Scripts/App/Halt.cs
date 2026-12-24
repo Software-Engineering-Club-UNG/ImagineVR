@@ -47,6 +47,8 @@ namespace ImagineVR
             saves.Rig = rig;
             saves.Stepped += undo => Show(undo ? "Undone. " + (rig.XrActive ? "Menu + B" : "Y") + " redoes it" : "Redone");
             rig.Pointing = Point;
+            // menu held and a trigger pulled to ask what a held thing does (HeldHelp): that hold is not an undo, as B's is not a redo
+            rig.Asked += (prop, right) => { _heldSince = -1f; _terminal.SetOverride(null); };
         }
 
         void OnDisable() { _heldSince = -1f; }

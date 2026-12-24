@@ -24,6 +24,7 @@ namespace ImagineVR
         public TurnClient Client { get; private set; }
         public Voice Voice { get; private set; }
         public Hints Hints { get; private set; }
+        public HeldHelp Help { get; private set; }
         public Saves Saves { get; private set; }
         public Preferences Preferences { get; private set; }
         public Halt Halt { get; private set; }
@@ -129,6 +130,9 @@ namespace ImagineVR
             Hints.Terminal = Terminal;
             Hints.World = World;
             Hints.Conductor = Conductor;
+
+            Help = gameObject.AddComponent<HeldHelp>();
+            Help.Init(Rig);
 
             // the game drawn in front of the user, a story calling back, and characters' voices
             Hud = new GameObject("Hud").AddComponent<Hud>();

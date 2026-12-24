@@ -58,8 +58,11 @@ namespace ImagineVR
         public event System.Action<Prop, bool> Grabbed, Released;
         internal void OnGrabbed(Prop prop, bool right) { Grabbed?.Invoke(prop, right); }
         internal void OnReleased(Prop prop, bool right) { Released?.Invoke(prop, right); }
+        /// <summary>Help was asked for what a hand holds: its trigger pulled while menu is held, which uses nothing (see HeldHelp).</summary>
+        public event System.Action<Prop, bool> Asked;
+        internal void OnAsked(Prop prop, bool right) { Asked?.Invoke(prop, right); }
 
-        InputAction _talk, _alt, _menu, _fold, _halt, _undo, _redo, _earlier, _later, _latest, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
+        InputAction _talk, _alt, _menu, _fold, _halt, _help, _undo, _redo, _earlier, _later, _latest, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
         InputAction _posL, _rotL, _posR, _rotR, _aimL, _aimR, _look, _lookHold;
         TrackedPoseDriver _headDriver;
         float _yaw, _pitch;
@@ -85,6 +88,8 @@ namespace ImagineVR
         public bool RedoPressed => !Blocked && _redo.WasPressedThisFrame();
         /// <summary>And in a headset B, while menu is held (see Halt).</summary>
         public bool RedoHeld => HaltHeld && _alt.WasPressedThisFrame();
+        /// <summary>H at a desktop: asks what each hand holds (see HeldHelp).</summary>
+        public bool HelpPressed => !Blocked && _help.WasPressedThisFrame();
         public bool LatestPressed => !Blocked && _latest.WasPressedThisFrame();
         /// <summary>Which way to turn the pages of the terminal: 1 to earlier lines, -1 to later ones. A stick pushed aside turns the user, and no page.</summary>
         public int Paging
@@ -147,6 +152,7 @@ namespace ImagineVR
             _halt = Button("Halt", "<XRController>{LeftHand}/menu", "<Keyboard>/escape");
             _undo = Button("Undo", "<Keyboard>/u", null);
             _redo = Button("Redo", "<Keyboard>/y", null);
+            _help = Button("Help", "<Keyboard>/h", null);
             _earlier = Button("Earlier", "<Keyboard>/pageUp", null);
             _later = Button("Later", "<Keyboard>/pageDown", null);
             _latest = Button("Latest", "<Keyboard>/end", null);
@@ -386,6 +392,8 @@ namespace ImagineVR
 
         /// <summary>A hand moving at least this fast when it lets go is throwing; slower, it is putting the thing down.</summary>
         public const float ThrowSpeed = 1.2f;
+        /// <summary>How far the wand lifts what it points at, in metres: the help label says the same.</summary>
+        public const float WandReach = 12f;
 
         public Prop Held => _held;
         public bool Right => _right;
@@ -468,6 +476,13 @@ namespace ImagineVR
                 // pointing an empty hand at something to ride and pulling the trigger gets in or on it
                 if (_held == null && trig && !_triggerDown && World.Instance != null && World.Instance.TryBoard(transform)) { _triggerDown = trig; return; }
                 if (_held == null) { Reach(); climber?.Feel(_right); }
+            }
+            // menu held and the trigger pulled: asks what the held thing does (see HeldHelp). That pull uses nothing: it is
+            // kept back until the trigger is let go, however long menu is held meanwhile
+            if (_held != null && trig && !_triggerDown && _rig.HaltHeld)
+            {
+                _rig.OnAsked(_held, _right);
+                _waitTrigger = true;
             }
             if (!trig) _waitTrigger = false;
             if (_held != null && !_waitTrigger) Use(trig, trigger);
@@ -812,7 +827,7 @@ namespace ImagineVR
             {
                 if (p == null || p == _held || p.Held || p.Body.isKinematic) continue;
                 Vector3 to = p.transform.position - tip;
-                if (to.magnitude > 12f) continue;
+                if (to.magnitude > WandReach) continue;
                 float dot = Vector3.Dot(to.normalized, aim);
                 if (dot > best) { best = dot; target = p; }
             }
