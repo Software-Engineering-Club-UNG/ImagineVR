@@ -232,6 +232,11 @@ scripts/check.sh server               # server tests, a few seconds
 `play` passes only if Unity exits well, no test failed and at least one passed; it prints how many
 were skipped or inconclusive.
 
+Among them, `LiveTurnTests` starts the real server on a free port of this machine, with a scripted
+model and speech (`openrouter-api/tests/live_server.py`; no key and no paid call), and holds a
+conversation with it from the app. It needs `uv` (or `IMAGINE_TEST_PYTHON`, a python with the
+server's requirements) and fails without one.
+
 `look` and `build` pass only if Unity (and the player) exit well and that run made every picture, whole enough to decode:
 one at each of `SNAP_TIMES` (default 8 seconds) and a `_final_` one taken when the script has played
 and the world has stopped changing, which is what `census.ndjson` counts. `manifest.ndjson` names
@@ -286,7 +291,7 @@ not block merging. Set up once, by hand, in this order (the repository is public
    machine, so read a fork's changes to `.github/` and `scripts/` before approving its run.
 2. Prepare a Mac, preferably one used for nothing else, or at least a separate user account: Unity
    6000.3.26f1 with Mac build support in the Hub's default folder, licensed for that user (no
-   licence secret is used), and git-lfs.
+   licence secret is used), git-lfs, and `uv` (the live test starts the server with it).
 3. Add a self-hosted runner there with labels `self-hosted`, `macOS`, `unity-6000.3.26f1`, started
    from a logged-in desktop session (the player draws).
 4. Settings, Secrets and variables, Actions, Variables: add `UNITY_RUNNER` with the value `true`.
