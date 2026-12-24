@@ -15,6 +15,7 @@ namespace ImagineVR
         sealed class Road
         {
             public string Id, Kind;
+            public int Seed;                    // of what stands, drives and walks along it
             public float Width;
             public readonly List<List<Vector3>> Lines = new List<List<Vector3>>();
             public readonly List<bool> Loops = new List<bool>();
@@ -88,7 +89,7 @@ namespace ImagineVR
             string id = s.Str("id", "road");
             Remove(id);
             string kind = s.Str("kind", "street");
-            var road = new Road { Id = id, Kind = kind, Width = Mathf.Clamp(s.Num("width", WidthOf(kind)), 1.5f, 40f) };
+            var road = new Road { Id = id, Kind = kind, Seed = s.Seed(id.GetHashCode()), Width = Mathf.Clamp(s.Num("width", WidthOf(kind)), 1.5f, 40f) };
             Pose frame = s.Frame();
             Centrelines(s, frame, road);
             if (road.Lines.Count == 0) return;
@@ -620,7 +621,7 @@ namespace ImagineVR
             Vector2 scale = b.TryRange("scale", out float lo, out float hi) ? new Vector2(lo, hi) : new Vector2(0.85f, 1.35f);
             bool solid = !b.Has("solid") || b.Flag("solid", true);
             var groups = new Dictionary<AssetDef, Group>();
-            var rng = new System.Random(road.Id.GetHashCode());
+            var rng = new System.Random(road.Seed);
             float sidewalk = road.Kind == "street" ? 2.6f : 0.5f;
             Vector3 user = _world.Player.Eyes;
             int total = 0;
@@ -792,7 +793,7 @@ namespace ImagineVR
             if (assets.Count == 0) return;
             int count = Mathf.Clamp(t.Int("count", 8), 0, 24);
             float speed = t.Num("speed", road.Kind == "highway" ? 22f : road.Kind == "track" ? 26f : 11f);
-            var rng = new System.Random(road.Id.GetHashCode() + 7);
+            var rng = new System.Random(unchecked(road.Seed + 7));
             var groups = new Dictionary<AssetDef, Group>();
             for (int i = 0; i < count; i++)
             {
@@ -840,7 +841,7 @@ namespace ImagineVR
             var names = w.StrList("assets");
             if (names.Count == 0) names = new List<string> { "person", "woman", "child" };
             int count = Mathf.Clamp(w.Int("count", 8), 0, 16);
-            var rng = new System.Random(road.Id.GetHashCode() + 13);
+            var rng = new System.Random(unchecked(road.Seed + 13));
             float edge = road.Width * 0.5f + 1.3f;
             for (int i = 0; i < count; i++)
             {

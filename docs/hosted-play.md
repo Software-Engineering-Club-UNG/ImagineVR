@@ -11,7 +11,7 @@ The contract between the three processes of a hosted game, protocol version **1*
 H talks to S only, over the local network, always inside TLS. W talks to S only, on the loopback address. H and W never talk to each other: S passes on what this page says it passes on.
 What each may never do is in `docs/beta/hosted-simulation.md`; the numbers here are the ones that hold.
 
-The service and the headset transport have been exercised on a Mac. The Mac and Quest lobbies open, pair and close the room. The authoritative world and Quest replica are separate work under #280 and #281. The Quest app, tracking and LAN pairing still need verification on hardware. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
+The service and the headset transport have been exercised on a Mac. The Mac and Quest lobbies open, pair and close the room. The Mac app runs the world and the Quest app shows it (#280); what the wearer does in it with their hands and feet is separate work under #281. The Quest app, tracking and LAN pairing still need verification on hardware. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
 
 ## Names of things
 
@@ -276,9 +276,13 @@ H sends them from admission on. S passes them to W only while the room is `activ
 | 0 | u8, u8, u16 | 2 (`motion`), 1, how many things (up to 511) |
 | 4 | u32 × 5 | `e`, `g`, `n`, `tick`, `rev` |
 | 24 | u16, u16 | how fast the world goes × 1000 (1000, 300 in slow motion), 0 |
-| 28 | u32, f32 × 3, i16 × 4, i16 × 3, u16 | `i`; place; rotation × 32767; speed in cm/s; what it is doing: 0, or for a creature 1 walking, 2 striking, 3 falling, 4 down |
+| 28 | u32, f32 × 3, i16 × 4, i16 × 3, u16 | `i`; place; rotation × 32767; speed in cm/s; what it is doing: 0, or for a creature 1 walking, 2 striking, 3 falling, 4 down, 5 out of sight until it comes back |
 
 It holds everything that moves just then and is in nobody's hand. H draws about 100 ms behind the newest, goes on by the speed for up to 100 ms more, then holds. It leaves out things it does not know, and any whose `at` was set by a commit of a later tick. Where something comes to rest is a commit.
+
+While the world goes on and nothing moves, W sends an empty one about 15 times a second: its `tick` is what H's clocks go by (counters that run, the time in a stage, the hour), and its `rev` says that all there was to tell up to there is in the commits up to that one.
+
+`tick` counts steps really taken, each 1/90 s of the world's own time. In slow motion a step takes longer on the wall and is as long for the world.
 
 ## Commits
 
@@ -292,21 +296,22 @@ A commit is everything that changed for good in one tick. W numbers them, S take
 
 | `c` | Fields | |
 |---|---|---|
-| `put` | `s`, `by` | a statement of the language as it was accepted, as the ledger keeps it: resolved, with its `_id`, with `seed` always written. `by`: `[request, line]`, or null for a rule's |
+| `put` | `s`, `by` | a statement of the language as it was accepted, as the ledger keeps it: resolved, with its `_id`, with `seed` always written. `by`: `[request, line]`, or null for a rule's. `speak`, `narrate` and `sculpt` are none: the first two are events, the last is `ground` |
+| `ends` | | the wish is at its end: ground and sky that a `clear` took away and nothing replaced go now |
 | `made` | `list` of things | what is loose, alive or travels |
-| `scenery` | `of`, `first`, `list` of `[x,y,z,yaw,size]` | what stands still. The first has the `i` `first`, the next one more. H puts each exactly there and looks for no place itself |
-| `set` | `i`, and what changed of a thing | |
+| `scenery` | `of`, `asset`, `first`, `list` of `[x,y,z,yaw,size]`; `tint`, `scale`, `motion` of the whole group | what stands still. The first has the `i` `first`, the next one more. H puts each exactly there and looks for no place itself. `y` is above the ground for what stands on it. One that is tilted or stretched has twelve numbers, `[x,y,z,yaw,size,qx,qy,qz,qw,sx,sy,sz]`. `list` may be empty: then only the group looks different. What grows on the ground by itself (`ground.…`) is told of nowhere, and in neither world's state |
+| `set` | `i`, and what changed of a thing | for one that stands still only `hp` |
 | `gone` | `list` of `i` | |
 | `door` | `id`, `open`, `locked` | |
 | `joint` | `id`, `holds` | which links still hold, as `Joints.Holds` |
 | `ground` | `edits` | as in a save |
-| `game` | what changed of `vars` (null: gone), `stage`, `elapsed`, `objective`, `goal`, `hp`, `max`, `down`, `checkpoint`, `hour` | as in a save's `game`; `hour` is the sky's |
+| `game` | what changed of `vars` (null: gone), `stage`, `elapsed`, `objective`, `goal`, `hp`, `max`, `down`, `checkpoint`, `feet`, `hour` | as in a save's `game`; `hour` is the sky's. What runs by itself (a counter with a `rate`, `elapsed`, `down`, `hour`) is told only when it is not where it would have got to: H counts too |
 | `ride` | `i` or null, `seat` | what the wearer is in or on, and where in it the rig is |
 | `player` | `at`, `yaw` | the wearer is put there |
 
-**A thing**: `i`; `as`: `prop`, `creature`, `mover`; `of`, the id of the statement that made it; `asset`; `at`; `q`; `size` `[x,y,z]`; `v`; `tint` `#RRGGBBAA`; `flags` (1 given, 2 floating, 4 asleep); `held` (null, `l`, `r`); `hp` `[left, most]`; `role`. What is left out is nothing, white, 1 or null. Two balls of one asset and one name differ by `i`, and by nothing else that anybody may rely on.
+**A thing**: `i`; `as`: `prop`, `creature`, `mover`; `of`, the id of the statement that made it; `asset`; `at`; `q`; `size` `[x,y,z]`; `v`; `tint` `#RRGGBB`; `flags` (1 given, 2 floating, 4 asleep); `does`, as in `motion`; `held` (null, `l`, `r`); `hp` `[left, most]`; `role`. What is left out is nothing, white, 1 or null. Two balls of one asset and one name differ by `i`, and by nothing else that anybody may rely on.
 
-`events` are what is seen or heard once: the action of a rule as `do` writes it (`sound`, `burst`, `speak`, `banner`, `shake` …) with `at` and its texts filled in, and `{"act":"haptic","hand":"r","strength":0.5,"seconds":0.05}`. They are played with their commit and are not in a snapshot, so nothing is told twice.
+`events` are what is seen or heard once: the action of a rule as `do` writes it (`sound`, `burst`, `speak`, `banner`, `shake` …) with `at` and its texts filled in, and `{"act":"haptic","hand":"r","strength":0.5,"seconds":0.05}`. They are played with their commit and are not in a snapshot, so nothing is told twice. H makes no sound and no sparks of its own when it plays a change. A `sound` has `volume` and `pitch`; what flies about is `particles` (`from`, `to`, `count`, `speed`, `size`, `life`, `gravity`, `additive`) or `confetti`; and there are `fade`, `hurt` (with the place that it came from) and `note`.
 
 Somebody who speaks is `{"act":"speak","id":"rosa","text":"…","voice":"warm","audio":"…/v1/audio/<name>"}`, `audio` only if the voice was made with the answer. What W itself has to tell the wearer ("no room for the tree") is `{"act":"note","text":"…"}`. A commit may have events and no changes.
 
@@ -337,17 +342,17 @@ It is NDJSON, all of one tick, in this order:
 
 1. `{"op":"snapshot","v":1,"g":3,"rev":43,"tick":90431,"catalog":"…","language":3,"lines":214}`
 2. the statements, as `Ledger.Lines()` writes them, with `seed`;
-3. the state lines, as `Saves.State.cs` writes them. H does nothing with `later`, `spent`, `off` and `fired` but keep them for a save;
-4. `{"op":"state","k":"scenery","of":…,"first":…,"list":[…]}` for what stands, and `{"op":"state","k":"now","list":[…]}` with every thing as in `made`, where it is **now**. Where these and the lines of 3 say something different about a thing, these hold.
+3. what the statements do not say, as state lines: `{"op":"state","k":"thing","id":…,"src":{…}}` with the statement that made it for each thing or group that is in no line of 2 (a rule's, a stage's); then one each of `game` (the fields of the change, and `spent`, `off` and `fired` of a save, with which H does nothing), `joints` with `holds`, `doors` with `open` and `locked`, and `ground` with `edits`;
+4. `{"op":"state","k":"scenery",…}` with the fields of the change for what stands, `{"op":"state","k":"hurt","list":[[i,left,most],…]}` for what of that is hurt, and `{"op":"state","k":"now","list":[…]}` with every thing as in `made`, where it is **now**. Where these and the lines of 3 say something different about a thing, these hold.
 
-Two worlds are the same when they have the same `i`, and for each the same `asset`, `held`, `hp` and `flags`, places within 1 cm, turns within 1°, and the same doors, joints, ground and `game` (`elapsed` within a tick).
+Two worlds are the same when they have the same `i`, and for each the same `asset`, `held` and `flags`, `hp` to a thousandth, places within 1 cm, turns within 1°, and the same doors, joints, ground and `game` (`elapsed`, and what else runs by itself, within three ticks of what it is at the same `tick`).
 
 ### What the code has, and what it lacks
 
 | There is | Missing |
 |---|---|
-| `Rules.NextNumber()`: `Prop`, `Creature`, `Placement`, `Hittable` have a number that no other has | it is `readonly` and drawn by whoever makes the thing, so a replica draws others. H has to be able to give it. `Mover` has only `Member` |
-| `Ledger.Lines()`, `World.ApplyAgain` | a scatter or a row without `seed` takes `id.GetHashCode()`, and roads always do. Nothing promises the same number on both devices: W writes `seed`, and roads have to read it |
+| `Rules.NextNumber()`: `Prop`, `Creature`, `Mover`, `Placement`, `Hittable` have a number that no other has, and take the one they are given | whoever makes a thing still draws a number for it first, so H has to give it that of W |
+| `Statement.Seed`: a scatter, a row or a road without `seed` takes `id.GetHashCode()` and writes it down, so `Ledger.Lines()` has it | only what W has played says it. S is not told a seed that it could not have given itself (`Ledger.ForServer`) |
 | `Saves.State.cs`: loose and living things, doors, joints, damage, ground, score, what is put off | things are told apart by their **row** in a line, which moves when one goes. A creature is saved at `Home`, not where it is. No speeds, no `tick`, no hour of a moving sky; `later` and `elapsed` are seconds |
 | the flags `Held` and `InLeft` | whose hand: enough for one wearer |
 | `World.Outcomes`, `Outcomes.Header` | that is what became of *statements*, for the builder. The outcome of an *action* is something else and is new |
@@ -669,7 +674,7 @@ A save for which H is told of nothing more is **interrupted**, and what was safe
 - **H does not depend on that**, since mostly it is away when it is over. It has its point to return to, and the last `rev` that it has shown: "Saved at 14:32. What changed in the 40 seconds after that may be missing." It offers that world to play alone, the wearer's own place as it was, and pairing or connecting again. Never a reset as a way back.
 - What comes from a Mac whose room is over is of another `participant`, and nothing in it changes a file, a point to return to or what is shown. A service that was started again has no room, no pass and no world of before, and nobody gets into the old one by it.
 
-**Nothing stays on the Mac.** When the seat is free S lets go of every snapshot, `id` and digest. W finds by the `participant` in `room` that its wearer is gone, says `world` with `g` one more and `why` `reset`, and has an empty place from then on, no undo and no copy of what was there. S does not rely on that: until W has said it, `enter` of anybody else is answered with `no` `world_not_ready`. As nothing was ever written, a start after a crash finds nothing to clear away.
+**Nothing stays on the Mac.** When the seat is free S lets go of every snapshot, `id` and digest. W finds by the `participant` in `room` that its wearer is gone, also when its connection was away then, lets go of that world with its undo, and makes another, an empty one with another `authority`. S does not rely on that: until W is there with another `authority`, or has said `world` with `why` `reset`, `enter` of anybody else is answered with `no` `world_not_ready`. As nothing was ever written, a start after a crash finds nothing to clear away.
 
 ### What the Mac shows of it
 
@@ -839,6 +844,12 @@ If W's connection breaks while the wearer is in the world, the room is suspended
 On the Mac, **Pair a headset** displays the current invitation, nearby discovery status and any pending headset label. **New code** replaces the invitation. Leaving the pairing screen closes it. A headset must choose **Remember this Mac** to be saved. The Mac can revoke access under **Remembered headsets**.
 
 On Quest, the beta app opens the lobby before creating a standalone world or microphone client. The six-digit route uses the controller. The scanner uses Unity's OpenXR marker tracking support, requests spatial data access when scanning starts and reads only decoded QR text. It cancels the pending tracker work on success, back, timeout or suspension. Nearby computers remains available after permission denial. For the native contract, see [OpenXR marker tracking](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#XR_EXT_spatial_marker_tracking).
+
+### The world in the two apps
+
+The Mac app has a world (`HostWorld`) as long as the service runs and the room is not `closed`. It stands until somebody is in it. When their seat is given up it makes another, with another `authority`, for whoever comes next; also when the service was started again.
+
+On Quest the world takes the lobby's place once it stands (`HostedPlay`), with the terminal in front of the wearer. Holding A sends what is said as a wish; at a desk, so does the text box. The left menu button stops all that is asked for, Y folds the terminal, and X opens and closes the lobby's panel, where one can disconnect. While the panel is there, or the room is not `active`, the buttons are the panel's. `told` lines are printed as they come. What is said aloud (`audio`) is not fetched yet, and the grip and trigger do nothing until #281.
 
 ## Codes
 

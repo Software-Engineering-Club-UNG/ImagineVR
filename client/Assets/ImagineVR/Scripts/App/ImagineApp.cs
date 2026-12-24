@@ -46,8 +46,6 @@ namespace ImagineVR
 
         ImagineSettings _settings;
         TMP_FontAsset _font;
-        string _typed = "";
-        bool _focusField;
         bool _foveationSet;
         float _holdSince = -1f, _nextSample, _stickPeak;
         int _frames;
@@ -124,7 +122,9 @@ namespace ImagineVR
             Voice = gameObject.AddComponent<Voice>();
             Voice.Rig = Rig;
             Voice.Terminal = Terminal;
-            Voice.Conductor = Conductor;
+            Voice.Busy = () => Conductor.Busy;
+            Voice.Send = Conductor.SubmitAudio;
+            gameObject.AddComponent<TypeBox>().Init(Rig, Conductor.SubmitText);
 
             Hints = gameObject.AddComponent<Hints>();
             Hints.Rig = Rig;
@@ -582,7 +582,6 @@ namespace ImagineVR
             if (kb != null && !Rig.XrActive && !Typing)
             {
                 if (Controls.StartOver.Struck) ResetEverything(Controls.StartOver.Name(false));
-                if (Controls.Type.Struck) _focusField = true;
             }
         }
 
@@ -668,43 +667,6 @@ namespace ImagineVR
         }
 
         // ------------------------------------------------------------------ desktop typing
-
-        void OnGUI()
-        {
-            if (Rig == null || Rig.XrActive || Quiet) return;
-            const string fieldName = "ImaginePrompt";
-            float w = Mathf.Min(Screen.width - 40f, 720f), h = 30f;
-            var rect = new Rect((Screen.width - w) * 0.5f, Screen.height - h - 16f, w, h);
-
-            Event e = Event.current;
-            bool submit = false;
-            if (Typing && e.type == EventType.KeyDown)
-            {
-                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) { submit = true; e.Use(); }
-                else if (e.keyCode == KeyCode.Escape) { GUI.FocusControl(null); e.Use(); }
-            }
-
-            GUI.SetNextControlName(fieldName);
-            GUI.skin.textField.fontSize = 16;
-            _typed = GUI.TextField(rect, _typed, 300);
-            if (_typed.Length == 0 && !Typing)
-            {
-                GUI.color = new Color(1f, 1f, 1f, 0.45f);
-                GUI.Label(new Rect(rect.x + 8f, rect.y + 5f, rect.width, rect.height), "Press " + Controls.Type.Name(false) + " and type what you imagine...");
-                GUI.color = Color.white;
-            }
-            if (_focusField) { GUI.FocusControl(fieldName); _focusField = false; }
-            Typing = GUI.GetNameOfFocusedControl() == fieldName;
-
-            if (submit)
-            {
-                string text = _typed.Trim();
-                _typed = "";
-                GUI.FocusControl(null);
-                Typing = false;
-                if (text.Length > 0) Conductor.SubmitText(text);
-            }
-        }
 
         void OnDestroy()
         {

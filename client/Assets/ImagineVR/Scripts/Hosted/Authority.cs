@@ -1,0 +1,590 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using UnityEngine;
+using UnityEngine.LowLevel;
+using UnityEngine.PlayerLoop;
+
+namespace ImagineVR
+{
+    /// <summary>
+    /// The one world there is, on the Mac: docs/hosted-play.md, "The lease" and "Commits". It is stepped 90 times a second while somebody lets it (`IUplink`) and else
+    /// not at all, whatever the frames, the window or a camera do. What has changed in it for good is read out of it and told as commits, and what moves as motion.
+    /// Has no rig, microphone or keys, and nobody has to look at it.
+    /// </summary>
+    [DefaultExecutionOrder(1000)]       // when everything else in the frame is done with
+    public sealed class Authority : MonoBehaviour, IAuthority
+    {
+        public const float Step = 1f / 90f;
+        /// <summary>The most that one frame makes good, of what a slow one before it took.</summary>
+        const float Longest = 0.25f;
+        /// <summary>In steps: how long changes are gathered, and how often it is said that the world goes on although nothing moves.</summary>
+        const int Gather = 3, Beat = 6;
+        /// <summary>Bytes of changes in one commit, so that it fits into a message with all that is round them; and how many rows are in one change.</summary>
+        const int Room = 44000, Many = 100, Stood = 400;
+        /// <summary>As many looks without a move, and it lies still.</summary>
+        const int Still = 4;
+
+        /// <summary>What the headset was told of one thing last, and where it was when this looked last.</summary>
+        sealed class Known
+        {
+            public HostedState.Thing Told;
+            public Vector3 At;
+            public Quaternion Q;
+            public int Quiet;
+            public bool Here;
+        }
+
+        /// <summary>The same of a group of scenery.</summary>
+        sealed class Standing
+        {
+            public Group Of;
+            public int Changes = -1;
+            public Color Tint;
+            public float Scale;
+            public Vector4 Motion;
+            public readonly Dictionary<int, Placement> Items = new Dictionary<int, Placement>();
+            public bool Here;
+        }
+
+        World _world;
+        Ledger _ledger;
+        IUplink _up;
+        bool _goes;
+        float _stepWas, _longestWas, _scaleWas;
+        long _looked, _moved;
+
+        readonly Dictionary<int, Known> _things = new Dictionary<int, Known>();
+        readonly Dictionary<string, Standing> _stood = new Dictionary<string, Standing>();
+        readonly Dictionary<int, (float Hp, float Max)> _hurt = new Dictionary<int, (float, float)>(), _hurtNow = new Dictionary<int, (float, float)>();
+        Dictionary<string, (bool Open, bool Locked)> _doors = new Dictionary<string, (bool, bool)>();
+        readonly Dictionary<string, string> _joints = new Dictionary<string, string>(), _game = new Dictionary<string, string>(), _vars = new Dictionary<string, string>();
+        readonly Dictionary<string, (double Value, double Rate, float At)> _clocks = new Dictionary<string, (double, double, float)>();
+        int _dug;
+
+        readonly List<HostedState.Thing> _now = new List<HostedState.Thing>();
+        readonly HostedMotion _motion = new HostedMotion();
+        readonly List<string> _puts = new List<string>(), _changes = new List<string>(), _events = new List<string>();
+        readonly Stack<int> _open = new Stack<int>();
+
+        string _request;            // whose line is being played, and which of its lines
+        int _line;
+        Statement _ready;
+        bool _private;
+
+        public long Generation { get; private set; } = 1;
+        public long Revision { get; private set; }
+        /// <summary>The clock of the world: steps really taken.</summary>
+        public long Tick { get; private set; }
+        public bool Stands => !_world.Terrain.Generating;
+        /// <summary>It goes on in this frame.</summary>
+        public bool Goes => _goes;
+
+        /// <summary>That world is this Mac's from now on, and stands until somebody lets it go on. `ledger` is what builds it.</summary>
+        public static Authority Of(World world, Ledger ledger)
+        {
+            var it = world.gameObject.AddComponent<Authority>();
+            it._world = world;
+            it._ledger = ledger;
+            return it;
+        }
+
+        /// <summary>Begins.</summary>
+        public void Speaks(IUplink up)
+        {
+            _up = up;
+            (_stepWas, _longestWas, _scaleWas) = (Time.fixedDeltaTime, Time.maximumDeltaTime, Time.timeScale);
+            _world.Play.Paced = true;
+            _world.Applying += Begins;
+            _world.Applied += Ended;
+            _world.Once += Happened;
+            _world.Sent += Sent;
+            Clock(Pace);
+        }
+
+        void OnDestroy()
+        {
+            if (_up == null) return;
+            Clock(null);
+            _world.Applying -= Begins;
+            _world.Applied -= Ended;
+            _world.Once -= Happened;
+            _world.Sent -= Sent;
+            _world.Play.Paced = false;
+            (Time.fixedDeltaTime, Time.maximumDeltaTime, Time.timeScale) = (_stepWas, _longestWas, _scaleWas);
+        }
+
+        // ------------------------------------------------------------------ the steps
+
+        /// <summary>`does` is done in each frame before Unity's clock moves on, so that nothing in the frame has moved yet if it is not to. Null: nothing is, any more.</summary>
+        static void Clock(PlayerLoopSystem.UpdateFunction does)
+        {
+            PlayerLoopSystem loop = PlayerLoop.GetCurrentPlayerLoop();
+            for (int i = 0; i < loop.subSystemList.Length; i++)
+            {
+                if (loop.subSystemList[i].type != typeof(TimeUpdate)) continue;
+                var parts = new List<PlayerLoopSystem>(loop.subSystemList[i].subSystemList);
+                parts.RemoveAll(part => part.type == typeof(Authority));
+                if (does != null) parts.Insert(0, new PlayerLoopSystem { type = typeof(Authority), updateDelegate = does });
+                loop.subSystemList[i].subSystemList = parts.ToArray();
+            }
+            PlayerLoop.SetPlayerLoop(loop);
+        }
+
+        void Pace()
+        {
+            _up.Tick();
+            bool goes = _up.HasLease;
+            if (_goes && !goes) Look(true);     // what the last steps changed is kept until it is asked for
+            // the frame before the first one that goes was none of the world's time
+            Time.maximumDeltaTime = _goes ? Longest : Step;
+            Time.timeScale = goes ? _world.Play.Rate : 0f;
+            Time.fixedDeltaTime = Step * _world.Play.Rate;
+            _goes = goes;
+        }
+
+        void FixedUpdate() { if (_goes) Tick++; }
+
+        void LateUpdate()
+        {
+            if (!_goes || Tick - _looked < Gather) return;
+            Look();
+            Move();
+        }
+
+        // ------------------------------------------------------------------ what a wish does
+
+        public WorldWishQueue.Applied Play(Statement s, string request, int line)
+        {
+            if (request != _request) { _ready = null; _private = false; }
+            (_request, _line) = (request, line);
+            _private |= s.Flag("private");
+            string said = MiniJson.Serialize(s.Fields);
+            SessionLog.Write("play", "op", s.Op, "statement", _private ? "(" + said.Length + " letters)" : said);
+            bool landed = false;
+            if (s.Op == "ready") _ready = s;
+            else if (s.IsWorld && !Told(s.Op))
+            {
+                s.Line = line;
+                var left = new List<string>();
+                foreach (Statement each in _world.Locks.Within(s, left, out _)) landed |= Build(each);
+                if (left.Count > 0) _world.Note("locked, and left as it was: " + string.Join(", ", left.ConvertAll(id => id.Replace('_', ' '))));
+                Look();
+            }
+            return new WorldWishQueue.Applied(landed, _ready != null && _world.Outcomes.Wanting(_ready.StrList("needs")) == null, Generation, Revision);
+        }
+
+        /// <summary>What is the wearer's to hear, or the service's to see to.</summary>
+        static bool Told(string op) => op == "say" || op == "saves" || op == "history" || op == "prefs";
+
+        /// <summary>As Conductor.Build does it for a player at this Mac. False: it changed nothing.</summary>
+        bool Build(Statement s)
+        {
+            string id = s.Str("id");
+            // (what has an id that is in use takes the place of what had it, even where it finds no room itself)
+            bool over = (s.Op == "spawn" || s.Op == "scatter" || s.Op == "give") && _ledger.Has(id);
+            bool vain = s.Op == "remove" && !_ledger.Names(id) && _world.Objects.Targets(id).Count == 0 && id != _world.Structures.Id;
+            _world.Apply(s);
+            _ledger.Record(s);
+            return over || !vain && !_world.Outcomes.Idle;
+        }
+
+        public void Ends()
+        {
+            if (_request == null) return;
+            _request = null;
+            _world.EndTurn();
+            _ledger.EndTurn();
+            _puts.Add("{\"c\":\"ends\"}");
+            Look();
+        }
+
+        public string Statements() => Saves.ForServer(_ledger.Lines(true));
+
+        public void Holding(long? left, long? right)
+        {
+            foreach (Prop p in new List<Prop>(_world.Props.All))
+                if (p != null && p.Held && p.Number != (p.Holder.Right ? right : left)) p.Holder.ForceRelease();
+            Look();
+        }
+
+        // ------------------------------------------------------------------ what has changed
+
+        void Begins(Statement s)
+        {
+            _open.Push(_puts.Count);
+            _puts.Add(null);        // before what it does, though it isn't known until then what it settles
+            if (s.Op == "clear") _dug = 0;
+        }
+
+        void Ended(Statement s)
+        {
+            int at = _open.Pop();
+            if (s.Op == "terrain") _dug = 0;
+            if (s.Op == "speak" || s.Op == "narrate" || s.Op == "sculpt") return;       // that is heard and leaves nothing, or is what is dug
+            var fields = new Dictionary<string, object>(s.Fields) { ["op"] = s.Op };
+            fields.Remove("private");
+            if (s.AutoId != null && !s.Has("id")) fields["_id"] = s.AutoId;
+            _puts[at] = MiniJson.Serialize(new Dictionary<string, object>
+            {
+                ["c"] = "put", ["s"] = fields, ["by"] = s.Turn < 0 || _request == null ? null : new List<object> { _request, (double)_line }
+            });
+        }
+
+        void Happened(Dictionary<string, object> once) { _events.Add(MiniJson.Serialize(once)); }
+
+        void Sent(Vector3 feet, float yaw)
+        {
+            _puts.Add(MiniJson.Serialize(new Dictionary<string, object> { ["c"] = "player", ["at"] = HostedState.Numbers(feet.x, feet.y, feet.z), ["yaw"] = float.IsNaN(yaw) ? null : (object)Math.Round(yaw, 2) }));
+        }
+
+        void Change(string c, params object[] more)
+        {
+            var change = new Dictionary<string, object> { ["c"] = c };
+            for (int i = 0; i < more.Length; i += 2) change[(string)more[i]] = more[i + 1];
+            _changes.Add(MiniJson.Serialize(change));
+        }
+
+        /// <summary>
+        /// Finds what is not as it was told last, and tells it: as one commit, or as several of the same step if it is too much for one. When the world comes to
+        /// `stand`, that is also where everything is that was on its way.
+        /// </summary>
+        void Look(bool stand = false)
+        {
+            _looked = Tick;
+            Ground();
+            Scenery();
+            Loose(stand);
+            Rest();
+            Game();
+            _puts.RemoveAll(put => put == null);
+            _puts.AddRange(_changes);
+            _changes.Clear();
+            var changes = new StringBuilder();
+            var events = new StringBuilder();
+            int bytes = 0;
+            void Add(List<string> all, StringBuilder to)
+            {
+                foreach (string each in all)
+                {
+                    int more = Encoding.UTF8.GetByteCount(each) + 1;
+                    if (bytes > 0 && bytes + more > Room) Commit();
+                    if (to.Length > 0) to.Append(',');
+                    to.Append(each);
+                    bytes += more;
+                }
+                all.Clear();
+            }
+            void Commit()
+            {
+                Revision++;
+                _up.Commit(Revision, "{\"k\":\"commit\",\"g\":" + Generation + ",\"prev\":" + (Revision - 1) + ",\"rev\":" + Revision + ",\"tick\":" + Tick + ",\"acts\":[],\"changes\":[" + changes + "],\"events\":[" + events + "]}");
+                changes.Clear();
+                events.Clear();
+                bytes = 0;
+            }
+            Add(_puts, changes);
+            Add(_events, events);
+            if (bytes > 0) Commit();
+        }
+
+        void Ground()
+        {
+            List<float[]> all = _world.Terrain.Changes;
+            if (all.Count > _dug)
+            {
+                var edits = new List<object>();
+                for (int i = _dug; i < all.Count; i++) edits.Add(HostedState.Numbers(all[i]));
+                Change("ground", "edits", edits);
+            }
+            _dug = Math.Max(_dug, all.Count);
+        }
+
+        void Scenery()
+        {
+            var gone = new List<object>();
+            foreach (Standing known in _stood.Values) known.Here = false;
+            foreach (Group g in _world.Objects.Groups)
+            {
+                if (HostedState.Covers(g)) continue;
+                if (!_stood.TryGetValue(g.Id, out Standing known) || known.Of != g)
+                {
+                    if (known != null) foreach (int i in known.Items.Keys) gone.Add((double)i);
+                    // (one in which nothing stands begins as what made it says)
+                    _stood[g.Id] = known = new Standing { Of = g, Tint = g.Tint, Scale = g.Scale, Motion = g.Motion };
+                }
+                known.Here = true;
+                bool looks = known.Tint != g.Tint || known.Scale != g.Scale || known.Motion != g.Motion;
+                (known.Tint, known.Scale, known.Motion) = (g.Tint, g.Scale, g.Motion);
+                if (known.Changes == g.Changes) { if (looks) Row(g, 0, new List<object>()); continue; }
+                known.Changes = g.Changes;
+                var left = new HashSet<int>(known.Items.Keys);
+                var rows = new List<object>();
+                int first = 0;
+                foreach (Placement p in g.Items)
+                {
+                    left.Remove(p.Number);
+                    if (known.Items.TryGetValue(p.Number, out Placement was) && Same(was, p)) continue;
+                    known.Items[p.Number] = p;
+                    if (rows.Count == Stood || rows.Count > 0 && p.Number != first + rows.Count) { Row(g, first, rows); looks = false; rows = new List<object>(); }
+                    if (rows.Count == 0) first = p.Number;
+                    rows.Add(HostedState.Row(p));
+                }
+                if (rows.Count > 0 || looks) Row(g, first, rows);
+                foreach (int i in left) { known.Items.Remove(i); gone.Add((double)i); }
+            }
+            foreach (string id in new List<string>(_stood.Keys))
+            {
+                if (_stood[id].Here) continue;
+                foreach (int i in _stood[id].Items.Keys) gone.Add((double)i);
+                _stood.Remove(id);
+            }
+            if (gone.Count > 0) _changes.Insert(0, MiniJson.Serialize(new Dictionary<string, object> { ["c"] = "gone", ["list"] = gone }));
+        }
+
+        static bool Same(in Placement a, in Placement b) => a.Position == b.Position && a.Scale == b.Scale && a.Rotation == b.Rotation;
+
+        void Row(Group g, int first, List<object> rows)
+        {
+            Dictionary<string, object> change = Run(g, first, rows);
+            change["c"] = "scenery";
+            _changes.Add(MiniJson.Serialize(change));
+        }
+
+        /// <summary>A run of what stands, with what all of its group have in common.</summary>
+        static Dictionary<string, object> Run(Group g, int first, List<object> rows)
+        {
+            var change = new Dictionary<string, object> { ["of"] = g.Id, ["asset"] = g.Asset, ["first"] = (double)first, ["list"] = rows };
+            if (g.Tint != Color.white) change["tint"] = HostedState.Hex(g.Tint);
+            if (g.Scale != 1f) change["scale"] = Math.Round(g.Scale, 3);
+            if (g.Motion != Vector4.zero) change["motion"] = HostedState.Numbers(g.Motion.x, g.Motion.y, g.Motion.z, g.Motion.w);
+            return change;
+        }
+
+        void Loose(bool stand)
+        {
+            HostedState.Things(_world, _now);
+            foreach (Known known in _things.Values) known.Here = false;
+            var made = new List<object>();
+            foreach (HostedState.Thing now in _now)
+            {
+                if (!_things.TryGetValue(now.I, out Known known))
+                {
+                    _things[now.I] = new Known { Told = now, At = now.At, Q = now.Q, Here = true };
+                    if (made.Count == Many) { Change("made", "list", made); made = new List<object>(); }
+                    made.Add(now.Row());
+                    continue;
+                }
+                known.Here = true;
+                bool moves = (now.At - known.At).sqrMagnitude > 0.0005f * 0.0005f || Quaternion.Angle(now.Q, known.Q) > 0.05f;
+                known.Quiet = moves || now.Held != null ? 0 : Math.Min(known.Quiet + 1, Still);
+                (known.At, known.Q) = (now.At, now.Q);
+                Set(known, now, stand);
+            }
+            if (made.Count > 0) Change("made", "list", made);
+            var gone = new List<object>();
+            foreach (int i in new List<int>(_things.Keys)) if (!_things[i].Here) { _things.Remove(i); gone.Add((double)i); }
+            if (gone.Count > 0) Change("gone", "list", gone);
+        }
+
+        /// <summary>What of a thing is not as it was told. Where it is only when it has come to rest there, or been let go of: until then that is motion.</summary>
+        void Set(Known known, in HostedState.Thing now, bool stand)
+        {
+            ref HostedState.Thing told = ref known.Told;
+            var set = new Dictionary<string, object> { ["c"] = "set", ["i"] = (double)now.I };
+            bool let = told.Held != null && now.Held == null;
+            if (let || (known.Quiet == Still || stand && now.Held == null) && ((now.At - told.At).sqrMagnitude > 0.003f * 0.003f || Quaternion.Angle(now.Q, told.Q) > 0.3f))
+            {
+                set["at"] = HostedState.Numbers(now.At.x, now.At.y, now.At.z);
+                set["q"] = HostedState.Turn(now.Q);
+                set["v"] = let ? HostedState.Numbers(now.V.x, now.V.y, now.V.z) : null;
+                (told.At, told.Q) = (now.At, now.Q);
+            }
+            if (told.Held != now.Held) set["held"] = told.Held = now.Held;
+            if ((told.Size - now.Size).sqrMagnitude > 1e-6f) { told.Size = now.Size; set["size"] = HostedState.Numbers(now.Size.x, now.Size.y, now.Size.z); }
+            if (told.Tint != now.Tint) { told.Tint = now.Tint; set["tint"] = HostedState.Hex(now.Tint); }
+            if (told.Flags != now.Flags) { told.Flags = now.Flags; set["flags"] = (double)now.Flags; }
+            // (whether it walks or strikes is seen in the motion as long as it does)
+            if (told.Does != now.Does && (now.Does > 2 || told.Does > 2 || known.Quiet == Still)) { told.Does = now.Does; set["does"] = (double)now.Does; }
+            if (told.Hp != now.Hp || told.Max != now.Max) { (told.Hp, told.Max) = (now.Hp, now.Max); set["hp"] = now.Max > 0f ? HostedState.Numbers(now.Hp, now.Max) : null; }
+            if (told.Role != now.Role) set["role"] = told.Role = now.Role;
+            if (told.Of != now.Of) set["of"] = told.Of = now.Of;
+            if (told.Asset != now.Asset) set["asset"] = told.Asset = now.Asset;
+            if (set.Count > 2) _changes.Add(MiniJson.Serialize(set));
+        }
+
+        /// <summary>Doors, joints, and what is hurt of the scenery.</summary>
+        void Rest()
+        {
+            HostedState.Hurt(_world, _hurtNow);
+            foreach (var each in _hurtNow)
+            {
+                if (_hurt.TryGetValue(each.Key, out var was) && was == each.Value) continue;
+                _hurt[each.Key] = each.Value;
+                Change("set", "i", (double)each.Key, "hp", HostedState.Numbers(each.Value.Hp, each.Value.Max));
+            }
+            foreach (int i in new List<int>(_hurt.Keys))
+            {
+                if (_hurtNow.ContainsKey(i)) continue;
+                float most = _hurt[i].Max;
+                _hurt.Remove(i);
+                foreach (Standing known in _stood.Values) if (known.Items.ContainsKey(i)) { Change("set", "i", (double)i, "hp", HostedState.Numbers(most, most)); break; }
+            }
+
+            Dictionary<string, (bool Open, bool Locked)> doors = HostedState.Doors(_world);
+            foreach (var door in doors) if (!_doors.TryGetValue(door.Key, out var was) || was != door.Value) Change("door", "id", door.Key, "open", door.Value.Open, "locked", door.Value.Locked);
+            foreach (string id in _doors.Keys) if (!doors.ContainsKey(id)) Change("door", "id", id, "open", false, "locked", false);
+            _doors = doors;
+
+            Dictionary<string, object> joints = _world.Joints.Holds();
+            foreach (var joint in joints)
+            {
+                string holds = Words(joint.Value);
+                if (_joints.TryGetValue(joint.Key, out string was) && was == holds) continue;
+                _joints[joint.Key] = holds;
+                Change("joint", "id", joint.Key, "holds", joint.Value);
+            }
+            foreach (string id in new List<string>(_joints.Keys)) if (!joints.ContainsKey(id)) { _joints.Remove(id); Change("joint", "id", id, "holds", new List<object>()); }
+        }
+
+        static string Words(object value) => MiniJson.Serialize(new Dictionary<string, object> { ["v"] = value });
+
+        /// <summary>
+        /// The game. What goes by itself, a clock or the time a stage has lasted, is told when it doesn't stand where it would have got to by itself: the headset
+        /// goes on counting as well.
+        /// </summary>
+        void Game()
+        {
+            var changed = new Dictionary<string, object>();
+            Dictionary<string, object> now = _world.Play.Progress();
+            var vars = (Dictionary<string, object>)now["vars"];
+            now.Remove("vars");
+            if (!_world.Sky.IsDark) now["hour"] = (double)_world.Sky.Hour;
+            var counts = new Dictionary<string, object>();
+            foreach (var each in vars) if (Differs("var " + each.Key, each.Value, _world.Play.RateOf(each.Key), _vars)) counts[each.Key] = each.Value;
+            foreach (string name in Left(_vars, vars, "var ")) counts[name] = null;
+            if (counts.Count > 0) changed["vars"] = counts;
+            foreach (var each in now)
+            {
+                double rate = each.Key == "elapsed" ? 1.0 : each.Key == "down" ? -1.0 : each.Key == "hour" && _world.Sky.DayLength > 0f ? 24.0 / _world.Sky.DayLength : 0.0;
+                if (Differs(each.Key, each.Value, rate, _game)) changed[each.Key] = each.Value;
+            }
+            foreach (string name in Left(_game, now, "")) changed[name] = null;
+            if (changed.Count == 0) return;
+            changed["c"] = "game";
+            _changes.Add(MiniJson.Serialize(changed));
+        }
+
+        /// <summary>The names of what was told and isn't there any more.</summary>
+        List<string> Left(Dictionary<string, string> told, Dictionary<string, object> now, string kind)
+        {
+            var left = new List<string>();
+            foreach (string name in told.Keys) if (!now.ContainsKey(name.Substring(kind.Length))) left.Add(name);
+            foreach (string name in left) { told.Remove(name); _clocks.Remove(name); }
+            return left.ConvertAll(name => name.Substring(kind.Length));
+        }
+
+        bool Differs(string name, object value, double rate, Dictionary<string, string> told)
+        {
+            string words = Words(value);
+            if (told.TryGetValue(name, out string last) && last == words) return false;     // (a clock at the end of its range as well)
+            if (rate != 0.0 && value is double v)
+            {
+                if (last != null && _clocks.TryGetValue(name, out var was) && was.Rate == rate)
+                {
+                    double off = Math.Abs(v - was.Value - rate * (Time.time - was.At));
+                    if (name == "hour") off = Math.Min(off % 24.0, 24.0 - off % 24.0);
+                    if (off <= Math.Abs(rate) * 0.02 + 1e-4) return false;
+                }
+                _clocks[name] = (v, rate, Time.time);
+            }
+            else _clocks.Remove(name);
+            told[name] = words;
+            return true;
+        }
+
+        // ------------------------------------------------------------------ what moves
+
+        void Move()
+        {
+            int count = 0;
+            foreach (HostedState.Thing now in _now)
+            {
+                if (count == 511) break;        // as many as one message holds
+                if (now.Held != null || _things[now.I].Quiet == Still) continue;
+                if (count == _motion.Things.Length) Array.Resize(ref _motion.Things, 511);
+                _motion.Things[count++] = new HostedMotion.Thing { I = now.I, At = now.At, Turn = now.Q, Speed = now.V, Does = now.Does };
+            }
+            if (count == 0 && Tick - _moved < Beat) return;
+            _moved = Tick;
+            (_motion.G, _motion.Tick, _motion.Rev, _motion.Rate, _motion.Count) = (Generation, Tick, Revision, _world.Play.Rate, count);
+            _up.Moves(_motion);
+        }
+
+        // ------------------------------------------------------------------ all of it
+
+        public byte[] Snapshot()
+        {
+            Look();
+            var lines = new List<string>(_ledger.Lines());
+            void Line(string kind, Dictionary<string, object> fields)
+            {
+                fields["op"] = "state";
+                fields["k"] = kind;
+                lines.Add(MiniJson.Serialize(fields));
+            }
+            // what a rule or a stage made is in no line of the ledger, nor what it put in the place of something that is
+            var things = new HashSet<string>(_ledger.Things());
+            Dictionary<string, int> index = _ledger.Index();
+            var told = new HashSet<string>();
+            void Source(string id, Statement source)
+            {
+                if (source == null || !told.Add(id) || things.Contains(id) && _ledger.Makes(id, source, index)) return;
+                Line("thing", new Dictionary<string, object> { ["id"] = id, ["src"] = new Dictionary<string, object>(source.Fields) { ["op"] = source.Op } });
+            }
+            foreach (Group g in _world.Objects.Groups) if (!HostedState.Covers(g)) Source(g.Id, g.Source);
+            foreach (HostedState.Thing thing in _now) if (thing.Of != null) Source(thing.Of, _world.Play.Source(thing.Of));
+
+            Dictionary<string, object> game = _world.Play.Progress();
+            foreach (var pair in _world.Rules.History()) game[pair.Key] = pair.Value;
+            if (!_world.Sky.IsDark) game["hour"] = (double)_world.Sky.Hour;
+            Line("game", game);
+            Line("joints", new Dictionary<string, object> { ["holds"] = _world.Joints.Holds() });
+            var open = new List<object>();
+            var locked = new List<object>();
+            _world.Structures.LeftDoors(open, locked);
+            Line("doors", new Dictionary<string, object> { ["open"] = open, ["locked"] = locked });
+            List<float[]> dug = _world.Terrain.Changes;
+            if (dug.Count > 0) Line("ground", new Dictionary<string, object> { ["edits"] = dug.ConvertAll(edit => (object)HostedState.Numbers(edit)) });
+            foreach (Group g in _world.Objects.Groups)
+            {
+                if (HostedState.Covers(g)) continue;
+                var rows = new List<object>();
+                int first = 0;
+                foreach (Placement p in g.Items)
+                {
+                    if (rows.Count == Stood || rows.Count > 0 && p.Number != first + rows.Count) { Line("scenery", Run(g, first, rows)); rows = new List<object>(); }
+                    if (rows.Count == 0) first = p.Number;
+                    rows.Add(HostedState.Row(p));
+                }
+                if (rows.Count > 0 || g.Extras.Count > 0) Line("scenery", Run(g, first, rows));
+            }
+            var hurt = new List<object>();
+            foreach (var each in _hurt)
+            {
+                List<object> one = HostedState.Numbers(0f, each.Value.Hp, each.Value.Max);
+                one[0] = (double)each.Key;      // (as a float it might be another one)
+                hurt.Add(one);
+            }
+            if (hurt.Count > 0) Line("hurt", new Dictionary<string, object> { ["list"] = hurt });
+            for (int from = 0; from < _now.Count; from += Many) Line("now", new Dictionary<string, object> { ["list"] = _now.GetRange(from, Math.Min(Many, _now.Count - from)).ConvertAll(thing => (object)thing.Row()) });
+            TextAsset catalog = Resources.Load<TextAsset>("CatalogVersion");
+            lines.Insert(0, MiniJson.Serialize(new Dictionary<string, object>
+            {
+                ["op"] = "snapshot", ["v"] = 1.0, ["g"] = (double)Generation, ["rev"] = (double)Revision, ["tick"] = (double)Tick,
+                ["catalog"] = catalog != null ? catalog.text.Trim() : "", ["language"] = (double)Statement.Language, ["lines"] = (double)lines.Count
+            }));
+            return Encoding.UTF8.GetBytes(string.Join("\n", lines) + "\n");
+        }
+    }
+}

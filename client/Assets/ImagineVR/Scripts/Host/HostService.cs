@@ -92,7 +92,7 @@ namespace ImagineVR
         public bool Runs => _phase == Phase.Running;
         /// <summary>The port of the app's own way in, or 0 as long as there is none.</summary>
         public int Port { get; private set; }
-        /// <summary>The port for the app's world, which nothing goes by yet (docs/hosted-play.md).</summary>
+        /// <summary>The port for the app's world (docs/hosted-play.md).</summary>
         public int World { get; private set; }
         /// <summary>How many times it has been started. What it counts, it counts from the last.</summary>
         public int Starts { get; private set; }
@@ -303,6 +303,9 @@ namespace ImagineVR
                 else then(ServiceAnswer.Lost);
             }));
         }
+
+        /// <summary>The way that a world of this app has to the service that runs now. It is not open yet.</summary>
+        public HostedWorld Speaks(IAuthority world) => new HostedWorld(Port, World, _secret, world);
 
         internal Dictionary<string, object> HostedRoom => Known.Under("room");
         internal bool HostingOpen { get; private set; }

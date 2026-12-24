@@ -295,7 +295,7 @@ scripts/check.sh build a.ndjson       # the same from a real Mac player: after c
 scripts/check.sh look host            # the opening and the screens of the Mac app that hosts, in every state (or: build host)
 scripts/check.sh server               # server tests, a few seconds
 scripts/check.sh service              # the Mac app with the real service, by hand
-scripts/check.sh hosted               # the headset's end of the line with the real service, by hand
+scripts/check.sh hosted               # the headset's end of the line and both worlds with the real service, by hand
 ```
 
 `play` passes only if Unity exits well, no test failed and at least one passed; it prints how many

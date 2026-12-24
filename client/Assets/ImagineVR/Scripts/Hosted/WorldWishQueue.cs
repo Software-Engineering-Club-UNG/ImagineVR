@@ -15,6 +15,7 @@ namespace ImagineVR
             internal bool Feeding, Ended, Usable;
             internal int Line, Landed;
             internal double Updated;
+            internal Dictionary<string, object> Last;
 
             internal Wish(string request, string to) => (Request, To) = (request, to);
         }
@@ -34,7 +35,7 @@ namespace ImagineVR
         const double ProgressSeconds = 10;
         readonly List<Wish> _wishes = new List<Wish>();
         readonly Queue<string> _done = new Queue<string>();
-        readonly HashSet<string> _finished = new HashSet<string>();
+        readonly Dictionary<string, Dictionary<string, object>> _finished = new Dictionary<string, Dictionary<string, object>>();      // and what was said of it last
         readonly Action<Wish> _ask, _cut, _restore;
         readonly Action<Dictionary<string, object>> _tell;
         readonly Func<Statement, Applied> _play;
@@ -51,7 +52,13 @@ namespace ImagineVR
 
         public void Arrives(string request, string to)
         {
-            if (request == null || _wishes.Count >= PendingLimit || _finished.Contains(request) || _wishes.Any(wish => wish.Request == request)) return;
+            if (request == null) return;
+            if (_finished.TryGetValue(request, out Dictionary<string, object> last))
+            {
+                if (last != null) _tell(new Dictionary<string, object>(last));      // the service hasn't heard of its end, or it wouldn't ask
+                return;
+            }
+            if (_wishes.Count >= PendingLimit || _wishes.Any(wish => wish.Request == request)) return;
             _wishes.Add(new Wish(request, to) { Updated = _now });
             Start();
         }
@@ -214,17 +221,18 @@ namespace ImagineVR
         void Tell(Wish wish, string over = null, string code = null)
         {
             wish.Updated = _now;
-            _tell(new Dictionary<string, object>
+            wish.Last = new Dictionary<string, object>
             {
                 ["k"] = "played", ["request"] = wish.Request, ["line"] = wish.Line, ["landed"] = wish.Landed,
                 ["usable"] = wish.Usable, ["over"] = over, ["code"] = code, ["g"] = _g, ["rev"] = _rev
-            });
+            };
+            _tell(new Dictionary<string, object>(wish.Last));
         }
 
         void Complete(Wish wish)
         {
             _wishes.Remove(wish);
-            _finished.Add(wish.Request);
+            _finished[wish.Request] = wish.Last != null && wish.Last["over"] != null ? wish.Last : null;
             _done.Enqueue(wish.Request);
             if (_done.Count > Kept) _finished.Remove(_done.Dequeue());
         }

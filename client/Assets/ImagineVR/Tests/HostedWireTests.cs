@@ -84,6 +84,7 @@ namespace ImagineVR.Tests
                     float[] q = Numbers(things[i], "q");
                     for (int k = 0; k < 4; k++) Assert.AreEqual(q[k], thing.Turn[k], 1e-4);
                 }
+                CollectionAssert.AreEqual(data, Wire.Motion(motion), "and written as it is read");
             }
             foreach (Dictionary<string, object> each in Said.Under("bad").Each("motion"))
             {

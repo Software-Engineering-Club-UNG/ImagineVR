@@ -232,6 +232,36 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>The bytes of what moves. What is no number has not been anywhere, and is left out.</summary>
+        public static byte[] Motion(HostedMotion moves)
+        {
+            int count = 0;
+            var data = new byte[MotionHead + MotionThing * moves.Count];
+            for (int each = 0, at = MotionHead; each < moves.Count; each++)
+            {
+                ref HostedMotion.Thing thing = ref moves.Things[each];
+                if (!Good(thing.At) || !Good(thing.Turn) || !Good(thing.Speed)) continue;
+                U32(data, at, thing.I);
+                At(data, at + 4, thing.At);
+                Turn(data, at + 16, thing.Turn);
+                for (int k = 0; k < 3; k++) BinaryPrimitives.WriteInt16LittleEndian(new Span<byte>(data, at + 24 + 2 * k, 2), (short)Mathf.RoundToInt(Mathf.Clamp(thing.Speed[k] * 100f, -32767f, 32767f)));
+                U16(data, at + 30, thing.Does);
+                at += MotionThing;
+                count++;
+            }
+            data[0] = 2;
+            data[1] = 1;
+            U16(data, 2, count);
+            U32(data, 4, moves.E);
+            U32(data, 8, moves.G);
+            U32(data, 12, moves.N);
+            U32(data, 16, moves.Tick);
+            U32(data, 20, moves.Rev);
+            U16(data, 24, Mathf.RoundToInt(moves.Rate * 1000f));
+            if (count < moves.Count) Array.Resize(ref data, MotionHead + MotionThing * count);
+            return data;
+        }
+
         static long Read32(byte[] data, int at) => BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(data, at, 4));
         static short Read16(byte[] data, int at) => BinaryPrimitives.ReadInt16LittleEndian(new ReadOnlySpan<byte>(data, at, 2));
         static float ReadF(byte[] data, int at) => BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(new ReadOnlySpan<byte>(data, at, 4)));

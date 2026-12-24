@@ -48,7 +48,7 @@ namespace ImagineVR
             int alive = 0;
             foreach (Creature c in Creature.All)
             {
-                if (c == null || c.Def != was) continue;
+                if (c == null || c.Def != was || !HostedState.Of(_world, c)) continue;
                 c.Refit(now);
                 ThingSettings.Relook(_world, SourceOf(c.GroupId), c.gameObject, c.Height);
                 alive++;

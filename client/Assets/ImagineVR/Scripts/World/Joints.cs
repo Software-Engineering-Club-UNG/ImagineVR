@@ -69,7 +69,7 @@ namespace ImagineVR
         public void Apply(Statement s)
         {
             string id = s.Str("id");
-            if (string.IsNullOrEmpty(id)) id = s.AutoId = "joint_" + (++_auto);
+            if (string.IsNullOrEmpty(id)) id = s.AutoId = _world.Name(s) ?? "joint_" + (++_auto);
             Cut(id);
             var entry = new Entry { Id = id, A = s.Str("a"), To = s.Str("to"), Source = s, GiveUp = Time.time + Wait };
             if (string.IsNullOrEmpty(entry.A)) return;

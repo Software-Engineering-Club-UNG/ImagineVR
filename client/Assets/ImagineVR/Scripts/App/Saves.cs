@@ -424,6 +424,7 @@ namespace ImagineVR
         {
             foreach (string own in Own)
                 if (fields.ContainsKey(own)) { fields = new Dictionary<string, object>(fields); fields.Remove(own); }
+            if (fields.TryGetValue("seed", out object seed) && !(seed is double n && n >= 0.0 && n <= Statement.MostSeed)) { fields = new Dictionary<string, object>(fields); fields.Remove("seed"); }
             return MiniJson.Serialize(fields);
         }
 
@@ -561,7 +562,7 @@ namespace ImagineVR
             return _replaying ?? ForServer(Ledger.Lines(true));
         }
 
-        static string ForServer(List<string> lines)
+        internal static string ForServer(List<string> lines)
         {
             Fit(lines, new List<string>(), MaxBytes);
             return lines.Count > 0 ? string.Join("\n", lines) + "\n" : "";

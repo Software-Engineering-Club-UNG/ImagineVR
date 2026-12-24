@@ -232,7 +232,7 @@ namespace ImagineVR
     {
         public static readonly List<Hittable> All = new List<Hittable>();
         public string Group, Asset;
-        public readonly int Number = Rules.NextNumber();
+        public int Number { get; set; } = Rules.NextNumber();
         float _last = -1f;
         bool _gone;
 

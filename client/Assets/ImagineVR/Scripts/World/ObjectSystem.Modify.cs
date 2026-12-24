@@ -59,7 +59,7 @@ namespace ImagineVR
             }
             foreach (Group g in _order) Offer(g.Id, g.Asset);
             foreach (Prop p in _world.Props.All) if (p != null) Offer(p.GroupId, p.Def.Id);
-            foreach (Creature c in Creature.All) if (c != null) Offer(c.GroupId, c.Def.Id);
+            foreach (Creature c in Creature.All) if (HostedState.Of(_world, c)) Offer(c.GroupId, c.Def.Id);
             return exact.Count > 0 ? exact : loose;
         }
 
@@ -73,7 +73,7 @@ namespace ImagineVR
             var props = new List<Prop>();
             foreach (Prop p in _world.Props.All) if (p != null && p.GroupId == id) props.Add(p);
             var creatures = new List<Creature>();
-            foreach (Creature c in Creature.All) if (c != null && c.GroupId == id) creatures.Add(c);
+            foreach (Creature c in Creature.All) if (HostedState.Of(_world, c) && c.GroupId == id) creatures.Add(c);
 
             bool resized = false;
             if (s.Has("scale"))

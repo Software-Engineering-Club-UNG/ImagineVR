@@ -108,6 +108,19 @@ namespace ImagineVR
 
         public int Int(string key, int fallback = 0) => Mathf.RoundToInt(Num(key, fallback));
 
+        /// <summary>The most that a seed of the server's is. A larger one, or one below nought, was written by a world itself (`Seed`), and the server doesn't know it.</summary>
+        public const int MostSeed = 99999;
+
+        /// <summary>
+        /// What all that is left to chance in this statement is drawn from. One that says nothing of it gets `own`, and says so from then on: that is made of a
+        /// name, and nobody promises that another device makes the same number of it.
+        /// </summary>
+        public int Seed(int own)
+        {
+            if (!Fields.TryGetValue("seed", out object v)) { Fields["seed"] = (double)own; return own; }
+            return v is double d && System.Math.Abs(d) <= int.MaxValue ? (int)System.Math.Round(d) : Int("seed");
+        }
+
         public bool Flag(string key, bool fallback = false)
         {
             if (Fields.TryGetValue(key, out object v))

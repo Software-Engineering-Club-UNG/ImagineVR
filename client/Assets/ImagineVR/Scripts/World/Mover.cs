@@ -73,6 +73,8 @@ namespace ImagineVR
     {
         /// <summary>Which of its statement's row this is, counted from nought: the same one however far along it is, and whichever others are left.</summary>
         public int Member;
+        /// <summary>Which one it is of all there are (Rules.NextNumber).</summary>
+        public int Number { get; set; } = Rules.NextNumber();
 
         World _world;
         Route _route;
@@ -81,6 +83,8 @@ namespace ImagineVR
         Vector3 _half, _middle;     // its size and middle as it stands
         Articulated _parts;
         AssetDef _def;
+        public AssetDef Def => _def;
+        public Color Tint { get; private set; } = Color.white;
         ShadowCaster _shadow;
         static readonly Collider[] Ahead = new Collider[12];
 
@@ -107,6 +111,7 @@ namespace ImagineVR
         void Fit(AssetDef def, Color tint)
         {
             _def = def;
+            Tint = tint;
             // wheels roll, propellers spin, rotors turn: whatever moves on it moves
             _parts = Articulated.Attach(gameObject, def, tint);
             Bounds b = def.Bounds;
@@ -114,6 +119,8 @@ namespace ImagineVR
             _middle = Vector3.Scale(b.center, transform.localScale);
             _shadow.Half = new Vector2(b.extents.x, b.extents.z);
         }
+
+        public void SetTint(Color tint) { if (tint != Tint) Fit(_def, tint); }
 
         /// <summary>What it is was made again (see ObjectSystem.Refit): it goes on along its route as that. False when it is something else.</summary>
         public bool Refit(AssetDef was, AssetDef now)
@@ -143,6 +150,16 @@ namespace ImagineVR
             Place(1f - Mathf.Exp(-dt * 6f), dt);
         }
         bool _blocked;
+
+        /// <summary>It travels in another world, and this only shows it, going at that pace. Where it is is for whoever says so.</summary>
+        public void Follow(float pace)
+        {
+            enabled = false;
+            if (_parts == null) return;
+            _parts.Speed = pace;
+            _parts.Throttle = Mathf.Clamp01(0.3f + pace / 30f);
+        }
+
         float _stands = float.NaN;      // the height of the ground, or the deck, it is on
 
         bool Blocked()

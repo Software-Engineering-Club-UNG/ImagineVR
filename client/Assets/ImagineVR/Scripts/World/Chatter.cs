@@ -40,7 +40,7 @@ namespace ImagineVR
 
         void Update()
         {
-            if (_world == null || _lines.Count == 0 || Time.time < _lookAt) return;
+            if (_world == null || _world.Restoring || _lines.Count == 0 || Time.time < _lookAt) return;
             _lookAt = Time.time + 0.5f;
             if (!_world.Player.Here || !_who.Up) return;
             Vector3 to = _world.Player.Eyes - transform.position;

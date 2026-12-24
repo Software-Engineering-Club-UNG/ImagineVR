@@ -18,7 +18,8 @@ namespace ImagineVR.Tests
 {
     /// <summary>
     /// The headset's end of the line and the real service of this repository, on this computer's own network (#278): `scripts/check.sh hosted`. By hand, as it takes a
-    /// network at home, and macOS may ask whether the service may be found there. The world on the Mac is a small one that this plays.
+    /// network at home, and macOS may ask whether the service may be found there. The world on the Mac is a small one that this plays, and in the last of them the real one,
+    /// with that of the headset beside it (#280).
     /// </summary>
     public sealed class HostedRunTests
     {
@@ -239,6 +240,8 @@ namespace ImagineVR.Tests
         ServiceDoor _door;
         string _token, _folder;
         World _world;
+        HostWorld _real;
+        Follower _follower;
         Nearby _nearby;
         readonly ConcurrentQueue<Action> _main = new ConcurrentQueue<Action>();
 
@@ -251,6 +254,8 @@ namespace ImagineVR.Tests
             while (_main.TryDequeue(out Action cleanup)) cleanup();
             _nearby?.Dispose();
             _world?.Dispose();
+            _follower?.Dispose();
+            if (_real != null) _real.End();
             _service.End();
             double until = Time.realtimeSinceStartupAsDouble + 10.0;
             while (!_service.Gone && Time.realtimeSinceStartupAsDouble < until) { _service.Tick(Time.realtimeSinceStartupAsDouble); Thread.Sleep(20); }
@@ -266,17 +271,19 @@ namespace ImagineVR.Tests
             _link = null;
             _nearby = null;
             _world = null;
+            _follower = null;
+            _real = null;
             _service = null;
         }
 
         /// <summary>The app, opened with what it has kept. (With the one before that goes what it searched with.)</summary>
-        void Opens(string folder, Nearby nearby, bool noWebSocket = false)
+        void Opens(string folder, Nearby nearby, bool noWebSocket = false, IReplica shown = null)
         {
             _link?.Dispose();
             _shown = new Shown();
             var keep = new HostedKeep(Path.Combine(folder, "headset"), "1.0.0-run");
             var trace = new HeadsetTrace(Path.Combine(folder, "headset", "logs"), "1.0.0-run", () => HostedClock.Now);
-            _link = new MacLink(HeadsetSelf.Here(keep.Label), keep, _shown, nearby, trace, null, (by, reach) =>
+            _link = new MacLink(HeadsetSelf.Here(keep.Label), keep, shown ?? _shown, nearby, trace, null, (by, reach) =>
             {
                 _reach = reach;
                 if (by == CarrierKind.WebSocket) return noWebSocket ? Task.FromException<ICarrier>(new CarrierFailure("tls_failed", true)) : WebSocketCarrier.Open(reach);
@@ -291,7 +298,9 @@ namespace ImagineVR.Tests
             {
                 _service.Tick(Time.realtimeSinceStartupAsDouble);
                 while (_main.TryDequeue(out Action does)) does();
+                if (_follower != null && _follower.World != null) _follower.World.Shows();
                 _link?.Tick(_wearer);
+                if (_follower != null) Follows();
                 if (done()) yield break;
                 Assert.Less(Time.realtimeSinceStartupAsDouble, until, what + ". The link is " + _link?.State + ", " + _link?.Trouble?.Code);
                 yield return null;
@@ -314,7 +323,7 @@ namespace ImagineVR.Tests
         static void Note(string what) => TestContext.WriteLine(what);
 
         /// <summary>The service runs, its door is open on this computer's own address, and there is a world.</summary>
-        IEnumerator Begins()
+        IEnumerator Begins(bool small = true)
         {
             string folder = _folder = Path.Combine(Path.GetTempPath(), "imaginevr hosted run " + Guid.NewGuid().ToString("N"));
             string program = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "scripts", "service.sh"));
@@ -329,6 +338,7 @@ namespace ImagineVR.Tests
             yield return Asks("/control/room/open", MiniJson.Serialize(new Dictionary<string, object> { ["address"] = address, ["port"] = 0 }));
             yield return Asks("/control/room");
             _mac = new FoundMac { Alias = _said.Text("alias"), Address = address, Port = (int)_said.Number("port") };
+            if (!small) yield break;
             _world = new World(_service.World, _token);
             yield return Until(() => _world.Here || _world.Fault != null, "the world is not let in");
             Assert.IsNull(_world.Fault);
@@ -509,6 +519,130 @@ namespace ImagineVR.Tests
             _link.Leave();
             yield return Until(LinkState.Idle);
             Assert.IsNull(_link.Trouble);
+        }
+
+        // ------------------------------------------------------------------ the real worlds of both
+
+        ImagineVR.World Make()
+        {
+            ImagineVR.World world = new GameObject("TheHeadsetsWorld").AddComponent<ImagineVR.World>();
+            world.Init(null, null);
+            world.Roads = new RoadSystem(world);
+            return world;
+        }
+
+        void Follows()
+        {
+            _follower.Tick(Time.unscaledDeltaTime);
+            if (_real != null) _real.World.Shows();
+            // both are in one scene, where the headset's would stand in the way of the Mac's
+            foreach (ImagineVR.World world in UnityEngine.Object.FindObjectsByType<ImagineVR.World>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (_real == null || world != _real.World) foreach (Collider c in world.GetComponentsInChildren<Collider>(true)) c.enabled = false;
+        }
+
+        IEnumerator Same(string when)
+        {
+            string differ = "no world";
+            double until = Time.realtimeSinceStartupAsDouble + 15.0;
+            yield return Until(() =>
+            {
+                if (_follower.World != null) differ = Followed.Differ(_real.World, _follower.World, _real.Authority.Tick, _follower.Clock);
+                return differ == "" || Time.realtimeSinceStartupAsDouble > until;
+            }, "", 20.0);
+            if (differ != "") Assert.Fail(when + "\n" + differ);
+        }
+
+        [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
+        [Timeout(300000)]
+        public IEnumerator TheBallGoesThroughTheGoalOnceInTheMacsWorldAndInTheOneTheHeadsetShows([Values(false, true)] bool spare)
+        {
+            yield return Begins(small: false);
+            _real = HostWorld.Of(null, _service.Speaks);
+            ImagineVR.World mac = _real.World;
+            yield return Until(() => _real.Connected && _real.RoomState == "waiting", "the world is not let in");
+            _follower = new Follower(Make);
+            Opens(_folder, null, spare, _follower);
+            yield return Asks("/control/pairing/open", "{}");
+            string code = _said.Text("code");
+            _link.Choose(_mac);
+            yield return Until(LinkState.WantsCode);
+            _link.Type(code);
+            yield return Until(LinkState.Lobby);
+            _link.Remember();
+            yield return Until(() => _link.Remembered == true, "it is not remembered");
+            Assert.AreEqual(0, _real.Authority.Tick, "it went on before they were in it");
+            _link.Enter();
+            yield return Until(LinkState.Playing);
+            Assert.AreEqual(spare ? CarrierKind.Spare : CarrierKind.WebSocket, _link.Carrier.By);
+
+            // what a wish would play, without anybody being asked for one
+            int line = 0;
+            foreach (string each in OwnWorld.Goal)
+            {
+                yield return Until(() => _real.Authority.Stands, "the ground is not made");
+                Assert.IsTrue(Statement.TryParse(each.Replace('\'', '"'), out Statement s), each);
+                _real.Authority.Play(s, OwnWorld.Wish, ++line);
+            }
+            yield return Same("when it is built");
+            ImagineVR.World shown = _follower.World;
+            Note("a place of " + mac.Objects.Groups.Count + " groups, the same in both, at revision " + _real.Authority.Revision);
+
+            Prop ball = mac.Props.All.Single(p => p.GroupId == "ball");
+            ball.Unpark();
+            ball.Body.WakeUp();
+            ball.Body.linearVelocity = new Vector3(0f, 1f, -9f);
+            bool Open(ImagineVR.World world) => HostedState.Doors(world).TryGetValue("way", out var door) && door.Open;
+            object Score(ImagineVR.World world) => world.Play.Progress().Under("vars").Get("score");
+            yield return Until(() => Equals(Score(mac), 1.0), "no goal");
+            // the line breaks before the door opens: the world stands, and goes on where it was
+            _reach.Stop();
+            yield return Until(() => _link.State != LinkState.Playing, "nobody noticed");
+            Assert.IsFalse(Open(mac), "precondition: the door is still to open");
+            yield return Until(LinkState.Playing);
+            yield return Until(() => Open(mac), "the door does not open");
+            // (on this floor it would roll for minutes, and the headset sees it where it was a tenth of a second ago)
+            ball.Body.linearVelocity = ball.Body.angularVelocity = Vector3.zero;
+            yield return Same("after the goal");
+            Assert.AreSame(shown, _follower.World, "it was sent all of it again");
+            foreach (ImagineVR.World world in new[] { mac, shown })
+            {
+                Assert.AreEqual(1.0, Score(world));
+                Assert.IsTrue(Open(world));
+                Assert.AreEqual(1, world.Objects.Groups.Where(g => g.Id == "cup").Sum(g => g.Items.Count) + world.Props.All.Count(p => p.GroupId == "cup"));
+            }
+            Note("one goal, one door and one prize in both, with the line cut between them, at step " + _real.Authority.Tick);
+
+            // the app is opened again, and has nothing of it
+            _follower.Dispose();
+            _follower = new Follower(Make);
+            Opens(_folder, null, spare, _follower);
+            _link.Join(_link.Known.Single());
+            yield return Until(LinkState.Playing, 20.0);
+            yield return Same("when the app was opened again");
+            Assert.AreEqual(1.0, Score(_follower.World));
+            Note("the app was opened again, and has the same world");
+
+            // they leave, and nothing of it is shown any more. Another one comes with another headset, gets in, and there is nothing of theirs
+            _link.Leave();
+            yield return Until(LinkState.Idle);
+            yield return Until(() => _follower.World == null, "it is still shown");      // (told in the frame after)
+            _follower.Dispose();
+            _follower = new Follower(Make);
+            Opens(Path.Combine(_folder, "another"), null, spare, _follower);
+            Assert.AreEqual(0, _link.Known.Count);
+            yield return Until(() => _real.RoomState == "waiting", "the seat is not free");
+            yield return Asks("/control/pairing/open", "{}");
+            code = _said.Text("code");
+            _link.Choose(_mac);
+            yield return Until(LinkState.WantsCode);
+            _link.Type(code);
+            yield return Until(LinkState.Lobby);
+            _link.Enter();
+            yield return Until(LinkState.Playing);
+            Assert.IsTrue(mac == null, "the world of the one before is still there");
+            foreach (ImagineVR.World world in new[] { _real.World, _follower.World })
+                Assert.AreEqual((0, 0, 0), (world.Objects.Groups.Count, world.Props.All.Count, world.Play.Progress().Under("vars").Count));
+            Note("another one is in, and has an empty place");
         }
 
         IEnumerator Until(LinkState state, double seconds) => Until(() => _link.State == state, "it is not " + state, seconds);

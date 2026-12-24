@@ -69,6 +69,12 @@ namespace ImagineVR
         public event Action<Prop> Given;
         /// <summary>The world went back to the dark room with nothing left in it.</summary>
         public event Action Emptied;
+        /// <summary>A statement, as the world begins with it, and again when it is done with it and has written into it what it settled: a rule's as well, and one within another.</summary>
+        public event Action<Statement> Applying, Applied;
+        /// <summary>What is heard or seen once and leaves nothing behind it, written as an action of a rule is. Asked for only where somebody else has to be told of it.</summary>
+        public event Action<Dictionary<string, object>> Once;
+        /// <summary>The user is to be somewhere else, and nothing here carries them about: their feet, and which way they face or NaN.</summary>
+        public event Action<Vector3, float> Sent;
 
         /// <summary>What became of the statements given to `Apply`, for the server to be told.</summary>
         public readonly Outcomes Outcomes = new Outcomes();
@@ -78,7 +84,32 @@ namespace ImagineVR
         public Player Player { get; private set; }
 
         /// <summary>A saved world is going back up: things are being put where they were, so no rule fires and nobody is hurt.</summary>
-        public bool Restoring;
+        public bool Restoring { get => Follows || _restoring; set => _restoring = value; }
+        bool _restoring;
+
+        /// <summary>
+        /// It only shows another one, on the Mac (docs/hosted-play.md, Follower.cs). No rule fires here, nobody is hurt, nothing falls, thinks or travels: all of that is told.
+        /// </summary>
+        public bool Follows;
+        /// <summary>The seconds that went by in that other world since the frame before: its clocks run here as well.</summary>
+        public float Passes;
+        /// <summary>It is being built while another one is shown: nobody sees or hears it yet, and `Instance` is the other.</summary>
+        public bool Aside;
+        /// <summary>What is done just now was told of with its sounds and its sparks, and makes none itself.</summary>
+        public bool Quiet;
+
+        /// <summary>The name that the other world made up for what has none.</summary>
+        public string Name(Statement s) => Follows ? s?.AutoId : null;
+
+        /// <summary>Nobody sees or hears it, or everybody does.</summary>
+        public void Hide(bool hidden)
+        {
+            foreach (Renderer r in GetComponentsInChildren<Renderer>(true)) r.forceRenderingOff = hidden;
+            foreach (AudioSource a in GetComponentsInChildren<AudioSource>(true)) a.mute = hidden;
+        }
+
+        /// <summary>This is the world from now on.</summary>
+        public void Shows() { Instance = this; }
 
         bool _clearGroundAtTurnEnd, _clearSkyAtTurnEnd;
         bool _everLit;
@@ -148,8 +179,24 @@ namespace ImagineVR
             Play.Zones.Resettle();
         }
 
-        public void Note(string text) { SessionLog.Write("note", "text", text); Noted?.Invoke(text); }
-        public void Emit(string text) { Happened?.Invoke(text); }
+        public void Note(string text) { if (Quiet) return; SessionLog.Write("note", "text", text); Noted?.Invoke(text); Tell("note", null, "text", text); }
+        public void Emit(string text) { if (Quiet) return; Happened?.Invoke(text); Tell("note", null, "text", text); }
+
+        /// <summary>Somebody is told of what happens once, and so of all that nobody sees or hears here.</summary>
+        public bool Told => Once != null;
+
+        /// <summary>Tells of something that happens once. Null among `more` is left out.</summary>
+        public void Tell(string act, Vector3? at, params object[] more)
+        {
+            if (Once == null) return;
+            var said = new Dictionary<string, object> { ["act"] = act };
+            if (at is Vector3 p) said["at"] = HostedState.Numbers(p.x, p.y, p.z);
+            for (int i = 0; i < more.Length; i += 2)
+                if (more[i + 1] != null) said[(string)more[i]] = more[i + 1] is float f ? Math.Round(f, 3) : more[i + 1] is Color c ? "#" + ColorUtility.ToHtmlStringRGBA(c) : more[i + 1];
+            Once(said);
+        }
+
+        internal void Send(Vector3 feet, float yaw) { Sent?.Invoke(feet, yaw); }
 
         /// <summary>
         /// Applies one world statement. Unknown operations are ignored. A fault in what a statement
@@ -159,6 +206,7 @@ namespace ImagineVR
         public void Apply(Statement s)
         {
             object outer = Outcomes.Begin(s);
+            Applying?.Invoke(s);
             try { ApplyOne(s); }
             catch (Exception e)
             {
@@ -166,7 +214,7 @@ namespace ImagineVR
                 SessionLog.Write("fault", "op", s.Op, "error", e.GetType().Name, "message", e.Message, "at", e.StackTrace != null && e.StackTrace.Length > 300 ? e.StackTrace.Substring(0, 300) : e.StackTrace);
                 Debug.LogException(e);
             }
-            finally { Outcomes.End(outer); }
+            finally { Outcomes.End(outer); Applied?.Invoke(s); }
         }
 
         /// <summary>
@@ -194,7 +242,7 @@ namespace ImagineVR
         {
             // The first thing built in the dark room is built around the user as they stand: they
             // are brought to the middle of the world facing along it, whichever way they were turned.
-            if (Unbuilt && Vehicle != null && Builds(s.Op)) Vehicle.Home();
+            if (Unbuilt && Builds(s.Op)) Home();
             switch (s.Op)
             {
                 case "sky":
@@ -261,6 +309,14 @@ namespace ImagineVR
                 case "when": Rules.Install(s); break;
                 case "joint": EnsureLight(); Joints.Apply(s); break;
             }
+        }
+
+        /// <summary>The user is brought to the middle of the world. Where it only shows another one, that says so.</summary>
+        void Home()
+        {
+            if (Follows) return;
+            if (Vehicle != null) Vehicle.Home();
+            else Send(Vector3.zero, 0f);
         }
 
         /// <summary>Defines a thing, and makes what already goes by that name into it where it stands.</summary>
@@ -423,7 +479,7 @@ namespace ImagineVR
             // Likewise the sky: it stays if anything is built under it this turn, and goes dark
             // (which is the user's own room again, in a headset that shows it) if nothing is.
             if (!keep.Contains("sky")) { _clearSkyAtTurnEnd = true; Pictures.DropSky(); }
-            if (Vehicle != null) Vehicle.Home();   // the next place is built around the middle of the world
+            Home();     // the next place is built around the middle of the world
         }
 
         /// <summary>Called when a turn's `done` arrives.</summary>
@@ -463,7 +519,8 @@ namespace ImagineVR
             Sky.Reset(seconds);
             Pictures.DropSky();
             _clearGroundAtTurnEnd = _clearSkyAtTurnEnd = false;
-            if (Vehicle != null) { Vehicle.Dismount(); Vehicle.ForgetAbilities(); Vehicle.Resize(1f); Vehicle.Home(); }
+            if (Vehicle != null) { Vehicle.Dismount(); Vehicle.ForgetAbilities(); Vehicle.Resize(1f); }
+            Home();
         }
 
         /// <summary>
@@ -498,20 +555,30 @@ namespace ImagineVR
 
         void Update()
         {
+            float dt = Time.deltaTime;
+            if (Aside)
+            {
+                World shown = Instance;
+                Instance = this;
+                try { Terrain.Tick(dt); Objects.Tick(dt); }
+                finally { Instance = shown; }
+                Hide(true);
+                return;
+            }
             Player.Tick();
             Structures.Tick();
-            float dt = Time.deltaTime;
-            Sky.Tick(dt);
+            Sky.Tick(dt, Follows ? Passes : dt);
             Terrain.Tick(dt);
             Objects.Tick(dt);
-            Props.Tick(dt);
+            if (Follows) Props.Debris.Tick(dt);
+            else Props.Tick(dt);
             Weather.Tick(dt);
             Ambience.Tick(dt);
 
             // In a headset that can show the real room, the dark room is the user's own room.
             _real = Mathf.MoveTowards(_real, QuestFeature.Passthrough && IsDark ? 1f : 0f, dt / 2.5f);
             Shader.SetGlobalFloat(RealId, _real);
-            Rules.Tick(dt);
+            if (!Follows) Rules.Tick(dt);
             Play.Tick(dt);
             Joints.Tick();
             if (Roads != null) Roads.Tick(dt);
@@ -550,6 +617,7 @@ namespace ImagineVR
 
         void LateUpdate()
         {
+            if (Aside) return;
             Shadows.Render(this, Time.deltaTime);
             Objects.Render();
         }

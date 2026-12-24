@@ -10,7 +10,7 @@ using UnityEngine.Android;
 
 namespace ImagineVR
 {
-    /// <summary>The beta headset starts here, before any local world, save owner or voice client is made.</summary>
+    /// <summary>The beta headset starts here, before any world of its own or save owner is made: from here into the world of a Mac, or to play alone.</summary>
     public sealed class QuestLobby : MonoBehaviour
     {
         const int Rows = 8, MacsPerPage = 4;
@@ -27,24 +27,15 @@ namespace ImagineVR
         Rig _rig;
         RectTransform _panel;
         MacLink _link;
+        HostedPlay _play;
         Page _page;
         LinkState? _last;
         Trouble _trouble;
         int _selected, _listPage, _digit;
-        bool _stickHeld, _placed, _placedInXr, _paused, _switching, _leaving, _focused = true;
+        bool _stickHeld, _placed, _placedInXr, _paused, _switching, _leaving, _focused = true, _menu;
         bool _scanning, _askedPermission, _permissionPending, _startAfterPermission;
         string _scanNotice;
         double _scanEnds;
-
-        // The hosted simulation will provide the renderer when it is wired to this entry point.
-        sealed class NoReplica : IReplica
-        {
-            public void Whole(HostedSnapshot snapshot, Action<bool> then) => then(false);
-            public void Commit(HostedCommit commit) { }
-            public void Moves(HostedMotion motion) { }
-            public void Came(HostedAct act) { }
-            public void Gone() { }
-        }
 
         void Awake()
         {
@@ -69,7 +60,12 @@ namespace ImagineVR
             for (int i = 0; i < Rows; i++)
                 _labels[i] = HostLook.Write(_panel, "Choice", 57f, 265f + i * 48f, 786f, 40f, 28f, HostLook.Bright);
             _foot = HostLook.Write(_panel, "Controls", 48f, 662f, 820f, 40f, 21f, HostLook.Dim);
-            _link = MacLink.OfThisHeadset(new NoReplica());
+            _play = HostedPlay.Of(transform, _rig);
+            _link = MacLink.OfThisHeadset(_play.Follower);
+            _play.Types = text => _link.Wish(text);
+            _play.Speaks = wav => _link.Wish(wav);
+            _play.Stops = _link.StopWishes;
+            _link.WishChanged += _play.Hears;
             ClearCode();
         }
 
@@ -92,8 +88,21 @@ namespace ImagineVR
             _link.Tick(Wearing());
             if (_page == Page.Scan && !_paused && _focused) ReadScan();
             LinkState state = _link.State;
+            World world = _play.Follower.World;
+            if (state != LinkState.Playing) _menu = false;
+            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; }
+            // in the world the panel is only there when they want it
+            bool plays = state == LinkState.Playing && world != null && !_menu;
+            _play.Tick(Time.deltaTime, plays && _focused && !_paused);
+            if (_panel.gameObject.activeSelf == plays)
+            {
+                _panel.gameObject.SetActive(!plays);
+                if (!plays) Place();
+            }
+            if (!_scanning) _rig.Cam.clearFlags = world != null ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
             if (_last != state)
             {
+                if (state is LinkState.Idle or LinkState.Lobby) _play.Forget();
                 if (_last == LinkState.WantsCode) ClearCode();
                 if (_leaving && state == LinkState.Idle) Go(Page.Home);
                 _last = state;
@@ -113,6 +122,7 @@ namespace ImagineVR
             _detail.text = Terminal.Plain(text);
             _selected = Mathf.Clamp(_selected, 0, Mathf.Max(0, _options.Count - 1));
             if (!_focused || _paused) return;
+            if (plays) return;
             if (_rig.FoldPressed) Place();
             if (state == LinkState.WantsCode && _page == Page.Connecting) CodeInput();
             else Selection();
@@ -204,6 +214,7 @@ namespace ImagineVR
                     break;
                 case LinkState.Playing:
                     title = "Playing on " + alias;
+                    if (_menu) Option("Back to the world", () => _menu = false);
                     break;
                 case LinkState.Paused:
                     title = "Session paused";
@@ -264,7 +275,8 @@ namespace ImagineVR
                 _selected = Mathf.Clamp(_selected + (move.y > 0f ? -1 : 1), 0, Mathf.Max(0, _options.Count - 1));
             if (_rig.AltPressed)
             {
-                if (_page == Page.Connecting) Leave();
+                if (_menu) _menu = false;
+                else if (_page == Page.Connecting) Leave();
                 else Go(Page.Home);
             }
             else if (_rig.TalkPressed && _options.Count > 0) _options[_selected].Do();
@@ -402,6 +414,8 @@ namespace ImagineVR
             _switching = true;
             _link.Dispose();
             _link = null;
+            DestroyImmediate(_play.gameObject);
+            Library.ForgetMade();
             _rig.gameObject.SetActive(false);
             _panel.gameObject.SetActive(false);
             Destroy(_rig.gameObject);

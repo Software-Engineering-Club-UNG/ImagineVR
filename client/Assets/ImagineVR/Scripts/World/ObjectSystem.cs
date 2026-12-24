@@ -67,7 +67,9 @@ namespace ImagineVR
         public float Scale = 1f;
         public bool Taken;                  // some of what it made has been taken or broken: a save lists what is left
         /// <summary>Its meshes need combining again. Setting it also has the triangle budget looked at again.</summary>
-        public bool Dirty { get => _dirty; set { _dirty = value; if (value) Changed = true; } }
+        public bool Dirty { get => _dirty; set { _dirty = value; if (value) { Changed = true; Changes++; } } }
+        /// <summary>How often that has been: whoever finds the same number finds the same items.</summary>
+        public int Changes { get; private set; }
         bool _dirty = true;
         internal bool Changed = true;
         /// <summary>How each item is drawn when the scene is over its budget (see ObjectSystem.Budget); null: all in full.</summary>
@@ -175,7 +177,7 @@ namespace ImagineVR
         {
             if (string.IsNullOrEmpty(id))
             {
-                id = NextId(kind);
+                id = _world.Name(source) ?? NextId(kind);
                 if (source != null) source.AutoId = id;
             }
             Supersede(id);
@@ -1028,7 +1030,7 @@ namespace ImagineVR
             foreach (GameObject extra in g.Extras) if (extra != null && (extra.name == "Solid" || extra.GetComponent<Creature>() != null)) UnityEngine.Object.Destroy(extra);
             g.Extras.RemoveAll(extra => extra == null || extra.name == "Solid" || extra.GetComponent<Creature>() != null);
             string area = s.Str("area", def.Airborne ? "sky" : "around");
-            int seed = s.Has("seed") ? s.Int("seed") : (g.Id.GetHashCode() & 0x7FFFFFFF);
+            int seed = s.Seed(g.Id.GetHashCode() & 0x7FFFFFFF);
             var rng = new System.Random(seed);
             float footprint = Fit(def);
             Pose frame = s.Frame();   // scattered around where the user was standing when they asked
