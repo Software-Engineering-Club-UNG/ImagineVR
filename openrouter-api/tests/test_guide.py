@@ -169,7 +169,7 @@ def test_an_older_player_is_told_of_nothing_it_would_not_know():
         assert guided["events"].keys() == set(language.EVENTS)
         assert set(guided["operations"]["spawn"]["fields"]["behavior"]["enum"]) == set(language.BEHAVIORS)
         assert not {"health", "light", "image", "persona", "on"} & guided["operations"]["spawn"]["fields"].keys()
-        assert guided["assets"] == len(CATALOG.before(3).ids("asset")) < told(ALL)["assets"]
+        assert guided["assets"]["count"] == len(CATALOG.before(3).ids("asset")) < told(ALL)["assets"]["count"]
         assert guided["pictures"] == "player_cannot_show" and "reach_m" not in guided["limits"]
         assert '"needs"' not in json.dumps({key: guided[key] for key in ("operations", "actions", "events")})
     assert {"structure", "door"} <= told(ROOMS)["operations"].keys() and not {"structure", "door"} & told(OLDEST)["operations"].keys()

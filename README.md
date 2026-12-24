@@ -167,6 +167,12 @@ picture or voice, and touch nobody's session.
   that shows none (`player_cannot_show`) from a server that makes none now (`generation_off`). Its `ETag` changes with
   the language, the catalog and the server's settings. None of it is written down twice: `imagine/fields.py` asks the checker, so
   a new field has only to be given its words in `imagine/described.py`, and `tests/test_guide.py` fails until it has them.
+- `GET /v1/agent/assets?q=desk lamp` looks in the library of the player whose `X-Client-Capabilities` are sent. `exact` is the one
+  asset a statement with that name would use, or null with `why` (`unknown`, `several` have the name, `not_for_this_player`);
+  `suggestions` are only like it, each with its `match`. Each asset comes with its height at scale 1, category, aliases, and what the
+  player can do with it; what the catalog does not tell is null. Without `q` it is the whole library, and `category` narrows either.
+  `limit` is 1 to 50 (usually 20); `next` is the `page` to ask for then, refused with 409 when the library has changed since.
+  `GET /v1/agent/assets/{id}` is the asset with that id to the letter, or 404.
 
 There is no hosted server: run it on a machine the headset can reach and point the headset at it.
 Sessions live in memory: a restart, or half an hour without a turn, and the server has forgotten the

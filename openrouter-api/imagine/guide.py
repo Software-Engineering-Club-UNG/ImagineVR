@@ -143,7 +143,7 @@ def build(catalog: Catalog, header: str | None) -> dict:
         "conventions": {"units": "Metres, seconds, kilograms and degrees, unless a field's `unit` says otherwise.", "turns": described.TURNS, "spaces": described.SPACES, "repair": REPAIR},
         "schema": SCHEMA,
         "limits": {**catalog.data.get("limits", {}), **({"reach_m": v3.REACH} if caps.play else {})},
-        "assets": len(caps.library(catalog).ids("asset")),
+        "assets": {"count": len(caps.library(catalog).ids("asset")), "search": "/v1/agent/assets"},
         "operations": operations,
         "actions": actions,
         "events": _less(events, rule),
