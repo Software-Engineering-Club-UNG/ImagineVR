@@ -50,7 +50,8 @@ namespace ImagineVR
         sealed class Place
         {
             public readonly World World;
-            public readonly Queue<Dictionary<string, object>> Lines = new Queue<Dictionary<string, object>>();      // that build it
+            byte[] _lines;      // that build it, and how far they are read
+            int _read;
             public long G, Rev;
             readonly Dictionary<int, Known> _things = new Dictionary<int, Known>();
             readonly Dictionary<string, Standing> _stood = new Dictionary<string, Standing>();
@@ -59,11 +60,12 @@ namespace ImagineVR
             readonly Dictionary<string, List<object>> _holds = new Dictionary<string, List<object>>();
             readonly Dictionary<int, (float Hp, float Max)> _hurt = new Dictionary<int, (float, float)>();
             double _newest, _head, _clock;      // the last step that was heard of, the one that it may be at by now, and the one that is shown
-            float _rate = 1f, _restAt = float.MaxValue;
+            float _rate = 1f, _restAt = float.MaxValue;     // when to look at everything: not before something was built here again
 
             public Place(World world, HostedSnapshot from)
             {
                 World = world;
+                _lines = from.Lines;
                 (G, Rev, _newest, _head, _clock) = (from.G, from.Rev, from.Tick, from.Tick, from.Tick);
             }
 
@@ -82,7 +84,7 @@ namespace ImagineVR
                 Settle(false);
                 foreach (object once in commit.Events) if (once is Dictionary<string, object> e) Happens(e, happened);
                 // (what doesn't fit into one goes on in the next: whether all is told is known when what moves is of this one, or when nothing more comes)
-                _restAt = Time.unscaledTime + Rest;
+                if (_restAt < float.MaxValue) _restAt = Time.unscaledTime + Rest;
             }
 
             void Change(string c, Dictionary<string, object> said, double tick)
@@ -90,8 +92,9 @@ namespace ImagineVR
                 Statement s = Statement.Wrap(said);
                 switch (c)
                 {
-                    case "put": if (s.Obj("s") is Dictionary<string, object> put) Put(put); break;
-                    case "ends": World.EndTurn(); break;
+                    // (only these two build something here, of which the Mac may have no more by now)
+                    case "put": _restAt = 0f; if (s.Obj("s") is Dictionary<string, object> put) Put(put); break;
+                    case "ends": _restAt = 0f; World.EndTurn(); break;
                     case "made": foreach (Dictionary<string, object> row in said.Each("list")) Made(row, tick); break;
                     case "scenery": Stood(said); break;
                     case "set": Set(said, tick); break;
@@ -234,7 +237,7 @@ namespace ImagineVR
                     if (was.Count > 0 && was[was.Count - 1].Tick >= moves.Tick) continue;       // a commit has put it somewhere since
                     was.Add(new Sample { Tick = moves.Tick, At = thing.At, Q = thing.Turn, V = thing.Speed, Does = thing.Does });
                 }
-                if (moves.Rev == Rev) _restAt = 0f;
+                if (_restAt < float.MaxValue && moves.Rev == Rev) _restAt = 0f;
             }
 
             // -------------------------------------------------------------- what is shown
@@ -254,8 +257,8 @@ namespace ImagineVR
             void Show(Known known, double tick, float dt)
             {
                 List<Sample> was = known.Was;
-                if (known.Shown == null || was.Count == 0) return;
                 while (was.Count > 1 && was[1].Tick <= tick) was.RemoveAt(0);
+                if (known.Shown == null || was.Count == 0) return;
                 Sample now = was[0];
                 if (was.Count > 1 && tick > now.Tick)
                 {
@@ -448,8 +451,24 @@ namespace ImagineVR
 
             // -------------------------------------------------------------- all of it at once
 
+            public bool Built => _lines == null;
+
+            /// <summary>Goes on building for so many seconds, or until there is new ground to wait for. Read is each line when it is its turn: all of them take longer than a frame has.</summary>
+            public void Build(float seconds)
+            {
+                float until = Time.realtimeSinceStartup + seconds;
+                while (_lines != null && Stands && Time.realtimeSinceStartup < until)
+                {
+                    int end = Array.IndexOf(_lines, (byte)'\n', _read);
+                    if (end < 0) end = _lines.Length;
+                    if (end > _read) Line(MiniJson.ParseObject(Encoding.UTF8.GetString(_lines, _read, end - _read)) ?? throw new WireFault("not_understood"));
+                    _read = end + 1;
+                    if (_read >= _lines.Length) _lines = null;
+                }
+            }
+
             /// <summary>One line of a snapshot.</summary>
-            public void Line(Dictionary<string, object> line)
+            void Line(Dictionary<string, object> line)
             {
                 string op = line.Text("op");
                 World.Quiet = true;
@@ -513,8 +532,6 @@ namespace ImagineVR
             world.Aside = true;
             if (was != null) was.Shows();
             _next = new Place(world, snapshot);
-            foreach (string line in Encoding.UTF8.GetString(snapshot.Lines).Split('\n'))
-                if (line.Length > 0) _next.Lines.Enqueue(MiniJson.ParseObject(line));
         }
 
         public void Commit(HostedCommit commit) { _waits.Enqueue(commit); Plays(); }
@@ -557,9 +574,8 @@ namespace ImagineVR
             bool good = true, done = false;
             try
             {
-                float until = Time.realtimeSinceStartup + Share;
-                while (_next.Lines.Count > 0 && _next.Stands && Time.realtimeSinceStartup < until) _next.Line(_next.Lines.Dequeue() ?? throw new WireFault("not_understood"));
-                if (done = _next.Lines.Count == 0 && _next.Stands && !_next.World.Terrain.Settling) _next.Settle(true);
+                _next.Build(Share);
+                if (done = _next.Built && _next.Stands && !_next.World.Terrain.Settling) _next.Settle(true);
             }
             catch (Exception e)
             {

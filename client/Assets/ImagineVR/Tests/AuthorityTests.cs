@@ -244,6 +244,9 @@ namespace ImagineVR.Tests
             string[] lines = Encoding.UTF8.GetString(all).Split(new[] { '\n' }, System.StringSplitOptions.RemoveEmptyEntries);
             Dictionary<string, object> head = MiniJson.ParseObject(lines[0]);
             Hosted.Has(head, "op", "snapshot", "v", 1.0, "g", 1.0, "rev", (double)_mac.Commits.Count, "lines", (double)(lines.Length - 1));
+            HeadsetSelf self = HeadsetSelf.Here(null);
+            Assert.Greater(self.Catalog.Length, 0);
+            Hosted.Has(head, "catalog", self.Catalog, "language", (double)self.Language);       // as the headset says them, for a save to come back by
             Assert.AreEqual(stand, lines.Select(MiniJson.ParseObject).Where(each => each.Text("k") == "scenery").Sum(each => ((List<object>)each["list"]).Count));
         }
 

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using NUnit.Framework;
@@ -169,6 +170,16 @@ namespace ImagineVR.Tests
             Assert.AreSame(world, _two.Headset.World);
             LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("not_understood"));
 
+            // it is read bit by bit, and not all of it in the frame in which it comes: one that is broken since then is found to be so
+            byte[] torn = (byte[])lines.Clone();
+            stands = null;
+            _two.Headset.Whole(All(torn), good => stands = good);
+            torn[torn.Length - 2] = (byte)'!';
+            LogAssert.ignoreFailingMessages = true;
+            yield return Until(() => stands != null, "it is given up as well");
+            LogAssert.ignoreFailingMessages = false;
+            Assert.IsFalse(stands.Value);
+
             stands = null;
             int hidden = 0;
             _two.Headset.Whole(All(lines), good => stands = good);
@@ -227,6 +238,52 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator EverythingIsLookedAtOnlyWhenSomethingWasBuiltHereAndNoMoreIsKeptOfWhatNothingShows()
+        {
+            _two = new Followed();
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            yield return Plays("{'op':'sky','preset':'morning','t':0.1}", "{'op':'spawn','id':'ball','asset':'ball','at':[0,1,4],'physics':true}");
+            yield return Same("when it is built");
+            _two.Goes = false;
+            World world = _two.Headset.World;
+            Prop ball = world.Props.All.Single();
+            // something that the Mac knows nothing of
+            Prop odd = world.Props.SpawnLoose("odd", ball.Def, new Vector3(3f, 1f, 4f), Quaternion.identity, Vector3.one, Color.white);
+            long rev = _two.Mac.Authority.Revision, tick = _two.Mac.Authority.Tick;
+            void Commit(params Dictionary<string, object>[] changes) => _two.Headset.Commit(new HostedCommit
+            {
+                G = 1, Rev = ++rev, Tick = ++tick, Events = new List<object>(), Acts = new List<object>(), Changes = changes.ToList<object>()
+            });
+            var moves = new HostedMotion { G = 1, Rate = 1f };
+            void Moves() { (moves.Tick, moves.Rev) = (tick, rev); _two.Headset.Moves(moves); _two.Headset.Tick(1f / 90f); }
+
+            Commit(Hosted.Said("c", "set", "i", (double)ball.Number, "hp", new List<object> { 2.0, 3.0 }));
+            Moves();
+            Assert.AreEqual(2f, ball.GetComponent<Health>().Hp);
+            CollectionAssert.Contains(world.Props.All, odd, "all of it was looked at for a change that builds nothing");
+            Commit(Hosted.Said("c", "put", "s", Hosted.Said("op", "var", "name", "n", "value", 1.0), "by", null));
+            Moves();
+            CollectionAssert.DoesNotContain(world.Props.All, odd);
+            CollectionAssert.Contains(world.Props.All, ball);
+
+            // one of which this app has no picture goes about for a long time
+            Commit(Hosted.Said("c", "made", "list", new List<object> { Hosted.Said("i", 999999.0, "as", "prop", "of", "x", "asset", "no_such_thing", "at", new List<object> { 0.0, 1.0, 0.0 }, "q", new List<object> { 0.0, 0.0, 0.0, 1.0 }) }));
+            moves.Count = 1;
+            for (int i = 0; i < 300; i++)
+            {
+                tick += 3;
+                moves.Things[0] = new HostedMotion.Thing { I = 999999, At = new Vector3(i, 1f, 0f), Turn = Quaternion.identity };
+                Moves();
+                _two.Headset.Tick(2f / 90f);
+            }
+            object Of(object it, string field) => it.GetType().GetField(field, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(it);
+            object known = ((IDictionary)Of(Of(_two.Headset, "_shown"), "_things"))[999999];
+            Assert.IsNull(Of(known, "Shown"));
+            Assert.Less(((ICollection)Of(known, "Was")).Count, 20);
+        }
+
+        [UnityTest]
         public IEnumerator NothingFallsThinksOrIsDecidedInTheHeadset()
         {
             _two = new Followed();
@@ -238,6 +295,8 @@ namespace ImagineVR.Tests
                 "{'op':'when','id':'in','event':'enter','zone':'all','do':[{'act':'add','var':'n','by':100}]}");
             _two.Goes = false;
             yield return Until(() => _two.InStep, "it has it");
+            var watch = Stopwatch.StartNew();
+            yield return Until(() => watch.Elapsed.TotalSeconds > 0.4, "it has drawn it to the last step");
             // the Mac's world stands, and the clock of the headset's app doesn't
             _two.Mac.World.gameObject.SetActive(false);
             Object.DestroyImmediate(_two.Mac.Authority);

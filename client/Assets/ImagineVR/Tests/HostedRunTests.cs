@@ -622,12 +622,27 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1.0, Score(_follower.World));
             Note("the app was opened again, and has the same world");
 
-            // they leave: there is another world for the next, and nothing of theirs is shown
+            // they leave, and nothing of it is shown any more. Another one comes with another headset, gets in, and there is nothing of theirs
             _link.Leave();
             yield return Until(LinkState.Idle);
-            yield return Until(() => _real.World != mac && _real.Connected && _real.RoomState == "waiting", "no new world");
             Assert.IsTrue(_follower.World == null);
-            Assert.AreEqual((0, 0L), (_real.World.Objects.Groups.Count, _real.Authority.Tick));
+            _follower.Dispose();
+            _follower = new Follower(Make);
+            Opens(Path.Combine(_folder, "another"), null, spare, _follower);
+            Assert.AreEqual(0, _link.Known.Count);
+            yield return Until(() => _real.RoomState == "waiting", "the seat is not free");
+            yield return Asks("/control/pairing/open", "{}");
+            code = _said.Text("code");
+            _link.Choose(_mac);
+            yield return Until(LinkState.WantsCode);
+            _link.Type(code);
+            yield return Until(LinkState.Lobby);
+            _link.Enter();
+            yield return Until(LinkState.Playing);
+            Assert.IsTrue(mac == null, "the world of the one before is still there");
+            foreach (ImagineVR.World world in new[] { _real.World, _follower.World })
+                Assert.AreEqual((0, 0, 0), (world.Objects.Groups.Count, world.Props.All.Count, world.Play.Progress().Under("vars").Count));
+            Note("another one is in, and has an empty place");
         }
 
         IEnumerator Until(LinkState state, double seconds) => Until(() => _link.State == state, "it is not " + state, seconds);

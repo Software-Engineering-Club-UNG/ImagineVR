@@ -578,9 +578,11 @@ namespace ImagineVR
             }
             if (hurt.Count > 0) Line("hurt", new Dictionary<string, object> { ["list"] = hurt });
             for (int from = 0; from < _now.Count; from += Many) Line("now", new Dictionary<string, object> { ["list"] = _now.GetRange(from, Math.Min(Many, _now.Count - from)).ConvertAll(thing => (object)thing.Row()) });
+            TextAsset catalog = Resources.Load<TextAsset>("CatalogVersion");
             lines.Insert(0, MiniJson.Serialize(new Dictionary<string, object>
             {
-                ["op"] = "snapshot", ["v"] = 1.0, ["g"] = (double)Generation, ["rev"] = (double)Revision, ["tick"] = (double)Tick, ["catalog"] = "", ["language"] = 3.0, ["lines"] = (double)lines.Count
+                ["op"] = "snapshot", ["v"] = 1.0, ["g"] = (double)Generation, ["rev"] = (double)Revision, ["tick"] = (double)Tick,
+                ["catalog"] = catalog != null ? catalog.text.Trim() : "", ["language"] = (double)Statement.Language, ["lines"] = (double)lines.Count
             }));
             return Encoding.UTF8.GetBytes(string.Join("\n", lines) + "\n");
         }

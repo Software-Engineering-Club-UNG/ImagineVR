@@ -192,7 +192,7 @@ namespace ImagineVR.Tests
                     break;
                 case "to type":
                     yield return Do(how);
-                    Assert.IsTrue((bool)typeof(ImagineApp).GetField("_focusField", Hidden).GetValue(_app), why);
+                    Assert.IsTrue((bool)typeof(TypeBox).GetField("_focusField", Hidden).GetValue(_app.GetComponent<TypeBox>()), why);
                     break;
                 case "to look":
                     Quaternion was = _app.Rig.Head.rotation;
