@@ -65,7 +65,7 @@ over. Kill it only after 10, and only the process object that you started. It al
 `http://127.0.0.1:<port>`, with `X-App-Token: <secret>` on every request. JSON both ways. This door answers on the loopback address only. Without the secret
 everything is a 401, except a `GET` of `/v1/audio/…`: those names cannot be guessed, and Unity's audio loader sends no headers.
 
-Under `/v1/` is all that the server has for a headset and for agents, as before; this door is the desktop app's own way to it. Under `/control/` is what this page is about.
+Under `/v1/` is all that the server has for a headset and for agents, as before; this door is the desktop app's own way to it. (Agreed, and not built yet: once a world has said `hello` for hosted play, `/v1/turn` here takes only what "Saying and building" in `docs/hosted-play.md` lets through, and `/v1/speak` is shut, until the service starts anew.) Under `/control/` is what this page is about.
 
 An error is `{"code": "…", "message": "…"}`, with a sentence that can be shown. Everywhere: `not_allowed` (401), `not_here` (404), `not_json` (400), `too_long` (413), `broke` (500).
 
