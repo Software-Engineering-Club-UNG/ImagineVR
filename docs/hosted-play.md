@@ -572,7 +572,7 @@ H ◀── safe ────────────── S ── safe ──
 1. **It is begun** by H with `save`, when the wearer wants one, while the room is `active`. By W, which goes on with 2 under an `id` of its own. Or by S in `ending`.
 2. **W takes the world between two ticks**, with no line of an answer half played. If a wish is in hand it waits for its end, and for 5 s at most: then it takes what stands, with `"begun":true`. While the world stands it waits for nothing. It says all commits up to there that S takes at that moment, puts the snapshot down (`PUT`, as in "Snapshot"), and says `saving`. If it cannot: `cannot` with `too_big` or `broke`.
 3. **S** compares `g`, `rev` and `tick` with the first line of what was put down, makes the digest and tells H.
-4. **H** fetches it with its `pass`, looks at length and digest, fetches again if it is not whole, three times at most, and writes. Then `saved`, with `g`, `rev` and `sha256` as they were in `saving`. If it cannot, `saved` with a `code`: `no_space`, `not_whole`, `cannot_write`. Then its files are as they were.
+4. **H** fetches it with its `pass`, looks at length and digest, fetches again if it is not whole, three times at most, and writes. Then `saved`, with `g`, `rev` and `sha256` as they were in `saving`. If it does not, `saved` with a `code`: `no_space`, `not_whole`, `cannot_write`, or `old_world` for one that H throws away ("On the headset"). Then its files are as they were.
 5. **S** notes it and says `safe`. H lets go of the `id` with that, and with nothing else.
 
 What S does with `saved`, in every state in which somebody has the seat:
@@ -601,7 +601,7 @@ What S does with `saved`, in every state in which somebody has the seat:
 
 ### When W saves by itself
 
-When something has changed since the last one it put down, nothing is half done and no wish is in hand: 30 s after the one before at the earliest, as in playing alone. And before the first line of a wish lands, at once, so that there is a whole world to go back to while it is built. One at a time: it begins no other before the `safe` for the last, and after one that failed it waits a minute. After `lacks` it begins none until there is another participant.
+When something has changed since the newest that is safe, nothing is half done and no wish is in hand: 30 s after the last one it put down at the earliest, as in playing alone. And just before the first line of a wish lands, at once, so that there is a whole world to go back to while it is built. It begins none while any save, whoever's, still waits for its `safe`; and after one of its own that failed none for a minute. After `lacks` it begins none until there is another participant.
 S takes it while H is connected and the room is `active` or `suspended`; else W hears `not_now`, and H nothing.
 
 **Something has changed** when there is a commit with `changes` after the newest `rev` that is safe. A `game` with nothing but `elapsed`, `down` and `hour` is a clock that goes on, and none. A new generation is unchanged after `load` (H has it) and `reset` (there is nothing in it), and changed after `history`. H, W and S all go by this, so that both screens say the same.
@@ -610,8 +610,8 @@ S takes it while H is connected and the room is `active` or `suspended`; else W 
 
 - **Before it joins**, H puts the wearer's own place away as when the app is left. If that cannot be written H joins nothing, says so and stays where it is. `_auto`, `_last` and all else of playing alone are not touched while it is with a Mac.
 - **A save by name** (the wearer asked, so H knows the `id`) goes under a new name, or over an old one after the wearer has said yes to that. Just before it is put in its place H looks whether what is there is still what the wearer said yes to. If not, it goes beside it under a name of its own, and the wearer is told. One that was `begun` never replaces a save: it goes beside, and is called unfinished.
-- **Any other** goes into one file for the way back, which has nothing to do with the saves by name. One that was `begun` goes beside that, not over it. One of an older `g` than the world there is by the time it is written is thrown away; H says `saved` for it all the same if it was written, or `not_whole`.
-- **The point to return to** is a record of which file has the newest: with `instance`, `participant`, `g`, `rev`, digest and the time. It is moved in one step, after the file is in its place, by the rule by which S calls something the newest: this `participant`, this `g`, a greater `rev`, not `begun`. Never by `safe`, and never back. After a `load` it is the save that was brought.
+- **Any other** goes into one file for the way back, which has nothing to do with the saves by name. One that was `begun` goes beside that, not over it. One of another `g` than the world there is by the time it would be put in its place is thrown away: `saved` with `old_world`.
+- **The point to return to** is a record of which file has the newest: with `instance`, `participant`, `g`, `rev`, digest and the time. It is moved in one step, after the file is in its place, by the rule by which S calls something the newest: this `participant`, this `g`, a greater `rev`, not `begun`. Never by the `safe` for a save, and never back. After a `load` it is the save that was brought, with the new `g` and `rev` 0.
 - One file is written after the other, beside the old one, which stays as the one before it. An `id` that is written already is not written again, however often `saving` comes: H says `saved` again.
 - H shows "Saved" with the time of that record, never one that S names.
 

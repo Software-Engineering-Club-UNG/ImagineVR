@@ -20,7 +20,7 @@ REMEMBERED = 64             # of one participant
 TAKES = 10.0                # so long the world may take to put itself down
 LOADS = 30.0                # or to become another
 WRITES = 60.0               # and the headset to fetch and write it
-THEIRS = ("no_space", "not_whole", "cannot_write")      # what went wrong on the headset
+THEIRS = ("no_space", "not_whole", "cannot_write", "old_world")      # why the headset has it not
 CLOCKS = {"c", "elapsed", "down", "hour"}               # a `game` with nothing else is a clock that goes on
 
 WORDS = {
