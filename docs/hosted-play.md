@@ -11,7 +11,7 @@ The contract between the three processes of a hosted game, protocol version **1*
 H talks to S only, over the local network, always inside TLS. W talks to S only, on the loopback address. H and W never talk to each other: S passes on what this page says it passes on.
 What each may never do is in `docs/beta/hosted-simulation.md`; the numbers here are the ones that hold.
 
-The service's half is built. The headset's and the world's are not yet. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
+The service's half is built, but for "Saying and building". The headset's and the world's are not yet. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
 
 ## Names of things
 
@@ -91,7 +91,7 @@ W may step the world only while it holds a lease, and S gives one only while the
 When it is over, by a message or by itself:
 
 - **W** begins no further step. A step that is under way is finished, since half a step is no state of the world. What it changed is real, as the lease held when it began. It is put into commits with the next numbers, and these wait in W.
-- **S** takes no commit (until `prepare`, below), starts no request to a provider and passes on no action, from the moment the room is not `active`, whatever lease W may still believe in. A commit that comes then is answered `no` `not_now`, and W keeps it. A provider's answer that comes then is not played (#302 says what is remembered of it).
+- **S** takes no commit (until `prepare`, below), starts no request to a provider and passes on no action, from the moment the room is not `active`, whatever lease W may still believe in. A commit that comes then is answered `no` `not_now`, and W keeps it. What a provider was asked before goes on, and the answer waits in W ("When the world stands").
 - When the room comes back, W sends the commits it kept, in order and with nothing changed but `e` and `n`, before anything new. So nothing is lost, nothing is done twice, and H never sees a result that was later taken back.
 - Time that went by is never made up. The clock of the world is its `tick`, which counts steps really taken, 90 a second at normal speed.
 
@@ -107,7 +107,10 @@ The door listens on one address of the Mac, never on all of them. There is nothi
 | Request | |
 |---|---|
 | `GET /v1/hosted/snapshot/<id>` | a snapshot that was announced |
-| later | what is said and what comes back (#282), clips and pictures, saves (#283) |
+| `POST /v1/hosted/wish/<participant>/<request>` | what was said or typed: "Saying and building" |
+| `POST /v1/speak` | the voice for a line that a rule speaks, as at a developer's server: `{"text":"…","voice":"warm"}`, answered with `{"audio":"…/v1/audio/<name>"}`, or null where nothing can speak. 409 `not_now` while the room is not `active` |
+| `GET /v1/audio/<name>`, `GET /v1/gen/<key>` | a voice or a picture that a statement names. 404: there is none. 202: the picture is still being made, ask again |
+| later | saves (#283) |
 
 Whatever is long goes by a request of its own, so that nothing on the WebSocket waits behind it. Without the right `pass` everything is a 401 with no body, before anything is read or looked up; a wrong path is a 404.
 
@@ -136,7 +139,8 @@ On a Quest 3S with IL2CPP, against `python -m tests.hosted_echo` (the first comm
 5. `HMACSHA256`, `SHA256` and `RandomNumberGenerator`.
 6. `NsdManager` finds `_imaginevr._tcp` and tells address, port and text. An app that targets Android 17 (API 37) needs a permission for the local network; the project's target is "highest installed", so set it to a fixed one.
 7. The spare: `UnityWebRequest` with a `CertificateHandler` that compares the same hash, for the snapshot too.
-8. On the Mac: `ClientWebSocket` to `ws://127.0.0.1` with the header `X-App-Token`.
+8. `UnityWebRequest` with the same handler and a header: 1 MB up, and `GetAudioClip` for a sound.
+9. On the Mac: `ClientWebSocket` to `ws://127.0.0.1` with the header `X-App-Token`.
 
 Do **not** use `ClientWebSocket` on the headset: in 6000.3 its `RemoteCertificateValidationCallback` is stored and never handed to TLS. 6000.3 has no TLS 1.3 either. Items 1, 2 and 5 work against uvicorn in the Mono that Unity 6000.3.26 brings, on a Mac; IL2CPP is what is not known.
 
@@ -153,7 +157,7 @@ The same messages, if the WebSocket cannot be had. Nothing else on this page cha
 Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose` and `motion`, are binary. After admission every message has the epoch `e` and a number `n`, and what is about the world has `g`.
 
 - Fields that are not known are passed over, and so are kinds, after admission. Numbers are finite, and whole ones below 2³². At most 8 levels deep, from W 16.
-- A message with another `e` than the connection's is dropped unread. One with another `g` than the current is dropped, but for `act`, which is answered `old_world`. `world` is read whatever its `e` is: W may not know yet who has just come.
+- A message with another `e` than the connection's is dropped unread. One with another `g` than the current is dropped, but for `act`, which is answered `old_world`. `world` and `played` are read whatever their `e` is: W may not know yet who has just come. In `played` and `turn`, `g` only says where `rev` belongs, and they are read whatever it is.
 - **Ordered** kinds share one count `n` for each direction, 1, 2, 3 …, begun anew with each epoch. On W's connection it is counted through the connection, and `e` is the epoch of the last `room`, 0 while the seat is free. One that was had already is dropped. If one is missing the carrier is at fault: `bye` `out_of_order`.
 - **Latest** kinds count for themselves. Only the newest matters: it takes the place of one that still waits, and one that is not newer than the last is dropped.
 
@@ -179,7 +183,12 @@ Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose`
 | `applied` | H→S | ordered | `g`, `rev` |
 | `renew`, `lease` | W↔S | latest | see above |
 | `prepare`, `ready`, `world` | S→W, W→S and S→H, W→S→H | ordered | see Coming into step |
-| `watch`, `stop`, `ask` and what they are answered with | H→S→W | ordered | later: #286 #306, #282, #302 |
+| `wish` | S→W | ordered | `request`, `to`. For this and the next four see Saying and building |
+| `played` | W→S | ordered | `request`, `line`, `landed`, `usable`, `over`, `code`, `g`, `rev` |
+| `turn`, `told` | S→H | ordered | how it is with a wish, and a line of the answer |
+| `ask` | H→S | ordered | `request`, `had` |
+| `stop` | H→S→W | ordered | `request`, or null for all |
+| `watch` and what it is answered with | H→S→W | ordered | later: #286 #306 |
 
 `ready` in a beat: the headset is worn and the app is in front. `focus` is false while the system's menu is over it: then nothing the hands do counts, and the room goes on. `t` and `at` are the sender's own clock in ms, from its start: not from when the machine was switched on, which after 50 days is more than 2³².
 
@@ -202,6 +211,10 @@ They belong to version 1; none of them is negotiated.
 | ordered messages that wait for W, or for S from W | 256 | no lease: the world stands until they are through |
 | commits that S keeps to repair a gap | 1024, or 4 MB, of this generation. At most 128, or 512 KB, are sent at once | a snapshot instead |
 | outcomes that W keeps | 256 of the participant | `too_old` |
+| the words of a wish | a recording of 30 s and 1 100 000 bytes, 4 KB if typed; there within 30 s | 413 `wish_too_long`; the connection is closed |
+| wishes that are not over | 8 | 409 `full` |
+| wishes of one participant | 20 begun in a minute; 10 000 in all | `too_often`; `full` |
+| turns of a story | 6 begun in a minute, and 4 s from one to the next | 429 to W, which drops it. Nobody is told |
 | a snapshot | 4 MB, 20 000 lines | 413 to W, `no` `too_big` to H, and it does not get in |
 
 What is ordered is never dropped to make room for something else: either it all arrives, or H is told by `resync` that it did not.
@@ -274,6 +287,8 @@ A commit is everything that changed for good in one tick. W numbers them, S take
 
 `events` are what is seen or heard once: the action of a rule as `do` writes it (`sound`, `burst`, `speak`, `banner`, `shake` …) with `at` and its texts filled in, and `{"act":"haptic","hand":"r","strength":0.5,"seconds":0.05}`. They are played with their commit and are not in a snapshot, so nothing is told twice.
 
+Somebody who speaks is `{"act":"speak","id":"rosa","text":"…","voice":"warm","audio":"…/v1/audio/<name>"}`, `audio` only if the voice was made with the answer. What W itself has to tell the wearer ("no room for the tree") is `{"act":"note","text":"…"}`. A commit may have events and no changes.
+
 A commit has to fit into a message. What does not goes on in the next one, with the same `tick`: a wood is a `put` and as many `scenery` as it takes.
 
 ### A gap
@@ -290,7 +305,7 @@ The one way for entering, for coming back, after `resync` and for a new world:
 4. H gets `snapshot`; or the commits it lacks and after them `{"k":"ready","g":3,"rev":43,"tick":90431}`, also when it lacks none. When it has that revision it answers `{"k":"applied","g":3,"rev":43}`.
 5. S sends `room` `active` to both. W asks for a lease and goes on at that tick. Then H asks after the actions that never got an outcome: it sends each once more, in order, as it was, with `"again":true`. W answers with the outcome it kept. One that never came it does not do any more: `given_up`, and its number is used.
 
-A new world: W sends `{"k":"world","g":4,"why":"load"}` (`load`, `reset`, `history`), with `g` one more than before. The room is `recovering`, everything of `g` 3 is void, and H answers with `enter`.
+A new world: W sends `{"k":"world","g":4,"why":"load"}` (`load`, `reset`, `history`), with `g` one more than before, and with `request` if a wish brought it. The room is `recovering`, everything of `g` 3 is void, and H answers with `enter`.
 
 ### Snapshot
 
@@ -362,7 +377,7 @@ Example, from the specification. The wearer grips ball B (1007), which lies besi
 
 ## Saying and building
 
-What the wearer says or types is a **wish**. One wish is one turn of the builder, and a provider is asked for it once, whatever the network does. Agreed, and not built yet (#282, #302).
+What the wearer says or types is a **wish**. One wish is one turn of the builder and is paid for once, whatever the network does. (Inside a turn a provider may be asked for several things, as today.) Agreed, and not built yet: #282, #302.
 
 W goes on asking for turns as it does today: `POST /v1/turn` at the app's door, with all that it knows of the world, and it plays the answer. New is only where the words come from, and who hears what.
 
@@ -395,7 +410,7 @@ What was said stays with S. H gets it back in words, the provider gets the words
 | 409 `full` | eight are not over yet, those on their way counted | "Wait until something is built, or take one back." |
 | 409 `reused` | that `request` had other words, or was said to somebody else | a fault of ours |
 | 409 `unknown` | the participant in the address is not the one of the pass | never sends that wish again: see "Not known" |
-| 400 `nothing_said`, `bad_sound`; 413 `sound_too_long` | nothing was kept | says so |
+| 400 `nothing_said`, `bad_sound`; 413 `wish_too_long` | nothing was kept | says so |
 
 - **S claims a wish in one step**, when all of the body is there: it looks at the pass and the room once more, writes down `request` with the SHA-256 of type, body and `X-Talk-To`, and tells W. What breaks off before that has never been. The same again gets the state that it is in, however often and by whatever connection it comes, also twice at the same moment.
 - So H sends a wish again, a second apart, until it has an answer, for as long as it has the same `participant`. It sends the next one only after that, so that they are in the order in which they were said.
@@ -406,6 +421,7 @@ What was said stays with S. H gets it back in words, the provider gets the words
 S tells W `{"k":"wish","request":"…","to":"rosa"}`, `to` null for the builder. W puts it into the queue that it has, and asks for it when its turn has come and it holds a lease: `POST /v1/turn` with the headers of today, `X-Request-Id` the `request`, and `{"wish":true}` for a body. S puts the words, the preferences and what both H and W can play in their places.
 
 - **It has begun when the answer is a 200**, and it begins once. Before that S looks: the wish is of the wearer who is here, it has not begun, it is not over, and the room is `active`. Else a 403 with `not_now` (W asks again when it holds a lease), `begun` or `unknown` (W lets go of it).
+- If W closes the answer or loses it before its `done`, S breaks off what is out, as today. W then says how it ended; if it has not in 5 s of an `active` room, S ends it as `failed`, `broke`.
 - **409**, the builder has forgotten the place: as today. W restores it and asks once more, with `X-Request-Attempt: 2`. Nothing had been asked of a provider, and it is the same wish. A second 409 is its end, `lost_place`; so is a 429, `too_often`.
 - W gets every line of the answer, so that lines are counted as today. Those that are for the wearer have only their `op`: `transcript`, `think`, `note`, `say`, `error`, `prefs`, `saves`. `ready` comes whole.
 - **`played`** is how far W is: `{"k":"played","request":"…","line":23,"landed":9,"usable":false,"over":null,"g":3,"rev":57}`. All of the answer up to `line` has been played, `landed` of its lines have changed the world, the last of them in `rev`; `usable`: all that `ready` names stands. W sends it after each line without words, at the first that lands, when `usable` changes and at the end, always behind the commits that it speaks of: if those have to wait in W, it waits with them. Every one says all of it, so the last is enough. S takes it in every state of the room.
@@ -427,16 +443,16 @@ Once a world has said `hello` in this `instance`, nothing but this gets through 
 |---|---|
 | `heard` | S has the words. It waits for its turn |
 | `transcribing` | what was said is being made out |
-| `asking` | the words are there (`told` has them), and the builder is at work |
+| `asking` | the words are there (`told` has them, if they were spoken), and the builder is at work |
 | `building` | the first of it has landed |
 | `done` | all of it has been played. `landed` may be 0: a question was answered |
 | `stopped` | by the wearer, or with `old_world` |
 | `failed` | `code` and `message` say why and what to do. What has landed stays |
 | `unknown` | only as an answer to `ask`: S has nothing about it |
 
-- While the room is `active` H gets a `turn` whenever `state` changes. `done`, `stopped` and `failed` are ends: nothing that comes later changes them.
+- While the room is `active` H gets a `turn` whenever `state` changes; `heard` is already the answer to the words. `done`, `stopped` and `failed` are ends: nothing that comes later changes them.
 - `by` is `wearer` or `world`. `asked` is how many requests a provider has taken for it, or may have. **0: it has cost nothing. Else, if it did not end as `done`, H says that it may have cost something.**
-- `told` is a line for the wearer, as a statement of the language, counted by `i` for each request: 1, 2, 3 … S lets go of it when W has played up to it, so that nobody hears "There's your lighthouse" before it stands. `error` is not among them: that is `message`. `prefs` is H's to do, and `saves` too (#283).
+- `told` is a line for the wearer, as a statement of the language, counted by `i` for each request: 1, 2, 3 … S lets go of it when W has played up to it, so that nobody hears "There's your lighthouse" before it stands. `ready` is told when W says `usable`. `error` is not among them: that is `message`. `prefs` is H's to do, and `saves` too (#283).
 - What lands comes as commits and in no other way. Whose it is says `by` in `put`.
 - **`{"k":"ask","request":"…","had":4}`**: how is it with that one, and I have been told up to 4. S answers with the later `told`, as they were, and with `turn`, whatever state the room is in. H asks after each wish of which it has had no end, once the room is `active` again and it has asked after its actions, and when an `i` is missing. What it had already it passes over.
 - Of an address in a statement H uses only the end, as today for pictures: `/v1/audio/<name>`, `/v1/gen/<key>`. It asks for that at its own door, with the pass, and for nothing else.
@@ -450,17 +466,17 @@ S asks the room before **every** request to a provider, not only the first of a 
 - W plays no line without a lease, and none between `prepare` and `active`.
 - **The 70 s of a turn stand still with the world.** S sends W an empty line every 3 s all the while, so W gives an answer up only when nothing has come for 15 s, and by no other limit.
 - Back within the minute, W goes on with the next line. H has the commits it lacked before it asks after the words.
-- When the seat is free, S breaks everything off, and nothing of it is left: no words, no sound, no answers, no `request`, no conversation with the builder.
+- When the seat is free, S breaks everything off, W drops what it has not played, and nothing of it is left: no words, no sound, no answers, no `request`, no conversation with the builder.
 
 | The line breaks | What there is | Back within the minute | Later, or S was started anew |
 |---|---|---|---|
-| before all the words are there | nothing: S throws the piece away | H sends them again | H says that it was not sent |
+| before all the words are there | nothing: S throws the piece away | H sends them again | H says that it was not sent, if the last of them never left it. Else not known |
 | when S has them, and H does not know | `heard`. The turn does not begin | H sends them again, and is told | not known |
 | when W knows, and no provider was asked | it is made out what was said, and the first request waits | it is asked, for the first time | not known |
 | when a provider was asked, and nothing has landed | the answer, in W | it is played from its first line on, and the rest is asked | not known. It is broken off |
 | when a part has landed | that, in the world; the answer so far, in W | it goes on with the next line | not known. What landed is in the last save (#283) |
 | when all is written, and not all played | the same, and nothing more is asked | the same | the same |
-| when all has landed, before H has the last word | the end, and what was said | `ask` brings both | not known; it is in the last save |
+| when all has landed, before H has the last word | the end, and the words of the answer | `ask` brings both | the same |
 
 **Not known**: H finds this out by itself, by another `participant` or `instance` than the wish was sent to, or by `unknown`. It says "I don't know what became of that. It may have cost something. Say it again if you still want it." Only what the wearer then says or presses asks again, as a new `request`. Nobody else ever does.
 
@@ -484,17 +500,16 @@ In memory and nowhere else, for one participant: every `request` with its hash, 
 
 ### Why it did not work
 
-`message` can be shown as it is.
+`message` can be shown as it is. Whether it may have cost something says `asked`, and not the `code`.
 
-| `code` | `asked` | Offer |
-|---|---|---|
-| `not_heard`, `not_made_out` | 0 | "Hold the button and say it again." |
-| `speech_not_ready` | 0 | set up speech on the Mac. What is typed works |
-| `no_key`, `key_rejected`, `out_of_credit`, `model_unavailable`, `spending_limit`, `price_unknown` | mostly 0 | what to change on the Mac. Until then another wish is no help |
-| `busy`, `provider_down`, `no_network`, `too_often` (20 wishes in a minute) | mostly 0 | say it again in a while |
-| `refused` | 1 or more | ask for something else |
-| `too_slow`, `broke_off`, `broke` | 1 or more | it may have cost something. Say it again if you want it |
-| `nobody_there`, `lost_place` | 0 | say it again |
+| `code` | Offer |
+|---|---|
+| `not_heard`, `not_made_out` | "Hold the button and say it again." No provider was asked |
+| `speech_not_ready` | set up speech on the Mac. What is typed works. No provider was asked |
+| `no_key`, `key_rejected`, `out_of_credit`, `model_unavailable`, `spending_limit`, `price_unknown` | what to change on the Mac. Until then another wish is no help |
+| `busy`, `provider_down`, `no_network`, `too_often` | say it again in a while |
+| `refused` | ask for something else |
+| `too_slow`, `broke_off`, `broke`, `nobody_there`, `lost_place` | say it again |
 
 Without a key, without speech and at the limit of spending the game goes on: hands, rules, doors, score, undo and redo, also in words, and saving.
 
@@ -666,6 +681,7 @@ If W's connection breaks while the wearer is in the world, the room is suspended
 | `silent` | ends | S heard no beat, or before admission not what it waited for: connect again |
 | `too_long`, `too_many`, `too_fast`, `out_of_order`, `not_understood` | ends | a fault of ours: connect again, and log it |
 | `not_ready`, `not_tracked`, `world_not_ready`, `too_slow`, `too_big`, `not_now`, `not_saved` | goes on | try again when it has changed |
+| those of a wish | goes on | "Saying and building" has them |
 
 What H finds out by itself: another `host` ("This computer's identity has changed. Pair again to continue."), and an address from a QR that does not answer within 5 s ("The code worked. Your headset can't reach this Mac.").
 
@@ -710,15 +726,16 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `acted` | W | `do`, `code` |
 | `committed`, `applied` | W, H | `changes`, `bytes`. `committed` has the `action` too, if it was one |
 | `asked` | H | the wearer has said it all, or typed it |
-| `transcribed`, `turn_over` | S | `seconds`, `outcome` |
-| `dispatched`, `first_token` | S | |
+| `transcribed` | S | `seconds`, `outcome`: `heard`, `not_heard`, `failed` |
+| `dispatched`, `first_token` | S | `call`: which request to a provider this is for this wish, 1, 2, 3 …; `who`: `director`, `talk`, `event`, `missing`, `craft`, `detail`, `play`, `repair`, `voice`, `picture` |
+| `turn_over` | S | `seconds`, `outcome`: how it ended, `code`, `calls`: how many there were |
 | `first_placed`, `first_shown`, `usable` | W, H, H | |
 | `saved` | H | `what`: `begun`, `durable`, `failed` |
 | `sample` | all, once a second | of that second: `frames`, `slow_frames`, `poses` and `motions` (how many, never where), `commits`, `acts`; `waiting` in the queue to the other end and `waited_ms`, the longest that one did; `late_ms`, the latest that the process was itself. What a process does not know it leaves out |
 | `dropped` | all | `count`, `why`: `unknown_event`, `unknown_field`, `bad_value`, `busy` (the disk did not keep up; samples go first), `storage`, `full` |
 
-`code`, `do`, `outcome`, `state`, `way`, `what` and `why` are codes: 1 to 24 of `a-z 0-9 _`. `to` is 16 hex and all others are numbers. Anything else is left out and counted, also when the other end has sent it. `events` in `shared/hosted-trace.json` is this table.
-`asked` to `usable` have the `request_id` and come with the turns (#282), `saved` with the saves (#283).
+`code`, `do`, `outcome`, `state`, `way`, `what`, `who` and `why` are codes: 1 to 24 of `a-z 0-9 _`. `to` is 16 hex and all others are numbers. Anything else is left out and counted, also when the other end has sent it. `events` in `shared/hosted-trace.json` is this table.
+`asked` to `usable` have the `request_id`, and S's the `attempt` too: the one that began, and there is only ever one. So they are joined by the request alone. They come with the turns (#282), `saved` with the saves (#283). `revision` in `turn_over` is that of the last commit that came of it.
 
 **Keeping them.** Writing waits for a thread of its own and never for the game. When S begins a trace it keeps the 19 games before it, or fewer if they have more than 200 MB, and deletes the older ones whole, W's files too. One file ends at 50 MB. H does the same with its own.
 
@@ -758,6 +775,7 @@ Played by `openrouter-api/tests` and by Unity's tests, both from the same files.
 | `hosted-room.json` | what happens at which second, and the state, codes and lease after it: every transition and refusal above, 4.999 and 5.000 s, 59.999 and 60.000 s, old and repeated beats, two devices, sleep, 31 minutes without speech, a step under way as the lease ends |
 | `hosted-pairing.json` | f1; the two `hello` and all 80 messages of the 20 rounds byte for byte; for each side a wrong bit in rounds 1 and 20, another certificate, a commitment and a nonce sent back; texts of QR codes, good and bad; version answers. What only S has to know (a code used twice and by two at once, waits, limits) is in the Python tests |
 | `hosted-wire.json` | `pose` and `motion` as hex and as fields; messages and what becomes of them: dropped, repeated, late, too long; commits with gaps; the ball example; actions again, reused, too old, missing |
+| `hosted-turns.json` | comes with the service's half of "Saying and building". Step by step what H, W, the provider and the line do, and after each what S says to H and to W, and how many requests a provider has had: every row of the table of broken lines, every end and every `code`; stop before, while and after; two wishes at once, and the same one twice in the same moment; a new world with and without `request`; a forgotten builder once and twice. For W alone: lines and a lease that comes and goes, and which `played` it sends. For H alone: `turn` and `told` with gaps and repeats, and what it shows |
 | `hosted-trace.json` | three traces 90 s apart, one clock set anew, events twice and missing, a reload; and what they join to |
 
 One `motion` with a ball at (1.5, 0.25, −3), a quarter turn to the right, falling at 1.25 m/s and moving at 2.5 m/s along z, `e` 7, `g` 3, `n` 512, `tick` 90210, `rev` 41:
