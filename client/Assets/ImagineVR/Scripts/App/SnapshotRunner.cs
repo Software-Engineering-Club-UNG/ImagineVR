@@ -26,7 +26,7 @@ namespace ImagineVR
     /// alike (`scene.ndjson` from two folders, yaws 10.1 and 10.2) the names say more; the census
     /// calls a script what its pictures do. What is asked for twice is taken once.
     /// </summary>
-    public sealed class SnapshotRunner : MonoBehaviour
+    public sealed partial class SnapshotRunner : MonoBehaviour
     {
         public string[] ScriptFiles = new string[0];
         public string OutputDir;
@@ -66,6 +66,7 @@ namespace ImagineVR
         static void Hook()
         {
             ImagineApp.DataFolder = null;
+            OfHost = false;
             if (Startup.Role != Role.Pictures) return;
             string scripts, output, times, yaws, run, sheet = "";
             float pitch;
@@ -81,6 +82,7 @@ namespace ImagineVR
             welcome = UnityEditor.SessionState.GetBool("ImagineSnap.Welcome", false);
             bare = UnityEditor.SessionState.GetBool("ImagineSnap.Bare", false);
             probe = UnityEditor.SessionState.GetBool("ImagineSnap.Probe", false);
+            OfHost = UnityEditor.SessionState.GetBool("ImagineSnap.Host", false);
             run = UnityEditor.SessionState.GetString("ImagineSnap.Run", "");
 #else
             output = Arg("-snapOut", "");
@@ -91,6 +93,7 @@ namespace ImagineVR
             welcome = Arg("-snapWelcome", "0") == "1";
             bare = Arg("-snapBare", "0") == "1";
             probe = Arg("-snapProbe", "0") == "1";
+            OfHost = Arg("-snapHost", "0") == "1";
             run = Arg("-snapRun", "");
 #endif
             if (run.Length == 0) run = System.Guid.NewGuid().ToString("N");
@@ -266,6 +269,13 @@ namespace ImagineVR
             Directory.CreateDirectory(OutputDir);
             File.WriteAllText(Path.Combine(OutputDir, "manifest.ndjson"), "");
             File.WriteAllText(Path.Combine(OutputDir, "census.ndjson"), "");
+
+            if (OfHost)
+            {
+                yield return ShootHost();
+                Finish(0);
+                yield break;
+            }
 
             // let the app finish building itself
             yield return null;
@@ -592,16 +602,23 @@ namespace ImagineVR
             var rt = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
             RenderTexture previous = cam.targetTexture;
             cam.targetTexture = rt;
+            Texture2D tex = Drawn(cam, file);
+            cam.targetTexture = previous;
+            rt.Release();
+            Destroy(rt);
+            return tex;
+        }
+
+        /// <summary>What a camera that has a picture to draw to draws, and saves it.</summary>
+        Texture2D Drawn(Camera cam, string file)
+        {
             cam.Render();
-            RenderTexture.active = rt;
+            RenderTexture.active = cam.targetTexture;
             var tex = new Texture2D(Width, Height, TextureFormat.RGB24, false);
             tex.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
             tex.Apply();
             RenderTexture.active = null;
-            cam.targetTexture = previous;
             File.WriteAllBytes(file, tex.EncodeToPNG());
-            rt.Release();
-            Destroy(rt);
             Debug.Log("Snapshot: wrote " + file);
             return tex;
         }

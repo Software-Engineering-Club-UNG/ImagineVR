@@ -1,0 +1,296 @@
+using System;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace ImagineVR
+{
+    public enum HostPage { Home, Hosting, Settings, Help }
+
+    /// <summary>
+    /// The host's screens: Home and the three that lead from it. They are made once and shown one at a time, laid out by hand for a
+    /// window of HostApp.Width by Height. Everything is a button, and each page has them in one order, which the keyboard goes by.
+    /// </summary>
+    public sealed class HostScreens
+    {
+        const float Left = 72f;
+
+        /// <summary>Where the name of the app stands on Home, and how large it is there compared with the opening.</summary>
+        public static readonly Vector2 NameAt = new Vector2(Left, 40f);
+        public const float NameSize = 92f, NameScale = 0.5f;
+        /// <summary>Where Host stands: what is typed in the opening ends there.</summary>
+        public static readonly Rect HostAt = new Rect(Left, 172f, 448f, 84f);
+
+        public HostPage Page { get; private set; }
+        public RectTransform Name { get; }
+        /// <summary>Host is what this screen is for, and leads by its looks.</summary>
+        public HostButton Host { get; }
+        /// <summary>All of Home but its name and Host, which come out of the opening.</summary>
+        public CanvasGroup Rest { get; }
+        /// <summary>What stands at the foot of every page.</summary>
+        public CanvasGroup Foot { get; }
+        /// <summary>What the keyboard goes through on the page that is shown, in that order.</summary>
+        public IReadOnlyList<HostButton> Order => _order;
+
+        readonly HostSettings _settings;
+        readonly Func<IReadiness> _readiness;
+        readonly Dictionary<HostPage, RectTransform> _pages = new Dictionary<HostPage, RectTransform>();
+        readonly Dictionary<HostPage, HostButton[]> _fixed = new Dictionary<HostPage, HostButton[]>();
+        readonly List<HostButton> _order = new List<HostButton>();
+        readonly Row[] _rows = new Row[4];
+        readonly Box _panel;
+        HostButton _cameFrom, _skip, _still;
+        TextMeshProUGUI _kept;
+        bool _laid;
+
+        sealed class Row
+        {
+            public Part Part;
+            public RectTransform At;
+            public TextMeshProUGUI Mark, Word, Message;
+            public HostButton Button;
+            public Told Shown;
+            public float Since = -1f;       // when it began that nothing is heard of it
+        }
+
+        public HostScreens(RectTransform frame, HostSettings settings, Func<IReadiness> readiness, Action quit)
+        {
+            _settings = settings;
+            _readiness = readiness;
+            foreach (HostPage page in (HostPage[])Enum.GetValues(typeof(HostPage)))
+            {
+                RectTransform at = HostLook.Place(frame, page.ToString(), 0f, 0f, HostApp.Width, HostApp.Height);
+                _pages[page] = at;
+            }
+
+            TextMeshProUGUI name = HostLook.Write(frame, "Name", NameAt.x, NameAt.y, 9.6f * NameSize * HostLook.Advance, NameSize * 1.32f, NameSize, HostLook.Bright,
+                "Imagine" + Terminal.Tag(Terminal.Accent, "VR"));
+            Name = name.rectTransform;
+            Name.localScale = Vector3.one * NameScale;
+
+            RectTransform home = _pages[HostPage.Home];
+            Rest = HostLook.Place(home, "Rest", 0f, 0f, HostApp.Width, HostApp.Height).gameObject.AddComponent<CanvasGroup>();
+            Transform rest = Rest.transform;
+            HostLook.Write(rest, "Tagline", Left, 108f, 520f, 26f, 16f, HostLook.Text, "Say what you imagine. Watch it get built.");
+            Host = HostButton.Make(home, "Host a session", HostAt.x, HostAt.y, HostAt.width, HostAt.height, 27f, () => Go(HostPage.Hosting), true);
+            HostButton Lesser(string label, float y, Action pressed) => HostButton.Make(rest, label, Left, y, HostAt.width, 54f, 19f, pressed);
+            _fixed[HostPage.Home] = new[]
+            {
+                Host, Lesser("Settings", 282f, () => Go(HostPage.Settings)), Lesser("Connection help", 350f, () => Go(HostPage.Help)), Lesser("Quit", 418f, quit)
+            };
+
+            _panel = HostLook.Block(rest, "Readiness", 690f, 108f, 518f, 100f, HostLook.Panel, 10f);
+            _panel.Set(HostLook.Panel, HostLook.Edge, 1.25f, 10f);
+            HostLook.Write(_panel.transform, "Title", 24f, 16f, 400f, 24f, 16f, HostLook.Dim, "What is ready");
+            for (int i = 0; i < _rows.Length; i++) _rows[i] = Made((Part)i);
+
+            Words(HostPage.Hosting, "Hosting isn't in this version yet",
+                "This is where it will be: this Mac runs the world, its rules, the AI and speech, and somebody plays in a Quest 3S.",
+                "Nothing was started, and nothing was opened on your network.");
+            Words(HostPage.Help, "Connection help",
+                "This version can't connect to a headset. It doesn't look for one, and nothing is opened on your network.",
+                "The ImagineVR app on a Quest works without this one. It uses a server that a developer runs: the README beside the code says how.",
+                "When hosting comes, this Mac and the Quest 3S will have to be on the same private Wi-Fi. A guest network often keeps devices apart.");
+            Choices();
+
+            foreach (KeyValuePair<HostPage, RectTransform> page in _pages) page.Value.gameObject.SetActive(page.Key == HostPage.Home);      // (measured first, which takes text that is there)
+
+            string build = Application.isEditor ? "run in the editor" : "build " + Application.buildGUID.Substring(0, 8);
+            Foot = HostLook.Place(frame, "Foot", 0f, 0f, HostApp.Width, HostApp.Height).gameObject.AddComponent<CanvasGroup>();
+            HostLook.Write(Foot.transform, "Version", 690f, 676f, 518f, 22f, 14f, HostLook.Dim, "Version " + Application.version + ", " + build, TextAlignmentOptions.TopRight);
+            HostLook.Write(Foot.transform, "Keys", Left, 676f, 560f, 22f, 14f, HostLook.Dim,
+                Key(HostApp.Next) + " next   " + Key(HostApp.Choose) + " choose   " + Key(HostApp.Back) + " back");
+        }
+
+        static string Key(Control control) => Terminal.Tag(Terminal.Text, control.Name(false));
+
+        // ------------------------------------------------------------------ pages
+
+        /// <summary>A page that only says something.</summary>
+        void Words(HostPage page, string title, params string[] said)
+        {
+            Transform at = Sheet(page, title, out Box sheet);
+            float y = 84f;
+            foreach (string each in said)
+            {
+                TextMeshProUGUI text = HostLook.Write(at, "Text", 32f, y, 704f, 0f, 17f, HostLook.Text, each);
+                float high = HostLook.Needs(text);
+                text.rectTransform.sizeDelta = new Vector2(704f, high);
+                y += high + 18f;
+            }
+            _fixed[page] = new[] { Finish(sheet, y) };
+        }
+
+        Transform Sheet(HostPage page, string title, out Box sheet)
+        {
+            sheet = HostLook.Block(_pages[page], "Sheet", Left, 124f, 768f, 100f, HostLook.Panel, 10f);
+            sheet.Set(HostLook.Panel, HostLook.Edge, 1.25f, 10f);
+            HostLook.Write(sheet.transform, "Title", 32f, 28f, 704f, 36f, 25f, HostLook.Bright, title);
+            return sheet.transform;
+        }
+
+        HostButton Finish(Box sheet, float y)
+        {
+            HostButton back = HostButton.Make(sheet.transform, "Back", 32f, y + 8f, 160f, 50f, 18f, Back);
+            sheet.rectTransform.sizeDelta = new Vector2(768f, y + 8f + 50f + 32f);
+            return back;
+        }
+
+        void Choices()
+        {
+            Transform at = Sheet(HostPage.Settings, "Settings", out Box sheet);
+            _skip = HostButton.Make(at, "Skip the opening", 32f, 84f, 704f, 50f, 18f, () => { _settings.SkipOpening = !_settings.SkipOpening; Chosen(); });
+            float y = 84f + _skip.Explain("ImagineVR starts with the home screen.") + 16f;
+            _still = HostButton.Make(at, "Reduce motion", 32f, y, 704f, 50f, 18f, () => { _settings.ReduceMotion = !_settings.ReduceMotion; Chosen(); });
+            // room for the longer of the two things it may say
+            y += Mathf.Max(_still.Explain(MacAsks), _still.Explain(OwnChoice)) + 14f;
+            _kept = HostLook.Write(at, "Kept", 32f, y, 704f, 24f, 14.5f, HostLook.Yellow);
+            _fixed[HostPage.Settings] = new[] { _skip, _still, Finish(sheet, y + 22f) };
+            Mark();
+        }
+
+        const string OwnChoice = "The opening is a still picture, and the cursor doesn't blink. It is on by itself when this Mac asks for less motion.";
+        const string MacAsks = "This Mac asks for less motion in System Settings, so nothing moves by itself, whatever is chosen here.";
+
+        void Chosen()
+        {
+            _kept.text = _settings.Keep() ? "" : "This couldn't be saved. It holds until ImagineVR is closed.";
+            Mark();
+        }
+
+        /// <summary>What is chosen is told by a cross and by a word.</summary>
+        void Mark()
+        {
+            string Box(bool on) => on ? "[x] " : "[ ] ";
+            string Told(bool on) => Terminal.Tag(on ? Terminal.Green : Terminal.Dim, on ? "  on" : "  off");
+            _skip.Label.text = Box(_settings.SkipOpening) + "Skip the opening" + Told(_settings.SkipOpening);
+            _still.Label.text = Box(_settings.Still) + "Reduce motion" + Told(_settings.Still);
+            _still.Note.text = _settings.MacReducesMotion ? MacAsks : OwnChoice;
+        }
+
+        public void Go(HostPage page)
+        {
+            if (page == Page) return;
+            HostButton to = null;
+            if (page == HostPage.Home) to = _cameFrom;
+            else if (Page == HostPage.Home) _cameFrom = Focus;
+            _pages[Page].gameObject.SetActive(false);
+            _pages[page].gameObject.SetActive(true);
+            Page = page;
+            _settings.Look();
+            _kept.text = "";
+            Mark();
+            Line();
+            Select(to != null ? to : _order[0]);
+        }
+
+        public void Back() { if (Page != HostPage.Home) Go(HostPage.Home); }
+
+        // ------------------------------------------------------------------ the keyboard
+
+        public HostButton Focus
+        {
+            get
+            {
+                GameObject on = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+                return on != null ? on.GetComponent<HostButton>() : null;
+            }
+        }
+
+        static void Select(HostButton button) { if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(button.gameObject); }
+
+        /// <summary>To the next, or the one before, and from the last to the first.</summary>
+        public void Step(bool back)
+        {
+            int at = _order.IndexOf(Focus);
+            Select(_order[at < 0 ? 0 : (at + (back ? _order.Count - 1 : 1)) % _order.Count]);
+        }
+
+        /// <summary>Puts the page's buttons in a line, with those of the rows that have one at the end of it.</summary>
+        void Line()
+        {
+            _order.Clear();
+            _order.AddRange(_fixed[Page]);
+            if (Page == HostPage.Home) foreach (Row row in _rows) if (row.Shown.Button != null) _order.Add(row.Button);
+            for (int i = 0; i < _order.Count; i++)
+            {
+                HostButton before = _order[(i + _order.Count - 1) % _order.Count], after = _order[(i + 1) % _order.Count];
+                _order[i].navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnUp = before, selectOnLeft = before, selectOnDown = after, selectOnRight = after };
+            }
+        }
+
+        // ------------------------------------------------------------------ what is ready
+
+        Row Made(Part part)
+        {
+            var row = new Row { Part = part, At = HostLook.Place(_panel.transform, Told.Name(part), 0f, 0f, 518f, 60f) };
+            HostLook.Block(row.At, "Line", 24f, 0f, 470f, 1f, HostLook.Edge, 0f);
+            row.Mark = HostLook.Write(row.At, "Mark", 24f, 12f, 24f, 24f, 17f, HostLook.Dim);
+            HostLook.Write(row.At, "Name", 52f, 12f, 170f, 24f, 17f, HostLook.Bright, Told.Name(part));
+            row.Word = HostLook.Write(row.At, "Word", 214f, 12f, 280f, 24f, 16f, HostLook.Text, "", TextAlignmentOptions.TopRight);
+            row.Message = HostLook.Write(row.At, "Message", 52f, 37f, 442f, 20f, 14.5f, HostLook.Dim);
+            row.Button = HostButton.Make(row.At, Told.Name(part) + " button", 368f, 42f, 126f, 34f, 14.5f, () => _readiness().Mend(part), false, true);
+            row.Button.gameObject.SetActive(false);
+            return row;
+        }
+
+        static readonly string[] Marks = { "○", "…", "✓", "○", "!", "✗" };
+        static readonly Color[] Colours = { HostLook.Dim, HostLook.Blue, HostLook.Green, HostLook.Text, HostLook.Yellow, HostLook.Red };
+
+        /// <summary>Four lines of a message at most: the rest of it ends in dots, and all four parts are always there to see.</summary>
+        const float MessageLine = 19.2f, MostLines = 4f;
+
+        /// <summary>Each frame: asks how each part is, and says so if that is something else than before. `now` is in seconds.</summary>
+        public void Look(float now)
+        {
+            bool changed = !_laid;
+            string service = _readiness().Of(Part.Service).State;
+            foreach (Row row in _rows)
+            {
+                Standing s = _readiness().Of(row.Part);
+                if (s.State != null) row.Since = -1f;
+                else if (row.Since < 0f) row.Since = now;
+                // while it doesn't run there is nobody to say how the rest is, and no answer to wait for
+                Told told = s.State == null && (service == "starting" || service == "failed" || service == "stopping") ? Told.Later : Told.Of(row.Part, s, row.Since < 0f ? 0f : now - row.Since);
+                if (_laid && told.Is == row.Shown.Is && told.Word == row.Shown.Word && told.Message == row.Shown.Message && told.Button == row.Shown.Button) continue;
+                row.Shown = told;
+                changed = true;
+            }
+            if (changed)
+            {
+                Lay();
+                Line();
+            }
+            // a button that has gone away, or none at all: there is always one that the keyboard is at
+            HostButton focus = Focus;
+            if (EventSystem.current != null && (focus == null || !_order.Contains(focus))) Select(_order[0]);
+        }
+
+        void Lay()
+        {
+            _laid = true;
+            float y = 50f;
+            foreach (Row row in _rows)
+            {
+                Told t = row.Shown;
+                bool button = t.Button != null;
+                row.Mark.text = Marks[(int)t.Is];
+                row.Mark.color = row.Word.color = Colours[(int)t.Is];
+                row.Word.text = t.Word;
+                row.Message.text = Terminal.Plain(t.Message);
+                RectTransform message = row.Message.rectTransform;
+                message.sizeDelta = new Vector2(button ? 300f : 442f, 0f);
+                float high = Mathf.Min(HostLook.Needs(row.Message), Mathf.Ceil(MostLines * MessageLine));
+                message.sizeDelta = new Vector2(message.sizeDelta.x, high);
+                row.Button.gameObject.SetActive(button);
+                if (button) row.Button.Label.text = t.Button;
+                float all = Mathf.Max(37f + high, button ? 42f + 34f : 0f) + 13f;
+                HostLook.Move(row.At, 0f, y, 518f, all);
+                y += all;
+            }
+            _panel.rectTransform.sizeDelta = new Vector2(518f, y + 4f);
+        }
+    }
+}

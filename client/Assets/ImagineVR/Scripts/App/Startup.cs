@@ -39,13 +39,14 @@ namespace ImagineVR
         void Awake()
         {
             if (Role == Role.Host) { gameObject.AddComponent<HostApp>(); return; }
+            if (Role == Role.Pictures && SnapshotRunner.OfHost) return;     // it opens its own, one after the other
             WholeScreen();
             gameObject.AddComponent<ImagineApp>();
         }
 
         /// <summary>
-        /// The window that the project asks for is the host's, which has to be right from the first frame. A player at a desk has the
-        /// whole screen, as before, unless the command line says otherwise.
+        /// The window that the project asks for is the host's (HostApp.FirstWindow). A player at a desk has the whole screen, as before,
+        /// unless the command line says otherwise.
         /// </summary>
         static void WholeScreen()
         {

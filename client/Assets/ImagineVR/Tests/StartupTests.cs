@@ -182,7 +182,8 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator OpenedAndClosedTenTimesItLeavesNothingBehind()
         {
-            int[] Left() => new[] { Bound().Count, Count(typeof(Camera)), Count(typeof(EventSystem)), Count(typeof(BaseInputModule)), Count(typeof(AudioListener)), Count(typeof(Canvas)),
+            // (of the actions only a host's: a player that was here before may have left some, until they are collected)
+            int[] Left() => new[] { Bound().Count(action => action.actionMap?.name == "Host"), Count(typeof(Camera)), Count(typeof(EventSystem)), Count(typeof(BaseInputModule)), Count(typeof(AudioListener)), Count(typeof(Canvas)),
                 Count(typeof(MonoBehaviour)), Resources.FindObjectsOfTypeAll<InputActionAsset>().Length, Resources.FindObjectsOfTypeAll<InputActionReference>().Length };
             int[] before = null, open = null;
             for (int i = 0; i < 10; i++)
@@ -190,18 +191,20 @@ namespace ImagineVR.Tests
                 if (i == 1) before = Left();        // the first time brings what is kept for good, such as the font
                 var go = new GameObject("Host");
                 _made.Add(go);
-                go.AddComponent<HostApp>();
+                HostApp host = go.AddComponent<HostApp>();
                 yield return null;
-                yield return null;
+                foreach (HostPage page in new[] { HostPage.Settings, HostPage.Help, HostPage.Hosting, HostPage.Home }) { host.Screens.Go(page); yield return null; }
                 int[] now = Left();
                 if (i == 1) open = now;
                 if (i > 1) CollectionAssert.AreEqual(open, now, "open for the " + (i + 1) + "th time");
                 Assert.AreEqual(1, Count(typeof(EventSystem)));
+                Assert.AreEqual(1, MacSystem.GoingOn, "the Mac is told not to slow it down");
                 Object.Destroy(go);
                 yield return null;
                 yield return null;
             }
             CollectionAssert.AreEqual(before, Left());
+            Assert.AreEqual(0, MacSystem.GoingOn);
         }
     }
 }
