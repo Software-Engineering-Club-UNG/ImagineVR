@@ -246,7 +246,8 @@ What comes out takes the last one's place only after it has been
 - **looked at**: the prompts, the worked examples, the catalog and the test recording are those of this source; no `.env`, no tests, no link that leads out, no folder of whoever packed it; every
   library for Apple silicon alone, for no later macOS than the app says, and in need of nothing but the system and what is packed; the signature whole;
 - **run**, moved to a folder with a space and an accent that may not be written to, for a user who has nothing yet, with no network and nothing of a developer's to be read: it has to say `listening` and be
-  `degraded`, and with the speech files of this Mac (if there are any) `ready`; to go when its input is closed, and leave no process and nothing written into the app.
+  `degraded`, and with the speech files of this Mac (if there are any) `ready`; to pack diagnostics and remove them, and with speech to hear a request spoken to it (without a model, it answers that there is none);
+  to go when its input is closed, and within a few seconds leave no process, and nothing written into the app.
 
 `service.json` beside it says what it was made of, from which revision (`changed`: with changes that are not committed), and how that went. `--check` does both to one that is there.
 
