@@ -38,7 +38,7 @@ def _event(sid: str, role: str, proc: str, seq: int, event: str = "link", **deta
 
 
 def _seed_session(tmp_path: Path, sid: str, *, include_headset: bool = True) -> dict:
-    secret_marker = "sk-or-test-secret-marker"
+    secret_marker = "sk-or-test"
     path_marker = "/" + "Users" + "/synthetic/private.txt"
     _write_trace(tmp_path / "trace", sid, "service", "1" * 16, [
         _event(sid, "service", "1" * 16, 1, "link", what="open", leak="should be stripped"),
