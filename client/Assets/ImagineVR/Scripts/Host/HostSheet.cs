@@ -23,7 +23,7 @@ namespace ImagineVR
         protected readonly Transform At;
         readonly Box _box;
         readonly List<HostButton> _made = new List<HostButton>();
-        readonly List<TextMeshProUGUI> _beside = new List<TextMeshProUGUI>();
+        RectTransform _beside;
         float _besideTo;
         int _news = -1;
         bool _again = true, _waited;
@@ -51,17 +51,22 @@ namespace ImagineVR
         protected void Beside(params (string Word, string Means)[] all)
         {
             float y = 28f;
-            HostLook.Block(At, "Between", BesideAt - 26f, 28f, 1f, 10f, HostLook.Edge, 0f);
+            _beside = HostLook.Place(At, "Aside", 0f, 0f, Width, 0f);
+            HostLook.Block(_beside, "Between", BesideAt - 26f, 28f, 1f, 10f, HostLook.Edge, 0f);
             foreach ((string word, string means) in all)
             {
-                HostLook.Write(At, "Word", BesideAt, y, BesideWide, 22f, Small, HostLook.Bright, word);
-                TextMeshProUGUI text = HostLook.Write(At, "Means", BesideAt, y + 22f, BesideWide, 0f, Small, HostLook.Dim, means);
+                HostLook.Write(_beside, "Word", BesideAt, y, BesideWide, 22f, Small, HostLook.Bright, word);
+                TextMeshProUGUI text = HostLook.Write(_beside, "Means", BesideAt, y + 22f, BesideWide, 0f, Small, HostLook.Dim, means);
                 float high = HostLook.Needs(text);
                 text.rectTransform.sizeDelta = new Vector2(BesideWide, high);
-                _beside.Add(text);
                 y += 22f + high + 16f;
             }
             _besideTo = y;
+        }
+
+        protected void ShowBeside(bool visible)
+        {
+            if (_beside != null) _beside.gameObject.SetActive(visible);
         }
 
         protected HostButton Button(string label, float width, Action pressed, float high = High)
@@ -147,7 +152,7 @@ namespace ImagineVR
             Arrived = _waited && !Waiting && now - _opened < Soon;
             _waited = Waiting;
             _box.rectTransform.sizeDelta = new Vector2(Width, y + Pad);
-            Transform between = At.Find("Between");
+            Transform between = _beside != null ? _beside.Find("Between") : null;
             if (between != null) ((RectTransform)between).sizeDelta = new Vector2(1f, y + Pad - 56f);
             return true;
         }

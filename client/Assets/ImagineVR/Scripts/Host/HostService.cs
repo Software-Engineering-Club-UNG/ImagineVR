@@ -270,6 +270,7 @@ namespace ImagineVR
                 if (news)
                 {
                     _status = answer.Said;
+                    SeeRoom(_status.Under("room"));
                     _heard = _now;
                     News++;
                     Forgotten();
@@ -303,6 +304,25 @@ namespace ImagineVR
             }));
         }
 
+        internal Dictionary<string, object> HostedRoom => Known.Under("room");
+        internal bool HostingOpen { get; private set; }
+
+        void SeeRoom(Dictionary<string, object> room)
+        {
+            if (room.Text("state") is string state) HostingOpen = state != "closed";
+        }
+
+        internal void Hosting(string route, bool post, Dictionary<string, object> body, Action<ServiceAnswer> then)
+        {
+            if (route == "room/open") HostingOpen = true;
+            Ask("/control/" + route, post, body, 5f, answer =>
+            {
+                if (answer.Good && (route == "room" || route.StartsWith("room/", StringComparison.Ordinal)))
+                    SeeRoom(answer.Said);
+                then(answer);
+            });
+        }
+
         // ------------------------------------------------------------------ how everything is
 
         /// <summary>What it last said of itself, unless that is too long ago to go by.</summary>
@@ -324,7 +344,7 @@ namespace ImagineVR
                     Dictionary<string, object> building = Known.Under("generation");
                     if (building != null && Key == KeyPlace.Reading) return new Standing { State = "unknown", Code = "reading" };
                     return new Standing { State = building.Text("state"), Code = building.Text("why"), Message = building.Text("message") };
-                default: return new Standing { State = "absent", Message = "This version can't connect to a headset yet." };
+                default: return new Standing { State = HostedRoom.Text("state") };
             }
         }
 

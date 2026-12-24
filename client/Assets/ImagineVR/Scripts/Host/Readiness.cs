@@ -107,6 +107,10 @@ namespace ImagineVR
                     switch (s.State)
                     {
                         case "closed": return As(Kind.Absent, "Not connected", "One can connect once you host.");
+                        case "waiting": return As(Kind.Waiting, "Waiting", "Open pairing to show an invitation.");
+                        case "connected": return As(Kind.Good, "Connected", "The wearer can enter from their headset.");
+                        case "active": return As(Kind.Good, "Playing");
+                        case "suspended": case "recovering": return As(Kind.Waiting, "Reconnecting");
                         case "open":
                             if (s.Seen == null) return As(Kind.Waiting, "Waiting", "None has connected yet.");
                             return s.Seen < 5f ? As(Kind.Good, "Connected") : As(Kind.Wrong, "Not heard from", "Last heard from " + Ago(s.Seen.Value) + " ago.");

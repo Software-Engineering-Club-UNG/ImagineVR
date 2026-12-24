@@ -181,7 +181,7 @@ picture or voice, and touch nobody's session.
   `code` and what it is about: `unknown_asset` is not `impossible`. `about` says what those mean. `added` are lines the check wrote to put
   a game right. Nothing is modelled, pictured or said aloud. A script has at most 400 lines, 200000 letters and 20000 in a line (413).
 
-There is no hosted server: run it on a machine the headset can reach and point the headset at it.
+Standalone play connects to a service that you run on a machine the headset can reach. The Mac beta app manages its own service for paired play.
 Sessions live in memory: a restart, or half an hour without a turn, and the server has forgotten the
 world. The headset still has it, so a turn from a place with something in it carries
 `X-Session-Expected`. A server that does not know the session answers 409 before it runs anything; the
@@ -196,6 +196,8 @@ beside the thing it is about. It goes with the request, so nothing waits for it,
 and not only what is new, so one that is late or comes twice changes nothing. Each side does without it.
 
 ## Client
+
+For the beta pairing flow, open **Host a session** on the Mac, then **Open to nearby headsets** and **Pair a headset**. In the beta Quest app, choose **Nearby computers** and enter the six digits or choose **Scan desktop QR**. Both devices need to be on the same private network. The Quest's **Play standalone** option opens the standalone player. See [Hosted play](docs/hosted-play.md) for development status and verification commands.
 
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
 Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw

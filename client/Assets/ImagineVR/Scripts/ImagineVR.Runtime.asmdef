@@ -1,5 +1,6 @@
 {
   "name": "ImagineVR.Runtime",
   "references": ["Unity.InputSystem", "Unity.TextMeshPro", "UnityEngine.UI", "Unity.XR.OpenXR", "Unity.XR.OpenXR.Editor"],
+  "allowUnsafeCode": true,
   "autoReferenced": true
 }

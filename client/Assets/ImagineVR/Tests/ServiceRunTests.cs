@@ -55,7 +55,7 @@ namespace ImagineVR.Tests
                         yield return null;
                     }
                     Assert.AreEqual(run == 0 ? "ready" : "loading", host.Readiness.Of(Part.Speech).State);
-                    Assert.AreEqual("absent", host.Readiness.Of(Part.Headset).State);
+                    Assert.AreEqual("closed", host.Readiness.Of(Part.Headset).State);
                     Standing building = host.Readiness.Of(Part.Provider);
                     Assert.AreEqual("not_ready|no_key", building.State + "|" + building.Code);
                     double up = clock.Elapsed.TotalSeconds;

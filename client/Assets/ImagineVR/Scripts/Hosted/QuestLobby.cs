@@ -1,0 +1,458 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TMPro;
+using UnityEngine;
+using UnityEngine.XR;
+#if UNITY_ANDROID && !UNITY_EDITOR
+using UnityEngine.Android;
+#endif
+
+namespace ImagineVR
+{
+    /// <summary>The beta headset starts here, before any local world, save owner or voice client is made.</summary>
+    public sealed class QuestLobby : MonoBehaviour
+    {
+        const int Rows = 8, MacsPerPage = 4;
+        const float Width = 900f, Height = 720f;
+        const float ScanSeconds = 25f;
+
+        enum Page { Home, Nearby, Known, Scan, Connecting }
+
+        readonly List<(string Label, Action Do)> _options = new List<(string, Action)>(Rows);
+        readonly TextMeshProUGUI[] _labels = new TextMeshProUGUI[Rows];
+        readonly char[] _digits = new char[6];
+        TextMeshProUGUI _heading, _detail, _foot;
+        Box _focus;
+        Rig _rig;
+        RectTransform _panel;
+        MacLink _link;
+        Page _page;
+        LinkState? _last;
+        Trouble _trouble;
+        int _selected, _listPage, _digit;
+        bool _stickHeld, _placed, _placedInXr, _paused, _switching, _leaving, _focused = true;
+        bool _scanning, _askedPermission, _permissionPending, _startAfterPermission;
+        string _scanNotice;
+        double _scanEnds;
+
+        // The hosted simulation will provide the renderer when it is wired to this entry point.
+        sealed class NoReplica : IReplica
+        {
+            public void Whole(HostedSnapshot snapshot, Action<bool> then) => then(false);
+            public void Commit(HostedCommit commit) { }
+            public void Moves(HostedMotion motion) { }
+            public void Came(HostedAct act) { }
+            public void Gone() { }
+        }
+
+        void Awake()
+        {
+            var rig = new GameObject("Lobby rig");
+            rig.transform.SetParent(transform, false);
+            _rig = rig.AddComponent<Rig>();
+            _rig.Build();
+            _rig.Cam.clearFlags = CameraClearFlags.SolidColor;
+            _rig.Cam.backgroundColor = Pal.Hex("#101624");
+
+            var display = new GameObject("Connect to a Mac", typeof(RectTransform), typeof(Canvas));
+            _panel = (RectTransform)display.transform;
+            _panel.SetParent(transform, false);
+            _panel.sizeDelta = new Vector2(Width, Height);
+            _panel.localScale = Vector3.one * 0.0013f;
+            display.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            display.GetComponent<Canvas>().worldCamera = _rig.Cam;
+            HostLook.Block(_panel, "Background", 0f, 0f, Width, Height, HostLook.Panel, 26f).Set(HostLook.Panel, HostLook.Edge, 2f, 26f);
+            _heading = HostLook.Write(_panel, "Heading", 48f, 39f, 804f, 66f, 46f, HostLook.Bright);
+            _detail = HostLook.Write(_panel, "Status", 48f, 120f, 804f, 126f, 29f, HostLook.Text);
+            _focus = HostLook.Block(_panel, "Selection", 40f, 258f, 820f, 43f, HostLook.Raised);
+            for (int i = 0; i < Rows; i++)
+                _labels[i] = HostLook.Write(_panel, "Choice", 57f, 265f + i * 48f, 786f, 40f, 28f, HostLook.Bright);
+            _foot = HostLook.Write(_panel, "Controls", 48f, 662f, 820f, 40f, 21f, HostLook.Dim);
+            _link = MacLink.OfThisHeadset(new NoReplica());
+            ClearCode();
+        }
+
+        void Place()
+        {
+            Vector3 forward = Vector3.ProjectOnPlane(_rig.Head.forward, Vector3.up);
+            if (forward.sqrMagnitude < 0.1f) return;
+            forward.Normalize();
+            _panel.localScale = Vector3.one * (_scanning ? 0.00085f : 0.0013f);
+            Vector3 offset = _scanning ? Vector3.down * 0.50f : Vector3.zero;
+            _panel.SetPositionAndRotation(_rig.Head.position + forward * 1.75f + offset, Quaternion.LookRotation(forward));
+            _placed = true;
+            _placedInXr = _rig.XrActive;
+        }
+
+        void Update()
+        {
+            if (_switching) return;
+            if ((!_placed || _placedInXr != _rig.XrActive) && _rig.Tracked) Place();
+            _link.Tick(Wearing());
+            if (_page == Page.Scan && !_paused && _focused) ReadScan();
+            LinkState state = _link.State;
+            if (_last != state)
+            {
+                if (_last == LinkState.WantsCode) ClearCode();
+                if (_leaving && state == LinkState.Idle) Go(Page.Home);
+                _last = state;
+                _selected = 0;
+            }
+            Trouble trouble = _link.Trouble;
+            if (_trouble != trouble)
+            {
+                if (state == LinkState.WantsCode && trouble != null) ClearCode();
+                _trouble = trouble;
+            }
+            _options.Clear();
+            string title, text;
+            if (_page == Page.Connecting) Connected(state, out title, out text);
+            else Choices(out title, out text);
+            _heading.text = Terminal.Plain(title);
+            _detail.text = Terminal.Plain(text);
+            _selected = Mathf.Clamp(_selected, 0, Mathf.Max(0, _options.Count - 1));
+            if (!_focused || _paused) return;
+            if (_rig.FoldPressed) Place();
+            if (state == LinkState.WantsCode && _page == Page.Connecting) CodeInput();
+            else Selection();
+            Draw(state);
+        }
+
+        void Draw(LinkState state)
+        {
+            for (int i = 0; i < Rows; i++)
+            {
+                string text = i < _options.Count ? (i == _selected ? "›  " : "   ") + _options[i].Label : "";
+                if (_labels[i].text != text) _labels[i].text = text;
+                _labels[i].color = i == _selected ? HostLook.Accent : HostLook.Bright;
+            }
+            _focus.gameObject.SetActive(_options.Count > 0);
+            HostLook.Move(_focus.rectTransform, 40f, 258f + _selected * 48f, 820f, 43f);
+            _foot.text = state == LinkState.WantsCode && _page == Page.Connecting
+                ? $"{Controls.StickR.Name(true)} edit · {Controls.Talk.Name(true)} submit · {Controls.Alt.Name(true)} back"
+                : $"{Controls.StickR.Name(true)} select · {Controls.Talk.Name(true)} choose · {Controls.Alt.Name(true)} back · {Controls.Fold.Name(true)} recenter";
+        }
+
+        void Choices(out string title, out string text)
+        {
+            text = "";
+            switch (_page)
+            {
+                case Page.Nearby:
+                    title = "Nearby computers";
+                    var found = _link.Nearby.Macs;
+                    text = found.Count == 0 ? Trouble.Of(_link.Nearby.Trouble)?.Message ?? "Looking for Macs on this network…" : "Choose the name shown on your Mac.";
+                    List(found, mac => mac.Alias + (found.Count(other => other.Alias == mac.Alias) > 1 ? $" · {mac.Address}:{mac.Port}" : "") +
+                        (mac.Speaks ? "" : " · update needed"), mac => Connect(() => _link.Choose(mac)));
+                    Option("Scan desktop QR", () => Go(Page.Scan));
+                    Option("Back", () => Go(Page.Home));
+                    break;
+                case Page.Known:
+                    title = "Remembered Macs";
+                    text = "Choose a Mac to reconnect without a code.";
+                    List(_link.Known, mac => mac.Alias, mac => Connect(() => _link.Join(mac)));
+                    Option("Back", () => Go(Page.Home));
+                    break;
+                case Page.Scan:
+                    title = "Scan desktop QR";
+                    text = _scanNotice ?? (_scanning
+                        ? "Look at the QR code above this panel. Hold still so the headset can read it."
+                        : "Point the headset at the QR code shown on your Mac. Scanning needs access to spatial data.");
+                    if (_scanning) Option("Cancel scan", () => StopScan("The scan stopped."));
+                    else if (!_permissionPending && (!_askedPermission || SpatialAllowed())) Option("Start scan", StartScan);
+                    Option("Nearby computers", () => Go(Page.Nearby));
+                    Option("Back", () => Go(Page.Home));
+                    break;
+                default:
+                    title = "ImagineVR";
+                    text = "Connect to a Mac to play in a hosted session, or play standalone on this headset.";
+                    Option("Nearby computers", () => Go(Page.Nearby));
+                    Option("Scan desktop QR", () => Go(Page.Scan));
+                    if (_link.Known.Count > 0) Option("Remembered Macs", () => Go(Page.Known));
+                    Option("Play standalone", Standalone);
+                    break;
+            }
+        }
+
+        void Connected(LinkState state, out string title, out string text)
+        {
+            string alias = _link.Alias ?? "Mac";
+            text = _trouble?.Message ?? "";
+            if (_trouble?.MacBuild != null && _trouble.HeadsetBuild != null)
+                text += $"  Mac {_trouble.MacBuild} · Quest {_trouble.HeadsetBuild}.";
+            switch (state)
+            {
+                case LinkState.WantsCode:
+                    title = alias;
+                    if (text.Length == 0) text = $"Enter the six digits shown on the Mac. Your headset is {_link.Label}.";
+                    text += "\n" + string.Join("   ", _digits.Select((digit, i) => i == _digit ? "[" + digit + "]" : digit.ToString()));
+                    return;
+                case LinkState.WantsYes:
+                    title = "Connect to " + alias;
+                    text = "Confirm the Mac name shown beside the QR code.";
+                    Option("Confirm this Mac", _link.Confirm);
+                    break;
+                case LinkState.Lobby:
+                    title = "Connected to " + alias;
+                    if (text.Length == 0) text = "The Mac processes speech and runs the world. Viewing and desktop interaction are off.";
+                    Option("Enter world", _link.Enter);
+                    if (_link.Remembered == false) Option("Remember this Mac", _link.Remember);
+                    break;
+                case LinkState.Entering:
+                    title = "Getting the world ready";
+                    break;
+                case LinkState.Playing:
+                    title = "Playing on " + alias;
+                    break;
+                case LinkState.Paused:
+                    title = "Session paused";
+                    if (text.Length == 0) text = "Trying to reconnect to " + alias + ".";
+                    if (_link.SecondsLeft is double left) text += $"  {Mathf.CeilToInt((float)left)} s left.";
+                    break;
+                case LinkState.Waiting:
+                    title = "Waiting for " + alias;
+                    break;
+                case LinkState.Idle:
+                    title = "Connection ended";
+                    Recovery();
+                    break;
+                default:
+                    title = "Connecting to " + alias;
+                    break;
+            }
+            Option(state == LinkState.Idle ? "Back" : "Disconnect", Leave);
+        }
+
+        void Recovery()
+        {
+            if (_trouble == null) return;
+            foreach (NextStep step in _trouble.Steps)
+            {
+                switch (step)
+                {
+                    case NextStep.Again: Option("Try again", _link.Again); break;
+                    case NextStep.PairAnew: Option("Pair again", _link.PairAnew); break;
+                    case NextStep.ScanQr: Option("Scan desktop QR", () => Go(Page.Scan)); break;
+                    case NextStep.Nearby: Option("Nearby computers", () => Go(Page.Nearby)); break;
+                }
+            }
+            Option("Nearby computers", () => Go(Page.Nearby));
+        }
+
+        void ClearCode()
+        {
+            for (int i = 0; i < _digits.Length; i++) _digits[i] = '0';
+            _digit = 0;
+        }
+
+        void CodeInput()
+        {
+            Vector2 move = Stick();
+            if (Mathf.Abs(move.x) > Mathf.Abs(move.y))
+                _digit = Mathf.Clamp(_digit + (move.x > 0f ? 1 : -1), 0, _digits.Length - 1);
+            else if (move.y != 0f)
+                _digits[_digit] = (char)('0' + (_digits[_digit] - '0' + (move.y > 0f ? 1 : 9)) % 10);
+            if (_rig.TalkPressed && _link.Type(new string(_digits))) ClearCode();
+            if (_rig.AltPressed) Leave();
+        }
+
+        void Selection()
+        {
+            Vector2 move = Stick();
+            if (Mathf.Abs(move.y) > Mathf.Abs(move.x))
+                _selected = Mathf.Clamp(_selected + (move.y > 0f ? -1 : 1), 0, Mathf.Max(0, _options.Count - 1));
+            if (_rig.AltPressed)
+            {
+                if (_page == Page.Connecting) Leave();
+                else Go(Page.Home);
+            }
+            else if (_rig.TalkPressed && _options.Count > 0) _options[_selected].Do();
+        }
+
+        Vector2 Stick()
+        {
+            Vector2 move = _rig.Stick;
+            if (move.sqrMagnitude < 0.15f) _stickHeld = false;
+            if (_stickHeld || move.sqrMagnitude < 0.55f) return Vector2.zero;
+            _stickHeld = true;
+            return move;
+        }
+
+        void Option(string label, Action choose)
+        {
+            if (!_options.Any(each => each.Label == label)) _options.Add((label, choose));
+        }
+
+        void List<T>(IReadOnlyList<T> all, Func<T, string> name, Action<T> choose)
+        {
+            _listPage = Mathf.Clamp(_listPage, 0, Mathf.Max(0, (all.Count - 1) / MacsPerPage));
+            int first = _listPage * MacsPerPage;
+            foreach (T item in all.Skip(first).Take(MacsPerPage)) Option(name(item), () => choose(item));
+            if (_listPage > 0) Option("Previous", () => { _listPage--; _selected = 0; });
+            if (first + MacsPerPage < all.Count) Option("Next", () => { _listPage++; _selected = 0; });
+        }
+
+        void Go(Page page)
+        {
+            if (_page == Page.Scan && page != Page.Scan)
+            {
+                StopScan(null);
+                _startAfterPermission = false;
+            }
+            _page = page;
+            _link.Nearby.Search(this, page == Page.Nearby && !_paused);
+            _selected = _listPage = 0;
+            _leaving = false;
+        }
+
+        static bool SpatialAllowed()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return Permission.HasUserAuthorizedPermission(QuestQrTracker.Permission);
+#else
+            return false;
+#endif
+        }
+
+        void StartScan()
+        {
+            if (QuestFeature.Qr == null || !QuestFeature.Passthrough)
+            {
+                _scanNotice = "QR tracking is unavailable on this headset. You can still pair through Nearby computers.";
+                return;
+            }
+            if (!SpatialAllowed())
+            {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (_askedPermission) return;
+                _askedPermission = _permissionPending = true;
+                _scanNotice = "Allow spatial data access to scan the code.";
+                var callbacks = new PermissionCallbacks();
+                callbacks.PermissionGranted += _ =>
+                {
+                    if (this == null) return;
+                    _permissionPending = false;
+                    _startAfterPermission = _page == Page.Scan;
+                };
+                callbacks.PermissionDenied += _ =>
+                {
+                    if (this == null) return;
+                    _permissionPending = false;
+                    _scanNotice = "Spatial data permission is off. You can still pair through Nearby computers.";
+                };
+                Permission.RequestUserPermission(QuestQrTracker.Permission, callbacks);
+#endif
+                return;
+            }
+
+            if (!QuestFeature.Qr.Start(out _scanNotice)) return;
+            _scanning = true;
+            _scanEnds = Time.realtimeSinceStartupAsDouble + ScanSeconds;
+            _rig.Cam.backgroundColor = Color.clear;
+            Place();
+        }
+
+        void ReadScan()
+        {
+            if (_startAfterPermission)
+            {
+                _startAfterPermission = false;
+                StartScan();
+            }
+            if (!_scanning) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (QuestFeature.Qr == null || now >= _scanEnds)
+            {
+                StopScan("No pairing code was found. Enlarge the code on the Mac and try again.");
+                return;
+            }
+            string text = QuestFeature.Qr.Read(now, out string failure);
+            if (failure != null) StopScan(failure);
+            if (text != null && _link.Scan(text)) Go(Page.Connecting);
+        }
+
+        void StopScan(string reason)
+        {
+            if (_scanning)
+            {
+                _scanning = false;
+                QuestFeature.Qr?.Stop();
+                _rig.Cam.backgroundColor = Pal.Hex("#101624");
+                Place();
+            }
+            _scanNotice = reason;
+        }
+
+        void Connect(Action connect)
+        {
+            Go(Page.Connecting);
+            connect();
+        }
+
+        void Leave()
+        {
+            _link.Leave();
+            if (_link.State == LinkState.Idle) Go(Page.Home);
+            else _leaving = true;
+        }
+
+        void Standalone()
+        {
+            _switching = true;
+            _link.Dispose();
+            _link = null;
+            _rig.gameObject.SetActive(false);
+            _panel.gameObject.SetActive(false);
+            Destroy(_rig.gameObject);
+            Destroy(_panel.gameObject);
+            Startup.Role = Role.Player;
+            gameObject.AddComponent<ImagineApp>();
+            Destroy(this);
+        }
+
+        Wearer Wearing()
+        {
+            var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+            bool worn = !head.TryGetFeatureValue(CommonUsages.userPresence, out bool present) || present;
+            bool tracked = head.TryGetFeatureValue(CommonUsages.isTracked, out bool valid) && valid && _rig.Tracked;
+            return new Wearer
+            {
+                Ready = _focused && !_paused && _rig.XrActive && worn,
+                Focus = _focused && !_paused,
+                Tracked = tracked,
+                Head = _rig.transform.InverseTransformPoint(_rig.Head.position),
+                Turn = Quaternion.Inverse(_rig.transform.rotation) * _rig.Head.rotation,
+                Rig = _rig.transform.position
+            };
+        }
+
+        void OnApplicationFocus(bool focused)
+        {
+            _focused = focused;
+            if (!focused && _link != null)
+            {
+                if (_scanning) StopScan("The scan was paused. Choose Start scan when you're ready.");
+                _link.Tick(Wearing());
+            }
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            _paused = paused;
+            if (_link == null) return;
+            _link.Nearby.Search(this, _page == Page.Nearby && !paused);
+            if (paused)
+            {
+                if (_scanning) StopScan("The scan was paused. Choose Start scan when you're ready.");
+                _link.Tick(Wearing());
+            }
+        }
+
+        void OnDestroy()
+        {
+            if (_scanning) QuestFeature.Qr?.Stop();
+            _link?.Dispose();
+        }
+    }
+}
