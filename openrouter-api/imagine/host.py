@@ -54,7 +54,7 @@ class Host:
         who = identity.own(data)
         self._name = nearby.Name(data)
         about = pairing.About(build, catalog, language, self._name.alias)
-        self.hosting = hosted.Hosting(secret, instance, who, Devices(data, who.new), about, clock)
+        self.hosting = hosted.Hosting(secret, instance, who, Devices(data, who.new), about, data, clock)
         self._room, self._pairing, self._about = self.hosting.room, self.hosting.pairing, about
         self._addresses = addresses
         self._nearby = nearby.Nearby(library, self._clash)
@@ -116,6 +116,7 @@ class Host:
                 job.cancel()
         await self._shut("stopping")
         await door.shut()
+        await asyncio.to_thread(self.hosting.traces.close)
 
     async def _look(self) -> None:
         while True:

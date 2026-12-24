@@ -116,6 +116,7 @@ class Shown(NamedTuple):
     """Who a connection is, and what it is told of that."""
     device: str
     label: str
+    way: str                # "qr", "code" or "device"
     more: dict
 
 
@@ -209,7 +210,7 @@ class Pairing:
                 return self._by_proof(said, label)
             if said.get("way") == "code":
                 await self._by_code(end, said.get("spent") is True, binding(theirs, ours), hears)
-                return self._let_in(label)
+                return self._let_in(label, "code")
             raise Fault("not_understood")
         finally:
             del self.asking[end]
@@ -244,11 +245,11 @@ class Pairing:
             raise Fault("not_understood")
         guest = self.guest
         if guest is not None and device == guest.device and hmac.compare_digest(guest.secret, digest(secret)):
-            return Shown(device, guest.label, {})
+            return Shown(device, guest.label, "device", {})
         label = self.devices.label(device, secret)
         if label is None:
             raise Refused("too_late" if device == self._late else "unknown_device")
-        return Shown(device, label, {})
+        return Shown(device, label, "device", {})
 
     def _by_proof(self, said: dict, label: str) -> Shown:
         proof = said.get("proof")
@@ -257,9 +258,9 @@ class Pairing:
         self._asked()
         if not hmac.compare_digest(digest(proof), digest(self.invitation.proof)):
             raise Refused("expired" if digest(proof) in self._used else "wrong_proof")
-        return self._let_in(label)
+        return self._let_in(label, "qr")
 
-    def _let_in(self, label: str) -> Shown:
+    def _let_in(self, label: str, way: str) -> Shown:
         """By a code or a proof, of which this was the only use. Until the room ends it is known by what it is given now."""
         self._room.look()
         self.look()
@@ -267,7 +268,7 @@ class Pairing:
         secret = secrets.token_urlsafe(32)
         self.guest = Guest(secrets.token_hex(8), label, digest(secret))
         self._late = None
-        return Shown(self.guest.device, label, {"device": self.guest.device, "secret": secret})
+        return Shown(self.guest.device, label, way, {"device": self.guest.device, "secret": secret})
 
     async def _by_code(self, end, spent: bool, u: bytes, hears) -> None:
         self._asked()

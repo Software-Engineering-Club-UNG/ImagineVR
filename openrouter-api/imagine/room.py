@@ -58,25 +58,34 @@ def bye(code: str, **more) -> dict:
 
 
 class Clock:
-    """Two clocks, in seconds. `now` goes on while the Mac sleeps, `awake` stands still in it."""
+    """
+    Two clocks, in seconds. `now` goes on while the Mac sleeps, `awake` stands still in it. `now` is from when this was made: a Mac that has
+    been on for fifty days would say more milliseconds than a headset can read.
+    """
+
+    def __init__(self):
+        self._begun = self._goes_on()
+
+    def now(self) -> float:
+        return self._goes_on() - self._begun
 
     if sys.platform == "darwin":
-        def now(self) -> float:
+        def _goes_on(self) -> float:
             return time.clock_gettime(time.CLOCK_MONOTONIC)
 
         def awake(self) -> float:
             return time.clock_gettime(time.CLOCK_UPTIME_RAW)
     elif hasattr(time, "CLOCK_BOOTTIME"):
-        def now(self) -> float:
+        def _goes_on(self) -> float:
             return time.clock_gettime(time.CLOCK_BOOTTIME)
 
         def awake(self) -> float:
             return time.monotonic()
     else:       # Windows: that one goes on, and nothing in the library stands still
-        def now(self) -> float:
+        def _goes_on(self) -> float:
             return time.monotonic()
 
-        awake = now
+        awake = _goes_on
 
 
 class Room:
@@ -85,6 +94,7 @@ class Room:
         self.state, self.why = "closed", None
         self.room, self.epoch = "", 0
         self.out: list[tuple[object, dict]] = []        # to whom, and what
+        self.past: list[dict] = []                      # what became of it while somebody had the seat, for the trace
         self.authority: str | None = None               # whose world it is. It is kept a while when they are away
         self.here = False                               # and whether they are here
         self.g, self.rev, self.tick = 0, 0, 0           # of the last commit that was taken
@@ -133,8 +143,13 @@ class Room:
             said["pass"] = self.passes
         self._say(to, said)
 
+    def _note(self) -> None:
+        if self.trace is not None:
+            self.past.append({"trace": self.trace, "epoch": self.epoch, "g": self.g, "rev": self.rev, "state": self.state, "why": self.why})
+
     def _to(self, state: str, why: str | None = None, new_epoch: bool = False) -> None:
         self.state, self.why = state, why
+        self._note()
         self._tell_world()
         self._tell(self.conn, new_epoch)
 
@@ -212,6 +227,7 @@ class Room:
             self.state, self.why = "recovering", None
         else:
             self.state, self.why, self._until = "connected", None, None
+        self._note()
         self._tell_world()
 
     def _anew(self) -> None:

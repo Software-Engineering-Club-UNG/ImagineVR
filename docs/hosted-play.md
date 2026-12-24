@@ -181,7 +181,7 @@ Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose`
 | `prepare`, `ready`, `world` | S→W, W→S and S→H, W→S→H | ordered | see Coming into step |
 | `watch`, `stop`, `ask` and what they are answered with | H→S→W | ordered | later: #286 #306, #282, #302 |
 
-`ready` in a beat: the headset is worn and the app is in front. `focus` is false while the system's menu is over it: then nothing the hands do counts, and the room goes on. `t` and `at` are the sender's own clock in ms, from its start.
+`ready` in a beat: the headset is worn and the app is in front. `focus` is false while the system's menu is over it: then nothing the hands do counts, and the room goes on. `t` and `at` are the sender's own clock in ms, from its start: not from when the machine was switched on, which after 50 days is more than 2³².
 
 When several wait, a beat goes first, then what is ordered, then the latest pose or motion.
 
@@ -552,32 +552,39 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `schema_version`, `build_id` | 1, and the build |
 | `session_id` | `trace`. The same on all three, over reconnects, new builder sessions and new worlds; another for another participant |
 | `device_role` | `headset`, `host` (W), `service` |
-| `process_id`, `sequence` | 16 hex, new with every start of the process (S: `instance`); 1, 2, 3 … in it, so that what is missing can be counted |
-| `event_id` | `<process_id>-<sequence>`. The same event twice is one |
-| `timestamp_utc`, `monotonic_ms` | the time of day, for showing only; ms since the process began, for every duration |
+| `process_id`, `sequence` | 16 hex, new with every start of the process (S: `instance`); 1, 2, 3 … in this file, so that what is missing can be counted. An event that was left out had a number too |
+| `event_id` | `<trace>-<process_id>-<sequence>`. The same event twice is one |
+| `timestamp_utc`, `monotonic_ms` | the time of day, for showing only; and ms with one decimal, for every duration, by **the clock whose time the process sends as `t` or `at`** |
 | `epoch`, `world_generation`, `revision`, `action`, `request_id`, `attempt`, `object_id` | where there is one |
 | `category`, `event`, `severity`, `details` | `details` has the fields named here for each event, and no others |
 
 | `event` | By | `details` |
 |---|---|---|
 | `room` | S | `state`, `why` |
-| `link` | H, S | `what`: `open`, `closed`; `code` |
-| `paired` | S | `way`, `code` |
+| `link` | H, S | `what`: `open`, `closed`; `code` of the `bye`, or null when it just broke |
+| `paired` | S | `way`. Whoever is turned away has no game and so no trace |
 | `clock` | H, W | `low_ms`, `high_ms`, `to`: the `process_id` of S |
 | `input`, `confirmed` | H | `do`, `code`: an action sent, its outcome seen |
 | `acted` | W | `do`, `code` |
-| `committed`, `applied` | W, H | `changes`, `bytes` |
-| `transcribed`, `dispatched`, `first_token`, `turn_over` | S | `seconds`, `outcome` (#272, #282) |
+| `committed`, `applied` | W, H | `changes`, `bytes`. `committed` has the `action` too, if it was one |
+| `asked` | H | the wearer has said it all, or typed it |
+| `transcribed`, `turn_over` | S | `seconds`, `outcome` |
+| `dispatched`, `first_token` | S | |
 | `first_placed`, `first_shown`, `usable` | W, H, H | |
 | `saved` | H | `what`: `begun`, `durable`, `failed` |
-| `sample` | all, once a second | counts and the longest wait of each queue; frames; how many poses, never where |
-| `dropped` | all | `count`, `why` |
+| `sample` | all, once a second | of that second: `frames`, `slow_frames`, `poses` and `motions` (how many, never where), `commits`, `acts`; `waiting` in the queue to the other end and `waited_ms`, the longest that one did; `late_ms`, the latest that the process was itself. What a process does not know it leaves out |
+| `dropped` | all | `count`, `why`: `unknown_event`, `unknown_field`, `bad_value`, `busy` (the disk did not keep up; samples go first), `storage`, `full` |
 
-**Joining them.** Nobody's time of day is believed.
+`code`, `do`, `outcome`, `state`, `way`, `what` and `why` are codes: 1 to 24 of `a-z 0-9 _`. `to` is 16 hex and all others are numbers. Anything else is left out and counted, also when the other end has sent it. `events` in `shared/hosted-trace.json` is this table.
+`asked` to `usable` have the `request_id` and come with the turns (#282), `saved` with the saves (#283).
+
+**Keeping them.** Writing waits for a thread of its own and never for the game. When S begins a trace it keeps the 19 games before it, or fewer if they have more than 200 MB, and deletes the older ones whole, W's files too. One file ends at 50 MB. H does the same with its own.
+
+**Joining them.** `scripts/hosted_trace.py` does it. Nobody's time of day is believed.
 
 - Inside one process, order is `sequence` and time is `monotonic_ms`. A duration is only ever taken from one process. A stage that nobody wrote is *unknown*, not 0.
 - Between two, order comes from what cannot be otherwise: `input`, `acted`, `committed`, `applied`, `confirmed` have the same `action` or `revision`, and what was sent is before what was received.
-- For the clocks, each beat answered is a bound. H sent it at `t`, S read it at `at`, H had the answer at `r`: S's clock less H's is between `at − r` and `at − t`, whichever way was the slower one. H keeps the narrowest that all beats of the last minute allow, wider by 0.1 ms for each second of age, and writes it as `clock` every 10 s and when it changes by more than 5 ms. W does the same with `renew` and `lease`.
+- For the clocks, each beat answered is a bound. H sent it at `t`, S read it at `at`, H had the answer at `r`: S's clock less H's is between `at − r` and `at − t`, whichever way was the slower one. H keeps the narrowest that all beats of the last minute allow, wider by 1 ms because all three are rounded and by 0.1 ms for each second of age, and writes it as `clock` every 10 s and when it changes by more than 5 ms. W does the same with `renew` and `lease`.
 - What is said about two devices is therefore a range: "the Mac did it 18 ms later, ± 6". It is cut off at 0 where one caused the other. With no `clock` for that process it is unknown.
 - `timestamp_utc` less `monotonic_ms` stays the same in one process. Where it moves by over 1 s the clock was set or the device slept, and that is shown.
 

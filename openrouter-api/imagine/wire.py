@@ -11,6 +11,7 @@ import asyncio
 import json
 import math
 import struct
+import time
 from collections import deque
 from typing import NamedTuple
 
@@ -162,6 +163,7 @@ class _Said(NamedTuple):
     kind: str
     e: int | None   # None: it is said as it is, with no number
     text: str       # as `body` makes it
+    since: float
 
 
 class Line:
@@ -175,6 +177,8 @@ class Line:
         self.waiting: deque[_Said] = deque()
         self.bytes = 0
         self.over = False                       # the last thing has been said
+        self.code: str | None = None            # and why it was
+        self._waited = 0.0
         self._by_epoch = by_epoch               # to a headset the numbers begin anew with each epoch, to the world never
         self._e, self._n = 0, 0
         self._newest: dict[str, str | bytes] = {}
@@ -192,7 +196,7 @@ class Line:
     def pass_on(self, kind: str, text: str, e: int | None) -> None:
         if self._last is not None:
             return
-        self.waiting.append(_Said(kind, e, text))
+        self.waiting.append(_Said(kind, e, text, time.monotonic()))
         self.bytes += len(text)
         self.wake.set()
 
@@ -211,8 +215,14 @@ class Line:
     def last(self, said: dict) -> None:
         """After this nothing is said any more. What was waiting before it still goes, but for what is only of use as long as it is new."""
         if self._last is None:
+            self.code = said.get("code")
             self._last = json.dumps(said, separators=(",", ":"), ensure_ascii=False)
             self.wake.set()
+
+    def waited(self) -> float:
+        """How many seconds the one has waited that waited longest since this was last asked."""
+        longest, self._waited = self._waited, 0.0
+        return max(longest, time.monotonic() - self.waiting[0].since) if self.waiting else longest
 
     @property
     def ending(self) -> bool:
@@ -225,6 +235,7 @@ class Line:
         if self.waiting:
             said = self.waiting.popleft()
             self.bytes -= len(said.text)
+            self._waited = max(self._waited, time.monotonic() - said.since)
             if said.e is None:
                 return said.text
             self._n = 1 if self._by_epoch and said.e != self._e else self._n + 1

@@ -15,6 +15,8 @@ import json
 import logging
 import re
 import socket
+from collections import Counter
+from pathlib import Path
 from typing import NamedTuple
 
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
@@ -26,6 +28,7 @@ from .gate import Gate, Strangers, before
 from .identity import Identity
 from .pairing import About, Pairing, Shown
 from .room import WORLD, Clock, Refused, Room, bye
+from .traces import Traces
 from .wire import Fault, Heard, Line
 
 log = logging.getLogger("imagine.hosted")
@@ -99,6 +102,8 @@ class End:
         self.by: float | None = None            # until then it has to have said something
         self.proves = False                     # it is in the middle of showing who it is
         self.over = asyncio.Event()             # and nothing more is said to it
+        self.trace: str | None = None           # the game that it was let into, and as which epoch
+        self.epoch = 0
         self._cut_at: float | None = None
 
     def look(self, now: float) -> None:
@@ -133,7 +138,7 @@ async def _answer(send, status: int, data: bytes = b"") -> None:
 
 
 class Hosting:
-    def __init__(self, secret: str, instance: str, identity: Identity, devices: Devices, about: About, clock: Clock | None = None):
+    def __init__(self, secret: str, instance: str, identity: Identity, devices: Devices, about: About, data: Path, clock: Clock | None = None):
         self.clock = clock or Clock()
         self.room = Room(self.clock)
         self.identity, self.strangers = identity, Strangers(self.clock)
@@ -142,6 +147,9 @@ class Hosting:
         self.world: End | None = None
         self.snapshot: Snapshot | None = None
         self.instance = instance
+        self.traces = Traces(data, instance, about.build, self.clock.now)
+        self._counts: Counter = Counter()       # since the last sample
+        self._late, self._looked, self._sampled = 0.0, self.clock.awake(), self.clock.now()
         self._secret = secret.encode()
         self._ends: set[End] = set()
 
@@ -154,10 +162,27 @@ class Hosting:
         self.strangers.look()
         for end in list(self._ends):
             end.look(self.clock.now())
+        self._sample()
+
+    def _sample(self) -> None:
+        """Once a second what cannot be told one by one."""
+        now, awake = self.clock.now(), self.clock.awake()
+        self._late, self._looked = max(self._late, awake - self._looked - LOOKS), awake
+        if now - self._sampled < 1:
+            return
+        room, counts = self.room, self._counts
+        self._sampled, self._counts, late, self._late = now, Counter(), self._late, 0.0
+        line = room.conn.line if room.conn is not None else None
+        self.traces.write(room.trace, "sample", epoch=room.epoch, g=room.g, rev=room.rev, **{name: counts[name] for name in ("poses", "motions", "commits", "acts")},
+                          waiting=len(line.waiting) if line else None, waited_ms=round(line.waited() * 1000, 1) if line else None, late_ms=round(max(0.0, late) * 1000, 1))
+        self.traces.tell_lost(room.trace)
 
     # ---- what the room has to say
 
     def flush(self) -> None:
+        past, self.room.past = self.room.past, []
+        for each in past:
+            self.traces.write(each.pop("trace"), "room", **each)
         said, self.room.out = self.room.out, []
         for to, what in said:
             end = self.world if to is WORLD else to
@@ -248,6 +273,7 @@ class Hosting:
                 await self._talk(end, receive, send, self._hear_headset)
             finally:
                 self.strangers.known(end.client)        # and gone
+                self.traces.write(end.trace, "link", epoch=end.epoch, what="closed", code=end.line.code)
                 self.room.lost(end)
                 self.flush()
 
@@ -282,6 +308,9 @@ class Hosting:
         with self._written():
             self.pairing.devices.seen(shown.device)
         end.heard.anew(room.epoch)
+        end.trace, end.epoch = room.trace, room.epoch
+        self.traces.write(room.trace, "paired", epoch=room.epoch, way=shown.way)
+        self.traces.write(room.trace, "link", epoch=room.epoch, what="open")
         end.line.plain({"k": "admitted", "e": room.epoch, "instance": self.instance, "room": room.room, "participant": room.participant, "trace": room.trace, "pass": room.passes, "state": room.state, **shown.more})
         self.flush()
 
@@ -306,6 +335,7 @@ class Hosting:
         said = wire.pose(data)
         if said.e != end.heard.e or not end.heard.newer("pose", said.n):
             return
+        self._counts["poses"] += 1
         self.room.pose(end, said.tracked)
         if self.room.state == "active" and said.g == self.room.g and self.world is not None:
             self.world.line.newest("pose", data)
@@ -359,6 +389,7 @@ class Hosting:
         if self.room.state != "active" or self.world is None:
             end.line.say({"k": "outcome", "g": self.room.g, "a": a, "code": "not_now", "rev": None}, self.room.epoch)
             return
+        self._counts["acts"] += 1
         end.unanswered.add(a)
         if len(end.unanswered) > MOST_UNANSWERED:
             raise Fault("too_fast")
@@ -413,6 +444,7 @@ class Hosting:
     def _moved(self, end: End, data: bytes) -> None:
         said, room = wire.motion(data), self.room
         if room.state == "active" and room.conn is not None and (said.e, said.g) == (room.epoch, room.g) and end.heard.newer("motion", said.n):
+            self._counts["motions"] += 1
             room.conn.line.newest("motion", data)
 
     def _said_world(self, end: End, said: dict) -> None:
@@ -442,7 +474,9 @@ class Hosting:
             return              # it was had already
         if code := room.take(g, prev, rev, tick, text):
             room.no(WORLD, code, said["n"])
-        elif room.state == "active" and room.conn is not None:
+            return
+        self._counts["commits"] += 1
+        if room.state == "active" and room.conn is not None:
             room.conn.line.pass_on("commit", text, room.epoch)
 
     def _stands(self, said: dict) -> None:

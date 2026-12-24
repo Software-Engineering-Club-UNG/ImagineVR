@@ -1,6 +1,7 @@
 """The room that the Mac keeps for one headset, on a clock that the test moves (#274). The cases are in shared/hosted-room.json, for Unity as well."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -158,8 +159,11 @@ def test_the_cases_have_every_state_and_every_reason_there_is():
 def test_the_two_clocks_of_this_machine_go_on():
     clock = room.Clock()
     before = clock.now(), clock.awake()
-    assert clock.now() >= before[0] > 0 and clock.awake() >= before[1] > 0
-    assert clock.now() + 0.001 >= clock.awake()       # it can only have slept
+    time.sleep(0.01)
+    after = clock.now(), clock.awake()
+    assert after[0] > before[0] >= 0 and after[1] > before[1]
+    assert after[0] - before[0] == pytest.approx(after[1] - before[1], abs=0.01)
+    assert before[0] < 1, "from when it was made: a Mac may have been on for fifty days, and what is sent has 32 bits"
 
 
 def test_nobody_is_told_a_code_that_has_no_words():
