@@ -68,9 +68,15 @@ namespace ImagineVR
             if (release && (hand.Held == null || hand.Held.Number != act.Fields.Number("i"))) return "not_yours";
 
             var frame = act.Fields.Get("at") as List<object>;
-            bool located = HandAt(frame, out Vector3 at, out Quaternion turn) && act.Fields.Number("in") == Wearer.Is.In;
+            bool located = HandAt(frame, out Vector3 at, out Quaternion turn) && act.Fields.Number("in") == Wearer.Ride;
             if (located)
             {
+                if (Wearer.Ride != 0)
+                {
+                    Pose ride = _world.Vehicle.RideFrame;
+                    at = ride.position + ride.rotation * at;
+                    turn = ride.rotation * turn;
+                }
                 bool jumped = act.Fields.Number("jump") != Wearer.Is.Jump;
                 located = !Wearer.Put && (at - (jumped ? Wearer.Feet : Wearer.LatestHand(right))).sqrMagnitude <= (jumped ? 6.25f : 1f);
             }
@@ -112,6 +118,17 @@ namespace ImagineVR
                         Physics.SyncTransforms();
                         double i = act.Fields.Number("i") ?? 0;
                         return i > 0 && i <= int.MaxValue && i == Math.Floor(i) && _world.TryPress(transform, (int)i, Allowance) ? "done" : "too_far";
+                    case "board":
+                        if (act.Clears("i"))
+                        {
+                            if (!_world.Vehicle.CanGetOff) return _world.Vehicle.Riding ? "aloft" : "no_such";
+                            _world.Vehicle.Dismount(true);
+                            return "done";
+                        }
+                        if (hand.Held != null) return "held";
+                        double number = act.Fields.Number("i") ?? 0;
+                        return number > 0 && number <= int.MaxValue && number == Math.Floor(number) &&
+                            _world.TryBoard(transform, (int)number, Allowance) ? "done" : "too_far";
                     case "door":
                         if (hand.Held != null) return "held";
                         StructureDoor door = _world.Structures.PointedDoor(transform, Allowance);

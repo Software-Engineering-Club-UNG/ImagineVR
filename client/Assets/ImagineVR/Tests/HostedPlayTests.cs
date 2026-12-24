@@ -231,6 +231,32 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator TheHeadsetFollowsTheDrawnSeatWithItsOwnTrackingFrame()
+        {
+            yield return Enters("{'op':'terrain','type':'flat','t':0.1}", "{'op':'ride','asset':'golf_cart'}");
+            yield return Frames(2);
+            Assert.IsTrue(_play.Follower.Riding.HasValue);
+            var ride = _play.Follower.Riding.Value;
+            Vector3 before = _rig.transform.position;
+            Assert.Less(Vector3.Distance(ride.Frame.TransformPoint(ride.Seat), before), 0.001f);
+            Wearer sampled = _play.Wearing(true, true, true, true, true);
+            Assert.AreEqual(ride.I, sampled.In);
+            Assert.Less(Vector3.Distance(ride.Seat, sampled.Rig), 0.001f);
+
+            Vector3 next = ride.Frame.position + Vector3.forward * 3f;
+            Commit("c", "set", "i", (double)ride.I, "at", HostedState.Numbers(next.x, next.y, next.z));
+            yield return PlayedService.Until(() =>
+            {
+                _play.Tick(Time.deltaTime, true);
+                return Vector3.Distance(before, _rig.transform.position) > 2.9f;
+            }, "the drawn seat did not move the rig");
+            Wearer moved = _play.Wearing(true, true, true, true, true);
+            Assert.AreEqual(sampled.Jump, moved.Jump);
+            Assert.Less(Vector3.Distance(sampled.Head, moved.Head), 0.001f);
+            Assert.Less(Vector3.Distance(sampled.Right.At, moved.Right.At), 0.001f);
+        }
+
+        [UnityTest]
         public IEnumerator WalkingMovesTheTrackedRigAndTheNextPoseUsesThatFrame()
         {
             yield return Enters("{'op':'sky','preset':'day','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}");

@@ -316,7 +316,7 @@ namespace ImagineVR
         void Home()
         {
             if (Follows) return;
-            if (Vehicle != null) { Vehicle.Home(); return; }
+            if (Vehicle != null && !(Rig is Proxy)) { Vehicle.Home(); return; }
             // as they stand in their own room they are to look along the place
             Rig rig = Rig;
             Vector3 look = rig != null ? Quaternion.Inverse(rig.transform.rotation) * Head.forward : Vector3.forward;
@@ -345,32 +345,46 @@ namespace ImagineVR
         /// An empty hand pointed at something to ride, and the trigger pulled: the user is in or on it,
         /// where it stood. A car parked by a `spawn`, one of a scattered herd, a creature walking past.
         /// </summary>
-        public bool TryBoard(Transform hand)
+        public bool TryBoard(Transform hand, int? expected = null, float allowance = 0f)
         {
             if (Vehicle == null || Vehicle.Riding || hand == null) return false;
-            const float reach = 3.5f;
-            if (Objects.PointedAt(hand.position, hand.forward, reach, out Group group, out int index))
+            int number = PointedRide(hand, out Group group, out int index, out Creature creature, allowance);
+            if (number == 0 || expected.HasValue && expected.Value != number) return false;
+            if (group != null)
             {
                 AssetDef def = Library.FindAsset(group.Asset);
                 Placement p = Objects.Take(group, index);
                 Vector3 at = new Vector3(p.Position.x, SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
-                Vehicle.Board(def, group.Tint, at, p.Rotation.eulerAngles.y);
-                return true;
+                Vehicle.Board(def, group.Tint, at, p.Rotation.eulerAngles.y, number);
             }
+            else
+            {
+                Vector3 at = creature.transform.position;
+                float yaw = creature.transform.eulerAngles.y;
+                AssetDef def = creature.Def;
+                creature.Vanish();
+                Vehicle.Board(def, Color.white, at, yaw, number);
+            }
+            return true;
+        }
+
+        internal int PointedRide(Transform hand) => PointedRide(hand, out _, out _, out _);
+
+        int PointedRide(Transform hand, out Group group, out int index, out Creature creature, float allowance = 0f)
+        {
+            creature = null;
+            float reach = 3.5f + allowance;
+            if (Objects.PointedAt(hand.position, hand.forward, reach, out group, out index)) return group.Items[index].Number;
             foreach (Creature c in Creature.All)
             {
-                if (c == null || !c.Up || !ObjectSystem.Rideable(c.Def)) continue;
+                if (c == null || !c.Up || !HostedState.Of(this, c) || !ObjectSystem.Rideable(c.Def)) continue;
                 Vector3 centre = c.transform.position + Vector3.up * (c.Height * 0.5f);
                 float along = Vector3.Dot(centre - hand.position, hand.forward), radius = Mathf.Max(c.Height * 0.7f, 0.5f);
                 if (along < -radius || along > reach + radius || (hand.position + hand.forward * Mathf.Max(along, 0f) - centre).magnitude > radius) continue;
-                Vector3 at = c.transform.position;
-                float yaw = c.transform.eulerAngles.y;
-                AssetDef def = c.Def;
-                c.Vanish();
-                Vehicle.Board(def, Color.white, at, yaw);
-                return true;
+                creature = c;
+                return c.Number;
             }
-            return false;
+            return 0;
         }
 
         /// <summary>Ids of what grows on the ground by itself. Not the model's: it never sees, counts or removes them.</summary>

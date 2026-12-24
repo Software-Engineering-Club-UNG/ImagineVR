@@ -67,7 +67,7 @@ namespace ImagineVR
         Dictionary<string, (bool Open, bool Locked)> _doors = new Dictionary<string, (bool, bool)>();
         readonly Dictionary<string, string> _joints = new Dictionary<string, string>(), _game = new Dictionary<string, string>(), _vars = new Dictionary<string, string>();
         readonly Dictionary<string, (double Value, double Rate, float At)> _clocks = new Dictionary<string, (double, double, float)>();
-        int _dug;
+        int _dug, _ridden;
 
         readonly List<HostedState.Thing> _now = new List<HostedState.Thing>();
         readonly HostedMotion _motion = new HostedMotion();
@@ -157,7 +157,12 @@ namespace ImagineVR
             if (goes) Wearer.PutsDownUntracked();
         }
 
-        void FixedUpdate() { if (_goes) Tick++; }
+        void FixedUpdate()
+        {
+            if (!_goes) return;
+            Tick++;
+            if (_world.Vehicle.Riding) _world.Vehicle.Drive(Time.fixedDeltaTime);
+        }
 
         void LateUpdate()
         {
@@ -264,7 +269,7 @@ namespace ImagineVR
             _replaced = false;
             Generation++;
             Revision = Tick = _looked = _moved = 0;
-            _dug = 0;
+            _dug = _ridden = 0;
             _things.Clear();
             _stood.Clear();
             _hurt.Clear();
@@ -341,6 +346,7 @@ namespace ImagineVR
             Ground();
             Scenery();
             Loose(stand);
+            Ride();
             Rest();
             Game();
             _puts.RemoveAll(put => put == null);
@@ -372,6 +378,26 @@ namespace ImagineVR
             Add(_puts, changes);
             Add(_events, events);
             if (bytes > 0 || act.HasValue) Commit(act);
+        }
+
+        void Ride()
+        {
+            int riding = Wearer.Ride;
+            if (riding == _ridden) return;
+            _ridden = riding;
+            if (riding != 0)
+            {
+                Vector3 seat = -_world.Vehicle.BodyRest;
+                Change("ride", "i", (double)riding, "seat", HostedState.Numbers(seat.x, seat.y, seat.z));
+            }
+            else
+            {
+                Change("ride", "i", null, "seat", null);
+                Vector3 feet = Wearer.Feet;
+                float yaw = Wearer.transform.eulerAngles.y;
+                Wearer.Goes(feet, yaw);
+                Change("player", "at", HostedState.Numbers(feet.x, feet.y, feet.z), "yaw", Math.Round(yaw, 2));
+            }
         }
 
         void Ground()
@@ -641,6 +667,11 @@ namespace ImagineVR
                 var player = new Dictionary<string, object> { ["at"] = HostedState.Numbers(feet.x, feet.y, feet.z), ["yaw"] = Math.Round(Wearer.transform.eulerAngles.y, 2) };
                 if (Wearer.Put) player["put"] = true;
                 Line("player", player);
+            }
+            if (Wearer.Ride != 0)
+            {
+                Vector3 seat = -_world.Vehicle.BodyRest;
+                Line("ride", new Dictionary<string, object> { ["i"] = (double)Wearer.Ride, ["seat"] = HostedState.Numbers(seat.x, seat.y, seat.z) });
             }
             Line("joints", new Dictionary<string, object> { ["holds"] = _world.Joints.Holds() });
             var open = new List<object>();

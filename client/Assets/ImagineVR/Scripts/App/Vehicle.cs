@@ -130,6 +130,11 @@ namespace ImagineVR
         public AssetDef Def => _def;
         public string Asset => _def != null ? _def.Id : null;
         public float Speed => _speed;
+        internal Color Tint => _tint;
+        internal int HostedNumber { get; private set; }
+        internal bool CanGetOff => Riding && Mathf.Max(_altitude, _model?.Altitude ?? 0f) < 2f;
+        internal Pose RideFrame => new Pose(transform.TransformPoint(_visualHome), transform.rotation);
+        internal Vector3 RideSpeed => rideVelocity;
         /// <summary>The user got in or on something. True when it flies.</summary>
         public event System.Action<bool> Mounted;
 
@@ -222,10 +227,13 @@ namespace ImagineVR
             foreach (Collider own in rig.GetComponentsInChildren<Collider>(true)) PassThrough(own);
             _world = world;
             _terminal = terminal;
-            _comfort = Comfort.Create(rig.Head);
-            _engine = Sfx.Loop("engine", rig.transform, 0f);
-            _rush = Sfx.Loop("rush", rig.Head, 0f);
-            _dust = Fx.Stream("Dust", hosted ? rig.transform : world.transform, 120);
+            if (!rig.Remote)
+            {
+                _comfort = Comfort.Create(rig.Head);
+                _engine = Sfx.Loop("engine", rig.transform, 0f);
+                _rush = Sfx.Loop("rush", rig.Head, 0f);
+                _dust = Fx.Stream("Dust", hosted ? rig.transform : world.transform, 120);
+            }
         }
 
         internal void Follows(World world)
@@ -243,6 +251,13 @@ namespace ImagineVR
         }
 
         internal void WalkHere() => Walk();
+
+        internal void ShowsRide(float speed, float yawRate, float dt)
+        {
+            walker.enabled = false;
+            float pace = Mathf.Clamp01(speed / 11f);
+            _comfort.Set(_rig.XrActive ? 0.3f * pace + 0.4f * Mathf.Clamp01(yawRate / 60f) : 0f, dt);
+        }
 
         internal void PutHere()
         {
@@ -278,6 +293,7 @@ namespace ImagineVR
         public void Resize(float scale)
         {
             _size = Mathf.Clamp(scale, 0.05f, 20f);
+            if (_rig.Remote) return;
             _rig.transform.GetChild(0).localScale = Vector3.one * _size;
             _rig.Cam.nearClipPlane = Mathf.Clamp(0.05f * _size, 0.004f, 0.5f);
             // their eyes have just moved a long way up or down: the terminal comes to where they now are
@@ -285,10 +301,11 @@ namespace ImagineVR
             if (_terminal != null) _terminal.Recenter(false);
         }
 
-        void Mount(AssetDef def, Color tint, float speed, string drive = null, Vector3? seatOverride = null)
+        void Mount(AssetDef def, Color tint, float speed, string drive = null, Vector3? seatOverride = null, int hostedNumber = 0)
         {
             walker.enabled = false;
             Dismount();
+            if (_rig.Remote) HostedNumber = hostedNumber > 0 ? hostedNumber : Rules.NextNumber();
             _def = def;
             _tint = tint;
             _magazine = new Magazine();
@@ -310,10 +327,10 @@ namespace ImagineVR
         }
 
         /// <summary>The user gets into or onto something standing in the world, where it stands, facing the way it faces.</summary>
-        public void Board(AssetDef def, Color tint, Vector3 at, float yaw)
+        public void Board(AssetDef def, Color tint, Vector3 at, float yaw, int hostedNumber = 0)
         {
             PlaceAt(at, yaw);
-            Mount(def, tint, 1f);
+            Mount(def, tint, 1f, hostedNumber: hostedNumber);
             _route = null;
             SessionLog.Write("board", "asset", def.Id, "at", at);
         }
@@ -327,7 +344,7 @@ namespace ImagineVR
             if (park && _visual != null && _def != null && _world != null && _world.Objects != null)
             {
                 Transform rig = _rig.transform;
-                _world.Objects.Park(_def, rig.position, rig.eulerAngles.y, _tint, _onDeck ? _footing - _world.SurfaceHeight(rig.position.x, rig.position.z) : 0f);
+                _world.Objects.Park(_def, rig.position, rig.eulerAngles.y, _tint, _onDeck ? _footing - _world.SurfaceHeight(rig.position.x, rig.position.z) : 0f, HostedNumber);
                 float aside = Mathf.Clamp(_def.Bounds.extents.x, 0.4f, 4f) + 0.7f;
                 Vector3 old = rig.position;
                 if (_onDeck && !DeckBy(-aside) && DeckBy(aside)) aside = -aside;     // not over the side of a bridge
@@ -340,6 +357,8 @@ namespace ImagineVR
             }
             if (_visual != null) Destroy(_visual);
             _visual = null;
+            if (HostedNumber != 0 && _rig is Proxy remote) remote.ExitedRide();
+            HostedNumber = 0;
             _body = null;
             _def = null;
             _route = null;
@@ -438,12 +457,18 @@ namespace ImagineVR
         {
             if (_rig == null) return;
             if (!Riding) { Walk(); return; }
+            Drive(Time.deltaTime);
+        }
+
+        internal void Drive(float dt)
+        {
+            if (dt <= 0f) return;
             Transform rig = _rig.transform;
             Vector3 p = rig.position;
             Vector3 before = p;
             Vector3 centre = p;      // what a turn pivots on
             Vector3 turned = p;      // where the rig is once it has turned, before it travels
-            float turn = 0f, dt = Time.deltaTime;
+            float turn = 0f;
             bool xr = _rig.XrActive, snapped = false;
             Field field = RideField(dt);
 
@@ -710,6 +735,13 @@ namespace ImagineVR
             grappleUntil = 0;
             if (walker != null) walker.enabled = false;
             Dismount();
+            if (_rig.Remote)
+            {
+                _world.Send(feet, yaw);
+                _height = _footing = _rig.transform.position.y;
+                _lastYaw = _rig.transform.eulerAngles.y;
+                return;
+            }
             _comfort.Flash();
             Transform rig = _rig.transform;
             Vector3 old = rig.position;
@@ -873,7 +905,7 @@ namespace ImagineVR
                 else narrow = 0.5f * pace + 0.45f * turning;
             }
             if (xr) narrow = Mathf.Max(narrow, 0.5f * Mathf.Clamp01(_carried / 6f));
-            _comfort.Set(narrow, dt);
+            _comfort?.Set(narrow, dt);
 
             // the air going past, once there is enough speed to hear it
             Play(_rush, Mathf.Clamp01((speed - 3.5f) / 12f) * 0.45f, 0.8f + 0.5f * pace, dt);
@@ -961,7 +993,7 @@ namespace ImagineVR
 
             // dust from the ground, or spray from the water, behind anything moving along it
             _dustDue -= dt;
-            if (grounded && !rails && !flying && speed > 2.5f && _dustDue <= 0f)
+            if (_dust != null && grounded && !rails && !flying && speed > 2.5f && _dustDue <= 0f)
             {
                 _dustDue = 0.06f;
                 Bounds b = _def.Bounds;

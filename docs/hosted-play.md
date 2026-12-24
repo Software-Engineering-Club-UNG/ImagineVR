@@ -344,7 +344,7 @@ It is NDJSON, all of one tick, in this order:
 
 1. `{"op":"snapshot","v":1,"g":3,"rev":43,"tick":90431,"catalog":"…","language":3,"lines":214}`
 2. the statements, as `Ledger.Lines()` writes them, with `seed`;
-3. what the statements do not say, as state lines: `{"op":"state","k":"thing","id":…,"src":{…}}` with the statement that made it for each thing or group that is in no line of 2 (a rule's, a stage's); then one each of `game` (the fields of the change, and `spent`, `off` and `fired` of a save, with which H does nothing), `player` with `at` and `yaw` as in the change, where the wearer stands (H goes there if it has not been in this room's world yet, as after its app was closed; or with `put` true, when W has put them there and they have not come: else it stays where it is), `joints` with `holds`, `doors` with `open` and `locked`, and `ground` with `edits`;
+3. what the statements do not say, as state lines: `{"op":"state","k":"thing","id":…,"src":{…}}` with the statement that made it for each thing or group that is in no line of 2 (a rule's, a stage's); then one each of `game` (the fields of the change, and `spent`, `off` and `fired` of a save, with which H does nothing), `player` with `at` and `yaw` as in the change, where the wearer stands (H goes there if it has not been in this room's world yet, as after its app was closed; or with `put` true, when W has put them there and they have not come: else it stays where it is), `joints` with `holds`, `doors` with `open` and `locked`, `ride` with `i` and `seat` when the wearer is riding, and `ground` with `edits`;
 4. `{"op":"state","k":"scenery",…}` with the fields of the change for what stands, `{"op":"state","k":"hurt","list":[[i,left,most],…]}` for what of that is hurt, and `{"op":"state","k":"now","list":[…]}` with every thing as in `made`, where it is **now**. Where these and the lines of 3 say something different about a thing, these hold.
 
 Two worlds are the same when they have the same `i`, and for each the same `asset`, `held` and `flags`, `hp` to a thousandth, places within 1 cm, turns within 1°, and the same doors, joints, ground and `game` (`elapsed`, and what else runs by itself, within three ticks of what it is at the same `tick`).
@@ -398,6 +398,7 @@ To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked,
 | `not_yours` | that hand does not hold it |
 | `no_such` | it is gone, or is none that this can be done with |
 | `locked` | the door is |
+| `aloft` | the ride must land before the wearer can get off |
 | `old_world` | another generation |
 | `not_now` | the room is not `active`. S says so itself, and the number is not used |
 | `given_up` | it was asked after, and had never come |
@@ -854,7 +855,7 @@ The Mac app has a world (`HostWorld`) as long as the service runs and the room i
 
 On Quest the world takes the lobby's place once it stands (`HostedPlay`), with the terminal in front of the wearer. Holding A sends what is said as a wish; at a desk, so does the text box. The left menu button stops all that is asked for, Y folds the terminal, and X opens and closes the lobby's panel, where one can disconnect. While the panel is there, or the room is not `active`, the buttons are the panel's. `told` lines are printed as they come. Reading `audio` aloud remains pending.
 
-Grip shows an item in the hand as soon as it is taken. Release drops it or throws it using the movement of that hand. Pull the trigger to use a held tool or to interact with a door or a switch. The Mac checks reach and ownership and confirms shared effects once. If it refuses a grab, the item returns to its committed position and the headset explains why. The wearer walks, climbs and snap turns locally. Hold the stop control to undo, or use its redo chord. **Start over** in the connection panel asks before clearing the world and its history. Undo, redo and reset bring the headset into a new world generation. Riding and its vehicle-relative pose frame remain to be implemented.
+Grip shows an item in the hand as soon as it is taken. Release drops it or throws it using the movement of that hand. Pull the trigger to use a held tool or to interact with a door or a switch. The Mac checks reach and ownership and confirms shared effects once. If it refuses a grab, the item returns to its committed position and the headset explains why. The wearer walks, climbs and snap turns locally. Hold the stop control to undo, or use its redo chord. **Start over** in the connection panel asks before clearing the world and its history. Undo, redo and reset bring the headset into a new world generation. Point at a ride with an empty hand and pull the trigger to get on. The Mac drives it from the headset’s stick input. The headset follows the displayed seat and keeps head and hand tracking local. Press the right thumbstick to get off when the vehicle is near the ground.
 
 ## Codes
 

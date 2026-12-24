@@ -74,6 +74,12 @@ namespace ImagineVR
             /// <summary>Where the wearer stands on the Mac, and which way: null if it knows of none. `Put`: it put them there itself, and they have not been there yet.</summary>
             public (Vector3 Feet, float Yaw, bool Put)? Wearer;
             public double Clock => _clock;
+            int _ride;
+            Vector3 _seat;
+
+            public (int I, Transform Frame, Vector3 Seat)? Riding =>
+                _ride > 0 && _things.TryGetValue(_ride, out Known known) && known.Shown != null
+                    ? (_ride, known.Shown.transform, _seat) : null;
 
             // -------------------------------------------------------------- what is told
 
@@ -106,8 +112,15 @@ namespace ImagineVR
                     case "joint": _holds[s.Str("id", "")] = List(said, "holds"); break;
                     case "ground": Dig(said); break;
                     case "game": World.Play.Keep(said, (float)((_clock - tick) / 90.0)); break;
+                    case "ride": Ride(said); break;
                     case "player": if (s.TryVec3("at", out Vector3 at)) World.Send(at, s.Has("yaw") ? s.Num("yaw") : float.NaN); break;
                 }
+            }
+
+            void Ride(Dictionary<string, object> said)
+            {
+                _ride = (int)(said.Number("i") ?? 0);
+                _seat = Statement.Wrap(said).Vec("seat", Vector3.zero);
             }
 
             static List<object> List(Dictionary<string, object> said, string name) => said.Get(name) as List<object> ?? new List<object>();
@@ -530,6 +543,7 @@ namespace ImagineVR
                             if (line.Get("src") is Dictionary<string, object> source && MiniJson.Serialize(source) != Said(World.Objects.Get(id)?.Source ?? World.Play.Source(id))) Put(source);
                             break;
                         case "game": World.Play.Keep(line, 0f); break;
+                        case "ride": Ride(line); break;
                         case "player": if (Statement.Wrap(line) is Statement p && p.TryVec3("at", out Vector3 at)) Wearer = (at, p.Num("yaw"), p.Flag("put")); break;
                         case "joints":
                             if (line.Get("holds") is Dictionary<string, object> holds) foreach (var each in holds) if (each.Value is List<object> links) _holds[each.Key] = links;
@@ -563,6 +577,7 @@ namespace ImagineVR
         public (Vector3 Feet, float Yaw, bool Put)? Wearer => _shown?.Wearer;
         /// <summary>The step of the Mac's world that its clocks are at.</summary>
         public double Clock => _shown != null ? _shown.Clock : 0;
+        public (int I, Transform Frame, Vector3 Seat)? Riding => _shown?.Riding;
         /// <summary>Another one is shown from now on.</summary>
         public event Action<World> Shown;
         /// <summary>Something that happens once, and is not for the world to show: a pulse in a hand.</summary>

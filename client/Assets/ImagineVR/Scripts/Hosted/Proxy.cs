@@ -37,6 +37,7 @@ namespace ImagineVR
         public bool Put => _put;
         /// <summary>It is known where they stand, or did last.</summary>
         public bool Known => _known || _put;
+        internal int Ride => _world.Vehicle.HostedNumber;
         /// <summary>Where they stand: their head is over it.</summary>
         public Vector3 Feet => new Vector3(Head.position.x, transform.position.y, Head.position.z);
 
@@ -56,6 +57,9 @@ namespace ImagineVR
             it.Tracked = false;
             it._to = it._from = it.Now;
             world.Head = it.Head;
+            world.Vehicle = it.gameObject.AddComponent<Vehicle>();
+            world.Vehicle.Init(it, world, null, true);
+            world.Vehicle.enabled = false;
             world.Player.Tracked = () => it.Here;
             return it;
         }
@@ -65,6 +69,8 @@ namespace ImagineVR
         /// <summary>A newer pose than the last, `t` in ms of the headset's clock.</summary>
         public void Posed(in Wearer wearer, long t)
         {
+            if (wearer.In != Ride) return;
+            if (Ride != 0) _put = false;
             if (_put)
             {
                 // it may have been on its way since before they were put there, and said where they were then
@@ -110,6 +116,13 @@ namespace ImagineVR
             RightGrabber.Leaps();
         }
 
+        internal void ExitedRide()
+        {
+            _from = _to = Now;
+            LeftGrabber.Leaps();
+            RightGrabber.Leaps();
+        }
+
         Stance Now => new Stance
         {
             Rig = transform.position, Yaw = transform.eulerAngles.y, Head = Head.localPosition, Turn = Head.localRotation,
@@ -131,7 +144,8 @@ namespace ImagineVR
         void Stand()
         {
             float f = _span > 0f ? Mathf.Clamp01(_since / _span) : 1f;
-            transform.SetPositionAndRotation(Vector3.Lerp(_from.Rig, _to.Rig, f), Quaternion.Euler(0f, Mathf.LerpAngle(_from.Yaw, _to.Yaw, f), 0f));
+            if (Ride == 0)
+                transform.SetPositionAndRotation(Vector3.Lerp(_from.Rig, _to.Rig, f), Quaternion.Euler(0f, Mathf.LerpAngle(_from.Yaw, _to.Yaw, f), 0f));
             Head.localPosition = Vector3.Lerp(_from.Head, _to.Head, f);
             Head.localRotation = Quaternion.Slerp(_from.Turn, _to.Turn, f);
             LeftHand.localPosition = Vector3.Lerp(_from.Left, _to.Left, f);
@@ -151,7 +165,9 @@ namespace ImagineVR
 
         internal bool Tracks(bool right) => Here && _is.Focus && Of(right).Tracked;
 
-        internal Vector3 LatestHand(bool right) => _to.Rig + Quaternion.Euler(0f, _to.Yaw, 0f) * Of(right).At;
+        internal Vector3 LatestHand(bool right) => Ride == 0
+            ? _to.Rig + Quaternion.Euler(0f, _to.Yaw, 0f) * Of(right).At
+            : transform.TransformPoint(Of(right).At);
 
         internal void Unposed()
         {
@@ -170,8 +186,9 @@ namespace ImagineVR
         /// <summary>What a button does once is an action.</summary>
         public override bool AltPressed => false;
         public override bool StickClicked => false;
-        public override Vector2 MoveStick => Here ? _is.Left.Stick : Vector2.zero;
-        public override Vector2 TurnStick => Here ? _is.Right.Stick : Vector2.zero;
+        bool Driving => Here && _is.Focus && Ride == _is.In;
+        public override Vector2 MoveStick => Driving ? _is.Left.Stick : Vector2.zero;
+        public override Vector2 TurnStick => Driving ? _is.Right.Stick : Vector2.zero;
         public override float Grip(bool right) => Squeeze(right);
         public override float Trigger(bool right) => Tracks(right) ? Of(right).Trigger : 0f;
         internal override float Squeeze(bool right) => Here ? Of(right).Grip : 0f;

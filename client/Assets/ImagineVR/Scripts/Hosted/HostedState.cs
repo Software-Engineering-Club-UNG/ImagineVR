@@ -145,6 +145,16 @@ namespace ImagineVR
                     Health(extra, ref thing);
                     into.Add(thing);
                 }
+            Vehicle ride = world.Vehicle;
+            if (ride != null && ride.HostedNumber > 0)
+            {
+                Pose at = ride.RideFrame;
+                into.Add(new Thing
+                {
+                    I = ride.HostedNumber, As = "mover", Of = "hosted.ride." + ride.HostedNumber, Asset = ride.Asset,
+                    At = at.position, Q = at.rotation, Size = Vector3.one, Tint = ride.Tint, V = ride.RideSpeed
+                });
+            }
             into.Sort((a, b) => a.I.CompareTo(b.I));
         }
 

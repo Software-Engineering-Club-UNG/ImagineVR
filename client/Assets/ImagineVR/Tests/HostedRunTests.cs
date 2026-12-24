@@ -654,6 +654,7 @@ namespace ImagineVR.Tests
             yield return Until(() => _real.Authority.Generation == 2 && _link.State == LinkState.Playing &&
                 _follower.World != null && _follower.World != shown && !_follower.World.Props.All.Any(p => p.GroupId == "ball"), "reset did not show a new empty world");
             yield return Same("after reset");
+            yield return RidesAndParks();
 
             // they leave, and nothing of it is shown any more. Another one comes with another headset, gets in, and there is nothing of theirs
             _link.Leave();
@@ -686,6 +687,47 @@ namespace ImagineVR.Tests
             // made by the library that the service has, for a text of the examples
             string[] rows = File.ReadAllLines(Path.Combine(Application.dataPath, "ImagineVR", "Tests", "HostedQr.txt"));
             Assert.AreEqual(Hosted.Shared("hosted-pairing").Each("qr").First().Text("text"), Read(rows));
+        }
+
+        IEnumerator RidesAndParks()
+        {
+            Assert.IsTrue(Statement.TryParse("{\"op\":\"spawn\",\"asset\":\"golf_cart\",\"id\":\"cart\",\"at\":[5,0,8]}", out Statement line));
+            _real.Authority.Play(line, OwnWorld.Wish, 1);
+            yield return Same("with a parked cart");
+            Placement cart = _real.World.Objects.Get("cart").Items.Single();
+            Vector3 reach = cart.Position + Vector3.up * 0.6f - Vector3.forward * 2f;
+            _wearer.Rig = new Vector3(reach.x, 0f, reach.z - 0.3f);
+            _wearer.Right.At = reach - _wearer.Rig;
+            _wearer.Right.Turn = _wearer.Right.Points = Quaternion.identity;
+            _wearer.Jump++;
+            yield return Until(() => _real.Authority.Wearer.Is.Jump == _wearer.Jump, "no fresh reach for the cart");
+            var fields = Hosted.Said("hand", "r", "i", cart.Number, "in", 0, "jump", _wearer.Jump,
+                "at", HostedState.Numbers(reach.x, reach.y, reach.z, 0, 0, 0, 1));
+            HostedAct on = _link.Act("board", fields);
+            Assert.IsNotNull(on);
+            yield return Until(() => on.Code != null && _follower.Riding?.I == cart.Number, "boarding did not reach both worlds");
+            Assert.AreEqual("done", on.Code);
+
+            Vector3 start = _real.World.Vehicle.transform.position;
+            _wearer.In = cart.Number;
+            _wearer.Rig = _follower.Riding.Value.Seat;
+            _wearer.Right.At = new Vector3(0.25f, 1.1f, 0.3f);
+            _wearer.Left = _wearer.Right;
+            _wearer.Left.Stick = Vector2.up;
+            _wearer.Jump++;
+            yield return Until(() => Vector3.Distance(start, _real.World.Vehicle.transform.position) > 1f, "the cart did not drive");
+            Vector3 hand = _wearer.Rig + _wearer.Right.At;
+            fields = Hosted.Said("hand", "r", "i", null, "in", cart.Number, "jump", _wearer.Jump,
+                "at", HostedState.Numbers(hand.x, hand.y, hand.z, 0, 0, 0, 1));
+            HostedAct off = _link.Act("board", fields);
+            Assert.IsNotNull(off);
+            yield return Until(() => off.Code != null && !_follower.Riding.HasValue, "parking did not reach both worlds");
+            Assert.AreEqual("done", off.Code);
+            _wearer.In = 0;
+            _wearer.Rig = _real.Authority.Wearer.transform.position;
+            _wearer.Left.Stick = Vector2.zero;
+            _wearer.Jump++;
+            yield return Same("the same cart is parked");
         }
     }
 }

@@ -12,6 +12,7 @@ namespace ImagineVR
         const float RigLeap = 0.6f, RigFast = 30f, RigTurn = 20f, HeadLeap = 0.4f, HeadFast = 12f, HeadTurn = 50f, HeadSpin = 1500f;
 
         ushort _jump;
+        int _in;
         Vector3 _rig, _head;
         float _yaw;
         Quaternion _turn;
@@ -22,23 +23,24 @@ namespace ImagineVR
         public void Leaps() { _leapt = true; }
 
         /// <param name="head">Whether the headset knows where the head is; and the same of each hand.</param>
-        public Wearer Of(Rig rig, bool ready, bool focus, bool head, bool left, bool right, float dt)
+        public Wearer Of(Rig rig, bool ready, bool focus, bool head, bool left, bool right, float dt, Transform frame = null, int riding = 0)
         {
             Transform t = rig.transform;
             Vector3 at = t.InverseTransformPoint(rig.Head.position);
             Quaternion turn = Quaternion.Inverse(t.rotation) * rig.Head.rotation;
-            float yaw = t.eulerAngles.y;
+            Vector3 place = frame == null ? t.position : frame.InverseTransformPoint(t.position);
+            float yaw = frame == null ? t.eulerAngles.y : Mathf.DeltaAngle(frame.eulerAngles.y, t.eulerAngles.y);
             if (head)
             {
-                if (_leapt || !_there || Vector3.Distance(t.position, _rig) > Mathf.Max(RigLeap, RigFast * dt) || Mathf.Abs(Mathf.DeltaAngle(yaw, _yaw)) > RigTurn
+                if (_leapt || !_there || _in != riding || Vector3.Distance(place, _rig) > Mathf.Max(RigLeap, RigFast * dt) || Mathf.Abs(Mathf.DeltaAngle(yaw, _yaw)) > RigTurn
                     || Vector3.Distance(at, _head) > Mathf.Max(HeadLeap, HeadFast * dt) || Quaternion.Angle(turn, _turn) > Mathf.Max(HeadTurn, HeadSpin * dt)) _jump++;
                 _leapt = false;
-                (_rig, _yaw, _head, _turn) = (t.position, yaw, at, turn);
+                (_rig, _yaw, _head, _turn, _in) = (place, yaw, at, turn, riding);
             }
             _there = head;
             return new Wearer
             {
-                Ready = ready, Focus = focus, Tracked = head, Head = at, Turn = turn, Rig = t.position, Yaw = yaw, Jump = _jump,
+                Ready = ready, Focus = focus, Tracked = head, Head = at, Turn = turn, Rig = place, Yaw = yaw, Jump = _jump, In = riding,
                 Left = Hand(rig, false, left), Right = Hand(rig, true, right)
             };
         }
