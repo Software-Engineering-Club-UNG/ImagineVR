@@ -65,6 +65,7 @@ namespace ImagineVR
         internal void OnReleased(Prop prop, bool right) { Released?.Invoke(prop, right); }
 
         InputAction _talk, _alt, _menu, _fold, _halt, _help, _undo, _redo, _earlier, _later, _latest, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
+        readonly List<InputAction> _heard = new List<InputAction>();      // all of them
         InputAction _known;      // what of the head's pose the headset knows
         bool _everKnown;
         InputAction _posL, _rotL, _posR, _rotR, _aimL, _aimR, _look, _lookHold;
@@ -147,16 +148,13 @@ namespace ImagineVR
             headGo.AddComponent<AudioListener>();
 
             _headDriver = headGo.AddComponent<TrackedPoseDriver>();
-            var headPos = new InputAction("HeadPosition", InputActionType.Value, "<XRHMD>/centerEyePosition", expectedControlType: "Vector3");
-            var headRot = new InputAction("HeadRotation", InputActionType.Value, "<XRHMD>/centerEyeRotation", expectedControlType: "Quaternion");
+            InputAction headPos = Heard(new InputAction("HeadPosition", InputActionType.Value, "<XRHMD>/centerEyePosition", expectedControlType: "Vector3"));
+            InputAction headRot = Heard(new InputAction("HeadRotation", InputActionType.Value, "<XRHMD>/centerEyeRotation", expectedControlType: "Quaternion"));
             _headDriver.positionInput = new InputActionProperty(headPos);
             _headDriver.rotationInput = new InputActionProperty(headRot);
             _headDriver.trackingType = TrackedPoseDriver.TrackingType.RotationAndPosition;
             _headDriver.updateType = TrackedPoseDriver.UpdateType.UpdateAndBeforeRender;
-            headPos.Enable();
-            headRot.Enable();
-            _known = new InputAction("HeadKnown", InputActionType.Value, "<XRHMD>/trackingState", expectedControlType: "Integer");
-            _known.Enable();
+            _known = Heard(new InputAction("HeadKnown", InputActionType.Value, "<XRHMD>/trackingState", expectedControlType: "Integer"));
             _headDriver.enabled = false;   // switched on once a headset is actually running
 
             LeftHand = MakeHand(offset.transform, "LeftHand", false, out _handVisualL);
@@ -177,10 +175,8 @@ namespace ImagineVR
             _gripL = Axis("GripL", Controls.GripL);
             _triggerR = Axis("TriggerR", Controls.TriggerR);
             _triggerL = Axis("TriggerL", Controls.TriggerL);
-            _stickR = new InputAction("StickR", InputActionType.Value, Controls.StickR.Headset, expectedControlType: "Vector2");
-            _stickR.Enable();
-            _stickL = new InputAction("StickL", InputActionType.Value, Controls.StickL.Headset, expectedControlType: "Vector2");
-            _stickL.Enable();
+            _stickR = Heard(new InputAction("StickR", InputActionType.Value, Controls.StickR.Headset, expectedControlType: "Vector2"));
+            _stickL = Heard(new InputAction("StickL", InputActionType.Value, Controls.StickL.Headset, expectedControlType: "Vector2"));
             _stickClick = Button("StickClick", Controls.StickClick);
             _posL = Pose("PosL", "<XRController>{LeftHand}/devicePosition", "Vector3");
             _rotL = Pose("RotL", "<XRController>{LeftHand}/deviceRotation", "Quaternion");
@@ -188,8 +184,7 @@ namespace ImagineVR
             _rotR = Pose("RotR", "<XRController>{RightHand}/deviceRotation", "Quaternion");
             _aimL = Pose("AimL", "<XRController>{LeftHand}/pointerRotation", "Quaternion");
             _aimR = Pose("AimR", "<XRController>{RightHand}/pointerRotation", "Quaternion");
-            _look = new InputAction("Look", InputActionType.Value, "<Mouse>/delta", expectedControlType: "Vector2");
-            _look.Enable();
+            _look = Heard(new InputAction("Look", InputActionType.Value, "<Mouse>/delta", expectedControlType: "Vector2"));
             _lookHold = Button("LookHold", Controls.LookHold);
 
             LeftGrabber = LeftHand.gameObject.AddComponent<Grabber>();
@@ -203,25 +198,29 @@ namespace ImagineVR
         void OnDestroy()
         {
             Application.onBeforeRender -= UpdateHandPoses;
+            // nobody else does it, and until it is done the input system goes on listening for a player who has gone
+            foreach (InputAction action in _heard) action.Dispose();
+            _heard.Clear();
         }
 
-        static InputAction Button(string name, Control control) => Bound(new InputAction(name, InputActionType.Button), control);
-        static InputAction Axis(string name, Control control) => Bound(new InputAction(name, InputActionType.Value, expectedControlType: "Axis"), control);
+        InputAction Heard(InputAction action)
+        {
+            action.Enable();
+            _heard.Add(action);
+            return action;
+        }
 
-        static InputAction Bound(InputAction action, Control control)
+        InputAction Button(string name, Control control) => Bound(new InputAction(name, InputActionType.Button), control);
+        InputAction Axis(string name, Control control) => Bound(new InputAction(name, InputActionType.Value, expectedControlType: "Axis"), control);
+
+        InputAction Bound(InputAction action, Control control)
         {
             if (control.Headset != null) action.AddBinding(control.Headset);
             if (control.Desktop != null) action.AddBinding(control.Desktop);
-            action.Enable();
-            return action;
+            return Heard(action);
         }
 
-        static InputAction Pose(string name, string binding, string type)
-        {
-            var action = new InputAction(name, InputActionType.Value, binding, expectedControlType: type);
-            action.Enable();
-            return action;
-        }
+        InputAction Pose(string name, string binding, string type) => Heard(new InputAction(name, InputActionType.Value, binding, expectedControlType: type));
 
         Transform MakeHand(Transform parent, string name, bool right, out GameObject visual)
         {
