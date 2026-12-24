@@ -16,7 +16,7 @@ namespace ImagineVR
         Transform stuckTo;
         Vector3 stuckPoint;
         Quaternion stuckRotation;
-        int servings = 3;
+        int servings = FullServings;
         LineRenderer line;
         Material lineMaterial;
         GameObject bobber;
@@ -24,6 +24,9 @@ namespace ImagineVR
         static int photoSlot;
         static readonly RaycastHit[] Hits = new RaycastHit[48];
         static readonly Collider[] LandingHits = new Collider[32];
+        /// <summary>The reaches, in metres, and a drink's servings. The code here and the help label (HeldHelp) read these same numbers.</summary>
+        public const float ScanReach = 20f, BeamReach = 20f, WeldReach = 1.6f, TouchReach = 3f, CastReach = 8f, GrappleReach = 12f, TeleportReach = 15f;
+        public const int FullServings = 3;
         public bool Busy => armed || returning || flying || bobber != null;
         public bool Armed => armed;
         public bool Cast => bobber != null;
@@ -71,7 +74,7 @@ namespace ImagineVR
             {
                 if (!pressed) { HideLine(); return; }
                 EnsureLine();
-                Vector3 end = Ray(tip, aim, 20, out RaycastHit hit) ? hit.point : tip + aim * 20;
+                Vector3 end = Ray(tip, aim, BeamReach, out RaycastHit hit) ? hit.point : tip + aim * BeamReach;
                 line.positionCount = 2; line.SetPosition(0, tip); line.SetPosition(1, end); line.enabled = true;
                 return;
             }
@@ -89,17 +92,17 @@ namespace ImagineVR
                     break;
                 case "light": lightOn = !lightOn; Sfx.Play("tap", tip, 0.4f); break;
                 case "scan":
-                    if (Ray(tip, aim, 20, out RaycastHit scanned))
+                    if (Ray(tip, aim, ScanReach, out RaycastHit scanned))
                     {
                         Prop p = scanned.collider.GetComponentInParent<Prop>();
                         Creature creature = scanned.collider.GetComponentInParent<Creature>();
                         World.Emit("Scanner: " + (p != null ? p.Def.Id.Replace('_', ' ') : creature != null ? creature.name : scanned.collider.name));
                     }
-                    else World.Emit("Scanner: no target within 20 metres.");
+                    else World.Emit("Scanner: no target within " + ScanReach + " metres.");
                     Rules.Burst("sparkles", tip, profile.Color); break;
                 case "signal": Sfx.Play("chime", tip, 0.5f); World.Emit("Radio: signal acknowledged."); break;
                 case "repair":
-                    if (TargetProp(3, out Prop repaired))
+                    if (TargetProp(TouchReach, out Prop repaired))
                     {
                         repaired.SetTint(Color.white);
                         if (!repaired.Body.isKinematic) repaired.Body.linearVelocity = repaired.Body.angularVelocity = Vector3.zero;
@@ -108,7 +111,7 @@ namespace ImagineVR
                     break;
                 case "powered_tool": case "weld":
                     Rules.Burst("sparks", tip, profile.Color);
-                    if (Ray(tip, aim, 1.6f, out RaycastHit struck))
+                    if (Ray(tip, aim, WeldReach, out RaycastHit struck))
                     {
                         Creature c = struck.collider.GetComponentInParent<Creature>();
                         Prop p = struck.collider.GetComponentInParent<Prop>();
@@ -118,19 +121,19 @@ namespace ImagineVR
                     Sfx.Play("tap", tip, 0.25f, 0.7f); break;
                 case "extinguish":
                     Fx.Burst(tip + aim * 0.2f, new Color(0.8f, 0.95f, 1, 0.55f), Color.white, 6, 1.5f, 0.08f, 0.5f, 0.1f, false);
-                    if (TargetProp(3, out Prop cooled) && !cooled.Body.isKinematic) { cooled.Body.linearVelocity *= 0.4f; cooled.Body.angularVelocity *= 0.4f; }
+                    if (TargetProp(TouchReach, out Prop cooled) && !cooled.Body.isKinematic) { cooled.Body.linearVelocity *= 0.4f; cooled.Body.angularVelocity *= 0.4f; }
                     foreach (ParticleSystem fire in World.GetComponentsInChildren<ParticleSystem>())
-                        if (fire.name.IndexOf("fire", StringComparison.OrdinalIgnoreCase) >= 0 && Vector3.Distance(fire.transform.position, tip) < 3)
+                        if (fire.name.IndexOf("fire", StringComparison.OrdinalIgnoreCase) >= 0 && Vector3.Distance(fire.transform.position, tip) < TouchReach)
                             fire.Stop(true, ParticleSystemStopBehavior.StopEmitting);
                     break;
                 case "spray":
                     Fx.Burst(tip, profile.Color, Color.white, 4, 0.8f, 0.025f, 0.4f, 0, false);
-                    if (TargetProp(3, out Prop painted)) painted.SetTint(profile.Color); break;
+                    if (TargetProp(TouchReach, out Prop painted)) painted.SetTint(profile.Color); break;
                 case "camera":
                     string path = System.IO.Path.Combine(Application.persistentDataPath, "ImagineVR-photo-" + (photoSlot++ % 5) + ".png");
                     ScreenCapture.CaptureScreenshot(path); Sfx.Play("tap", tip, 0.6f); World.Emit("Camera photo: " + path); break;
                 case "grapple": case "teleport":
-                    if (Ray(tip, aim, profile.Action == "grapple" ? 12 : 15, out RaycastHit landing) && World.Vehicle != null && landing.normal.y > 0.65f && landing.collider.attachedRigidbody == null)
+                    if (Ray(tip, aim, profile.Action == "grapple" ? GrappleReach : TeleportReach, out RaycastHit landing) && World.Vehicle != null && landing.normal.y > 0.65f && landing.collider.attachedRigidbody == null)
                     {
                         Vector3 feet = landing.point + Vector3.up * 0.03f;
                         if (SafeLanding(feet))
@@ -183,8 +186,8 @@ namespace ImagineVR
 
         void CastLine()
         {
-            castFrom = tip; castTo = tip + aim * 8 + Vector3.up * 0.5f;
-            if (Ray(tip, aim, 8, out RaycastHit hit)) castTo = hit.point;
+            castFrom = tip; castTo = tip + aim * CastReach + Vector3.up * 0.5f;
+            if (Ray(tip, aim, CastReach, out RaycastHit hit)) castTo = hit.point;
             float floor = World.SurfaceHeight(castTo.x, castTo.z), water = World.Terrain.WaterY;
             castTo.y = Mathf.Max(floor, float.IsNaN(water) ? floor : water) + 0.05f;
             castAt = Time.time; reeling = false;

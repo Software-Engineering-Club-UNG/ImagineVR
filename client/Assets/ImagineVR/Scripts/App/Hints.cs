@@ -20,6 +20,9 @@ namespace ImagineVR
         public bool ByDistance;
         GameObject _ring;
         Material _panel;
+        TextMeshPro _words;
+        Transform _backing;
+        string _said;
 
         /// <param name="offset">Where on the anchor, in the anchor's own space.</param>
         /// <param name="lift">Metres straight up from there (negative hangs it below).</param>
@@ -50,25 +53,21 @@ namespace ImagineVR
             tmp.overflowMode = TextOverflowModes.Overflow;
             tmp.color = Color.white;
             tmp.text = Terminal.Tag(Terminal.Text, rich);
-            tmp.ForceMeshUpdate();
-            Vector2 size = tmp.GetPreferredValues();
-            tmp.rectTransform.sizeDelta = size;
             var tr = textGo.GetComponent<MeshRenderer>();
             tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             tr.receiveShadows = false;
 
-            float pad = size.y * 0.55f;
             var back = GameObject.CreatePrimitive(PrimitiveType.Quad);
             back.name = "Back";
             Destroy(back.GetComponent<Collider>());
             back.transform.SetParent(go.transform, false);
-            back.transform.localScale = new Vector3(size.x + pad * 2f, size.y + pad, 1f);
             c._panel = new Material(Shader.Find("ImagineVR/Panel")) { name = "Callout" };
-            c._panel.SetVector("_Size", new Vector4(size.x + pad * 2f, size.y + pad, 0f, 0f));
             c._panel.SetFloat("_TitleHeight", 0f);
-            c._panel.SetFloat("_Radius", (size.y + pad) * 0.5f);
-            c._panel.SetFloat("_Border", Mathf.Max(0.0012f, size.y * 0.06f));
             c._panel.SetColor("_GlowColor", Pal.Hex(Terminal.Accent));
+            c._words = tmp;
+            c._backing = back.transform;
+            c._said = rich;
+            c.Fit();
             var br = back.GetComponent<MeshRenderer>();
             br.sharedMaterial = c._panel;
             br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -96,6 +95,30 @@ namespace ImagineVR
         }
 
         public void Dismiss() { _leaving = true; }
+
+        /// <summary>What it says now, as it was given (rich text).</summary>
+        public string Said => _said;
+
+        /// <summary>Says something else in the same place: the words are measured again, and the panel behind them follows.</summary>
+        public void Reword(string rich)
+        {
+            _said = rich;
+            _words.text = Terminal.Tag(Terminal.Text, rich);
+            Fit();
+        }
+
+        /// <summary>Sizes the words, and the panel behind them, to what they say now.</summary>
+        void Fit()
+        {
+            _words.ForceMeshUpdate();
+            Vector2 size = _words.GetPreferredValues();
+            _words.rectTransform.sizeDelta = size;
+            float pad = size.y * 0.55f;
+            _backing.localScale = new Vector3(size.x + pad * 2f, size.y + pad, 1f);
+            _panel.SetVector("_Size", new Vector4(size.x + pad * 2f, size.y + pad, 0f, 0f));
+            _panel.SetFloat("_Radius", (size.y + pad) * 0.5f);
+            _panel.SetFloat("_Border", Mathf.Max(0.0012f, size.y * 0.06f));
+        }
 
         void Place()
         {
@@ -142,7 +165,9 @@ namespace ImagineVR
         public World World;
         public Conductor Conductor;
 
-        const float TalkLife = 45f, HandText = 0.2f, TerminalText = 0.34f;
+        /// <summary>The size of the words on a hand's label (also the help label, HeldHelp).</summary>
+        public const float HandText = 0.2f;
+        const float TalkLife = 45f, TerminalText = 0.34f;
         const int TeachTakes = 3, TeachUses = 2, TeachFolds = 2, TeachRides = 3;
 
         Callout _talk, _fold, _use, _ride;

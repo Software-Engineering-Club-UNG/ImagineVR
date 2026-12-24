@@ -561,23 +561,32 @@ namespace ImagineVR
             _renderer.SetPropertyBlock(_props);
         }
 
-        /// <summary>Hit by something the user is swinging: held things are moved by hand, so physics never reports them.</summary>
+        Prop _struckWith;       // and has not been clear of since
+
+        /// <summary>
+        /// Hit by something the user is swinging: held things are moved by hand, so physics never reports them. One blow is one hit,
+        /// however long it takes to go through, as it is for what stands fixed (Grabber.Strike).
+        /// </summary>
         void Struck()
         {
+            bool clear = true;
             foreach (Prop prop in _world.Props.All)
             {
                 if (prop == null || prop.Holder == null || prop.Visual == null) continue;
-                Vector3 swing = prop.Holder.Velocity;
-                if (swing.magnitude < 1.3f) continue;
+                Vector3 swing = prop.Holder.Swing;
+                if (prop != _struckWith && swing.magnitude < 1.3f) continue;
                 Vector3 grip = prop.Visual.position, tip = grip + prop.Visual.up * prop.Length;
                 if (Touches(tip) || Touches((grip + tip) * 0.5f) || Touches(grip))
                 {
+                    if (prop == _struckWith) { clear = false; continue; }
+                    _struckWith = prop;
                     Rules.Subject struck = Rules.Of(this);
                     struck.Amount = Mathf.Max(prop.Def.Damage, 1f) * Mathf.Clamp(swing.magnitude * 0.4f, 0.5f, 3f);
                     if (!_world.Rules.Fire("hit", struck)) Knock(swing);
                     return;
                 }
             }
+            if (clear) _struckWith = null;
         }
 
         bool Touches(Vector3 point)

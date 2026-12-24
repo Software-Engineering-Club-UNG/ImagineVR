@@ -24,6 +24,7 @@ namespace ImagineVR
         public TurnClient Client { get; private set; }
         public Voice Voice { get; private set; }
         public Hints Hints { get; private set; }
+        public HeldHelp Help { get; private set; }
         public Saves Saves { get; private set; }
         public Preferences Preferences { get; private set; }
         public Halt Halt { get; private set; }
@@ -129,6 +130,9 @@ namespace ImagineVR
             Hints.Terminal = Terminal;
             Hints.World = World;
             Hints.Conductor = Conductor;
+
+            Help = gameObject.AddComponent<HeldHelp>();
+            Help.Init(Rig);
 
             // the game drawn in front of the user, a story calling back, and characters' voices
             Hud = new GameObject("Hud").AddComponent<Hud>();
@@ -402,6 +406,7 @@ namespace ImagineVR
                 Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "menu") + Terminal.Tag(d, " stops the building") + "    " +
                              Terminal.Tag(Terminal.Text, "hold menu") + Terminal.Tag(d, " undoes, with ") + Terminal.Tag(Terminal.Text, "B") + Terminal.Tag(d, " redoes"), 61);
                 Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "right stick up") + Terminal.Tag(d, " reads back what has gone by"), 44);
+                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "click left stick") + Terminal.Tag(d, " says what the thing in your hand does"), 55);
             }
             else
             {
@@ -416,6 +421,7 @@ namespace ImagineVR
                              Terminal.Tag(Terminal.Text, "U") + Terminal.Tag(d, " undo") + "   " +
                              Terminal.Tag(Terminal.Text, "Y") + Terminal.Tag(d, " redo") + "   " +
                              Terminal.Tag(Terminal.Text, "PgUp") + Terminal.Tag(d, " read back"), 55);
+                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "H") + Terminal.Tag(d, " says what the thing in your hand does"), 40);
             }
             Terminal.SetHint(Voice.HintText());
         }

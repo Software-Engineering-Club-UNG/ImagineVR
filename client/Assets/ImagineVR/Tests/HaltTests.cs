@@ -51,7 +51,7 @@ namespace ImagineVR.Tests
             InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
             InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
             // a controller with the one button; what a Touch controller calls it in OpenXR
-            InputSystem.RegisterLayout("{\"name\":\"" + Layout + "\",\"extend\":\"XRController\",\"controls\":[{\"name\":\"menu\",\"layout\":\"Button\"}]}");
+            InputSystem.RegisterLayout("{\"name\":\"" + Layout + "\",\"extend\":\"XRController\",\"controls\":[{\"name\":\"menu\",\"layout\":\"Button\"},{\"name\":\"thumbstickClicked\",\"layout\":\"Button\"}]}");
             _left = InputSystem.AddDevice(Layout);
             InputSystem.SetDeviceUsage(_left, UnityEngine.InputSystem.CommonUsages.LeftHand);
             _right = InputSystem.AddDevice(Layout);
@@ -96,7 +96,7 @@ namespace ImagineVR.Tests
             }
         }
 
-        ButtonControl Button(string which) => which == "menu" ? (ButtonControl)_left["menu"] : which == "right menu" ? (ButtonControl)_right["menu"] : _keys[which == "Esc" ? Key.Escape : which == "B" ? Key.B : which == "Y" ? Key.Y : Key.U];
+        ButtonControl Button(string which) => which == "menu" ? (ButtonControl)_left["menu"] : which == "right menu" ? (ButtonControl)_right["menu"] : which == "left stick" ? (ButtonControl)_left["thumbstickClicked"] : which == "E" ? _keys[Key.E] : _keys[which == "Esc" ? Key.Escape : which == "B" ? Key.B : which == "Y" ? Key.Y : Key.U];
 
         IEnumerator Tap(string which)
         {
@@ -300,6 +300,34 @@ namespace ImagineVR.Tests
             yield return Tap("U");
             yield return null;
             StringAssert.Contains("Nothing to undo", Says("Status"));
+        }
+
+        /// <summary>They are told that they can begin while the rest is being built: to ask what the thing in the hand does is not to stop that.</summary>
+        [UnityTest]
+        public IEnumerator AskingWhatIsInTheHandStopsAndUndoesNothing()
+        {
+            yield return null;
+            yield return Built("a", 0f);
+            int turns = Turns.Count;
+            _app.Conductor.SubmitText("a city");
+            yield return Until(() => Turns.Count == turns + 1, "the turn");
+            Turns[turns].Send("{\"op\":\"give\",\"id\":\"scope\",\"asset\":\"scanner\"}\n");
+            Prop Scope() => _app.World.Props.All.FirstOrDefault(p => p != null && p.GroupId == "scope");
+            yield return Until(() => Scope() != null, "the scanner");
+            Set(Button("E"), true);
+            yield return null;
+            yield return null;
+            if (_app.Rig.RightGrabber.Held == null)
+                typeof(Grabber).GetMethod("Grab", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(_app.Rig.RightGrabber, new object[] { Scope(), "test" });
+            yield return null;
+            Assert.IsNotNull(_app.Rig.RightGrabber.Held, "precondition");
+            yield return Tap("left stick");
+            StringAssert.Contains("scan", _app.Help.Shown(true));
+            Assert.IsTrue(_app.Conductor.Busy, "it is still being built");
+            yield return Seconds(0.3f);
+            Assert.IsTrue(There("a"));
+            Set(Button("E"), false);
+            yield return null;
         }
 
         [UnityTest]
