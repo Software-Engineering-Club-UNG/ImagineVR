@@ -43,9 +43,9 @@ class Mac:
         """Whether a headset comes by that."""
         return SPARE
 
-    def __init__(self, tmp_path, pairs=False):
+    def __init__(self, tmp_path, pairs=False, clock=None):
         """`pairs`: a headset has to show who it is. Else its word is taken for it."""
-        self.clock, self.who = Moved(), identity.own(tmp_path)
+        self.clock, self.who = clock or Moved(), identity.own(tmp_path)
         self.hosting = hosted.Hosting(SECRET, "1" * 16, self.who, Devices(tmp_path, self.who.new), About("1.0.0-test", CATALOG, LANGUAGE, "ImagineVR K7Q2"), tmp_path, self.clock)
         self.room, self.pairing = self.hosting.room, self.hosting.pairing
         if not pairs:

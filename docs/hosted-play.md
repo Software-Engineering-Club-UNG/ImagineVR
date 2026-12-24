@@ -126,7 +126,7 @@ What a bad network does then. Everything goes through one TCP connection, so a l
 - **Poses and motion** stop for that long and then jump to the newest: only one of each ever waits to be sent, and a newer one takes its place. What the system has already taken for sending does arrive, and is passed over by its number.
 - **Beats** may be held up in the same way. Five in a row have to be late before the room is suspended.
 
-Those are expectations. #314 measures them, by queue and by delay.
+The server pressure exercise uses real loopback connections and simulated peers. Run it from `openrouter-api` with `PYTHONPATH=. uv run --no-project --python 3.13 --with-requirements requirements-dev.txt python tests/hosted_pressure.py`. Use `--profile poor --seed 314` to rerun a profile and `IMAGINE_TEST_SPARE=1` for the spare. Each profile reports the one-way delay and jitter applied in both directions, retry stalls that model TCP loss, and the four-message flight window. It holds the snapshot on its separate HTTP response while beats continue, then runs ordered commits, motion and grip/release through a dense build. The interrupted case cuts the carrier after an accepted release and retries its action ID after rejoining. The report includes queue peaks, synthetic input and confirmation times, reconnect time and convergence. Unity frame timing, real packet loss and consent withdrawal need their own runs (#281, #286, #314).
 
 ### What Unity has to be able to do
 
@@ -221,7 +221,7 @@ They belong to version 1; none of them is negotiated.
 | turns of a story | 6 begun in a minute, and 4 s from one to the next | 429 to W, which drops it. Nobody is told |
 | a snapshot | 4 MB, 20 000 lines | 413 to W, `no` `too_big` to H, and it does not get in |
 
-What is ordered is never dropped to make room for something else: either it all arrives, or H is told by `resync` that it did not.
+The queue and commit-history byte limits count UTF-8 payload bytes before numbering or framing. Presence goes ahead of waiting ordered messages, and each replaceable pose or motion keeps one slot. When the headset queue crosses its message or byte limit, `resync` requires a contiguous replay or a snapshot before play resumes. The world keeps action outcomes by ID so a release with a missing acknowledgment can be retried without applying it twice. If the remaining queue is still over the limit, the service closes with `too_fast`.
 
 ## The one frame
 
@@ -738,7 +738,7 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `turn_over` | S | `seconds`, `outcome`: how it ended, `code`, `calls`: how many there were |
 | `first_placed`, `first_shown`, `usable` | W, H, H | |
 | `saved` | H | `what`: `begun`, `durable`, `failed` |
-| `sample` | all, once a second | of that second: `frames`, `slow_frames`, `poses` and `motions` (how many, never where), `commits`, `acts`; `waiting` in the queue to the other end and `waited_ms`, the longest that one did; `late_ms`, the latest that the process was itself. What a process does not know it leaves out |
+| `sample` | all, once a second | of that second: `frames`, `slow_frames`, `poses` and `motions` (how many, never where), `commits`, `acts`; `waiting` in the queue to the other end and `waited_ms`, the longest that one did; `late_ms`, the latest that the process was itself. The service records `headset_queue` and `world_queue` with UTF-8 payload bytes and oldest queued age in ms for ordered, presence and motion traffic. Transport buffers are outside these counts. What a process does not know it leaves out |
 | `dropped` | all | `count`, `why`: `unknown_event`, `unknown_field`, `bad_value`, `busy` (the disk did not keep up; samples go first), `storage`, `full` |
 
 `code`, `do`, `outcome`, `state`, `way`, `what`, `who` and `why` are codes: 1 to 24 of `a-z 0-9 _`. `to` is 16 hex and all others are numbers. Anything else is left out and counted, also when the other end has sent it. `events` in `shared/hosted-trace.json` is this table.

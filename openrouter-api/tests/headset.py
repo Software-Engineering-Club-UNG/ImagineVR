@@ -481,7 +481,7 @@ class Wearer:
             if said["k"] == "room":
                 self.state = said["state"]
                 if said["e"] != self.e:
-                    self.e, self.passes, self._n, self._beats, self._poses = said["e"], said["pass"], 0, 0, 0
+                    self.e, self.passes, self._n = said["e"], said["pass"], 0       # latest counters run through the carrier
             elif said["k"] == "commit":
                 self.replica.comes(said)
             if said["k"] in kinds:

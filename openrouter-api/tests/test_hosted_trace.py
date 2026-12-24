@@ -184,16 +184,20 @@ def test_from_the_command_line(tmp_path):
 
 def test_the_page_the_file_and_the_service_name_the_same_events():
     mine = {name: one for name, one in SAID["events"].items() if "service" in one["by"]}
-    assert set(EVENTS) == set(mine) and all(EVENTS[name][0] == one["category"] and set(EVENTS[name][1]) <= set(one["details"]) for name, one in mine.items())
-    names = {each for one in SAID["events"].values() for each in one["details"]}
-    assert not set(NUMBERS) & set(SAID["codes"]) and {each for _, some in EVENTS.values() for each in some} <= set(NUMBERS) | set(SAID["codes"])
+    def details(one):
+        return [*one["details"], *one.get("service_details", [])]
+
+    assert set(EVENTS) == set(mine) and all(EVENTS[name][0] == one["category"] and set(EVENTS[name][1]) <= set(details(one)) for name, one in mine.items())
+    names = {each for one in SAID["events"].values() for each in details(one)}
+    assert not set(NUMBERS) & set(SAID["codes"]) and {each for _, some in EVENTS.values() for each in some} <= set(NUMBERS) | set(SAID["codes"]) | set(SAID["objects"])
+    assert all(set(allowed) == traces._PRESSURE for allowed in SAID["objects"].values())
     page = (ROOT / "docs" / "hosted-play.md").read_text(encoding="utf-8")
     page = page[page.index("## Traces"):page.index("**Joining them.**")]
     for name in [*SAID["events"], *names]:
         assert f"`{name}`" in page, name
     for name, one in SAID["events"].items():
         [row] = [line for line in page.splitlines() if re.match(r"\|[^|]*`%s`" % name, line) and line.count("|") == 4]
-        assert all(f"`{each}`" in row for each in one["details"]), name
+        assert all(f"`{each}`" in row for each in details(one)), name
         assert {"headset": "H", "host": "W", "service": "S"}[one["by"][0]] in row.split("|")[2] or "all" in row
 
 
@@ -372,4 +376,6 @@ def test_a_game_from_the_code_to_the_last_word(tmp_path):
         assert game["away"] == [{"why": "closed", "until": "ending", "ms": 3000.0}]
         samples = [e["details"] for e in map(json.loads, text.splitlines()) if e["event"] == "sample"]
         assert samples[0]["poses"] >= 1 and samples[0]["acts"] == 1 and len(samples) == 4 and "waiting" not in {name for name, value in samples[-1].items() if value is not None}
+        assert set(samples[0]["headset_queue"]) == set(samples[0]["world_queue"]) == traces._PRESSURE
+        assert samples[-1]["headset_queue"] is None
     plays(tmp_path, test, pairs=True)

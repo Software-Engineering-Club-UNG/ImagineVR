@@ -253,7 +253,8 @@ class Hosting:
         self._sampled, self._counts, late, self._late = now, Counter(), self._late, 0.0
         line = room.conn.line if room.conn is not None else None
         self.traces.write(room.trace, "sample", epoch=room.epoch, g=room.g, rev=room.rev, **{name: counts[name] for name in ("poses", "motions", "commits", "acts")},
-                          waiting=len(line.waiting) if line else None, waited_ms=round(line.waited() * 1000, 1) if line else None, late_ms=round(max(0.0, late) * 1000, 1))
+                          waiting=len(line.waiting) if line else None, waited_ms=round(line.waited() * 1000, 1) if line else None, late_ms=round(max(0.0, late) * 1000, 1),
+                          headset_queue=line.pressure() if line else None, world_queue=self.world.line.pressure() if self.world else None)
         self.traces.tell_lost(room.trace)
 
     # ---- what the room has to say
