@@ -174,15 +174,19 @@ namespace ImagineVR
                 Put(_really, Pad + 328f, y);
                 y += High + 14f;
             }
-            else if (has)
+            // as long as nothing was done here, what is wrong is what the last request found out
+            string why = Service.Building.Text("why");
+            bool wrong = has && !_replacing && _words == null && Service.Building.Text("state") == "not_ready" && why != "no_key";
+            bool rejected = _rejected || wrong && why == "key_rejected";
+            if (has && !asking && !_sure)
             {
-                Put(_check, Pad, y, !_rejected && (Service.Building.Text("why") == "not_asked" && _kind != Told.Kind.Good || _kind == Told.Kind.Wrong));
-                Put(_replace, Pad + 328f, y, _rejected);
+                Put(_check, Pad, y, !rejected && (wrong || why == "not_asked" && _kind != Told.Kind.Good || _kind == Told.Kind.Wrong));
+                Put(_replace, Pad + 328f, y, rejected);
                 Put(_forget, Pad + 328f + 162f, y);
                 y += High + 8f;
                 y = Say(_note, "Checking asks OpenRouter whether it takes the key. That is free.", Pad, y, Main, 14f);
             }
-            if (!_sure) y = _said.Put(_kind, _words, Pad, y, Main, 8f);
+            if (!_sure) y = _said.Put(wrong ? Told.Kind.Wrong : _kind, wrong ? Service.Building.Text("message") : _words, Pad, y, Main, 8f);
             y = _other.Put(Told.Kind.Waiting, _budget, Pad, y, Main);
 
             Put(_back, Pad, y + 4f);

@@ -22,6 +22,7 @@ namespace ImagineVR
             public string Building = "\"key\":\"none\",\"state\":\"not_ready\",\"why\":\"no_key\",\"message\":\"There is no key for the AI provider.\"";
             public string Builder = Haiku, Detail = Haiku, Ceiling = "null", Wrong = "";
             public string Checked, Refused, Preset = "balanced";
+            public string Later;        // how building is once it has been given a key
             public string List = "\"state\":\"fresh\",\"fetched\":\"2026-12-24T09:30:00+00:00\",\"count\":400", Models = Many();
             public string Spent = "\"session\":{\"requests\":0,\"confirmed\":0,\"calculated\":0,\"estimated\":0,\"unpriced\":0},\"last_turn\":null,\"under_way\":{\"requests\":0,\"at_most\":0,\"unpriced\":0},\"unresolved_at_most\":0,\"ceiling\":null,\"left\":null";
             public KeyAnswer Keychain = KeyAnswer.NotThere;
@@ -44,7 +45,7 @@ namespace ImagineVR
                 {
                     case "/control/status": return "{\"instance\":\"played\",\"state\":\"ready\",\"speech\":" + Of("speech") + ",\"generation\":{" + Building + "},\"hosting\":{\"state\":\"closed\"}}";
                     case "speech": case "/control/speech/download": case "/control/speech/cancel": case "/control/speech/check": return "{" + Speech + ",\"download\":{\"from\":\"huggingface.co\",\"licence\":\"MIT\",\"size\":147769510," + Download + "}}";
-                    case "/control/key": Building = "\"key\":\"set\",\"state\":\"unknown\",\"why\":\"not_asked\",\"message\":\"Nothing has been asked of the AI yet.\""; return "{" + Building + "}";
+                    case "/control/key": Building = Later ?? "\"key\":\"set\",\"state\":\"unknown\",\"why\":\"not_asked\",\"message\":\"Nothing has been asked of the AI yet.\""; return "{" + Building + "}";
                     case "/control/key/check": return "{" + Checked + ",\"generation\":{" + Building + "}}";
                     case "/control/settings": return "{\"revision\":1,\"preset\":\"" + Preset + "\",\"ceiling\":" + Ceiling + ",\"models\":{\"builder\":" + Builder + ",\"modelling\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") +
                         ",\"detail\":" + Detail + ",\"characters\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") + "},\"problems\":[" + Wrong + "]" + Problems;
@@ -134,6 +135,7 @@ namespace ImagineVR
             new Setup("key-session", HostPage.Key, p => p.Speech = NoWeights, Types("sk-or-test"), Presses("Use for this session")),
             new Setup("key-accepted", HostPage.Key, Checking("accepted", "Key accepted, model selected.", "{\"limit\":20,\"left\":12.5,\"resets\":\"monthly\"}"), Presses("Check the key")),
             new Setup("key-rejected", HostPage.Key, Checking("key_rejected", "The AI provider doesn't accept the key this server has. Put in another one.", "null"), Presses("Check the key")),
+            new Setup("key-found-wrong", HostPage.Key, p => { Keyed(p); p.Later = "\"key\":\"set\",\"state\":\"not_ready\",\"why\":\"key_rejected\",\"message\":\"The AI provider doesn't accept the key this server has. Put in another one.\""; }),
             new Setup("key-no-credit", HostPage.Key, Checking("out_of_credit", "The AI account has no credit left, or its key has reached its limit. Add credit or raise the limit, then ask again.", "{\"limit\":5,\"left\":0,\"resets\":\"monthly\"}"), Presses("Check the key")),
             new Setup("key-offline", HostPage.Key, Checking("no_network", "The AI can't be reached. Is this computer on the internet?", "null"), Presses("Check the key")),
             new Setup("key-forget", HostPage.Key, Keyed, Presses("Forget")),

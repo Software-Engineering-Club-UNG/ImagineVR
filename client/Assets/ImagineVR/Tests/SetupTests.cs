@@ -326,6 +326,14 @@ namespace ImagineVR.Tests
             for (int i = 0; i < 30; i++) { _time += 1.0; yield return null; }
             Assert.AreEqual(pressed, Posted("/control/key/check"));
 
+            // what a request found out is there as well, for somebody who comes to it from Home
+            _played.Now(() => _played.Builds("set", "not_ready", "key_rejected", "The AI provider doesn't accept the key."));
+            yield return UntilRead("Needs setup.*doesn't accept the key");
+            yield return Choose("AI provider button");
+            StringAssert.Contains("The AI provider doesn't accept the key.", Read());
+            Assert.AreEqual("Replace", Screens.Focus.name);
+            Screens.Go(HostPage.Home);
+
             // it falls over while it is asked: that is said, and it is not asked again
             _played.Answers["POST /control/key/check"] = _ => null;
             Screens.Go(HostPage.Key);
