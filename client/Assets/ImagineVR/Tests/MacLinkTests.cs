@@ -50,6 +50,7 @@ namespace ImagineVR.Tests
         Wearer _wearer;
         List<CarrierKind> _opened;
         Func<Reach, Exception> _breaks;
+        Action<Reach> _after;           // something becomes known about a connection that stands already
 
         [SetUp]
         public void Begin()
@@ -59,6 +60,7 @@ namespace ImagineVR.Tests
             _shift = 0.0;
             _wearer = Hosted.Wearing();
             _breaks = null;
+            _after = null;
             _mac = new StandInMac();
             Starts();
         }
@@ -87,7 +89,8 @@ namespace ImagineVR.Tests
                 lock (_opened) _opened.Add(by);
                 reach.Address = "127.0.0.1";
                 if (by == CarrierKind.WebSocket && _breaks?.Invoke(reach) is Exception fails) return Task.FromException<ICarrier>(WebSocketCarrier.Why(reach, fails));
-                return by == CarrierKind.WebSocket ? WebSocketCarrier.Open(reach) : SpareCarrier.Open(reach, main.Enqueue);
+                Task<ICarrier> opens = by == CarrierKind.WebSocket ? WebSocketCarrier.Open(reach) : SpareCarrier.Open(reach, main.Enqueue);
+                return _after == null ? opens : opens.ContinueWith(done => { _after(reach); return done.Result; });
             });
         }
 
@@ -297,6 +300,23 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator AMacThatDoesNotKnowThisHeadsetAnyMoreIsForgottenHereToo()
+        {
+            yield return ByCode();
+            _link.Remember();
+            yield return Until(() => _link.Remembered == true, "it is not remembered");
+            _link.Leave();
+            yield return Until(LinkState.Idle);
+            KnownMac known = _link.Known.Single();
+            _mac.Devices.Clear();
+            _link.Join(known);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("unknown_device", _link.Trouble.Code);
+            yield return Until(() => _link.Known.Count == 0, "it still knows a Mac that doesn't know it");
+            Assert.IsFalse(File.ReadAllText(Path.Combine(_folder, "macs.json")).Contains(known.Secret));
+        }
+
+        [UnityTest]
         public IEnumerator AMacWithAnotherCertificateIsToldOfAndGetsNoSecret()
         {
             yield return ByCode();
@@ -316,6 +336,31 @@ namespace ImagineVR.Tests
             yield return Until(LinkState.WantsCode);
             _link.Type("333333");
             yield return Until(() => _link.Trouble?.Code == "wrong_code", "it was let in with a wrong code");
+        }
+
+        [UnityTest]
+        public IEnumerator WhoeverTakesTheMacsPlaceWhileWeAreWithItGetsNothing()
+        {
+            yield return ByCode();
+            _mac.Becomes("b");
+            int before = _mac.Connections;
+            _link.Enter();
+            yield return Until(() => _link.Trouble != null, "it goes on as if nothing were wrong");
+            Assert.Greater(_mac.Connections, before);
+            Assert.AreEqual(("world_broken", 0), (_link.Trouble.Code, _mac.Fetches), "it asked another computer for the world, with its pass");
+            _mac.Cut();
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("another_mac", _link.Trouble.Code);
+            Assert.AreEqual(0, _mac.All.Split('\n').Count(each => each.Contains("\"way\":\"device\"")), "the secret was said to another computer");
+        }
+
+        [UnityTest]
+        public IEnumerator ACarrierThatOpenedAllTheSameIsNotBelieved()
+        {
+            _after = reach => reach.Takes(new byte[] { 1 });
+            _link.Choose(_mac.Found);
+            yield return Until(LinkState.Idle);
+            Assert.AreEqual("another_mac", _link.Trouble.Code);
         }
 
         // ------------------------------------------------------------------ losing the line

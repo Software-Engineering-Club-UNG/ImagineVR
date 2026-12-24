@@ -67,7 +67,7 @@ namespace ImagineVR.Tests
         public string Cuts;
         public byte[] Host => Crypto.Sha256(_certificate.GetRawCertData());
         public int Port { get; }
-        public int Connections, Hellos, Poses, Beats, Ups;
+        public int Connections, Hellos, Poses, Beats, Ups, Fetches;
         /// <summary>Every text that came, on whichever connection.</summary>
         public readonly List<string> Got = new List<string>();
         public readonly Dictionary<string, string> Devices = new Dictionary<string, string>();
@@ -79,7 +79,7 @@ namespace ImagineVR.Tests
         public int BreaksOff;
 
         readonly TcpListener _listener;
-        readonly X509Certificate2 _certificate;
+        X509Certificate2 _certificate;
         readonly object _gate = new object();
         readonly List<Socket> _open = new List<Socket>();
         readonly Dictionary<string, End> _lines = new Dictionary<string, End>();
@@ -98,6 +98,9 @@ namespace ImagineVR.Tests
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             new Thread(Accepts) { IsBackground = true }.Start();
         }
+
+        /// <summary>From the next connection on somebody else is there.</summary>
+        public void Becomes(string certificate) { _certificate = Certificate(certificate); }
 
         public FoundMac Found => new FoundMac { Alias = Alias, Address = "127.0.0.1", Port = Port };
 
@@ -171,6 +174,7 @@ namespace ImagineVR.Tests
                     if (what == "GET /v1/hosted" && WebSockets) { Upgrades(tls, Header(head, "sec-websocket-key")); return; }
                     if (what == "POST /v1/hosted/line" && Spare) { Streams(tls, body); return; }
                     if (what == "POST /v1/hosted/line/up" && Spare) { Takes(head, body); Answers(tls, 204, new byte[0]); continue; }
+                    if (what.StartsWith("GET /v1/hosted/snapshot/")) Interlocked.Increment(ref Fetches);
                     if (what.StartsWith("GET /v1/hosted/snapshot/") && Header(head, "x-imagine-pass") == Pass && Pass != "")
                     {
                         bool breaks = Interlocked.Decrement(ref BreaksOff) >= 0;

@@ -524,7 +524,7 @@ namespace ImagineVR
             act.Body = MiniJson.Serialize(body);
             _acts.Add(act);
             Say(act.Body);
-            Note("input", act.Number, "do", what, "code", null);
+            if (_counts) Note("input", act.Number, "do", what, "code", null);
             return act;
         }
 
@@ -557,6 +557,7 @@ namespace ImagineVR
                 _next = act.Number + 1;
                 act.Body = act.Body.Replace("\"a\":" + Probe + ",", "\"a\":" + act.Number + ",");
                 Say(act.Body);
+                Note("input", act.Number, "do", act.Do, "code", null);      // from here on it can be followed on the other side
                 return;
             }
             _acts.Remove(act);

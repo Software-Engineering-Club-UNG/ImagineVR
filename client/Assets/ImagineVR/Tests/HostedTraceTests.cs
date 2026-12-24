@@ -71,6 +71,24 @@ namespace ImagineVR.Tests
         }
 
         [Test]
+        public void AnActionIsWrittenDownByTheNumberThatItGets()
+        {
+            HeadsetTrace trace = Writes();
+            var mac = new PlainMac(trace);
+            mac.LetsIn("recovering");       // an app that was opened again, and doesn't know how far it had counted
+            mac.Goes(0.3);
+            mac.Announces(3, 43);
+            mac.Fetches(PlainMac.World);
+            mac.Shows();
+            mac.Says("k", "room", "state", "active", "why", null, "left_ms", null, "g", 3, "rev", 43, "tick", 5);
+            mac.Seat.Act("grab", null, mac.Now);
+            mac.Goes(0.0);
+            mac.Says("k", "outcome", "g", 3, "a", mac.Last("act").Number("a"), "code", "missing", "rev", null, "from", 18);
+            mac.Says("k", "outcome", "g", 3, "a", 18, "code", "done", "rev", 44);
+            Assert.AreEqual(new[] { "input 18", "confirmed 18" }, Lines(trace).Where(each => each.Get("action") != null).Select(each => each.Text("event") + " " + each.Number("action")).ToArray());
+        }
+
+        [Test]
         public void WhatHasNoPlaceInItIsLeftOutAndCounted()
         {
             HeadsetTrace trace = Writes();
