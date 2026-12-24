@@ -647,11 +647,11 @@ def _together(tree: tuple, want: bool) -> list[tuple[tuple, bool]]:
 class Playable:
     """The game of one turn, watched over from its start to its closing words."""
 
-    def __init__(self, checker, play_state: str = "", watching: bool = True, area=None):
+    def __init__(self, checker, play_state: str = "", watching: bool = True, limits: tuple = ()):
         self.checker = checker
         self.world = checker.world
         self.watching = watching
-        self.area = area            # the only part of the place that may be changed (area.py), or None for all of it
+        self.limits = limits        # the only part of the place that may be changed (area.py), and what may not (locks.py)
         self.now = Now(self.world, play_state)
 
     def _game(self, world=None) -> Game:
@@ -726,8 +726,8 @@ class Playable:
 
     def _tried(self, stmts: list[dict]) -> list[dict]:
         """These statements, played, if they make things better. None of them, and nothing changed, if not."""
-        if self.area and stmts:     # half of what puts it right puts nothing right
-            stmts = [] if any(self.area.within(stmt, trial=True) != [stmt] for stmt in stmts) else stmts
+        if any(limit.within(stmt, trial=True) != [stmt] for limit in self.limits for stmt in stmts):
+            return []       # half of what puts it right puts nothing right
         if not stmts:
             return []
         trial = _copy(self.world)
@@ -738,8 +738,8 @@ class Playable:
         if not {fault.key for fault in now.faults()} < {fault.key for fault in was.faults()} or was.ends() - now.ends():
             return []
         for stmt in stmts:
-            if self.area:
-                self.area.within(stmt)
+            for limit in self.limits:
+                limit.within(stmt)
             self.checker.commit(stmt)
         return stmts
 

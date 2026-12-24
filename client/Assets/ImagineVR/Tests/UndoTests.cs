@@ -275,9 +275,216 @@ namespace ImagineVR.Tests
             Assert.IsFalse(There("castle"));
             Assert.Contains("here", _saves.Names(), "saves are not undone");
 
-            Assert.IsFalse(_halt.Undo(), "once");
-            Assert.IsTrue(There("a"));
+            yield return Undone();
+            Assert.IsFalse(There("a"), "the one before it");
+            Assert.IsFalse(_halt.Undo(), "and there are no more");
             yield return Until(() => Printed("there is nothing to undo"), "that to be said");
+        }
+
+        IEnumerator Redone()
+        {
+            Assert.IsTrue(_halt.Redo(), "there is something to redo");
+            yield return Until(() => { if (_world.Terrain.Generating) System.Threading.Thread.Sleep(5); return !_saves.Loading; }, "the place to be back", 30f);
+        }
+
+        /// <summary>What stands, how the game goes and whether the door is open, in one line.</summary>
+        string Now() => string.Join(" ", new[] { "a", "b", "c" }.Where(There)) + " score " + _world.Play.Number("score") + (_world.Structures.Doors.First().Open ? " open" : " shut");
+
+        [UnityTest]
+        public IEnumerator SmallEditsAreUndoneAndRedoneOneByOneWithNobodyThere()
+        {
+            _client.Settings.ServerUrl = "http://127.0.0.1:1";
+            yield return Turned("a house and a game",
+                "{\"op\":\"structure\",\"id\":\"house\",\"at\":[0,0,14],\"entry\":\"entry\",\"zones\":[{\"id\":\"entry\",\"x\":0,\"z\":0,\"width\":6,\"depth\":6,\"openings\":[{\"side\":\"north\",\"door\":\"way\"}]}],\"doors\":[{\"id\":\"way\"}]}",
+                "{\"op\":\"var\",\"name\":\"score\",\"value\":0,\"label\":\"Score\"}");
+            Assert.IsTrue(_saves.Save("mine"));
+            _saves.Flush();
+            byte[] file = File.ReadAllBytes(Path.Combine(_folder, "w-mine.ndjson"));
+            yield return Turned("one", Rock("a", -6f));
+            _world.Play.Add("score", 1);
+            yield return Turned("two", Rock("b", -9f));
+            _world.Play.Add("score", 1);
+            _world.Structures.Doors.First().Set("open");
+            yield return Seconds(2f);
+            yield return Turned("three", Rock("c", -12f), "{\"op\":\"var\",\"name\":\"score\",\"value\":50}");
+            yield return Seconds(0.2f);
+
+            string[] before = { " score 0 shut", "a score 1 shut", "a b score 2 open" };
+            const string last = "a b c score 50 open";
+            Assert.AreEqual(last, Now(), "precondition");
+            for (int goes = 0; goes < 2; goes++)
+            {
+                for (int i = 2; i >= 0; i--)
+                {
+                    yield return Undone();
+                    Assert.AreEqual(before[i], Now(), "undone to before " + (i + 1));
+                }
+                for (int i = 1; i <= 3; i++)
+                {
+                    yield return Redone();
+                    Assert.AreEqual(i < 3 ? before[i] : last, Now(), "redone " + i);
+                }
+                Assert.IsFalse(_halt.Redo());
+            }
+            yield return Until(() => Printed("redone: \"three\" (4 more to undo)"), "it to be said");
+            CollectionAssert.AreEqual(file, File.ReadAllBytes(Path.Combine(_folder, "w-mine.ndjson")), "the save is nobody's to change");
+
+            // and somebody is there again: they are told of the place as it is now, before anything is asked
+            yield return Undone();
+            _client.Settings.ServerUrl = _server.Url;
+            _conductor.SubmitText("what is here?");
+            yield return Until(() => Restores.Count > 0, "the server to be told");
+            StringAssert.Contains("\"b\"", Restores.Last().Body);
+            StringAssert.DoesNotContain("\"c\"", Restores.Last().Body);
+            Restores.Last().Answer(204);
+            yield return Until(() => Turns.Count == 1, "the question");
+            Turns[0].Answer(200, "{\"op\":\"say\",\"text\":\"Two rocks.\"}\n{\"op\":\"done\",\"outcome\":\"answered\"}\n");
+            yield return Until(() => !_conductor.Busy, "the answer");
+            yield return Redone();
+            Assert.AreEqual(last, Now(), "a word about it changes nothing");
+        }
+
+        [UnityTest]
+        public IEnumerator APreviewIsNoChangeAndWhatIsBuiltOfItIsOne()
+        {
+            yield return Ground();
+            yield return Turned("a barrel", "{\"op\":\"spawn\",\"id\":\"keg\",\"asset\":\"barrel\",\"at\":[0,0,6]}");
+            string Place() => string.Join("\n", _saves.Ledger.Lines());
+            string there = Place(), history = _saves.History();
+            // as the server sends them (imagine/preview.py)
+            yield return Turned("preview a beach", "{\"op\":\"note\",\"text\":\"a preview: nothing is changed until you say so\"}", "{\"op\":\"status\",\"state\":\"thinking\"}",
+                "{\"op\":\"note\",\"text\":\"CLEARS THE PLACE: everything here goes, keg\"}", "{\"op\":\"say\",\"text\":\"Nothing is changed yet.\"}", "{\"op\":\"done\",\"outcome\":\"answered\"}");
+            Assert.AreEqual(there, Place());
+            Assert.AreEqual(history, _saves.History());
+            yield return Turned("apply it", "{\"op\":\"clear\"}", "{\"op\":\"sky\",\"preset\":\"dusk\",\"t\":0.2}", "{\"op\":\"spawn\",\"id\":\"boat\",\"asset\":\"barrel\",\"at\":[0,0,6]}", Done.Trim());
+            Assert.AreNotEqual(there, Place());
+            yield return Undone();
+            Assert.AreEqual(there, Place());
+        }
+
+        [UnityTest]
+        public IEnumerator OnlyWhatChangesThePlaceCountsAndAStoppedTurnCountsOnce()
+        {
+            _server.Auto = r => { if (r.Path != "/v1/turn") r.Answer(204); };
+            yield return Turned("a rock", Rock("a"));
+            yield return Turned("another", Rock("b", 3f));
+            yield return Undone();
+            // talk, and edits that come to nothing here
+            yield return Turned("who are you", "{\"op\":\"say\",\"text\":\"I build.\"}", "{\"op\":\"think\",\"text\":\"hm\"}");
+            yield return Turned("no dragon", "{\"op\":\"remove\",\"id\":\"dragon\"}");
+            yield return Turned("the dragon red", "{\"op\":\"modify\",\"id\":\"dragon\",\"tint\":\"#FF0000\"}");
+            yield return Turned("move the dragon", "{\"op\":\"modify\",\"id\":\"dragon\",\"move\":[1,0,0]}", "{\"op\":\"arrange\",\"ids\":[\"a\",\"x\",\"y\"]}");
+            Assert.IsTrue(_saves.CanRedo);
+            yield return Redone();
+            Assert.IsTrue(There("a") && There("b"));
+            yield return Undone();
+            // one that is stopped before anything of it is here
+            _conductor.SubmitText("a castle");
+            yield return Until(() => Turns.Count == 1, "the turn");
+            Turns[0].Send("{\"op\":\"modify\",\"id\":\"dragon\",\"scale\":2}\n");
+            yield return Wait(0.3f);
+            Assert.IsTrue(_halt.Stop());
+            Assert.IsTrue(_saves.CanRedo, "nothing came of it");
+
+            // and one that is stopped halfway: a change, and one of them
+            _conductor.SubmitText("a castle");
+            yield return Until(() => Turns.Count == 2, "the turn");
+            Turns[1].Send(Rock("c", 6f) + "\n" + Rock("d", 9f) + "\n");
+            yield return Until(() => There("d"), "two of it");
+            Assert.IsTrue(_halt.Stop());
+            Assert.IsFalse(_saves.CanRedo, "the place went on from here");
+            Assert.IsFalse(_halt.Redo());
+            yield return Until(() => Printed("nothing to redo: something has been changed since the last undo"), "why not");
+            yield return Undone();
+            Assert.IsTrue(There("a") && !There("c") && !There("d") && !There("b"), "all of the stopped one, and no more");
+            yield return Redone();
+            Assert.IsTrue(There("c") && There("d"));
+        }
+
+        [UnityTest]
+        public IEnumerator PressedAgainWhileItIsAtWorkItGoesOneStep()
+        {
+            for (int i = 0; i < 3; i++) yield return Turned("rock " + i, Rock("r" + i, i * 3f));
+            Assert.IsTrue(_halt.Undo());
+            for (int i = 0; i < 5; i++) { Assert.IsFalse(_halt.Undo()); Assert.IsFalse(_halt.Redo()); yield return null; }
+            yield return Until(() => !_saves.Loading, "the place");
+            Assert.IsTrue(There("r0") && There("r1") && !There("r2"));
+            yield return Redone();
+            Assert.IsTrue(There("r2"));
+            Assert.AreEqual("3,0", _saves.History());
+        }
+
+        [UnityTest]
+        public IEnumerator OnlySoManyAreKeptAndOnlySoMuchAndTheOldestGoFirst()
+        {
+            for (int i = 0; i < Saves.MostSteps + 2; i++) yield return Turned("sky " + i, "{\"op\":\"var\",\"name\":\"n\",\"value\":" + i + "}");
+            yield return null;
+            Assert.AreEqual(Saves.MostSteps + ",0", _saves.History());
+            Assert.IsTrue(_saves.Undo(Saves.MostSteps));
+            yield return Until(() => !_saves.Loading, "the oldest there is");
+            Assert.AreEqual(1.0, _world.Play.Number("n"), "before the third");
+            Assert.IsFalse(_halt.Undo());
+            yield return Until(() => Printed("only the last 20 changes are kept"), "why");
+            Assert.AreEqual("0," + Saves.MostSteps, _saves.History());
+
+            // a place of a megabyte and more: three of those, and what is before them has gone
+            _saves.ForgetUndo();
+            _saves.Record(Statement.Make("sfx", "name", "noise", "of", new string('x', 1300 * 1024)));
+            for (int i = 0; i < 5; i++) yield return Turned("sky " + i, "{\"op\":\"var\",\"name\":\"n\",\"value\":" + i + "}");
+            yield return Until(() => _saves.History() == "3,0", "the oldest to go");
+            Assert.Less(_saves.BytesHeld, Saves.MostHeld);
+            Assert.Greater(_saves.BytesHeld, 3 * 1300 * 1024);
+            // one that is more than all of it by itself is not kept, nor what came before it
+            _saves.Record(Statement.Make("sfx", "name", "roar", "of", new string('x', Saves.MostHeld)));
+            yield return Turned("night", "{\"op\":\"var\",\"name\":\"n\",\"value\":9}");
+            yield return Until(() => _saves.History() == "0,0", "all of them to go");
+            Assert.AreEqual(0, _saves.BytesHeld);
+            Assert.IsFalse(_halt.Undo());
+            yield return Until(() => Printed("the place was too big to note first"), "why");
+        }
+
+        [UnityTest]
+        public IEnumerator OneThatCannotBeReadChangesNothingAndTheOthersAreStillThere()
+        {
+            for (int i = 0; i < 3; i++) yield return Turned("rock " + i, Rock("r" + i, i * 3f));
+            var past = (IList)typeof(Saves).GetField("_past", Hidden).GetValue(_saves);
+            object place = past[2].GetType().GetField("Place").GetValue(past[2]);
+            place.GetType().GetField("Words").SetValue(place, System.Threading.Tasks.Task.FromException<byte[]>(new IOException("gone")));
+            Assert.IsTrue(_halt.Undo());
+            yield return Until(() => !_saves.Loading, "it to give up");
+            Assert.IsTrue(There("r0") && There("r1") && There("r2"));
+            yield return Until(() => Printed("that could not be undone"), "it to be said");
+            Assert.AreEqual("2,0", _saves.History());
+            yield return Undone();
+            Assert.IsTrue(There("r0") && !There("r1") && !There("r2"));
+        }
+
+        [UnityTest]
+        public IEnumerator SaidInWordsItIsDoneByTheHeadsetAndWhatWaitsBehindItGoesOn()
+        {
+            _client.History = _saves.History;
+            for (int i = 0; i < 3; i++) yield return Turned("rock " + i, Rock("r" + i, i * 3f));
+            _conductor.SubmitText("undo the last two");
+            _conductor.SubmitText("a tree");
+            yield return Until(() => Turns.Count == 1, "the request");
+            Assert.AreEqual("3,0", Turns[0].Header("X-History"));
+            Turns[0].Answer(200, "{\"op\":\"history\",\"act\":\"undo\",\"steps\":2}\n{\"op\":\"done\",\"outcome\":\"answered\"}\n");
+            yield return Until(() => Restores.Count == 1, "the server to be told");
+            Restores[0].Answer(204);
+            yield return Until(() => Turns.Count == 2, "what was asked after it");
+            Assert.IsTrue(There("r0") && !There("r1") && !There("r2"));
+            Assert.AreEqual("1,2", Turns[1].Header("X-History"));
+            Assert.AreEqual(Restores[0].Header("X-Session-Id"), Turns[1].Header("X-Session-Id"));
+            yield return Until(() => Printed("undone: 2 changes, back to before \"rock 1\" (1 more to undo, 2 to redo)"), "it to be said");
+            Turns[1].Answer(200, Done);
+            yield return Until(() => !_conductor.Busy, "that");
+            _conductor.SubmitScript("{\"op\":\"history\",\"act\":\"redo\",\"steps\":5}", "redo five");
+            yield return Until(() => !_conductor.Busy, "that");
+            Assert.IsTrue(There("r1") && There("r2"));
+            yield return Until(() => Printed("only 2 changes can be redone"), "that there were fewer");
+            _conductor.SubmitScript("{\"op\":\"history\",\"act\":\"redo\"}", "redo");
+            yield return Until(() => !_conductor.Busy, "that");
+            yield return Until(() => Printed("there is nothing to redo"), "that to be said");
         }
 
         [UnityTest]
@@ -335,10 +542,13 @@ namespace ImagineVR.Tests
 
             // starting over is for the next person: nothing of this one's comes back
             yield return Turned("a rock", Rock("a"));
+            yield return Turned("another", Rock("b", 3f));
+            yield return Undone();
             _conductor.Abort();
             _saves.ForgetUndo();
             _world.ResetEverything(0f);
             Assert.IsFalse(_halt.Undo());
+            Assert.IsFalse(_halt.Redo());
 
             // more than can be noted is not noted, and what was noted before it is not what undoing would mean
             yield return Turned("a rock", Rock("a"));

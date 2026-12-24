@@ -47,7 +47,9 @@ namespace ImagineVR
                 Tell(g);        // (the server has it moved)
             }
             _world.Note("the " + s.Str("id", "").Replace('_', ' ') + " was not moved: " + why);
-            _world.Outcomes.Failed("it was not moved: " + why);
+            bool only = true;       // that was all it said
+            foreach (string key in s.Fields.Keys) only &= key == "op" || key == "id" || key == "move" || key == "turn" || key == "frame";
+            _world.Outcomes.Failed("it was not moved: " + why, only);
         }
 
         /// <summary>
@@ -93,7 +95,7 @@ namespace ImagineVR
             else
             {
                 _world.Note("nothing was lined up: " + why);
-                _world.Outcomes.Failed(why);
+                _world.Outcomes.Failed(why, true);
             }
         }
 

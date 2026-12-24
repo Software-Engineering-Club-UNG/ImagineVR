@@ -59,7 +59,7 @@ namespace ImagineVR
         internal void OnGrabbed(Prop prop, bool right) { Grabbed?.Invoke(prop, right); }
         internal void OnReleased(Prop prop, bool right) { Released?.Invoke(prop, right); }
 
-        InputAction _talk, _alt, _menu, _fold, _halt, _undo, _earlier, _later, _latest, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
+        InputAction _talk, _alt, _menu, _fold, _halt, _undo, _redo, _earlier, _later, _latest, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
         InputAction _posL, _rotL, _posR, _rotR, _aimL, _aimR, _look, _lookHold;
         TrackedPoseDriver _headDriver;
         float _yaw, _pitch;
@@ -72,7 +72,8 @@ namespace ImagineVR
         public bool TalkHeld => !Blocked && _talk.IsPressed();
         public bool TalkPressed => !Blocked && _talk.WasPressedThisFrame();
         public bool TalkReleased => _talk.WasReleasedThisFrame();
-        public bool AltPressed => !Blocked && _alt.WasPressedThisFrame();
+        /// <summary>B, for whatever it does where they are. While menu is held it is to redo, and does nothing else.</summary>
+        public bool AltPressed => !Blocked && !HaltHeld && _alt.WasPressedThisFrame();
         public bool MenuPressed => !Blocked && _menu.WasPressedThisFrame();
         public bool MenuHeld => !Blocked && _menu.IsPressed();
         public bool FoldPressed => !Blocked && _fold.WasPressedThisFrame();
@@ -80,6 +81,10 @@ namespace ImagineVR
         public bool HaltPressed => !Blocked && _halt.WasPressedThisFrame();
         public bool HaltHeld => !Blocked && _halt.IsPressed();
         public bool UndoPressed => !Blocked && _undo.WasPressedThisFrame();
+        /// <summary>A key at a desktop.</summary>
+        public bool RedoPressed => !Blocked && _redo.WasPressedThisFrame();
+        /// <summary>And in a headset B, while menu is held (see Halt).</summary>
+        public bool RedoHeld => HaltHeld && _alt.WasPressedThisFrame();
         public bool LatestPressed => !Blocked && _latest.WasPressedThisFrame();
         /// <summary>Which way to turn the pages of the terminal: 1 to earlier lines, -1 to later ones. A stick pushed aside turns the user, and no page.</summary>
         public int Paging
@@ -141,6 +146,7 @@ namespace ImagineVR
             _fold = Button("Fold", "<XRController>{LeftHand}/secondaryButton", "<Keyboard>/c");
             _halt = Button("Halt", "<XRController>{LeftHand}/menu", "<Keyboard>/escape");
             _undo = Button("Undo", "<Keyboard>/u", null);
+            _redo = Button("Redo", "<Keyboard>/y", null);
             _earlier = Button("Earlier", "<Keyboard>/pageUp", null);
             _later = Button("Later", "<Keyboard>/pageDown", null);
             _latest = Button("Latest", "<Keyboard>/end", null);
@@ -265,6 +271,7 @@ namespace ImagineVR
             if (StickClicked) SessionLog.Write("press", "button", "stick");
             if (HaltPressed) SessionLog.Write("press", "button", "halt");
             if (UndoPressed) SessionLog.Write("press", "button", "undo");
+            if (RedoPressed) SessionLog.Write("press", "button", "redo");
         }
 
         static readonly List<XRInputSubsystem> Subsystems = new List<XRInputSubsystem>();

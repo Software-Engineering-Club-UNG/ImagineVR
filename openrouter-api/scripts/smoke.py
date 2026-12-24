@@ -23,7 +23,7 @@ import httpx
 
 # TurnClient.Capabilities: what the app offers where the picture shaders run, and what an older one did
 PROFILES = {
-    "modern": "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,ready-v1,gen-v1",
+    "modern": "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,ready-v1,locks-v1,gen-v1",
     "legacy": "structures-v1,structures-v2",
 }
 # what only the third version of the language has: an older app would not know what to do with these

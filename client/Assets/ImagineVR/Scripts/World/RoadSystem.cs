@@ -938,6 +938,9 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ taking it away
 
+        /// <summary>The roads that are there, by their ids, and what kind each is.</summary>
+        public IEnumerable<KeyValuePair<string, string>> Kinds() { foreach (KeyValuePair<string, Road> road in _roads) yield return new KeyValuePair<string, string>(road.Key, road.Value.Kind); }
+
         public void Remove(string id)
         {
             if (!_roads.TryGetValue(id, out Road road)) return;

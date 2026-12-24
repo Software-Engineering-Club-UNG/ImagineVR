@@ -172,7 +172,7 @@ namespace ImagineVR
                 if (candidate != null && candidate != root) UnityEngine.Object.Destroy(candidate);
                 foreach (Mesh mesh in newMeshes) if (!meshes.Contains(mesh)) UnityEngine.Object.Destroy(mesh);
                 world.Note("Interior was not built: " + ex.Message + " The previous place is unchanged.");
-                world.Outcomes.Failed(ex.Message + " What was here before still is");
+                world.Outcomes.Failed(ex.Message + " What was here before still is", true);
                 return false;
             }
         }

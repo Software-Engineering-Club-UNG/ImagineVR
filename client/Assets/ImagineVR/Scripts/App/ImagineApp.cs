@@ -92,6 +92,7 @@ namespace ImagineVR
             Client.Pose = UserPose;
             Client.UserState = UserState;
             Client.PlayState = World.Play.Header;
+            Client.History = () => Saves.History();
             Client.Outcomes = World.Outcomes.Header;
             Client.TalkTo = Addressed;
             Client.World = World;
@@ -143,6 +144,7 @@ namespace ImagineVR
             World.Happened += OnWorldEvent;
             World.Emptied += Conductor.ResetFirstLight;
             World.Emptied += Conductor.Unsay;
+            World.Emptied += () => Terminal.SetRecap(null);      // undone, loaded over or started over
             Conductor.TurnEnded += _ => NextIdea();
             Conductor.Showing += OnShowing;
             Conductor.TurnEnded += OnTurnEnded;
@@ -398,7 +400,7 @@ namespace ImagineVR
                              Terminal.Tag(Terminal.Text, "X") + Terminal.Tag(d, " recentres") + "    " +
                              Terminal.Tag(Terminal.Text, "hold X") + Terminal.Tag(d, " starts over"), 56);
                 Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "menu") + Terminal.Tag(d, " stops the building") + "    " +
-                             Terminal.Tag(Terminal.Text, "hold menu") + Terminal.Tag(d, " undoes the last change"), 61);
+                             Terminal.Tag(Terminal.Text, "hold menu") + Terminal.Tag(d, " undoes, with ") + Terminal.Tag(Terminal.Text, "B") + Terminal.Tag(d, " redoes"), 61);
                 Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "right stick up") + Terminal.Tag(d, " reads back what has gone by"), 44);
             }
             else
@@ -411,8 +413,9 @@ namespace ImagineVR
                              Terminal.Tag(Terminal.Text, "C") + Terminal.Tag(d, " tuck away") + "   " +
                              Terminal.Tag(Terminal.Text, "F12") + Terminal.Tag(d, " start over"), 56);
                 Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "Esc") + Terminal.Tag(d, " stop building") + "   " +
-                             Terminal.Tag(Terminal.Text, "U") + Terminal.Tag(d, " undo the last change") + "   " +
-                             Terminal.Tag(Terminal.Text, "PgUp") + Terminal.Tag(d, " read back"), 61);
+                             Terminal.Tag(Terminal.Text, "U") + Terminal.Tag(d, " undo") + "   " +
+                             Terminal.Tag(Terminal.Text, "Y") + Terminal.Tag(d, " redo") + "   " +
+                             Terminal.Tag(Terminal.Text, "PgUp") + Terminal.Tag(d, " read back"), 55);
             }
             Terminal.SetHint(Voice.HintText());
         }

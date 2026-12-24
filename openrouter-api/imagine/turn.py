@@ -30,7 +30,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import area, config, exact, feedback, gen, llm, parts, prefs, private, quality, refine, rest, saves, stt, style, tts, usable, v3, which
+from . import area, config, exact, feedback, gen, history, llm, locks, parts, prefs, preview, private, quality, refine, rest, saves, stt, style, tts, usable, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -96,6 +96,7 @@ class Caps:
         self.style = self.play and style.CAPABILITY in offered
         self.prefs = self.play and prefs.CAPABILITY in offered
         self.ready = self.play and usable.CAPABILITY in offered
+        self.locks = self.play and locks.CAPABILITY in offered
 
     def interiors(self) -> str:
         from .structures import PROMPT, PROMPT_V1
@@ -341,6 +342,12 @@ def _voice(ledger: Ledger, base_url: str, text: str, voice: str | None) -> str |
     return f"{base_url}/v1/audio/{tts.start(text, voice)}"
 
 
+def _told(ledger: Ledger, base_url: str, text: str) -> dict:
+    """What nobody had to be asked for."""
+    address = _voice(ledger, base_url, text, "narrator")
+    return {"op": "say", "text": text, **({"audio": address} if address else {})}
+
+
 class _Going:
     """What the statements of a turn set going (statements.Effects), for the real thing."""
 
@@ -363,6 +370,27 @@ class _Going:
         self.lines.drop(*kind)
 
 
+class _Later(_Going):
+    """The same for a preview: nobody speaks and nothing is painted before they want it, so the address only says what is to be at it."""
+
+    MARK = "later:"
+
+    def voice(self, text: str, voice: str | None) -> str | None:
+        return self.MARK + json.dumps(["voice", text, voice]) if tts.enabled() else None
+
+    def picture(self, kind: str, prompt: str) -> str | None:
+        return self.MARK + json.dumps(["picture", kind, prompt]) if gen.enabled() else None
+
+    @classmethod
+    def now(cls, stmt: dict, going: _Going) -> dict:
+        """The statement as it is sent, with that begun."""
+        for key in ("audio", "image_url"):
+            if str(stmt.get(key, "")).startswith(cls.MARK):
+                what, *asked = json.loads(stmt[key][len(cls.MARK):])
+                stmt = {**stmt, key: getattr(going, what)(*asked)}
+        return {key: value for key, value in stmt.items() if value is not None or key not in ("audio", "image_url")}
+
+
 def _names(session: Session, checker: Checker, catalog: Catalog, waiting) -> Names:
     """The names that are taken when others begin to write beside what stands."""
     given, spoken = in_world(session.world)
@@ -383,8 +411,9 @@ def _why(failure: Exception | None, begun: bool, offer: str = "") -> str:
 async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, ledger: Ledger, end: dict, *, text: str | None = None,
                     audio: bytes | None = None, base_url: str = "", frame: list | None = None,
                     user_state: str = "", capabilities: str = "", play_state: str = "", talk_to: str = "",
-                    event: str = "", playbook: Playbook | None = None, preferences: str = "", wanted: str = "") -> AsyncIterator[dict]:
-    """Everything a turn sends but its `done`: `end` is that, and says it failed until it is known not to have."""
+                    event: str = "", playbook: Playbook | None = None, preferences: str = "", wanted: str = "", history_kept: str = "",
+                    previewed: bool = False) -> AsyncIterator[dict]:
+    """Everything a turn sends but its `done`: `end` is that, and says it failed until it is known not to have. `previewed`: it is not sent, and `session` is a copy."""
     started = time.perf_counter()
     caps = Caps(capabilities)
     talking = not event and caps.play and bool(talk_to) and talk_to in session.world.things
@@ -408,8 +437,43 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     text = (event or text or "").strip()[:600]
     preferring = caps.prefs and not event and not talking and prefs.asks(text)
     log.info("turn %.8s heard %s, user at %s", session.id, "(what they prefer)" if preferring else private.content(text), frame or "the middle")
+    if not event and not talking and (step := history.read(text, history.kept(history_kept))):
+        yield step      # theirs to do, and nothing here changes until they say what place they are in
+        end["outcome"] = "answered"
+        return
+    if not event and not talking and not previewed:
+        heard = preview.answers(text, session.proposal, session.world, time.monotonic() if saves.ASKED in user_state else session.wanted.offered, not session.history)
+        if heard is True:
+            async for stmt in _applied(session, session.proposal, _Going(None, ledger, None, base_url, None, 0)):
+                yield stmt
+            end["outcome"] = "world_changed"
+            return
+        if wish := "" if heard else preview.read(text):
+            heard = preview.NOT_THIS if prefs.asks(wish) or history.read(wish, history.Kept(1, 1)) else ""
+        if heard:
+            yield _told(ledger, base_url, heard)
+            end["outcome"] = "answered"
+            return
+        if wish:
+            async with aclosing(_previewed(session, catalog, system_prompt, deadline, ledger, end, wish, base_url, frame=frame, user_state=user_state, capabilities=capabilities,
+                                           play_state=play_state, playbook=playbook, preferences=preferences, wanted=wanted)) as statements:
+                async for stmt in statements:
+                    yield stmt
+            return
+        if session.proposal:
+            session.proposal.passed()
     yield {"op": "status", "state": "thinking"}
 
+    locking = locks.read(text, Checker(catalog, session.world, frame)) if caps.locks and not event and not talking else None
+    if locking:
+        for stmt in locking.statements():
+            session.world.apply(stmt)
+            yield stmt
+        if locking.say:
+            session.history.append((text, locking.say))
+            yield _told(ledger, base_url, locking.say)
+            end["outcome"] = "world_changed" if locking.ids else "answered"
+            return
     if config.OFFLINE:
         yield {"op": "say", "text": NO_MODEL}
         return
@@ -444,14 +508,14 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         reply = step.say or next((said for said in (missing, only) if isinstance(said, str)), "")
         if reply:
             session.history.append((heard, reply))
-            address = _voice(ledger, base_url, reply, "narrator")
-            yield {"op": "say", "text": reply, **({"audio": address} if address else {})}
+            yield _told(ledger, base_url, reply)
             end["outcome"] = "answered"
             return
     worth = quality.read(text, session.world, wanted) if kind == "user" and caps.play and not missing else quality.Quality()
     depth = min(worth.depth, 1) if missing else worth.depth         # what is missing is modelled, and nobody dresses the place for it
     prompts = (system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)).at(depth)
-    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to, worth=worth, depth=depth, bound=bound, area=only, rest=missing)
+    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to, worth=worth, depth=depth, bound=bound, area=only, rest=missing,
+                      locks=locks.Locks(session.world, locking.done if locking else "") if caps.locks else None)
     checker.gen = checker.gen and not worth.sketch
     lead = turn.lead
     brief = Brief(text if kind == "user" and not missing else "", session.world, session.asked, small=bool(missing) or intent(text, session.world) == "edit",
@@ -461,7 +525,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         session.wanted = session.wanted.asked(text, brief.facts, brief.loose, session.world, catalog, brief.small)
         build = session.wanted.builds[-1]
     turn.build = build
-    playable = Playable(checker, play_state, watching=caps.play and kind != "question", area=only)
+    playable = Playable(checker, play_state, watching=caps.play and kind != "question", limits=turn.limits)
     first = usable.Usable(text, brief, session.wanted.asks(build) if build and not missing else [], turn, session.world, catalog, play_state)
 
     def told(who: str, instructions: str, also: str = "", examples: str = "") -> str:
@@ -470,8 +534,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             also = brief.tell(who, turn) + also
         if bound:
             also = bound.tell() + also
-        if only:
-            also = only.tell(checker.frame) + also
+        for limit in turn.limits:
+            also = limit.tell(checker.frame) + also
         if missing:
             also = missing.tell() + also
         elif build and who in ("director", "missing"):
@@ -531,7 +595,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     ignored = False
     lines = _Lines(deadline, ledger)
     applied = brief.prefs.applied() if kind == "user" and not brief.small and not preferring else None       # shown with the first of what is built by them
-    statements = Statements(turn, session, checker, playable, _Going(lines, ledger, prompts, base_url, brief, turn.depth))
+    statements = Statements(turn, session, checker, playable, (_Later if previewed else _Going)(lines, ledger, prompts, base_url, brief, turn.depth))
     waiting = statements.waiting
 
     def make_missing() -> list[dict]:
@@ -668,7 +732,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                         log.warning("the repair call failed: %s", private.failure(item[2]))
                 for stmt in playable.mend(written):
                     yield put_right(stmt)
-        if only and (left := only.told()):
+        for left in filter(None, (limit.told() for limit in turn.limits if kind != "event")):      # (what the story would have done, they did not ask for)
             turn.said.append(left)
             yield {"op": "note", "text": left}
         if missing:
@@ -722,6 +786,60 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     session.touch()
     log.info("turn done: kind=%s changed=%s statements=%d crafts=%d, %.2fs", kind, turn.changed, turn.placed, statements.modelled, time.perf_counter() - started)
     end["outcome"] = "world_changed" if turn.changed else "answered"
+
+
+async def _previewed(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, ledger: Ledger, end: dict, wish: str, base_url: str, **kwargs) -> AsyncIterator[dict]:
+    """A turn worked out on a copy of the session, of which they are told what it would come to (preview.py). Whatever ends it before that has done nothing."""
+    was, copied = preview.world_of(session.world), preview.session_of(session)
+    lines, said, letters, outcome = [], [], 0, {"outcome": "failed"}
+    yield {"op": "note", "text": "a preview: nothing is changed until you say so"}
+    async with aclosing(_run_turn(copied, catalog, system_prompt, deadline, ledger, outcome, text=wish, previewed=True, **kwargs)) as statements:
+        async for stmt in statements:
+            op = stmt["op"]
+            if op in ("think", "note", "error"):
+                yield stmt
+                continue
+            if op == "say":
+                said.append(stmt["text"])
+            if op in preview.NOT_HERE and stmt.get("act") != "applied":
+                yield _told(ledger, base_url, preview.NOT_THIS)
+                end["outcome"] = "answered"
+                return
+            lines.append(json.dumps(stmt, separators=(",", ":")))       # as it is now: a door that is opened after this is opened in the statement that built it
+            letters += len(lines[-1])
+            if letters > preview.MOST_LETTERS:
+                yield _told(ledger, base_url, preview.TOO_BIG)
+                end["outcome"] = "answered"
+                return
+    if outcome["outcome"] != "world_changed":
+        end["outcome"] = outcome["outcome"]
+        for text in said:       # a question, or why not
+            yield _told(ledger, base_url, text)
+        if copied.choice:
+            yield {"op": "note", "text": "say which in a new preview"}
+        return
+    told, closing = preview.tell(was, copied.world, [json.loads(line) for line in lines])
+    for text in told:
+        yield {"op": "note", "text": text}
+    yield _told(ledger, base_url, closing)
+    session.proposal = preview.Proposal(lines, was, copied.asked, copied.wanted, copied.history[-1] if copied.history else (wish, ""))
+    end["outcome"] = "answered"
+
+
+async def _applied(session: Session, proposal: preview.Proposal, going: _Going) -> AsyncIterator[dict]:
+    """What they were shown, as it was written, once."""
+    lines, wanted = proposal.lines, proposal.wanted
+    proposal.end(preview.CUT)
+    session.wanted = wanted
+    wanted.offered = wanted.offered and time.monotonic()
+    for line in lines:
+        stmt = _Later.now(json.loads(line), going)
+        session.world.apply(stmt)
+        yield stmt
+    session.asked = proposal.asked
+    session.history.append(proposal.said)
+    session.touch()
+    proposal.end(preview.APPLIED)
 
 
 _stt_slots = asyncio.Semaphore(1)

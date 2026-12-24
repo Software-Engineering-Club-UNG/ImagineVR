@@ -216,6 +216,27 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator WhatTheLastBuildCameToIsToldInFullWhenItIsPointedAt()
+        {
+            yield return null;
+            _app.Conductor.SubmitScript("{\"op\":\"spawn\",\"id\":\"a\",\"asset\":\"gizmotron_nobody_has\",\"at\":[3,0,8]}", "a gizmotron");
+            yield return Until(() => !_app.Conductor.Busy, "that");
+            yield return Building("make it blue");
+            Headset();
+            yield return Wait(1f);
+            StringAssert.Contains("trigger: more", Printed());
+            StringAssert.DoesNotContain("to be had", Printed());
+            PointAt("last build");
+            yield return Wait(Halt.Steady + 0.05f);
+            yield return Keys(Key.M);
+            yield return Keys();
+            yield return Until(() => !_app.Terminal.Printing, "it to be told");
+            yield return null;
+            StringAssert.Contains("there is no gizmotron nobody has to be had", Printed());
+            CollectionAssert.AreEqual(new[] { "#1 make it blue" }, Foot());
+        }
+
+        [UnityTest]
         public IEnumerator TheListMovingUnderTheHandTakesBackNothing()
         {
             yield return Building("make it blue", "add a dragon", "make it night");

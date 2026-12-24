@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace ImagineVR
@@ -94,7 +95,7 @@ namespace ImagineVR
             }
             if (Key(Current) == Key(found)) Current = to;
             if (Key(_wanted) == Key(found)) _wanted = null;
-            if (_point != null && Key(_point.Name) == Key(found)) _point.Name = to;
+            foreach (Change change in _past.Concat(_next)) if (Key(change.Place.Name) == Key(found)) change.Place.Name = to;
             Look();
             Refresh();
             _world.Note("\"" + found + "\" is now called \"" + to + "\"");

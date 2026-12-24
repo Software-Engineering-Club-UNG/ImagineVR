@@ -21,7 +21,7 @@ namespace ImagineVR
         {
             if (!Busy) return false;
             Turn turn = _current;
-            bool changed = turn != null && _worldStatements > 0, ahead = turn != null && turn.Sent && Unplayed(turn);
+            bool changed = turn != null && _landed > 0, ahead = turn != null && turn.Sent && (_held || Unplayed(turn));
             int dropped = 0;
             foreach (Turn waiting in _turns) if (waiting.FromUser) dropped++;
             foreach (Turn waiting in _turns) Unheard(waiting);
@@ -35,7 +35,8 @@ namespace ImagineVR
             if (!loading)       // a place on its way back up is ended by whoever is putting it there
             {
                 World.EndTurn();
-                if (Saves != null) Saves.TurnEnded();
+                Recount(true);
+                if (Saves != null) { if (turn != null && !changed) Saves.Unmark(); Saves.TurnEnded(); }
             }
             // the server remembers what it sent, and not what was played: what is here is what there is
             if (ahead && Saves != null) Client.Restore(true);
