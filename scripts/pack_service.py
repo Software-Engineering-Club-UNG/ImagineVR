@@ -12,6 +12,7 @@ time, each held to its checksum, into client/Builds/tools. It needs uv (https://
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -185,8 +187,7 @@ def rehearse(app: Path, weights: Path | None = None, seconds: float = 90) -> dic
             time.sleep(0.2)
         facts |= {"state": status["state"], "speech": status["speech"]["state"], "speech_s": round(time.monotonic() - began, 1), "memory_mb": int(said("ps", "-o", "rss=", "-p", heard["pid"])) // 1024}
         wanted = ("ready", "ready") if weights else ("degraded", "missing")
-        speech = (status["speech"]["state"],)
-        if speech != wanted[1:] or not weights and status["state"] != wanted[0]:
+        if (status["state"], status["speech"]["state"]) != wanted:
             raise Failed(f"it is {status['state']}, and speech is {json.dumps(status['speech'])}")
         process.stdin.close()
         try:
@@ -201,17 +202,23 @@ def rehearse(app: Path, weights: Path | None = None, seconds: float = 90) -> dic
             raise Failed("it wrote into the app: " + ", ".join(sorted(name for name in after if after[name] != before.get(name))[:5]))
         return facts
     finally:
-        if process is not None and process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)
+        if process is not None:
+            _end(process)       # also when it has gone by itself: it may have left others
             process.wait()
+            process.stdin.close()
+            process.stdout.close()
         subprocess.run(["chmod", "-R", "u+w", str(work)], check=False)
         shutil.rmtree(work, ignore_errors=True)
 
 
-def _alarm(process: subprocess.Popen, seconds: float):
-    import threading
+def _end(process: subprocess.Popen) -> None:
+    """It and all that it started: they are a group of their own. Of one that is only waited for the system says that it may not be ended."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGKILL)
 
-    late = threading.Timer(seconds, lambda: os.killpg(process.pid, signal.SIGKILL))
+
+def _alarm(process: subprocess.Popen, seconds: float) -> threading.Timer:
+    late = threading.Timer(seconds, _end, [process])
     late.start()
     return late
 
@@ -256,9 +263,12 @@ def notices(packages: Path, into: Path, python: Path) -> list[str]:
     parts, lacking = [], []
     for info in sorted(packages.glob("*.dist-info"), key=lambda each: each.name.lower()):
         name = info.name.removesuffix(".dist-info")
-        if name.rsplit("-", 1)[0].lower().replace("_", "-") in TOOLS - {"pyinstaller"}:
+        what = name.rsplit("-", 1)[0].lower()
+        if what.replace("_", "-") in TOOLS - {"pyinstaller"}:       # a part of that one is in the program
             continue
-        texts = [each for each in sorted(info.rglob("*")) if each.is_file() and re.match(r"(licen[cs]e|copying|notice|authors)", each.name, re.I)]
+        # mostly beside what is said of it, now and then in the library itself, and of a few we have it from where they are made
+        beside = [*info.rglob("*"), *(packages / what).glob("*"), PACKING / "licences" / f"{what}.txt"]
+        texts = [each for each in sorted(beside) if each.is_file() and (re.match(r"(licen[cs]e|copying|notice|authors|thirdparty)", each.name, re.I) or each.parent.name == "licences" and each.parent.parent == PACKING)]
         licence = re.search(r"^License(?:-Expression)?: (.{1,120})$", (info / "METADATA").read_text(encoding="utf-8", errors="replace"), re.M)
         if not texts:
             lacking.append(name + (f" ({licence[1]})" if licence else ""))

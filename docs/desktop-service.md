@@ -233,17 +233,24 @@ In `data`: `settings.json` (what was chosen), `models.json` (the list), `service
 `logs/service.log` (at most 3 MB, two old ones included) and `logs/crash.log` (since the last start), `speech/` (the weights, 148 MB, and one unfinished download), `trace/` (what became of the last 20 games with a headset, 250 MB at most: `docs/hosted-play.md`, "Traces"; the app writes its own there too), and `hosted/`, which only this user may read: `host.pem` (the key of the headset's door), `devices.json` (the remembered headsets) and `name.json`. The logs quote nothing that was said or written, and have no key and no secret.
 The file `settings.json` has no key either. Everything here may be put into a report by the user, but leave out `speech/`, and **never put in anything from `hosted/`**: with `host.pem` somebody can pass for this Mac.
 
-## Packing it (for whoever does that)
+## Packing it
 
-Found out from the running process; nothing has been packed yet.
+`python3 scripts/pack_service.py` makes `client/Builds/service/ImagineVR Service.app` (148 MB, macOS 14 or later, Apple silicon): the service with a Python of its own, for the Mac app to have in
+`Contents/Helpers`. It fetches Python and the libraries, each held to the checksum in `openrouter-api/packing/requirements.txt`, and packs them with PyInstaller by `openrouter-api/packing/service.spec`.
+What comes out takes the last one's place only after it has been
 
-- **Python 3.13** and what `openrouter-api/requirements.txt` brings, resolved and pinned. These have native code: `ctranslate2`, `onnxruntime` (83 MB, the largest), `av` with the FFmpeg libraries in `av/.dylibs`, `numpy`,
-  `tokenizers`, `pydantic_core`, `PIL`, `cryptography` (4 MB, one library with its own OpenSSL, imported only to make the key at the first start), and small ones like `ujson`, `yaml`, `hf_xet`, `google.protobuf` and `websockets.speedups` that came along; a packing tool that follows imports misses `faster_whisper`, which is only imported when speech is loaded.
-- **Data files that are not Python**: `faster_whisper/assets/silero_vad_v6.onnx` (without it speech loads, and fails at the first recording), `certifi/cacert.pem`, `tzdata` if the system has none.
-- **Ours**: `desktop_service.py`, `imagine/` with `prompt.md`, `prompts/*.md` and `known.pcm` (the test recording: 4.7 seconds of President Kennedy's inaugural address of 1961, a work of the US government; without it speech is never `ready`), and beside `imagine/` a folder `shared/` with `catalog.json` and `playbook/*.ndjson`. (`config.py` looks for `shared/` next to `imagine/` first.)
-  Not `tests/`, `evals/`, `scripts/` or any `.env`.
-- The weights of the speech recogniser are not needed in it. They are looked for in `data`, then in the user's Hugging Face cache.
+- **looked at**: the prompts, the worked examples, the catalog and the test recording are those of this source; no `.env`, no tests, no link that leads out, no folder of whoever packed it; every
+  library for Apple silicon alone, for no later macOS than the app says, and in need of nothing but the system and what is packed; the signature whole;
+- **run**, moved to a folder with a space and an accent that may not be written to, for a user who has nothing yet, with no network and nothing of a developer's to be read: it has to say `listening` and be
+  `degraded`, and with the speech files of this Mac (if there are any) `ready`; to go when its input is closed, and leave no process and nothing written into the app.
+
+`service.json` beside it says what it was made of, from which revision (`changed`: with changes that are not committed), and how that went. `--check` does both to one that is there.
+
+- After a change to `requirements.txt`: `--lock`, and look at what else changed with it. `scripts/test_pack.py` fails until then.
+- **PyAV is left out** (`packing/left-out.txt`). `faster_whisper` imports it to open files of sound, and we only give it samples. With it came 45 MB of FFmpeg and two encoders under the GPL.
 - `onnxruntime` counts its use for Microsoft by default, also on macOS. The service sets `ORT_DISABLE_TELEMETRY=1` before it is loaded, and with that it writes and sends nothing. Leave that in, and look
   again when its version changes.
-- Sign the native libraries before the app around them. Nothing is written into the installation, not even compiled Python, so a signature stays whole; compile it beforehand for a quicker start.
-- Start the packed one from a folder with spaces and accents, on an account that has no Python, with the network off: it should say `listening` and be `degraded`.
+- The licences of all of it are in `NOTICES.txt` in the app. `licences_missing` names what has none: look for it, and put it into `packing/licences`.
+- `known.pcm`, the test recording: 4.7 seconds of President Kennedy's inaugural address of 1961, a work of the US government; without it speech is never `ready`.
+- It is signed ad hoc, which is enough on the Mac that made it. For any other: sign it with a Developer ID before the app around it, and have that notarized (#303). Nothing is written into the
+  installation, so a signature stays whole.
