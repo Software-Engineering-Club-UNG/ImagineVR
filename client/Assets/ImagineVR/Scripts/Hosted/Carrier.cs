@@ -38,6 +38,7 @@ namespace ImagineVR
         Task Send(IReadOnlyList<object> said);
         /// <summary>Something long, by a connection of its own to the same Mac.</summary>
         Task<byte[]> Fetch(string path, string pass, int most);
+        Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish);
         void Close();
     }
 
@@ -235,22 +236,38 @@ namespace ImagineVR
 
         public async Task<byte[]> Fetch(string path, string pass, int most)
         {
+            var answer = await Request("GET", path, pass, "", null, most, 20000).ConfigureAwait(false);
+            return answer.Status == 200 ? answer.Body : null;
+        }
+
+        public Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish)
+        {
+            string headers = "Content-Type: " + wish.ContentType + "\r\nContent-Length: " + wish.Body.Length + "\r\n";
+            if (wish.To != null) headers += "X-Talk-To: " + wish.To + "\r\n";
+            if (wish.Preferences != null) headers += "X-Preferences: " + wish.Preferences + "\r\n";
+            return Request("POST", wish.Path, wish.Pass, headers, wish.Body, Wire.Longest, 35000);
+        }
+
+        async Task<(int Status, byte[] Body)> Request(string method, string path, string pass, string headers, byte[] body, int most, int timeout)
+        {
             Reach reach = _reach.Again();
             using (var tcp = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true })
-            using (new Timer(_ => tcp.Close(), null, 20000, Timeout.Infinite))
+            using (new Timer(_ => tcp.Close(), null, timeout, Timeout.Infinite))
+            using (Stream stream = await Secure(reach, tcp).ConfigureAwait(false))
             {
-                Stream stream = await Secure(reach, tcp).ConfigureAwait(false);
-                await Write(stream, "GET " + path + " HTTP/1.1\r\nHost: " + reach.Where + "\r\nX-Imagine-Pass: " + pass + "\r\nConnection: close\r\n\r\n").ConfigureAwait(false);
+                await Write(stream, method + " " + path + " HTTP/1.1\r\nHost: " + reach.Where + "\r\nX-Imagine-Pass: " + pass + "\r\n" + headers + "Connection: close\r\n\r\n").ConfigureAwait(false);
+                if (body != null) await stream.WriteAsync(body, 0, body.Length).ConfigureAwait(false);
                 string[] head = await Head(stream).ConfigureAwait(false);
-                if (Status(head) != 200 || !int.TryParse(Header(head, "content-length"), out int length) || length < 0 || length > most) return null;
+                int status = Status(head);
+                if (!int.TryParse(Header(head, "content-length"), out int length) || length < 0 || length > most) return (status, null);
                 var data = new byte[length];
                 for (int at = 0; at < length;)
                 {
-                    int n = await stream.ReadAsync(data, at, length - at).ConfigureAwait(false);
-                    if (n == 0) return null;
-                    at += n;
+                    int read = await stream.ReadAsync(data, at, length - at).ConfigureAwait(false);
+                    if (read == 0) return (0, null);
+                    at += read;
                 }
-                return data;
+                return (status, data);
             }
         }
 

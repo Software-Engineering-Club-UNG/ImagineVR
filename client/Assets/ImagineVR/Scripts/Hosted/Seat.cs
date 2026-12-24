@@ -34,6 +34,7 @@ namespace ImagineVR
 
         readonly HeadsetTrace _trace;
         readonly Heard _heard = new Heard();
+        public readonly HostedWishes Wishes = new HostedWishes();
         double _now;
 
         public Seat(HeadsetTrace trace = null) { _trace = trace; }
@@ -89,6 +90,7 @@ namespace ImagineVR
             {
                 if (Participant != null) Told.Enqueue(Gone);
                 _building = null;
+                Wishes.Seat(participant, instance);
                 _g = _rev = _shown = 0;
                 _acts.Clear();
                 _next = 1;
@@ -125,6 +127,7 @@ namespace ImagineVR
         {
             _heard.Anew(e);
             Pass = pass;
+            Wishes.Pass(pass);
             _waiting.Clear();
             _n = 0;             // and not those of beats and poses: the Mac looks for a greater one than the last, whatever the epoch
             _beatAt = _poseAt = 0.0;
@@ -143,6 +146,7 @@ namespace ImagineVR
             _now = now;
             Note("link", null, "what", "closed", "code", code);
             Connected = false;
+            Wishes.Lost();
             if (_until == null) _until = _answered + Kept;
             Anew();
         }
@@ -154,6 +158,7 @@ namespace ImagineVR
             _building = null;
             _until = null;
             Participant = null;
+            Wishes.Seat(null);
             State = null;
             Connected = false;
         }
@@ -234,6 +239,7 @@ namespace ImagineVR
                 _ready = _saidReady ? _now : double.NegativeInfinity;
                 return "{\"k\":\"beat\",\"e\":" + _heard.E + ",\"n\":" + ++_beat + ",\"ready\":" + (_saidReady ? "true" : "false") + ",\"focus\":" + (_saidFocus ? "true" : "false") + ",\"t\":" + Ms(_now) + ",\"rev\":" + _shown + "}";
             }
+            while (Wishes.Orders.Count > 0) Say(MiniJson.Serialize(Wishes.Orders.Dequeue()));
             while (_gone.Count > 0 && _now - _gone.Peek() >= 1.0) _gone.Dequeue();
             if (_waiting.Count > 0 && _gone.Count < Pace)
             {
@@ -277,6 +283,8 @@ namespace ImagineVR
                 case "no": Refused(said); break;
                 case "commit": Commits(said, bytes); break;
                 case "outcome": Came(said); break;
+                case "turn": Wishes.Turn(Wire.Word(said, "request"), said); break;
+                case "told": Wishes.Told(Wire.Word(said, "request"), Wire.Whole(said, "i", 1), said.Under("s")); break;
                 case "snapshot": Announces(said); break;
                 case "ready": _goal = (Wire.Whole(said, "g"), Wire.Whole(said, "rev"), _now); break;
                 case "resync": case "world": Anew(); break;
@@ -309,6 +317,7 @@ namespace ImagineVR
                 AsksAfter();
             }
             else if (said.Text("pass") == null) Anew();         // with one it is the answer to an `enter`
+            Wishes.Room(State == "active");
         }
 
         void Refused(Dictionary<string, object> said)

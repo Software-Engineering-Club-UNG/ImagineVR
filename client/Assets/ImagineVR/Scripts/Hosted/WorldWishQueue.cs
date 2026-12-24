@@ -1,0 +1,231 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace ImagineVR
+{
+    /// <summary>Serializes the authority's wishes. Only the authority can decide what a streamed line actually changed.</summary>
+    public sealed class WorldWishQueue
+    {
+        public sealed class Wish
+        {
+            public readonly string Request, To;
+            public int Attempt { get; internal set; } = 1;
+            internal readonly Queue<Statement> Incoming = new Queue<Statement>();
+            internal bool Feeding, Ended, Usable;
+            internal int Line, Landed;
+            internal double Updated;
+
+            internal Wish(string request, string to) => (Request, To) = (request, to);
+        }
+
+        public readonly struct Applied
+        {
+            public readonly bool Landed, Usable;
+            public readonly long Generation, Revision;
+
+            public Applied(bool landed, bool usable, long generation, long revision) =>
+                (Landed, Usable, Generation, Revision) = (landed, usable, generation, revision);
+        }
+
+        enum Stage { Waiting, Asking, Streaming, Restoring }
+
+        const int PendingLimit = 8, LineLimit = 256, Kept = 32;
+        const double ProgressSeconds = 10;
+        readonly List<Wish> _wishes = new List<Wish>();
+        readonly Queue<string> _done = new Queue<string>();
+        readonly HashSet<string> _finished = new HashSet<string>();
+        readonly Action<Wish> _ask, _cut, _restore;
+        readonly Action<Dictionary<string, object>> _tell;
+        readonly Func<Statement, Applied> _play;
+        Stage _stage;
+        bool _restoringAfterStop;
+        bool _lease;
+        double _now;
+        long _g, _rev;
+
+        public WorldWishQueue(Action<Wish> ask, Action<Wish> cut, Action<Wish> restore, Action<Dictionary<string, object>> tell, Func<Statement, Applied> play) =>
+            (_ask, _cut, _restore, _tell, _play) = (ask, cut, restore, tell, play);
+
+        public Wish Current => _wishes.Count == 0 ? null : _wishes[0];
+
+        public void Arrives(string request, string to)
+        {
+            if (request == null || _wishes.Count >= PendingLimit || _finished.Contains(request) || _wishes.Any(wish => wish.Request == request)) return;
+            _wishes.Add(new Wish(request, to) { Updated = _now });
+            Start();
+        }
+
+        public void Lease(bool granted)
+        {
+            _lease = granted;
+            Start();
+        }
+
+        void Start()
+        {
+            if (!_lease || _stage != Stage.Waiting || Current == null) return;
+            _stage = Stage.Asking;
+            Current.Updated = _now;
+            _ask(Current);
+        }
+
+        public void Answer(Wish wish, int status, string code = null)
+        {
+            if (wish != Current || _stage != Stage.Asking) return;
+            switch (status)
+            {
+                case 200:
+                    wish.Feeding = true;
+                    _stage = Stage.Streaming;
+                    break;
+                case 403 when code == "not_now":
+                    _lease = false;
+                    _stage = Stage.Waiting;
+                    break;
+                case 409 when wish.Attempt == 1:
+                    _stage = Stage.Restoring;
+                    _restoringAfterStop = false;
+                    _restore(wish);
+                    break;
+                case 403:
+                case 409:
+                case 429:
+                    Next(wish);
+                    break;
+                default:
+                    Tell(wish, "failed", "broke");
+                    Next(wish);
+                    break;
+            }
+        }
+
+        /// <summary>False means that the reader must pause until there is room, or has already been cancelled.</summary>
+        public bool Line(Wish wish, Statement line)
+        {
+            if (wish != Current || !wish.Feeding || wish.Ended || wish.Incoming.Count >= LineLimit) return false;
+            wish.Incoming.Enqueue(line);
+            return true;
+        }
+
+        public void End(Wish wish)
+        {
+            if (wish == Current && wish.Feeding) wish.Ended = true;
+        }
+
+        /// <summary>Play one line only after the authority has checked its current lease.</summary>
+        public void Play()
+        {
+            Wish wish = Current;
+            if (!_lease || _stage != Stage.Streaming || wish == null) return;
+            if (wish.Incoming.Count == 0)
+            {
+                if (!wish.Ended) return;
+                Tell(wish, "failed", "broke");
+                Next(wish);
+                return;
+            }
+            Statement line = wish.Incoming.Dequeue();
+            Applied result = _play(line);
+            _g = result.Generation;
+            _rev = result.Revision;
+            wish.Line++;
+            if (result.Landed) wish.Landed++;
+            bool changed = wish.Usable != result.Usable;
+            wish.Usable = result.Usable;
+            if (line.Op == "done")
+            {
+                Tell(wish, "done");
+                Next(wish);
+            }
+            else if (changed || result.Landed && wish.Landed == 1 || line.Op is "say" or "think" or "note" or "error" or "transcript" or "prefs" or "saves")
+                Tell(wish);
+        }
+
+        public void Stop(string request)
+        {
+            Wish wish = _wishes.Find(each => each.Request == request);
+            if (wish == null || (wish == Current && _stage == Stage.Restoring && _restoringAfterStop)) return;
+            if (Current != wish || _stage == Stage.Waiting) { Complete(wish); Start(); return; }
+            bool accepted = wish.Feeding;
+            wish.Feeding = false;
+            wish.Incoming.Clear();
+            _cut(wish);
+            if (accepted)
+            {
+                Tell(wish, "stopped");
+                _stage = Stage.Restoring;
+                _restoringAfterStop = true;
+                _restore(wish);
+            }
+            else Next(wish);
+        }
+
+        public void Restored(Wish wish, bool success)
+        {
+            if (wish != Current || _stage != Stage.Restoring) return;
+            if (_restoringAfterStop) { Next(wish); return; }
+            if (!success)
+            {
+                Tell(wish, "failed", "lost_place");
+                Next(wish);
+                return;
+            }
+            wish.Attempt++;
+            _stage = Stage.Waiting;
+            Start();
+        }
+
+        public void Time(double now)
+        {
+            _now = now;
+            if (Current is Wish wish && now - wish.Updated >= ProgressSeconds) Tell(wish);
+        }
+
+        public void Again()
+        {
+            if (Current is Wish wish) Tell(wish);
+        }
+
+        public void Gone()
+        {
+            Wish was = Current;
+            if (was != null) { was.Feeding = false; was.Incoming.Clear(); }
+            _wishes.Clear();
+            _finished.Clear();
+            _done.Clear();
+            _stage = Stage.Waiting;
+            _lease = false;
+            _g = _rev = 0;
+            if (was != null) _cut(was);
+        }
+
+        void Tell(Wish wish, string over = null, string code = null)
+        {
+            wish.Updated = _now;
+            _tell(new Dictionary<string, object>
+            {
+                ["k"] = "played", ["request"] = wish.Request, ["line"] = wish.Line, ["landed"] = wish.Landed,
+                ["usable"] = wish.Usable, ["over"] = over, ["code"] = code, ["g"] = _g, ["rev"] = _rev
+            });
+        }
+
+        void Complete(Wish wish)
+        {
+            _wishes.Remove(wish);
+            _finished.Add(wish.Request);
+            _done.Enqueue(wish.Request);
+            if (_done.Count > Kept) _finished.Remove(_done.Dequeue());
+        }
+
+        void Next(Wish wish)
+        {
+            wish.Feeding = false;
+            wish.Incoming.Clear();
+            Complete(wish);
+            _stage = Stage.Waiting;
+            if (Current is Wish next) next.Updated = _now;
+            Start();
+        }
+    }
+}
