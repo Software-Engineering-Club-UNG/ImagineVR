@@ -236,3 +236,25 @@ def test_the_archive_has_the_same_figures(tmp_path):
     figures = {line.split(": ", 1)[0].removeprefix("figures."): json.loads(line.split(": ", 1)[1]) for line in summary.splitlines() if line.startswith("figures.")}
     assert figures == {name: value for name, value in shown.items() if name != "session_id"} and figures["wishes"] == SAID["overview"]["wishes"]
     assert not [word for word in (*WORDS, "sk-or-test") if word in summary]
+
+
+def test_a_marker_without_any_trace_is_still_a_session(tmp_path):
+    data = laid_out(tmp_path, without=("trace-",))
+    it = review.overview(data, SID)
+    assert it["events"] == 0 and it["feedback"]["markers"] == 3 and it["missing"]["sources"] == ["headset", "host", "service"]
+    assert it["breaks"]["n"] is None and it["stops"]["n"] is None and it["saves"]["n"] is None and it["setup"]["paired"] is None
+    assert [item["why"][-1] for item in pages(data)] == ["no_clock"] * 3
+    assert review.sessions(data)["sessions"][-1]["ms"] is None
+
+
+def test_what_somebody_else_wrote_into_a_trace_breaks_nothing(tmp_path):
+    data = laid_out(tmp_path)
+    odd = {"schema_version": 1, "session_id": SID, "device_role": "host", "process_id": "f" * 16, "sequence": 1, "event_id": "a line of words", "monotonic_ms": 5.0, "event": "committed",
+           "world_generation": [1], "revision": {"a": 1}, "request_id": ["x"], "action": "one", "details": {"code": ["x"], "said": "words that were said"}}
+    others = [dict(odd, sequence=2, event_id="b", event="first_placed", request_id=W[2]), dict(odd, sequence=3, event_id="c", event="turn_over", request_id=W[2], details={"outcome": ["x"], "requests": "1"})]
+    (data / "trace" / f"trace-{SID}-host-{'f' * 16}.ndjson").write_text("".join(json.dumps(each, separators=(",", ":")) + "\n" for each in (odd, *others)))
+    assert review.overview(data, SID)["wishes"]["attempted"] == 5
+    whole = pages(data)
+    assert len(pages(data, request=W[2])) >= 10 and "words that were said" not in json.dumps(whole) and "a line of words" not in json.dumps(whole)
+    for show in review.SHOW:
+        pages(data, show=show, marker="mark-wrong")

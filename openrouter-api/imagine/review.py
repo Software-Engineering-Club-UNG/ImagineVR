@@ -18,7 +18,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import private, retention
-from .joined import JUMP, ROLES, Game, _event, _number, _utc, _word, clean_details, read
+from .joined import JUMP, ROLES, Game, _event, _key, _number, _utc, _word, clean_details, read
 from .markers import CATEGORIES, SOURCES
 from .traces import SPENT
 from .windows import AFTER_MS, BEFORE_MS, recovered
@@ -469,10 +469,12 @@ def _around(s: _Session, entry: dict) -> tuple[set[int], int]:
 
 def _of_request(s: _Session, request: str) -> set[int]:
     """One wish from end to end: its own lines, and the commits in which it was put down and seen."""
-    revisions = {(e.get("world_generation"), e.get("revision")) for e in s.order if e.get("request_id") == request and e["event"] in ("first_placed", "first_shown", "usable", "turn_over")}
-    revisions = {each for each in revisions if all(type(part) is int for part in each)}
+    def revision(e: dict) -> str | None:
+        return _key(e) if all(type(e.get(name)) is int for name in ("world_generation", "revision")) else None
+
+    revisions = {revision(e) for e in s.order if e.get("request_id") == request and e["event"] in ("first_placed", "first_shown", "usable", "turn_over")} - {None}
     return {n for n, e in enumerate(s.order)
-            if e.get("request_id") == request or e["event"] in ("committed", "applied") and (e.get("world_generation"), e.get("revision")) in revisions}
+            if e.get("request_id") == request or e["event"] in ("committed", "applied") and revision(e) in revisions}
 
 
 def _words(s: _Session, requests: set[str]) -> dict:
