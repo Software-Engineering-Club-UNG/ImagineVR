@@ -120,9 +120,10 @@ namespace ImagineVR.Tests
             Assert.IsTrue(World.Player.Here);
             Assert.AreEqual(1.0, World.Play.Number("come"));
             // nothing is heard of them for a second
-            yield return Frames(70);
+            // Two frames already passed since the last sample. Leave room on each side of the cutoff.
+            yield return Frames(67);
             Assert.IsTrue(World.Player.Here);
-            yield return Frames(6);
+            yield return Frames(10);
             Assert.IsFalse(World.Player.Here);
             Says();
             yield return Frames(8);
