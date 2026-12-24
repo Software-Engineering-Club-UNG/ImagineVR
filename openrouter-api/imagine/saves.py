@@ -22,6 +22,7 @@ _ALIASES = {"open": "load", "restore": "load", "show": "list", "forget": "delete
             "recover": "undelete", "bring_back": "undelete", "destroy": "purge", "empty": "purge"}
 # what a load means when it is not a save by its name, and the name an older headset knows that by
 _LAST = {"last": "last", "whole": "last whole"}
+WHICH = (*_LAST, "named")
 _WHICH = {"last_whole": "whole", "previous": "last", "session": "last", "name": "named", "save": "named", "saved": "named"}
 ASKED = "the headset asked which world"     # how the headset says that it did (Saves.Shelf.cs)
 MAX_BYTES = 600_000     # a little over what the headset will keep in one file

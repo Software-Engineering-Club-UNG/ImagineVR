@@ -26,12 +26,15 @@ OP_ALIASES = {**dict.fromkeys(sculpt.NAMES, "sculpt"), "save": "saves", "load": 
               "align": "arrange", "line_up": "arrange", "space_evenly": "arrange", "distribute": "arrange", "palette": "style", "preference": "prefs", "preferences": "prefs", **joints.OPS, **air.OP_ALIASES}
 
 MAX_PARTS = 120
+BUILT = ("building", "stairs", "arch", "asset")     # the shapes of a part that are more than plain ones
 ROLES = ("wheel", "steer", "spinner", "door", "lamp", "seat", "thruster", "gun", "flap", "turret")
 FINISHES = ("matte", "metal", "chrome", "glass", "paint", "gloss", "wood", "rubber", "cloth", "stone", "skin", "glow")
 PATTERNS = ("stripes", "checker", "bricks", "planks", "tiles", "panels", "windows", "dots", "noise", "scales", "camo", "grid")
 STYLES = ("plain", "brick", "glass", "concrete", "stone", "wood", "plaster", "metal", "neon", "adobe")
 ROOFS = ("flat", "gable", "hip", "spire", "dome", "stepped", "shed")
 DRIVES = ("auto", "car", "bike", "tank", "mount", "boat", "plane", "glider", "heli", "hover", "space", "rail", "simple")
+TURNS_WHEN = ("always", "moving", "alive", "throttle")      # when a part that moves by itself does
+BREAKS = ("glass", "wood", "stone", "metal", "crate")
 SURFACES = ("ice", "wood", "felt", "rubber", "metal", "grass", "sand", "mud", "stone", "carpet", "glass")
 VOICES = ("narrator", "warm", "bright", "deep", "gruff", "old", "young", "child", "robot", "monster", "whisper", "villain", "hero", "cheerful")
 BEHAVIORS = ("wander", "chase", "flee", "still", "attack", "shoot", "guard", "follow", "patrol")
@@ -43,7 +46,10 @@ MOODS = ("calm", "happy", "tense", "epic", "eerie", "sad", "playful", "heroic", 
          "dreamy", "western", "none")
 INSTRUMENTS = ("pad", "bass", "arp", "lead", "drums", "bells", "strings", "pluck")
 WAVES = ("sine", "square", "saw", "triangle", "noise")
+ZONE_SHAPES = ("box", "sphere")
 ZONE_SHOWS = ("none", "ring", "beam", "flag", "glow", "box")
+COUNTERS = ("number", "bar", "time")     # how a counter is shown
+DOOR_STATES = ("open", "close", "toggle", "lock", "unlock")
 SIZES = ("normal", "wide", "vast")
 REACH = {"normal": 115.0, "wide": 390.0, "vast": 1190.0}
 
@@ -85,7 +91,8 @@ def climb_of(raw: dict) -> bool | None:
     return None if value is None else flag(value) or (not isinstance(value, bool) and value == 1)
 
 
-_CHORD = re.compile(r"^[A-G][#b]?(m|maj|min|dim|aug|sus2|sus4)?(6|7|9|maj7|m7)?$")
+KEY = re.compile(r"^[A-Ga-g][#b]?m?$")
+CHORD = re.compile(r"^[A-G][#b]?(m|maj|min|dim|aug|sus2|sus4)?(6|7|9|maj7|m7)?$")
 
 
 def brought(stmt: dict) -> dict[str, dict]:
@@ -147,7 +154,7 @@ class V3:
         # a plain shape may be given a look as a part is: a glossy lane, a brick wall, a glass pane
         out.update(self._surface_look(raw))
         breaks = raw.get("breaks", raw.get("breakable"))
-        out["breaks"] = pick(breaks, ("glass", "wood", "stone", "metal", "crate")) or (True if flag(breaks) else None)
+        out["breaks"] = pick(breaks, BREAKS) or (True if flag(breaks) else None)
         if self.gen:
             out["image"] = text_of(raw.get("image") or raw.get("picture"), 200)
 
@@ -180,7 +187,7 @@ class V3:
 
     def _part_v3(self, raw: dict, part: dict) -> None:
         shape = str(raw.get("shape", "")).strip().lower()
-        if shape in ("building", "stairs", "arch", "asset"):
+        if shape in BUILT:
             part["shape"] = shape
         part["role"] = pick(raw.get("role"), ROLES) or {"wheels": "wheel", "tyre": "wheel", "tire": "wheel", "propeller": "spinner",
                                                         "rotor": "spinner", "fan": "spinner", "steering_wheel": "steer",
@@ -205,7 +212,7 @@ class V3:
             part["anim"] = {k: v for k, v in {
                 "spin": vec(anim.get("spin"), 3, -3600, 3600), "swing": vec(anim.get("swing"), 3, -180, 180),
                 "every": num(anim.get("every"), 0.05, 60), "bob": num(anim.get("bob"), 0, 3),
-                "when": pick(anim.get("when"), ("always", "moving", "alive", "throttle")),
+                "when": pick(anim.get("when"), TURNS_WHEN),
             }.items() if v is not None} or None
         if shape == "building":
             part["floors"] = num(raw.get("floors"), 1, 90)
@@ -384,7 +391,7 @@ class V3:
     def _zone(self, raw: dict) -> dict | None:
         limit = self.limit
         out = {"id": name_of(raw.get("id")) or self.world.next_id("zone_"),
-               "shape": pick(raw.get("shape"), ("box", "sphere"), "sphere" if raw.get("radius") is not None and raw.get("size") is None else "box")}
+               "shape": pick(raw.get("shape"), ZONE_SHAPES, "sphere" if raw.get("radius") is not None and raw.get("size") is None else "box")}
         on = name_of(raw.get("on") or raw.get("attach"))
         if on:
             out["on"] = on
@@ -404,13 +411,12 @@ class V3:
             effect = {name_of(effect): True}
         if isinstance(effect, dict):
             # said without a number, each is the plain idea of itself
-            effect = {**effect, **{k: v for k, v in (("slow", 0.5), ("boost", 2.0)) if flag(effect.get(k))}}
-            if pick(effect.get("gravity"), ("none", "zero", "off")) or effect.get("gravity") is False:
-                effect["gravity"] = 0
+            slow, boost, gravity = (0.5 if flag(effect.get("slow")) else effect.get("slow"), 2.0 if flag(effect.get("boost")) else effect.get("boost"),
+                                    0 if pick(effect.get("gravity"), ("none", "zero", "off")) or effect.get("gravity") is False else effect.get("gravity"))
             out["effect"] = {k: v for k, v in {
                 "damage": num(effect.get("damage"), 0, 1000), "heal": num(effect.get("heal"), 0, 1000),
-                "gravity": num(effect.get("gravity"), -1, 3), "push": vec(effect.get("push", effect.get("wind")), 3, -40, 40),
-                "slow": num(effect.get("slow"), 0.05, 1), "boost": num(effect.get("boost"), 1, 5),
+                "gravity": num(gravity, -1, 3), "push": vec(effect.get("push", effect.get("wind")), 3, -40, 40),
+                "slow": num(slow, 0.05, 1), "boost": num(boost, 1, 5),
                 "kill": True if flag(effect.get("kill")) else None, "water": True if flag(effect.get("water")) or flag(effect.get("swim")) else None,
             }.items() if v is not None} or None
         return out
@@ -421,7 +427,7 @@ class V3:
             return None
         out = {"name": name, "value": num(raw.get("value", raw.get("start")), -1e9, 1e9), "text": text_of(raw.get("text"), 60),
                "min": num(raw.get("min"), -1e9, 1e9), "max": num(raw.get("max"), -1e9, 1e9), "rate": num(raw.get("rate"), -1000, 1000),
-               "as": pick(raw.get("as", raw.get("style")), ("number", "bar", "time"))}
+               "as": pick(raw.get("as", raw.get("style")), COUNTERS)}
         # a `timer` is a variable that runs: seconds counting down unless it says otherwise
         if str(raw.get("op", "")).strip().lower() == "timer":
             seconds = num(raw.get("seconds", raw.get("value")), 0, 86400, 60)
@@ -517,10 +523,10 @@ class V3:
         out = {"mood": pick(raw.get("mood", raw.get("style")), MOODS), "tempo": num(raw.get("tempo", raw.get("bpm")), 40, 200),
                "energy": num(raw.get("energy", raw.get("intensity")), 0, 1), "volume": num(raw.get("volume"), 0, 1)}
         key = str(raw.get("key") or "").strip()
-        if re.match(r"^[A-Ga-g][#b]?m?$", key):
+        if KEY.match(key):
             out["key"] = key[0].upper() + key[1:]
         if isinstance(raw.get("chords"), (list, tuple)):
-            chords = [c.strip() for c in raw["chords"][:8] if isinstance(c, str) and _CHORD.match(c.strip())]
+            chords = [c.strip() for c in raw["chords"][:8] if isinstance(c, str) and CHORD.match(c.strip())]
             out["chords"] = chords or None
         if isinstance(raw.get("instruments"), (list, tuple)):
             out["instruments"] = [i for i in (pick(v, INSTRUMENTS) for v in raw["instruments"][:6]) if i] or None
@@ -574,7 +580,7 @@ class V3:
         if act is None:
             return None
         if act in LEGACY_ACTIONS:
-            out = self._action({**raw, "act": act})
+            out = self._action(raw, act)
             if out is None:
                 return None
             if act == "sound":
@@ -668,7 +674,7 @@ class V3:
             elif act == "door":
                 out["id"] = name_of(raw.get("id") or raw.get("door"))
                 unlocking = said in ("unlock", "open")
-                out["state"] = pick(raw.get("state"), ("open", "close", "toggle", "lock", "unlock"), "open" if unlocking else "toggle")
+                out["state"] = pick(raw.get("state"), DOOR_STATES, "open" if unlocking else "toggle")
                 if not out["id"]:
                     return None
             elif act == "modify":
@@ -681,7 +687,7 @@ class V3:
                     return None
                 out.update(changed)
             elif act == "sculpt":
-                out.update(sculpt.shape({**raw, "act": said}))
+                out.update(sculpt.shape(raw, said))
                 out["at"] = self._where(raw.get("at"))
             elif act == "checkpoint":
                 out["at"] = vec(raw.get("at"), 3, -self.limit, self.limit)

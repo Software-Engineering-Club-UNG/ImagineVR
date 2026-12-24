@@ -11,6 +11,8 @@ CAPABILITY = "structures-v1"
 WIDE = "structures-v2"
 SIDES = ("north", "east", "south", "west")
 THEMES = ("plain", "dungeon", "house", "sci_fi")
+LAYOUTS = ("chain", "hub")
+CEILINGS = ("flat", "vault")
 PROMPT_V1 = """
 # Explorable interiors (structures-v1)
 To be INSIDE a building of any kind (a dungeon, a house, a spaceship, a castle, a school, a shop, a bunker, a cave of rooms), use `structure`: connected rooms with real floors, ceilings, solid walls and doors that open. Never build its walls from plain shapes, `make` or `scatter`; the built-places rules are for what stands in the open and for what goes INSIDE the rooms.
@@ -161,7 +163,7 @@ def normalize(raw: dict, frame=None, wide: bool = True, limit: float = 110, told
 
     identity = name_of(raw.get("id"), "interior")
     theme = pick(raw.get("theme"), THEMES if wide else THEMES[1:], "plain" if wide else "dungeon")
-    layout = pick(raw.get("layout"), ("chain", "hub"), "chain")
+    layout = pick(raw.get("layout"), LAYOUTS, "chain")
     source = raw.get("rooms")
     source = source if isinstance(source, list) and source else [{"id": "entry"}, {"id": "hall"}, {"id": "chamber"}]
     low, high = (2, 30) if wide else (4, 16)
@@ -276,7 +278,7 @@ def normalize(raw: dict, frame=None, wide: bool = True, limit: float = 110, told
     extra = {}
     if wide:
         extra = {"halls": None if halls else False, "exit": None if has_exit else False, "altitude": altitude or None,
-                 "ceiling": pick(raw.get("ceiling"), ("flat", "vault"))}
+                 "ceiling": pick(raw.get("ceiling"), CEILINGS)}
         if extra["ceiling"] == "flat":
             extra["ceiling"] = None
     return {"id": identity, "theme": theme, "layout": layout, "height": height,

@@ -16,7 +16,7 @@ from typing import NamedTuple
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import LANGUAGE_VERSION, budget, config, feedback, gen, stt, tts, llm, v3, saves
+from . import LANGUAGE_VERSION, budget, config, feedback, gen, guide, stt, tts, llm, v3, saves
 from .catalog import Catalog
 from .fix import name_of, pick, text_of
 from .language import to_frame
@@ -333,6 +333,21 @@ async def runtime_from_an_old_app(x_app_token: str | None = Header(default=None)
     """
     check_token(x_app_token)
     return {"ok": True}
+
+
+@app.get("/v1/agent/guide")
+async def agent_guide(x_app_token: str | None = Header(default=None), x_client_capabilities: str | None = Header(default=None), if_none_match: str | None = Header(default=None)):
+    """
+    What can be written for the player whose capabilities those are, or the whole language when none are sent (guide.py).
+    Its tag is another as soon as the language, the library or what this server can do is.
+    """
+    check_token(x_app_token)
+    catalog = (await current_files()).catalog
+    body, tag = guide.kept(catalog, x_client_capabilities) or await asyncio.get_running_loop().run_in_executor(guide.MAKER, guide.make, catalog, x_client_capabilities)
+    headers = {"ETag": tag, "Cache-Control": "private, no-cache", "Vary": "X-Client-Capabilities, X-App-Token"}
+    if if_none_match and tag in [each.strip().removeprefix("W/") for each in if_none_match.split(",")]:
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
 
 
 @app.get("/v1/audio/{clip_id}")

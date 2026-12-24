@@ -15,6 +15,7 @@ ALIASES = {"fixed": "weld", "glue": "weld", "bolt": "weld", "nail": "weld", "att
            "pivot": "hinge", "motor": "hinge", "chain": "rope", "cable": "rope", "string": "rope", "tether": "rope",
            "elastic": "spring", "bungee": "spring", "slide": "slider", "piston": "slider", "rail": "slider", "prismatic": "slider"}
 OPS = {op: "joint" for op in (*KINDS, "constraint", "tie", "chain")}      # written as the statement itself
+AXES = ("x", "y", "z")
 STRENGTHS = {"weak": 150.0, "medium": 800.0, "strong": 4000.0}
 _AXES = {"x": "x", "y": "y", "z": "z", "right": "x", "left": "x", "up": "y", "vertical": "y", "forward": "z", "horizontal": "x"}
 

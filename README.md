@@ -158,6 +158,16 @@ the session whose conversation goes on in it, as after a turn that was stopped),
 `GET /v1/health`, `GET /health`. Headers: `X-App-Token`, `X-Session-Id`,
 `X-User-Pose` (`x,z,yaw` or `home`), `X-User-State` (what they hold and ride).
 
+For a program that writes ImagineScript itself, and has the same `X-App-Token`: these only answer. They ask no model, make no
+picture or voice, and touch nobody's session.
+
+- `GET /v1/agent/guide`: every operation, rule action and event with its fields, units, limits, defaults and a small example, and
+  where a position is counted from. With the player's `X-Client-Capabilities` it is what that player can be sent; without the
+  header it is the whole language (`"negotiated": false`), and says which capabilities each part `needs`. `pictures` tells a headset
+  that shows none (`player_cannot_show`) from a server that makes none now (`generation_off`). Its `ETag` changes with
+  the language, the catalog and the server's settings. None of it is written down twice: `imagine/fields.py` asks the checker, so
+  a new field has only to be given its words in `imagine/described.py`, and `tests/test_guide.py` fails until it has them.
+
 There is no hosted server: run it on a machine the headset can reach and point the headset at it.
 Sessions live in memory: a restart, or half an hour without a turn, and the server has forgotten the
 world. The headset still has it, so a turn from a place with something in it carries
