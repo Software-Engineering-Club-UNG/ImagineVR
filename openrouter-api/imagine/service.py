@@ -48,6 +48,7 @@ MOST_BODY = 64_000
 _KEY = re.compile(r"[\x21-\x7e]{8,300}")      # whatever they look like next year, it is one word
 _SECRET = re.compile(r"[A-Za-z0-9_-]{32,200}")
 _BUILD = re.compile(r"[0-9A-Za-z.+_-]{1,64}")
+_INSTANCE = re.compile(r"[0-9a-f]{16}")
 
 
 class Failed(Exception):
@@ -120,6 +121,7 @@ class Folder:
 
     def __init__(self, path: Path):
         self.path = path
+        self.previous_exit: dict = {"clean": True}
         self._lock = None
         try:
             path.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -136,7 +138,24 @@ class Folder:
             if time.monotonic() - began > (LEAVING_SECONDS + 1 if other.get("leaving") else WAIT_SECONDS):
                 raise Failed("already_running", "ImagineVR is already running for this user.", retry=True, pid=other.get("pid"))
             time.sleep(0.1)
+        self._check_previous_exit()
         self.say(instance)
+
+    def _check_previous_exit(self) -> None:
+        marker = self.path / "service.json"
+        if not marker.exists() and not marker.is_symlink():
+            self.previous_exit = {"clean": True}
+            return
+        previous = self.other()
+        raw_instance = previous.get("instance")
+        prev_instance = raw_instance if isinstance(raw_instance, str) and _INSTANCE.fullmatch(raw_instance) else None
+        reason = "interrupted_exit" if previous.get("leaving") is True else "unfinished"
+        self.previous_exit = {"clean": False, "reason": reason, "instance": prev_instance}
+        crash = self.path / "logs" / "crash.log"
+        if crash.exists() and not crash.is_symlink():
+            with contextlib.suppress(OSError):
+                if crash.stat().st_size > 0:
+                    crash.replace(self.path / "logs" / "crash-previous.log")
 
     def _locked(self) -> bool:
         try:
@@ -419,6 +438,7 @@ class Service:
         return {
             "contract": CONTRACT, "instance": self.instance, "pid": os.getpid(), "state": self.state(),
             "catalog": server.state.files.catalog.version, "language": LANGUAGE_VERSION,
+            "previous_exit": self.folder.previous_exit,
             "speech": self.speech.told(),
             "generation": self.generation(),
             "room": await self.host.ask(self.host.told()),
@@ -695,6 +715,8 @@ def main() -> None:
         held.take(instance)
         folder = held
         _log_to(folder.path / "logs")
+        if not held.previous_exit["clean"]:
+            log.warning("previous session ended abnormally: %s (%s)", held.previous_exit["reason"], held.previous_exit.get("instance") or "unknown")
         asyncio.run(_serve(parent, hello, folder, instance, _prepare(hello, folder)))
     except Failed as exc:
         _say(exc.told)

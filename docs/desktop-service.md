@@ -93,6 +93,7 @@ An error is `{"code": "…", "message": "…"}`, with a sentence that can be sho
 
 ```json
 {"contract": 2, "instance": "1567546f20ed65b6", "pid": 89715, "state": "ready", "catalog": "1.416.1f600467", "language": 3,
+ "previous_exit": {"clean": true},
  "speech": {"state": "ready", "code": null, "message": null, "model": "base.en", "copy": "app",
             "download": {"state": "none", "code": null, "message": null, "from": "huggingface.co", "licence": "MIT", "size": 147769510, "done": 0, "lacking": 0}},
  "generation": {"key": "set", "model": "anthropic/claude-haiku-5.5", "preset": "balanced", "revision": 0,
