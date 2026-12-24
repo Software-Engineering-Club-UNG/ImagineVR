@@ -8,7 +8,7 @@ SERVER = Path(SPECPATH).parent
 SHARED = SERVER.parent / "shared"
 FINDS = "ImagineVR finds your headset on your network, and lets it in when you pair it. Nothing goes further than that network."
 
-ours = [(str(SERVER / "imagine" / name), "imagine") for name in ("prompt.md", "known.pcm")]
+ours = [(str(SERVER / "imagine" / name), "imagine") for name in ("prompt.md", "known.pcm", "workshop.ndjson")]
 ours += [(str(each), "imagine/prompts") for each in sorted((SERVER / "imagine" / "prompts").glob("*.md"))]
 ours += [(str(SHARED / "catalog.json"), "shared"), (os.environ["PACK_NOTICES"], ".")]
 ours += [(str(each), "shared/playbook") for each in sorted((SHARED / "playbook").glob("*.ndjson"))]

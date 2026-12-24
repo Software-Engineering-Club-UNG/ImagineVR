@@ -109,6 +109,7 @@ class Room:
         self.parting: Callable[[], dict] = dict         # and what whoever leaves is told of it
         self._looked, self._looked_awake = self._clock.now(), self._clock.awake()
         self._reading_until = self._looked
+        self.stands = "nothing"                 # what is in the world: "nothing", only the "workshop", or something of "theirs"
         self._free()
 
     def _free(self) -> None:
@@ -144,6 +145,8 @@ class Room:
 
     def _tell(self, to: object, new_epoch: bool = False) -> None:
         said = {"k": "room", "e": self.e, "state": self.state, "why": self.why, "left_ms": self.left_ms(), "g": self.g, "rev": self.rev, "tick": self.tick}
+        if self.stands == "workshop":
+            said["workshop"] = True
         if to is WORLD:
             said |= {"room": self.room, "participant": self.participant, "trace": self.trace}
         elif new_epoch:
@@ -381,6 +384,7 @@ class Room:
                 raise Refused("busy")
             self.authority, self.g, self.rev, self.tick, self._whose = authority, g, rev, 0, None
             self.history.clear()
+            self.stands = "nothing" if (g, rev) == (1, 0) else "theirs"       # of what was not seen being made, nothing is taken for granted
         self.here, self._world_until = True, None
         if same and self.entered and self.conn is not None and self.state != "ending":
             self._say(self.conn, {"k": "resync", "e": self.epoch, "why": "world_lost"})
@@ -406,6 +410,7 @@ class Room:
             return False
         self.g, self.rev, self.tick, self._step = g, 0, 0, None
         self._whose = None if why == "reset" else self.participant or self._whose
+        self.stands = "nothing" if why == "reset" else "theirs"
         self.history.clear()
         if self.state in ("active", "recovering") or self._entering is not None:
             self._say(self.conn, {"k": "world", "e": self.epoch, "g": g, "why": why})

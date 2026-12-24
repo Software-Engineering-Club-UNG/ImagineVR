@@ -1,0 +1,44 @@
+{
+  "why": "The workshop (openrouter-api/imagine/workshop.ndjson), played to its end. Both lanes play it: the server by its rules alone, Unity by hands and physics. `do`: grab (take the ball in a hand), miss (let it go well short of the goal), throw_in (let it go so that it goes into the goal), roll (push it about in the goal without its leaving), press (point an empty hand at that thing and use it), replay (ask for the workshop again). `then`: the counters afterwards, and the objective on show.",
+  "plays": [
+    {
+      "why": "all the way, with a missed grab and a missed throw, and then once more",
+      "steps": [
+        {"do": "press", "what": "light_switch", "then": {"step": 1, "goals": 0, "blue": 1, "objective": "Pick up the ball."}},
+        {"do": "press", "what": "return_button", "then": {"step": 1, "goals": 0, "objective": "Pick up the ball."}},
+        {"do": "press", "what": "light_switch", "then": {"step": 1, "blue": 0}},
+        {"do": "grab", "what": "ball", "then": {"step": 2, "goals": 0, "objective": "Throw it into the goal."}},
+        {"do": "miss", "then": {"step": 2, "goals": 0, "objective": "Throw it into the goal."}},
+        {"do": "press", "what": "return_button", "then": {"step": 2, "goals": 0, "objective": "Throw it into the goal."}},
+        {"do": "grab", "what": "ball", "then": {"step": 2, "goals": 0}},
+        {"do": "throw_in", "then": {"step": 3, "goals": 1, "objective": "Press the red button to get the ball back."}},
+        {"do": "roll", "then": {"step": 3, "goals": 1}},
+        {"do": "press", "what": "return_button", "then": {"step": 4, "goals": 1, "objective": "Now press the light switch."}},
+        {"do": "grab", "what": "ball", "then": {"step": 4, "goals": 1}},
+        {"do": "throw_in", "then": {"step": 4, "goals": 2, "objective": "Now press the light switch."}},
+        {"do": "press", "what": "light_switch", "then": {"step": 5, "blue": 1, "objective": "Press the switch again to turn the light back."}},
+        {"do": "press", "what": "light_switch", "then": {"step": 6, "blue": 0, "objective": "All done! Next, make a world of your own."}},
+        {"do": "press", "what": "light_switch", "then": {"step": 6, "blue": 1, "objective": "All done! Next, make a world of your own."}},
+        {"do": "replay", "then": {"step": 1, "goals": 0, "blue": 0, "objective": "Pick up the ball."}}
+      ]
+    },
+    {
+      "why": "skipped before anything, and everything still works",
+      "steps": [
+        {"do": "press", "what": "skip_button", "then": {"step": 6, "objective": "Skipped. Next, make a world of your own."}},
+        {"do": "grab", "what": "ball", "then": {"step": 6, "objective": "Skipped. Next, make a world of your own."}},
+        {"do": "throw_in", "then": {"step": 6, "goals": 1, "objective": "Skipped. Next, make a world of your own."}},
+        {"do": "press", "what": "return_button", "then": {"step": 6, "objective": "Skipped. Next, make a world of your own."}},
+        {"do": "press", "what": "light_switch", "then": {"step": 6, "blue": 1, "objective": "Skipped. Next, make a world of your own."}}
+      ]
+    },
+    {
+      "why": "skipped half way",
+      "steps": [
+        {"do": "grab", "what": "ball", "then": {"step": 2}},
+        {"do": "press", "what": "skip_button", "then": {"step": 6, "goals": 0, "objective": "Skipped. Next, make a world of your own."}},
+        {"do": "replay", "then": {"step": 1, "goals": 0, "blue": 0, "objective": "Pick up the ball."}}
+      ]
+    }
+  ]
+}

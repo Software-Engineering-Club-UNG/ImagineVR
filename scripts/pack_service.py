@@ -96,7 +96,7 @@ def native_faults(app: Path, minimum: str) -> list[str]:
 def file_faults(app: Path) -> list[str]:
     """What is missing, what is of another version, and what has no business in it."""
     faults, inside, home = [], app / "Contents" / "Resources", str(Path.home()).encode()
-    there = {"imagine/" + str(each.relative_to(SERVER / "imagine")): each for each in [*(SERVER / "imagine" / "prompts").glob("*.md"), SERVER / "imagine" / "prompt.md", SERVER / "imagine" / "known.pcm"]}
+    there = {"imagine/" + str(each.relative_to(SERVER / "imagine")): each for each in [*(SERVER / "imagine" / "prompts").glob("*.md"), SERVER / "imagine" / "prompt.md", SERVER / "imagine" / "known.pcm", SERVER / "imagine" / "workshop.ndjson"]}
     there |= {"shared/" + str(each.relative_to(SHARED)): each for each in [SHARED / "catalog.json", *(SHARED / "playbook").glob("*.ndjson")]}
     for name, ours in there.items():
         if not (inside / name).is_file():

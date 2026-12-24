@@ -436,6 +436,7 @@ What was said stays with S. H gets it back in words, the provider gets the words
 | 408 | not all of it came within 30 s. Nothing was kept | sends it again |
 | 409 `not_now` | the room is not `active`. Nothing was kept | sends it again when it is |
 | 409 `full` | eight are not over yet, those on their way counted | "Wait until something is built, or take one back." |
+| 409 `not_empty`, `begun`, `lacks` | only for the workshop, below | shows `message` |
 | 409 `reused` | that `request` had other words, or was said to somebody else | a fault of ours |
 | 409 `unknown` | the participant in the address is not the one of the pass | never sends that wish again: see "Not known" |
 | 400 `nothing_said`, `bad_sound`; 413 `wish_too_long` | nothing was kept | says so |
@@ -546,6 +547,31 @@ Without a key, without speech and at the limit of spending the game goes on: han
 ### On the headset
 
 Nothing of this has been tried on a Quest. The words and the sounds therefore go by `UnityWebRequest`, as recordings do today, with a `CertificateHandler` that compares `host`, as for the snapshot; and `turn` and `told` are ordinary messages, which the spare carries too. If the handler should fail there: the same request written by hand, `HTTP/1.1` and `Connection: close`, over an `SslStream` as the WebSocket has it. If a sound cannot be loaded, the words are there to read. The system may send a request twice by itself; S takes it once.
+
+### The workshop
+
+A place to practise in before anything is asked of a model (#311): a ball on a stand, a goal, a button that brings the ball back, a light switch, and a button that skips. It is a script of ordinary statements in the service (`imagine/workshop.ndjson`), and it comes the way a wish comes, so order, stopping, a lost line and "once" are as for every wish.
+
+**H asks** by the wish's own request, `Content-Type: application/json`, with exactly `{"workshop":true}` for a body. (A Mac from before this answers 400 `nothing_said`.) W hears `wish` and asks for its turn as ever. **Nothing is asked of any provider**, of speech or of the network: it works with no key, at the spending limit and offline, `asked` is 0, and it costs nothing. A wish of words that fails or is refused is never answered with the workshop.
+
+**It takes nobody's world**, since it begins by clearing the place (also when it is played again: then the goals are 0 again). S says 409:
+
+| `code` | When |
+|---|---|
+| `not_empty` | something of theirs stands, or a wish of theirs is open or on its way |
+| `begun` | a workshop is already open |
+| `lacks` | H cannot play it (`play-v1`) |
+
+S knows whose the world is by this. A new world of W's that it has not seen being made is nobody's only at `g` 1, `rev` 0; else it is theirs. A workshop whose answer begins makes it "the workshop". It is theirs from then on once a wish of their own has `landed` anything, or a `world` comes with `why` `load` or `history`; a `reset` makes it nobody's. A question that built nothing changes nothing. A world that became theirs while the workshop waited for its turn is not cleared: the wish ends as `failed`, `not_empty`, and W gets 403 `unknown`.
+
+**How H and W know it**, so that nothing has to be guessed. A field `"workshop":true` is in the `wish` that W gets, in every `turn` of that wish, and in `room` (to both) as long as what stands is only the workshop. Where it is not said, it is not. So:
+
+- H shows a label that cannot be missed from the first `turn` with `workshop`, or a `room` with it, until a `turn` of another wish has `landed` above 0, or a `room` or `world` comes without it.
+- While it is so, H makes no save of it under "the last world" and does not move the point to return to. S helps: a save that W begins by itself is answered `safe` `not_now`, no last save is made in `ending`, and `unsaved` is false. What the wearer asks for by `save` is saved as any world is.
+- After it, H sends no wish of its own and offers none as made already. It shows the way to a first request of the wearer's own, and what that costs.
+- How far they are is in the world's counters, as every game's: `step` is 1 to begin, 2 with the ball taken, 3 with a goal, 4 with the ball brought back, 5 with the light changed, and 6 with it turned back, or when they skip. `goals` counts each time the ball goes in. A missed grab or throw changes neither. Nothing in it is locked until its step.
+
+`shared/workshop-play.json` says how it is played through, and what comes of each thing done: the server plays it by the rules, and Unity by hands and physics.
 
 ## Saves
 
