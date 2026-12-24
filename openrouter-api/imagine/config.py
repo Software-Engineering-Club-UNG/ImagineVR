@@ -11,6 +11,9 @@ SERVER_DIR = Path(__file__).resolve().parent.parent
 REPO_DIR = SERVER_DIR.parent
 
 load_dotenv(SERVER_DIR / ".env")
+# The library under the speech recogniser (and Kokoro) counts its use for Microsoft unless it is told not to: a number for this
+# machine and a database in the user's Library, and an address to send it to. It reads this as it is imported, which is after this.
+os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
 
 
 def _env(name: str, default: str = "") -> str:

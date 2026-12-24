@@ -456,6 +456,10 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     caps = Caps(capabilities)
     talking = not event and caps.play and bool(talk_to) and talk_to in session.world.things
 
+    if audio is not None and stt.unready:
+        yield {"op": "transcript", "text": ""}
+        yield {**_sorry(stt.unready), "kind": "speech_not_ready"}
+        return
     if audio is not None:
         try:
             text = await _transcribe(audio, heard_here(session), deadline, talking)

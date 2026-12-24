@@ -1,0 +1,589 @@
+"""The server as a desktop app starts it and looks after it. docs/desktop-service.md says what the two owe each other.
+
+One process that belongs to the app that started it. It has two doors. One is on the loopback address and is the app's: everything
+is behind a secret that only the app knows, given to it on its input. The other is the headset's: it is shut until the app opens it,
+another secret goes with each opening, and only what a headset needs can be reached by it. Everything it writes is in the folder
+that the app names.
+
+Nothing here talks to a provider by itself, and nothing that was asked for before a restart is asked for again.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import faulthandler
+import hmac
+import ipaddress
+import json
+import logging
+import os
+import queue
+import re
+import secrets
+import signal
+import socket
+import sys
+import threading
+import time
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+from typing import NamedTuple
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from . import LANGUAGE_VERSION, config, llm, main as server, offered, private, provider, settings, spending, stt, weights
+from .turn import reset_stt_slots
+
+log = logging.getLogger("imagine.service")
+
+CONTRACT = 1
+HELLO_SECONDS = 15.0        # how long the first line of the input may take
+LEAVING_SECONDS = 8.0       # by then it is gone, whatever still runs
+WAIT_SECONDS = 2.0          # how long a start waits for the one before it to let go of the folder; LEAVING_SECONDS when that is on its way out
+MOST_BODY = 64_000
+_SECRET = re.compile(r"[A-Za-z0-9_-]{32,200}")
+# what a headset needs, and nothing that is for tools or for the app
+HOSTED = {("GET", "/v1/health"), ("POST", "/v1/turn"), ("POST", "/v1/speak"), ("POST", "/v1/session/reset"), ("POST", "/v1/session/restore")}
+
+
+class Failed(Exception):
+    """It cannot start. `retry`: whether it may go better if it is started again and nothing is changed."""
+
+    def __init__(self, code: str, message: str, retry: bool = False, **more):
+        super().__init__(code)
+        self.told = {"event": "failed", "code": code, "message": message, "retry": retry, **more}
+
+
+class Problem(Exception):
+    """A request of the app that is not done."""
+
+    def __init__(self, status: int, code: str, message: str, **more):
+        super().__init__(code)
+        self.status, self.told = status, {"code": code, "message": message, **more}
+
+
+class Hello(NamedTuple):
+    secret: str
+    data: Path
+    catalog: str
+    language: int
+
+
+# ---------------------------------------------------------------------------- the app that started it
+
+class Parent:
+    """Whoever holds the other end of the input. When that is closed, or the process that started this one is gone, so is this one."""
+
+    def __init__(self):
+        self.pid = os.getppid()
+        self.lines: queue.Queue[bytes] = queue.Queue()
+        self.gone = lambda why: os._exit(0)     # nothing has begun yet
+
+    def watch(self) -> None:
+        threading.Thread(target=self._listen, daemon=True).start()
+        threading.Thread(target=self._look, daemon=True).start()
+
+    def _listen(self) -> None:
+        source = sys.stdin.buffer
+        self.lines.put(source.readline(MOST_BODY))
+        while source.read(4096):
+            pass
+        self.gone("its input was closed")
+
+    def _look(self) -> None:
+        """Another child of the app may have been given the other end of the input as well, and hold it open after the app."""
+        while os.getppid() == self.pid:
+            time.sleep(1)
+        self.gone("whoever started it is gone")
+
+    def hello(self) -> Hello:
+        try:
+            line = self.lines.get(timeout=HELLO_SECONDS)
+        except queue.Empty:
+            raise Failed("no_hello", "The app has not said what it wants.") from None
+        try:
+            said = json.loads(line)
+            contract, folder = said["contract"], Path(said["data"])
+            hello = Hello(said["secret"], folder, said["catalog"], said["language"])
+            good = isinstance(hello.secret, str) and _SECRET.fullmatch(hello.secret) and folder.is_absolute() and isinstance(hello.catalog, str) and type(hello.language) is int
+        except (ValueError, KeyError, TypeError):
+            contract, good = CONTRACT, False
+        if contract != CONTRACT:
+            raise Failed("wrong_contract", "The app and its service are not of the same version. Install ImagineVR again.", contract=CONTRACT)
+        if not good:
+            raise Failed("bad_hello", "The app has not said what it wants in a way that makes sense.")
+        return hello
+
+
+# ---------------------------------------------------------------------------- the folder
+
+class Folder:
+    """Where everything is that this writes. One service has it at a time."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._lock = None
+        try:
+            path.mkdir(parents=True, exist_ok=True, mode=0o700)
+            (path / "logs").mkdir(exist_ok=True)
+            self._lock = open(path / "service.lock", "a+b")
+        except OSError as exc:
+            raise Failed("data_folder", "ImagineVR can't write to its folder.", retry=True, detail=type(exc).__name__) from exc
+
+    def take(self, instance: str) -> None:
+        """The system gives the lock back when a process ends, however it ends, so one that crashed is in nobody's way."""
+        began = time.monotonic()
+        while not self._locked():
+            other = self.other()
+            if time.monotonic() - began > (LEAVING_SECONDS + 1 if other.get("leaving") else WAIT_SECONDS):
+                raise Failed("already_running", "ImagineVR is already running for this user.", retry=True, pid=other.get("pid"))
+            time.sleep(0.1)
+        self.say(instance)
+
+    def _locked(self) -> bool:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                self._lock.seek(0)
+                msvcrt.locking(self._lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def say(self, instance: str, leaving: bool = False) -> None:
+        with contextlib.suppress(OSError):
+            made = self.path / "service.json.new"
+            made.write_text(json.dumps({"pid": os.getpid(), "instance": instance, "leaving": leaving}), encoding="utf-8")
+            made.replace(self.path / "service.json")
+
+    def other(self) -> dict:
+        try:
+            return json.loads((self.path / "service.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def leave(self) -> None:
+        with contextlib.suppress(OSError):
+            (self.path / "service.json").unlink()
+
+
+class _Plain(logging.Formatter):
+    """An error in the log is what went wrong and where. What was being said when it did is not in it, and no key is."""
+
+    def formatException(self, ei) -> str:
+        return private.failure(ei[1])
+
+    def format(self, record: logging.LogRecord) -> str:
+        record.exc_text = None
+        return private.without_keys(super().format(record))
+
+
+def _log_to(folder: Path) -> None:
+    handler = RotatingFileHandler(folder / "service.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    handler.setFormatter(_Plain("%(asctime)s %(name)s %(levelname)s %(message)s"))
+    logging.root.handlers[:] = [handler]
+    sys.excepthook = lambda kind, exc, trace: log.critical("it broke: %s", private.failure(exc))
+    threading.excepthook = lambda args: log.critical("a thread broke: %s", private.failure(args.exc_value))
+
+
+def _let_go_of_output(folder: Path) -> None:
+    """After the one line nobody reads what is written there, and a pipe that is full or broken would stop whoever writes to it."""
+    crash = open(folder / "crash.log", "w", encoding="utf-8")   # what the system's libraries say, and where it was when one of them fell over
+    faulthandler.enable(crash)
+    with open(os.devnull, "w") as nowhere:
+        os.dup2(nowhere.fileno(), 1)
+    os.dup2(crash.fileno(), 2)
+
+
+# ---------------------------------------------------------------------------- the doors
+
+class _Uvicorn(uvicorn.Server):
+    """Two of them share one loop, and neither is the one to say what a signal means."""
+
+    def capture_signals(self):
+        return contextlib.nullcontext()
+
+
+class Door:
+    """A listener, and who may come in by it. What is behind it knows one token of its own that nobody is ever told."""
+
+    def __init__(self, listener: socket.socket, secret: str, app, allowed=lambda method, path: True, **how):
+        self.port = listener.getsockname()[1]
+        self.seen: float | None = None          # when somebody who knows the secret last came
+        self._secret, self._app, self._allowed = secret.encode(), app, allowed
+        self._listener = listener
+        self._server = _Uvicorn(uvicorn.Config(self, lifespan="off", log_config=None, access_log=False, server_header=False, timeout_graceful_shutdown=2, **how))
+        self._task: asyncio.Task | None = None
+
+    async def open(self) -> None:
+        self._task = asyncio.create_task(self._server.serve(sockets=[self._listener]))
+        while not self._server.started:
+            if self._task.done():
+                raise OSError("the listener ended")
+            await asyncio.sleep(0.01)
+
+    @property
+    def broken(self) -> bool:
+        return self._task is not None and self._task.done()
+
+    async def shut(self) -> None:
+        """What is under way has two seconds to be over."""
+        self._server.should_exit = True
+        if self._task is not None:
+            await asyncio.gather(self._task, return_exceptions=True)
+        self._listener.close()
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close"})
+            return
+        given = next((value for name, value in scope["headers"] if name == b"x-app-token"), b"")
+        method, path = scope["method"], scope["path"]
+        # A sound file has a name that cannot be guessed, and Unity asks for it with no header.
+        if hmac.compare_digest(given, self._secret):
+            self.seen = time.monotonic()
+        elif method != "GET" or not path.startswith("/v1/audio/"):
+            await JSONResponse({"code": "not_allowed", "message": "bad app token"}, 401)(scope, receive, send)
+            return
+        if not self._allowed(method, path):
+            await JSONResponse({"code": "not_here", "message": "There is nothing here."}, 404)(scope, receive, send)
+            return
+        inner = [(name, value) for name, value in scope["headers"] if name != b"x-app-token"] + [(b"x-app-token", config.APP_TOKEN.encode())]
+        await self._app({**scope, "headers": inner}, receive, send)
+
+
+def _hosted(method: str, path: str) -> bool:
+    return (method, path) in HOSTED or method == "GET" and path.startswith(("/v1/audio/", "/v1/gen/"))
+
+
+def _listen(address: str, port: int) -> socket.socket:
+    """
+    A listener, or an OSError. A port that has just been let go of can be had again at once, which on some systems means that one can
+    be had, too, that another program has on one address of several: so whether anybody answers there is asked first.
+    """
+    if port:
+        for host in {address if address != "0.0.0.0" else "127.0.0.1", "127.0.0.1"}:
+            with contextlib.suppress(OSError), socket.create_connection((host, port), timeout=0.5):
+                raise Problem(409, "port_in_use", f"Another program uses port {port}. Choose another port, or 0 for any that is free.")
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform != "win32":     # there it means something else
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind((address, port))
+        listener.listen(128)
+        listener.setblocking(False)
+        return listener
+    except OSError:
+        listener.close()
+        raise
+
+
+# ---------------------------------------------------------------------------- speech
+
+class Speech:
+    """The recogniser: `missing`, `loading`, `ready` or `failed`. Without it everything can be typed."""
+
+    NOT_YET = "Speech recognition isn't set up on the computer yet. Set it up there, or type it, then try again."
+    BROKEN = "Speech recognition doesn't work on the computer. Look at it there, or type it, then try again."
+
+    def __init__(self, data: Path):
+        self.data = data
+        self.state, self.code = "missing", None
+
+    async def load(self) -> None:
+        """Loads what there is. It never fetches anything."""
+        if self.state == "loading":
+            return
+        found = await asyncio.to_thread(weights.find, self.data)
+        if found is None:
+            self.state, self.code, stt.unready = "missing", "no_weights", self.NOT_YET
+            log.info("speech: there are no weights on this machine")
+            return
+        self.state, self.code, stt.unready = "loading", None, ""        # whoever speaks now is heard when it is there
+        stt.use(str(found))
+        try:
+            await asyncio.to_thread(stt.warm_up)
+        except Exception as exc:  # noqa: BLE001 - whatever is wrong with it, they can still type
+            log.error("speech could not be loaded: %s", private.failure(exc))
+            self.state, self.code, stt.unready = "failed", "library" if isinstance(exc, ImportError) else "load_failed", self.BROKEN
+        else:
+            self.state = "ready"
+
+    def told(self) -> dict:
+        return {"state": self.state, "code": self.code, "model": config.STT_MODEL}
+
+
+# ---------------------------------------------------------------------------- the service
+
+class Service:
+    def __init__(self, hello: Hello, folder: Folder, instance: str):
+        self.hello, self.folder, self.instance = hello, folder, instance
+        self.speech = Speech(folder.path)
+        self.local: Door | None = None
+        self.hosting: Door | None = None
+        self.leaving = asyncio.Event()
+        self._hosting = asyncio.Lock()      # one opens or shuts at a time
+        self._jobs: set[asyncio.Task] = set()
+
+    def begin(self, job) -> asyncio.Task:
+        task = asyncio.create_task(job)
+        self._jobs.add(task)
+        task.add_done_callback(self._jobs.discard)
+        return task
+
+    async def run(self, listener: socket.socket, say) -> None:
+        reset_stt_slots()
+        self.local = Door(listener, self.hello.secret, self._route, lambda _method, path: path.startswith(("/control/", "/v1/")))
+        await self.local.open()
+        say({"event": "listening", "contract": CONTRACT, "port": self.local.port, "pid": os.getpid(), "instance": self.instance})
+        self.begin(self.speech.load())
+        while not self.leaving.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.leaving.wait(), 1)
+            if self.local.broken:
+                raise RuntimeError("the app's listener ended")
+        await self.host_no_more()
+        await self.local.shut()
+        if llm._client is not None:
+            await llm._client.aclose()
+
+    async def _route(self, scope, receive, send) -> None:
+        await (control if scope["path"].startswith("/control/") else server.app)({**scope, "service": self}, receive, send)
+
+    def leave(self, why: str) -> None:
+        """From the loop. It is over within LEAVING_SECONDS, whatever is still going on."""
+        if not self.leaving.is_set():
+            log.info("leaving: %s", why)
+            self.folder.say(self.instance, leaving=True)
+            self.leaving.set()
+
+    # ---- the headset's door
+
+    async def host(self, address: str, port: int) -> dict:
+        async with self._hosting:
+            if self.leaving.is_set():
+                raise Problem(409, "stopping", "ImagineVR is closing.")
+            if self.hosting is not None and not self.hosting.broken:
+                raise Problem(409, "already_open", "It is open already. Close it first.", port=self.hosting.port)
+            try:
+                listener = await asyncio.to_thread(_listen, address, port)
+            except OSError as exc:
+                log.warning("the headset's listener could not be opened: %s", type(exc).__name__)
+                raise Problem(409, "cannot_listen", "ImagineVR can't be reached by that address and port. Choose another port, or 0 for any that is free.") from exc
+            token = secrets.token_urlsafe(32)
+            door = Door(listener, token, server.app, _hosted, limit_concurrency=64)
+            await door.open()
+            self.hosting = door
+            log.info("open for headsets on port %d", door.port)
+            return {"state": "open", "port": door.port, "token": token}
+
+    async def host_no_more(self) -> None:
+        async with self._hosting:
+            door, self.hosting = self.hosting, None
+            if door is not None:
+                await door.shut()
+                log.info("shut for headsets")
+
+    # ---- what there is to show
+
+    def state(self) -> str:
+        return "stopping" if self.leaving.is_set() else {"ready": "ready", "loading": "loading_speech"}.get(self.speech.state, "degraded")
+
+    def status(self) -> dict:
+        chosen, door = settings.now(), self.hosting if self.hosting and not self.hosting.broken else None
+        return {
+            "contract": CONTRACT, "instance": self.instance, "pid": os.getpid(), "state": self.state(),
+            "catalog": server.state.files.catalog.version, "language": LANGUAGE_VERSION,
+            "speech": self.speech.told(),
+            "generation": {"key": "none" if not config.OPENROUTER_API_KEY else "set", "model": chosen.model, "preset": chosen.preset, "revision": chosen.revision,
+                           **provider.known.tell(chosen.model, not config.OFFLINE)},
+            "hosting": {"state": "open" if door else "closed", "port": door.port if door else None,
+                        "headset_seen": round(time.monotonic() - door.seen, 1) if door and door.seen is not None else None},
+        }
+
+
+# ---------------------------------------------------------------------------- what the app can ask
+
+control = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@control.exception_handler(Problem)
+async def _problem(_request: Request, exc: Problem):
+    return JSONResponse(exc.told, exc.status)
+
+
+@control.exception_handler(404)
+@control.exception_handler(405)
+async def _nothing(_request: Request, _exc):
+    return JSONResponse({"code": "not_here", "message": "There is nothing here."}, 404)
+
+
+@control.exception_handler(Exception)
+async def _broke(_request: Request, _exc):
+    return JSONResponse({"code": "broke", "message": "Something went wrong inside ImagineVR."}, 500)
+
+
+def _service(request: Request) -> Service:
+    return request.scope["service"]
+
+
+async def _said(request: Request) -> dict:
+    """What came with it, or a Problem that repeats none of it."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > MOST_BODY:
+            raise Problem(413, "too_long", "That is too long.")
+    try:
+        said = json.loads(body or b"{}")
+    except ValueError:
+        said = None
+    if not isinstance(said, dict):
+        raise Problem(400, "not_json", "That is not what was expected.")
+    return said
+
+
+@control.get("/control/status")
+async def status(request: Request):
+    return _service(request).status()
+
+
+@control.post("/control/stop")
+async def stop(request: Request):
+    _service(request).leave("the app said so")
+    return {"state": "stopping"}
+
+
+@control.get("/control/settings")
+async def read_settings():
+    return settings.described()
+
+
+@control.post("/control/settings")
+async def write_settings(request: Request):
+    said = await _said(request)
+    try:
+        settings.change(said)
+    except settings.Refused as exc:
+        raise Problem(409 if exc.problems[0]["code"] == "changed_since" else 422, "refused", "Nothing was changed.", problems=exc.problems) from None
+    return settings.described()
+
+
+@control.get("/control/models")
+async def models():
+    return {"catalogue": offered.state(), "models": offered.listed()}
+
+
+@control.post("/control/models/refresh")
+async def refresh_models():
+    await offered.refresh()
+    return {"catalogue": offered.state(), "models": offered.listed()}
+
+
+@control.get("/control/spending")
+async def read_spending():
+    return spending.purse.tell(settings.now().ceiling)
+
+
+@control.post("/control/hosting/open")
+async def open_hosting(request: Request):
+    said = await _said(request)
+    address, port = said.get("address", "0.0.0.0"), said.get("port", 0)
+    try:
+        good = isinstance(address, str) and ipaddress.IPv4Address(address) and type(port) is int and (port == 0 or 1024 <= port <= 65535)
+    except ValueError:
+        good = False
+    if not good:
+        raise Problem(422, "bad_address", "The address is one of this computer's, like 192.168.1.20, and the port is from 1024 to 65535, or 0 for any that is free.")
+    return await _service(request).host(address, port)
+
+
+@control.post("/control/hosting/close")
+async def close_hosting(request: Request):
+    await _service(request).host_no_more()
+    return {"state": "closed"}
+
+
+# ---------------------------------------------------------------------------- from first to last
+
+def _say(told: dict) -> None:
+    print(json.dumps(told), flush=True)
+
+
+def _prepare(hello: Hello, folder: Folder) -> socket.socket:
+    try:
+        catalog = server.load_files(force=True).catalog.version
+    except Exception as exc:  # noqa: BLE001 - whatever is wrong with them, nothing can be built without
+        log.error("the catalog, prompts and examples cannot be read: %s", private.failure(exc))
+        raise Failed("damaged_installation", "Files of ImagineVR are missing or damaged. Install it again.", detail=type(exc).__name__) from exc
+    if catalog != hello.catalog or LANGUAGE_VERSION != hello.language:
+        raise Failed("wrong_catalog" if catalog != hello.catalog else "wrong_language", "The app and its service are not of the same version. Install ImagineVR again.",
+                     catalog=catalog, language=LANGUAGE_VERSION)
+    config.APP_TOKEN = secrets.token_urlsafe(32)
+    settings.keep_in(folder.path)
+    offered.keep_in(folder.path)
+    try:
+        return _listen("127.0.0.1", 0)
+    except OSError as exc:
+        raise Failed("cannot_listen", "ImagineVR can't open a connection on this computer.", retry=True, detail=type(exc).__name__) from exc
+
+
+async def _serve(parent: Parent, hello: Hello, folder: Folder, instance: str, listener: socket.socket) -> None:
+    loop = asyncio.get_running_loop()
+    loop.set_exception_handler(lambda _loop, about: log.error("in the loop: %s", private.failure(about.get("exception"))))
+    service = Service(hello, folder, instance)
+
+    def leave(why: str) -> None:        # from any thread
+        end = threading.Timer(LEAVING_SECONDS, os._exit, (0,))      # also when the loop is stuck
+        end.daemon = True
+        end.start()
+        with contextlib.suppress(RuntimeError):
+            loop.call_soon_threadsafe(service.leave, why)
+
+    parent.gone = leave
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), lambda number, _frame: leave(f"signal {number}"))
+
+    def say(told: dict) -> None:
+        _say(told)
+        _let_go_of_output(folder.path / "logs")
+        log.info("listening on port %d as %s", told["port"], instance)
+
+    await service.run(listener, say)
+    _end(folder, 0)
+
+
+def _end(folder: Folder | None, code: int) -> None:
+    """Not sys.exit, and not the end of asyncio.run: both wait for the thread that loads the speech model, which cannot be stopped."""
+    if folder is not None:
+        folder.leave()
+        log.info("gone, %d", code)
+        logging.shutdown()
+    os._exit(code)
+
+
+def main() -> None:
+    parent, instance = Parent(), secrets.token_hex(8)
+    parent.watch()
+    code, folder = 0, None
+    try:
+        hello = parent.hello()
+        held = Folder(hello.data)
+        held.take(instance)
+        folder = held
+        _log_to(folder.path / "logs")
+        asyncio.run(_serve(parent, hello, folder, instance, _prepare(hello, folder)))
+    except Failed as exc:
+        _say(exc.told)
+        code = 1
+    except BaseException as exc:  # noqa: BLE001 - and the app sees that by the code
+        log.critical("it broke: %s", private.failure(exc))
+        code = 2
+    _end(folder, code)

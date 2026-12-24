@@ -16,6 +16,7 @@ log = logging.getLogger("imagine.stt")
 
 _model = None
 _model_lock = threading.Lock()
+unready = ""        # why nothing that is said can be made out, for the player, or "" when it can (service.py)
 
 # Whisper tends to invent these when given silence or noise.
 _HALLUCINATIONS = {
@@ -100,6 +101,13 @@ def _load_model():
             )
             log.info("whisper %s loaded in %.1fs", config.STT_MODEL, time.perf_counter() - started)
     return _model
+
+
+def use(folder: str) -> None:
+    """Weights that have turned up while the server runs. The next to need them loads them."""
+    global _model
+    with _model_lock:
+        config.STT_MODEL_PATH, _model = folder, None
 
 
 def warm_up() -> None:

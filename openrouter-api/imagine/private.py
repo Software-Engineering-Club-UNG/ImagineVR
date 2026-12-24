@@ -12,19 +12,21 @@ from pathlib import Path
 from . import config
 
 _STATUS = re.compile(r"\bHTTP \d{3}\b")
+_A_KEY = re.compile(r"\bsk-[\w-]{8,}")
 
 
-def _without_keys(text: str) -> str:
+def without_keys(text: str) -> str:
+    """A key that has been taken away since is not known here any more, but it looks like one."""
     for key in (config.OPENROUTER_API_KEY, config.ELEVENLABS_API_KEY, config.APP_TOKEN):
         if key:
             text = text.replace(key, "[key]")
-    return text
+    return _A_KEY.sub("[key]", text)
 
 
 def content(what) -> str:
     """Anything a person or a model wrote, or that quotes them."""
     text = str(what)
-    return _without_keys(text)[:200] if config.LOG_CONTENT else f"({len(text)} letters)"
+    return without_keys(text)[:200] if config.LOG_CONTENT else f"({len(text)} letters)"
 
 
 def failure(exc: BaseException | None) -> str:
@@ -32,7 +34,7 @@ def failure(exc: BaseException | None) -> str:
     if exc is None:
         return "no error"
     if config.LOG_CONTENT:
-        return _without_keys("".join(traceback.format_exception(exc))).strip()
+        return without_keys("".join(traceback.format_exception(exc))).strip()
     chain: list[str] = []
     while exc is not None and len(chain) < 4:
         status, frames = _STATUS.search(str(exc)), traceback.extract_tb(exc.__traceback__)

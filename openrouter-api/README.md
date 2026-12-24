@@ -21,7 +21,8 @@ Development and CI use Python 3.13.16 and local faster-whisper `base.en` on CPU 
 inference, four CPU threads and a beam of 5 (`IMAGINE_STT_BEAM`), primed with the names of what
 is in the speaker's world. No speech provider key or per-transcription charge is required. Audio
 stays on the machine running the server; only the resulting text goes to OpenRouter. Whisper
-startup failures are explicit, never a hosted fallback.
+startup failures are explicit, never a hosted fallback. ONNX Runtime, which finds the speech in a recording, reports its use to Microsoft unless
+`ORT_DISABLE_TELEMETRY` is set; the server sets it.
 
 ## Running it
 
@@ -41,6 +42,10 @@ events). It sends the shipping app's capability header (`modern`) and, for a few
 older app's (`legacy`), checks every turn and names the one that failed; live execution incurs
 model usage, and it exits 1 if the server has no key. Test a real audio upload
 and the Unity/headset path separately; the smoke script tests text turns.
+
+The desktop app starts a service of its own, `desktop_service.py`, which reads neither the environment nor `.env`, has a private way in for the app
+and a separate one for the headset, and goes when the app does. `docs/desktop-service.md` is the contract between the two. Nothing in this
+file is needed for it, and nothing here changes with it.
 
 For local development, copy `.env.example` to `.env` and set provider keys.
 Without a key every turn answers that no model is connected: there is no offline director.
