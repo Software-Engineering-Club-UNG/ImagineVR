@@ -83,7 +83,7 @@ namespace ImagineVR.Tests
             Assert.AreEqual("ready", _service.Of(Part.Speech).State);
             Standing building = _service.Of(Part.Provider);
             Assert.AreEqual("unknown|not_asked", building.State + "|" + building.Code, "that it runs says nothing of building");
-            Assert.AreEqual("absent", _service.Of(Part.Headset).State);
+            Assert.AreEqual("closed", _service.Of(Part.Headset).State);
             Assert.IsFalse(run.Told, "its input stays open");
 
             // it asks how things are and nothing else, once a second while something goes on, and less often when nothing does

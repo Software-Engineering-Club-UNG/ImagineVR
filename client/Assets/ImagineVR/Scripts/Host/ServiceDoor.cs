@@ -13,8 +13,14 @@ namespace ImagineVR
     {
         public readonly int Status;
         public readonly Dictionary<string, object> Said;
+        public readonly IReadOnlyList<object> Items;
 
-        public ServiceAnswer(int status, Dictionary<string, object> said) { Status = status; Said = said ?? new Dictionary<string, object>(); }
+        public ServiceAnswer(int status, Dictionary<string, object> said, List<object> items = null)
+        {
+            Status = status;
+            Said = said ?? new Dictionary<string, object>();
+            Items = items == null ? Array.Empty<object>() : (IReadOnlyList<object>)items;
+        }
 
         public static readonly ServiceAnswer Lost = new ServiceAnswer(0, null);
         public bool Good => Status == 200;
@@ -74,8 +80,9 @@ namespace ImagineVR
                         if (body != null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
                         using (HttpResponseMessage response = await _client.SendAsync(request, HttpCompletionOption.ResponseContentRead, until.Token).ConfigureAwait(false))
                         {
-                            Dictionary<string, object> said = MiniJson.ParseObject(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
-                            if (said != null) answer = new ServiceAnswer((int)response.StatusCode, said);
+                            object responseBody = MiniJson.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                            if (responseBody is Dictionary<string, object> said) answer = new ServiceAnswer((int)response.StatusCode, said);
+                            else if (responseBody is List<object> items) answer = new ServiceAnswer((int)response.StatusCode, null, items);
                         }
                     }
                 }

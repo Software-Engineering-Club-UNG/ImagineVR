@@ -49,7 +49,7 @@ namespace ImagineVR
         InputActionAsset _input;
         InputAction _back, _next, _other;
         InputSystemUIInputModule _module;
-        bool _held, _closing;
+        bool _held, _closing, _endOnClose;
         Keyboard _typing;
         readonly StringBuilder _typed = new StringBuilder();
 
@@ -260,6 +260,16 @@ namespace ImagineVR
         /// </summary>
         public bool MayClose()
         {
+            if (!_closing && !_endOnClose && Service.Runs && Service.HostingOpen)
+            {
+                if (IsOpening)
+                {
+                    IsOpening = false;
+                    _opening.End();
+                }
+                Screens.AskBeforeClosing(() => { _endOnClose = true; Quit(); });
+                return false;
+            }
             Service.End();
             if (Service.Wait(LastFrame)) return true;
             _closing = true;
@@ -271,6 +281,7 @@ namespace ImagineVR
         void OnDestroy()
         {
             Application.wantsToQuit -= MayClose;
+            Screens?.DisposeHosting();
             Service.EndNow();
             Hear(null);
             foreach (InputActionReference each in new[] { _module.point, _module.leftClick, _module.scrollWheel, _module.move, _module.submit }) Destroy(each);

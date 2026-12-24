@@ -1,0 +1,100 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.IO;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+using UnityEngine.TestTools;
+
+namespace ImagineVR.Tests
+{
+    public sealed class HostingTests : OnHost
+    {
+        [UnityTest]
+        public IEnumerator TheLobbyShowsTheInvitationAndForgetsAHeadsetOnConfirmation()
+        {
+            using (var played = new PlayedService())
+            {
+                HostApp.Made = played.Service;
+                var room = played.Status.Under("room");
+                var invitation = new Dictionary<string, object>
+                {
+                    ["code"] = "061729", ["left_ms"] = 174000, ["asking"] = new List<object> { "Q3S7" },
+                    ["qr"] = File.ReadAllLines(Path.Combine(Application.dataPath, "ImagineVR", "Tests", "HostedQr.txt"))
+                };
+                played.Answers["GET /control/room"] = _ => (200, MiniJson.Serialize(room));
+                played.Answers["POST /control/room/open"] = _ =>
+                {
+                    room["state"] = "waiting";
+                    room["advertised"] = "on";
+                    room["alias"] = "ImagineVR Test";
+                    return (200, MiniJson.Serialize(room));
+                };
+                played.Answers["POST /control/pairing/open"] = _ => (200, MiniJson.Serialize(invitation));
+                played.Answers["GET /control/pairing"] = _ => (200, MiniJson.Serialize(invitation));
+                played.Answers["POST /control/pairing/close"] = _ => (200, MiniJson.Serialize(room));
+                played.Answers["GET /control/devices"] = _ => (200, "[{\"device\":\"test-device\",\"label\":\"Q3S7\",\"here\":false}]");
+                played.Answers["POST /control/devices/forget"] = request =>
+                {
+                    Assert.AreEqual("test-device", MiniJson.ParseObject(request.Body).Text("device"));
+                    return (200, "[]");
+                };
+
+                yield return OpenAtHome();
+                yield return UntilRead("Headset.*Not connected");
+                yield return Press(Key.Enter);
+                yield return UntilRead("Ready to host");
+                Assert.IsFalse(played.Http.All.Any(request => request.Path == "/control/room/open"));
+                yield return Press(Key.Enter);
+                yield return UntilRead("ImagineVR Test.*Visible in Nearby computers");
+                yield return Press(Key.Enter);
+                yield return UntilRead("061729.*Pairing request from Q3S7");
+                RawImage qr = _host.GetComponentsInChildren<RawImage>().Single();
+                Assert.AreEqual(45, qr.texture.width, "37 modules plus a four-module quiet zone on each side");
+                Screens.Select(Screens.Order.Single(button => button.Label.text == "Enlarge QR"));
+                float small = qr.rectTransform.sizeDelta.x;
+                yield return Press(Key.Enter);
+                Assert.Greater(qr.rectTransform.sizeDelta.x, small);
+
+                Screens.Select(Screens.Order.Single(button => button.Label.text == "Remembered headsets"));
+                yield return Press(Key.Enter);
+                yield return UntilRead("Forget Q3S7");
+                StringAssert.DoesNotContain("061729", Read());
+                Assert.IsNull(qr.texture, "the invitation is no longer displayed");
+                Screens.Select(Screens.Order.Single(button => button.Label.text == "Forget Q3S7"));
+                yield return Press(Key.Enter);
+                StringAssert.Contains("Confirm forget Q3S7", Read());
+                Assert.IsFalse(played.Http.All.Any(request => request.Path == "/control/devices/forget"));
+                yield return Press(Key.Enter);
+                yield return UntilRead("No headsets are remembered");
+                Assert.AreEqual(1, played.Http.All.Count(request => request.Path == "/control/devices/forget"));
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ClosingWithAWearerShowsAChoiceBeforeStoppingTheService()
+        {
+            using (var played = new PlayedService())
+            {
+                played.Status.Under("room")["state"] = "active";
+                HostApp.Made = played.Service;
+                yield return OpenAtHome();
+                yield return UntilRead("Headset.*Playing");
+                Assert.IsFalse(_host.MayClose());
+                Assert.AreEqual(HostPage.CloseHosting, Screens.Page);
+                Assert.IsFalse(played.Last.Told);
+                yield return Press(Key.Escape);
+                Assert.AreEqual(HostPage.Home, Screens.Page);
+                Assert.IsFalse(played.Last.Told);
+                Assert.IsFalse(_host.MayClose());
+                Screens.Select(Screens.Order.Single(button => button.Label.text == "End and quit"));
+                yield return Press(Key.Enter);
+                Assert.AreEqual(1, _quits);
+                Assert.IsTrue(_host.MayClose());
+                Assert.IsTrue(played.Last.Told);
+            }
+        }
+    }
+}

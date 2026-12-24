@@ -381,14 +381,14 @@ namespace ImagineVR.Tests
                 string address = Path.Combine(_data, "imagine.json"), given = "{\"server_url\":\"" + server.Url + "\",\"app_token\":\"token\"}";
                 File.WriteAllText(address, given);
                 yield return OpenAtHome();
-                StringAssert.IsMatch("(?s)Service.*Can't start.*is not in this copy.*Speech.*Not known yet.*AI provider.*Not known yet.*Headset.*Not in this version", Read());
+                StringAssert.IsMatch("(?s)Service.*Can't start.*is not in this copy.*Speech.*Not known yet.*AI provider.*Not known yet.*Headset.*Not known yet", Read());
                 StringAssert.IsMatch(@"Version \d", Read());
                 yield return Press(Key.Enter);
-                StringAssert.Contains("Hosting isn't in this version yet", Read());
+                StringAssert.Contains("Service unavailable", Read());
                 yield return Press(Key.Escape);
                 Screens.Go(HostPage.Help);
                 yield return Frames(30);
-                StringAssert.Contains("can't connect to a headset", Read());
+                StringAssert.Contains("same private Wi-Fi", Read());
                 Assert.AreEqual(0, server.All.Count, "nobody is asked anything");
                 Assert.AreEqual(given, File.ReadAllText(address));
                 CollectionAssert.AreEquivalent(new[] { "host.json", "imagine.json" }, Directory.GetFileSystemEntries(_data).Select(Path.GetFileName), "and nothing is saved or logged");
@@ -405,7 +405,7 @@ namespace ImagineVR.Tests
                 yield return OpenAtHome();
                 StringAssert.Contains("Starting", Read());
                 played.Last.Said = played.Listening(played.Last);
-                yield return UntilRead("Service.*Running.*Speech.*Ready.*AI provider.*Needs setup.*There is no key for the AI provider.*Headset.*Not in this version");
+                yield return UntilRead("Service.*Running.*Speech.*Ready.*AI provider.*Needs setup.*There is no key for the AI provider.*Headset.*Not connected");
                 played.Last.Ended = 9;
                 yield return UntilRead("Starting again.*stopped by itself.*Not known yet");
                 yield return Until(() => played.Runs.Count == 2, "another start");

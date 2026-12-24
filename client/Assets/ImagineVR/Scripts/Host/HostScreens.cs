@@ -9,7 +9,7 @@ using UnityEngine.UI;
 
 namespace ImagineVR
 {
-    public enum HostPage { Home, Hosting, Settings, Help, Key, Speech, Choices, Models, Spending }
+    public enum HostPage { Home, Hosting, Settings, Help, Key, Speech, Choices, Models, Spending, CloseHosting }
 
     /// <summary>
     /// The host's screens: Home, and those that lead from it. They are made once and shown one at a time, laid out by hand for a
@@ -99,13 +99,11 @@ namespace ImagineVR
             HostLook.Write(_panel.transform, "Title", 24f, 16f, 400f, 24f, 16f, HostLook.Dim, "What is ready");
             for (int i = 0; i < _rows.Length; i++) _rows[i] = Made((Part)i);
 
-            Words(HostPage.Hosting, "Hosting isn't in this version yet",
-                "This is where it will be: this Mac runs the world, its rules, the AI and speech, and somebody plays in a Quest 3S.",
-                "Nothing was started, and nothing was opened on your network.");
+            _sheets[HostPage.Hosting] = new HostingSheet(this);
             Words(HostPage.Help, "Connection help",
-                "This version can't connect to a headset. It doesn't look for one, and nothing is opened on your network.",
-                "The ImagineVR app on a Quest works without this one. It uses a server that a developer runs: the README beside the code says how.",
-                "When hosting comes, this Mac and the Quest 3S will have to be on the same private Wi-Fi. A guest network often keeps devices apart.");
+                "Connect the Mac and Quest 3S to the same private Wi-Fi. Guest networks can keep devices apart.",
+                "Open Host a session and then Pair a headset. In the headset, open Nearby computers and choose the name shown on this Mac.",
+                "If discovery is blocked, check ImagineVR under Privacy & Security > Local Network in System Settings. If the Mac's firewall blocks incoming connections, allow ImagineVR.");
             Choices();
             _sheets[HostPage.Key] = new KeySheet(this);
             _sheets[HostPage.Speech] = new SpeechSheet(this);
@@ -183,6 +181,26 @@ namespace ImagineVR
             _kept = HostLook.Write(at, "Kept", Right, y, Wide, 40f, 14.5f, HostLook.Yellow);
             _fixed[HostPage.Settings] = new[] { _toKey, _toSpeech, _toChoices, _toSpending, _skip, _still, Finish(sheet, Mathf.Max(left, y + 26f)) };
             Mark();
+        }
+
+        internal void DisposeHosting() => ((HostingSheet)_sheets[HostPage.Hosting]).DisposeQr();
+
+        public void AskBeforeClosing(Action close)
+        {
+            if (!_fixed.ContainsKey(HostPage.CloseHosting))
+            {
+                Transform at = Sheet(HostPage.CloseHosting, "Keep hosting?", 768f, out Box sheet);
+                HostLook.Write(at, "Explanation", 32f, 84f, 704f, 56f, 18f, HostLook.Text,
+                    "Keep ImagineVR open to continue hosting, or end hosting and quit. Ending disconnects any paired headset.");
+                _fixed[HostPage.CloseHosting] = new[]
+                {
+                    HostButton.Make(at, "Keep hosting", 32f, 164f, 218f, 50f, 18f, () => Back(), true),
+                    HostButton.Make(at, "End and quit", 266f, 164f, 218f, 50f, 18f, close),
+                    HostButton.Make(at, "Cancel", 500f, 164f, 218f, 50f, 18f, Back)
+                };
+                sheet.rectTransform.sizeDelta = new Vector2(768f, 246f);
+            }
+            Go(HostPage.CloseHosting);
         }
 
         /// <summary>What each of them leads to is at, in a few words.</summary>

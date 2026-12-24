@@ -72,6 +72,16 @@ namespace ImagineVR.Tests
             if (Directory.Exists(_data)) Directory.Delete(_data, true);
         }
 
+        [Test]
+        public void OnlyAnAndroidBetaStartsWithThePairingLobby()
+        {
+            string[] args = Array.Empty<string>();
+            Assert.AreEqual(Role.QuestLobby, Startup.Of(RuntimePlatform.Android, false, args, beta: true));
+            Assert.AreEqual(Role.Player, Startup.Of(RuntimePlatform.Android, false, args));
+            Assert.AreEqual(Role.Host, Startup.Of(RuntimePlatform.OSXPlayer, false, args, beta: true));
+            Assert.AreEqual(Role.Pictures, Startup.Of(RuntimePlatform.Android, true, args, beta: true));
+        }
+
         /// <summary>The scene of the build, opened as this, and what is in it moved here so that it goes after the test.</summary>
         IEnumerator Opened(Role role)
         {

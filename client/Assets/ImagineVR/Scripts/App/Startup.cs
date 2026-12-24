@@ -11,7 +11,9 @@ namespace ImagineVR
         /// <summary>Nobody is here and pictures are taken (SnapshotRunner).</summary>
         Pictures,
         /// <summary>The app on the Mac when somebody opens it. It hosts, and whoever plays has a headset on (HostApp).</summary>
-        Host
+        Host,
+        /// <summary>The beta headset's choice of a Mac or standalone play.</summary>
+        QuestLobby
     }
 
     /// <summary>
@@ -27,17 +29,19 @@ namespace ImagineVR
         public static Role Role { get; set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
-        static void Decide() { Role = Of(Application.platform, SnapshotRunner.Asked, Environment.GetCommandLineArgs()); }
+        static void Decide() { Role = Of(Application.platform, SnapshotRunner.Asked, Environment.GetCommandLineArgs(), Application.identifier.EndsWith(".beta", StringComparison.Ordinal)); }
 
         /// <summary>Only the Mac's is a host so far: a Windows build opens as the player, as it did.</summary>
-        public static Role Of(RuntimePlatform platform, bool pictures, string[] arguments)
+        public static Role Of(RuntimePlatform platform, bool pictures, string[] arguments, bool beta = false)
         {
             if (pictures) return Role.Pictures;
+            if (platform == RuntimePlatform.Android && beta) return Role.QuestLobby;
             return platform == RuntimePlatform.OSXPlayer && Array.IndexOf(arguments, AsPlayer) < 0 ? Role.Host : Role.Player;
         }
 
         void Awake()
         {
+            if (Role == Role.QuestLobby) { gameObject.AddComponent<QuestLobby>(); return; }
             if (Role == Role.Host) { gameObject.AddComponent<HostApp>(); return; }
             if (Role == Role.Pictures && SnapshotRunner.OfHost) return;     // it opens its own, one after the other
             WholeScreen();
