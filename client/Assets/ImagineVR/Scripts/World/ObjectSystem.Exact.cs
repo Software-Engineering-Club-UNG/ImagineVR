@@ -21,7 +21,7 @@ namespace ImagineVR
         {
             why = null;
             Group g = Get(id);
-            bool alive = Creature.All.Exists(c => c != null && c.GroupId == id);
+            bool alive = Creature.All.Exists(c => c != null && c.GroupId == id && HostedState.Of(_world, c));
             if (alive || g != null && (g.Motion.x != 0f || g.Extras.Exists(e => e != null && e.GetComponent<Mover>() != null))) why = "it moves by itself";
             else if (_world.Props.All.Exists(p => p != null && p.GroupId == id)) why = "it is loose, and lies wherever it was last pushed";
             else if (g == null || g.Items.Count == 0) why = "there is nothing of that name here";

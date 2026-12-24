@@ -1,0 +1,602 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace ImagineVR
+{
+    /// <summary>
+    /// The Mac's world as the headset shows it: docs/hosted-play.md, "Commits" and "The one frame". What was said there is built here as well, by the same code, and then
+    /// each thing gets the number that it has there and is put where it is there. What this built and the Mac knows nothing of goes; what is lacking is made.
+    /// All of it on Unity's thread.
+    /// </summary>
+    public sealed class Follower : IReplica, IDisposable
+    {
+        /// <summary>In steps of the Mac's world, a 90th of a second each: how far behind the newest things are drawn, and how much longer they go on by their speed.</summary>
+        const double Behind = 9, On = 9;
+        /// <summary>Seconds of one frame that go into building a world aside, and after which nothing more is said to belong to a commit.</summary>
+        const float Share = 0.005f, Rest = 0.5f;
+
+        struct Sample
+        {
+            public double Tick;
+            public Vector3 At, V;
+            public Quaternion Q;
+            public int Does;
+            /// <summary>It lies there: a commit said so, and no speed takes it on.</summary>
+            public bool Lies;
+        }
+
+        /// <summary>One of what is loose, alive or travels, as a commit had it last; what shows it here; and where it was of late.</summary>
+        sealed class Known
+        {
+            public HostedState.Thing Is;
+            public Component Shown;
+            public readonly List<Sample> Was = new List<Sample>();
+        }
+
+        /// <summary>A group of scenery as the commits have it.</summary>
+        sealed class Standing
+        {
+            public string Asset;
+            public Color Tint = Color.white;
+            public float Scale = 1f;
+            public Vector4 Motion;
+            public readonly Dictionary<int, Placement> Items = new Dictionary<int, Placement>();
+        }
+
+        /// <summary>One world, and what is known of the one that it follows.</summary>
+        sealed class Place
+        {
+            public readonly World World;
+            public readonly Queue<Dictionary<string, object>> Lines = new Queue<Dictionary<string, object>>();      // that build it
+            public long G, Rev;
+            readonly Dictionary<int, Known> _things = new Dictionary<int, Known>();
+            readonly Dictionary<string, Standing> _stood = new Dictionary<string, Standing>();
+            readonly Dictionary<int, string> _where = new Dictionary<int, string>();
+            readonly HashSet<string> _touched = new HashSet<string>();
+            readonly Dictionary<string, List<object>> _holds = new Dictionary<string, List<object>>();
+            readonly Dictionary<int, (float Hp, float Max)> _hurt = new Dictionary<int, (float, float)>();
+            double _newest, _head, _clock;      // the last step that was heard of, the one that it may be at by now, and the one that is shown
+            float _rate = 1f, _restAt = float.MaxValue;
+
+            public Place(World world, HostedSnapshot from)
+            {
+                World = world;
+                (G, Rev, _newest, _head, _clock) = (from.G, from.Rev, from.Tick, from.Tick, from.Tick);
+            }
+
+            public bool Stands => !World.Terrain.Generating;
+            public double Clock => _clock;
+
+            // -------------------------------------------------------------- what is told
+
+            public void Commit(HostedCommit commit, Action<Dictionary<string, object>> happened)
+            {
+                Rev = commit.Rev;
+                _newest = Math.Max(_newest, commit.Tick);
+                World.Quiet = true;
+                try { foreach (object change in commit.Changes) if (change is Dictionary<string, object> c) Change(c.Text("c"), c, commit.Tick); }
+                finally { World.Quiet = false; }
+                Settle(false);
+                foreach (object once in commit.Events) if (once is Dictionary<string, object> e) Happens(e, happened);
+                // (what doesn't fit into one goes on in the next: whether all is told is known when what moves is of this one, or when nothing more comes)
+                _restAt = Time.unscaledTime + Rest;
+            }
+
+            void Change(string c, Dictionary<string, object> said, double tick)
+            {
+                Statement s = Statement.Wrap(said);
+                switch (c)
+                {
+                    case "put": if (s.Obj("s") is Dictionary<string, object> put) Put(put); break;
+                    case "ends": World.EndTurn(); break;
+                    case "made": foreach (Dictionary<string, object> row in said.Each("list")) Made(row, tick); break;
+                    case "scenery": Stood(said); break;
+                    case "set": Set(said, tick); break;
+                    case "gone": foreach (object i in List(said, "list")) if (i is double n) Gone((int)n); break;
+                    case "door": World.Structures.KeepDoor(s.Str("id", ""), s.Flag("open"), s.Flag("locked")); break;
+                    case "joint": _holds[s.Str("id", "")] = List(said, "holds"); break;
+                    case "ground": Dig(said); break;
+                    case "game": World.Play.Keep(said); break;
+                    case "player": if (s.TryVec3("at", out Vector3 at)) World.Play.MovePlayer(at, s.Has("yaw") ? s.Num("yaw") : float.NaN); break;
+                }
+            }
+
+            static List<object> List(Dictionary<string, object> said, string name) => said.Get(name) as List<object> ?? new List<object>();
+
+            /// <summary>A statement as the Mac's world has played it, with the name that it made up for what has none.</summary>
+            void Put(Dictionary<string, object> said)
+            {
+                var fields = new Dictionary<string, object>(said);
+                string op = fields.Text("op"), name = fields.Text("_id");
+                fields.Remove("op");
+                fields.Remove("_id");
+                World.ApplyAgain(new Statement { Op = op ?? "", Fields = fields, AutoId = name });
+            }
+
+            void Made(Dictionary<string, object> row, double tick)
+            {
+                HostedState.Thing thing = HostedState.Read(row);
+                if (!_things.TryGetValue(thing.I, out Known known)) _things[thing.I] = known = new Known();
+                known.Is = thing;
+                Lies(known, tick);
+                if (known.Shown != null) Dress(known);
+            }
+
+            void Set(Dictionary<string, object> said, double tick)
+            {
+                int i = (int)(said.Number("i") ?? 0);
+                if (_things.TryGetValue(i, out Known known))
+                {
+                    known.Is = HostedState.Read(said, known.Is);
+                    if (said.Get("at") != null) Lies(known, tick, said.Get("v") == null);
+                    if (known.Shown != null) Dress(known);
+                }
+                else if (_where.TryGetValue(i, out string of) && List(said, "hp") is List<object> hp && hp.Count == 2)
+                {
+                    _hurt[i] = (HostedState.Number(hp, 0), HostedState.Number(hp, 1));
+                    _touched.Add(of);
+                }
+            }
+
+            /// <summary>It is there from that step on, whatever was heard of where it was before.</summary>
+            static void Lies(Known known, double tick, bool lies = true)
+            {
+                known.Was.RemoveAll(was => was.Tick == tick);
+                int after = known.Was.FindIndex(was => was.Tick > tick);
+                known.Was.Insert(after < 0 ? known.Was.Count : after, new Sample { Tick = tick, At = known.Is.At, Q = known.Is.Q, V = lies ? Vector3.zero : known.Is.V, Does = known.Is.Does, Lies = lies });
+            }
+
+            void Stood(Dictionary<string, object> said)
+            {
+                Statement s = Statement.Wrap(said);
+                string of = s.Str("of", "");
+                if (!_stood.TryGetValue(of, out Standing standing)) _stood[of] = standing = new Standing();
+                standing.Asset = s.Str("asset", standing.Asset);
+                standing.Tint = s.TryColor("tint", out Color tint) ? tint : Color.white;
+                standing.Scale = s.Num("scale", 1f);
+                List<object> motion = List(said, "motion");
+                standing.Motion = new Vector4(HostedState.Number(motion, 0), HostedState.Number(motion, 1), HostedState.Number(motion, 2), HostedState.Number(motion, 3));
+                int number = s.Int("first");
+                foreach (object each in List(said, "list"))
+                {
+                    if (each is List<object> row) { standing.Items[number] = HostedState.Stands(row, number); _where[number] = of; }
+                    number++;
+                }
+                _touched.Add(of);
+            }
+
+            void Gone(int i)
+            {
+                if (_things.TryGetValue(i, out Known known))
+                {
+                    _things.Remove(i);
+                    Remove(known.Shown);
+                }
+                else if (_where.TryGetValue(i, out string of))
+                {
+                    _where.Remove(i);
+                    _hurt.Remove(i);
+                    if (_stood[of].Items.Remove(i) && _stood[of].Items.Count == 0) _stood.Remove(of);
+                    Group g = World.Objects.Get(of);
+                    int at = g != null ? g.IndexOf(i) : -1;
+                    if (at >= 0) World.Objects.Take(g, at);
+                }
+            }
+
+            void Dig(Dictionary<string, object> said)
+            {
+                foreach (object each in List(said, "edits"))
+                    if (each is List<object> e && e.Count >= 5)
+                        World.Terrain.Redo((GroundEdit)Mathf.Clamp((int)HostedState.Number(e, 0), 0, 4), HostedState.Number(e, 1), HostedState.Number(e, 2), HostedState.Number(e, 3), HostedState.Number(e, 4));
+            }
+
+            /// <summary>What is heard or seen once, by what makes it here. Whatever has no one here is for whoever shows this world.</summary>
+            void Happens(Dictionary<string, object> once, Action<Dictionary<string, object>> happened)
+            {
+                Statement s = Statement.Wrap(once);
+                Vector3 at = s.Vec("at", Vector3.zero);
+                Color Of(string name) => s.TryColor(name, out Color c) ? c : Color.white;
+                switch (once.Text("act"))
+                {
+                    case "sound": Sfx.Play(s.Str("name", ""), at, s.Num("volume", 1f), s.Num("pitch", 1f)); break;
+                    case "particles": Fx.Burst(at, Of("from"), Of("to"), Mathf.Clamp(s.Int("count"), 0, 400), s.Num("speed"), s.Num("size"), s.Num("life"), s.Num("gravity"), s.Flag("additive")); break;
+                    case "confetti": Fx.Confetti(at, Mathf.Clamp(s.Int("count", 80), 0, 400), s.Num("life", 2.6f), s.Num("size", 0.06f), s.Has("color") ? Of("color") : (Color?)null); break;
+                    case "banner": World.Play.Banner(s.Str("text"), s.Num("seconds", 2.5f), s.Has("color") ? Of("color") : (Color?)null); break;
+                    case "fade": World.Play.Fade(s.Num("seconds", 1f), Of("color")); break;
+                    case "shake": World.Play.Shake(s.Num("amount")); break;
+                    case "speak": World.Play.Speak(s.Str("id"), s.Str("text"), s.Str("voice"), s.Str("audio")); break;
+                    case "note": World.Note(s.Str("text", "")); break;
+                    case "hurt": if (World.Play.Hud != null) World.Play.Hud.Hurt(at); happened?.Invoke(once); break;
+                    default: happened?.Invoke(once); break;
+                }
+            }
+
+            public void Moves(HostedMotion moves)
+            {
+                if (moves.G != G) return;
+                if (moves.Tick > _newest)
+                {
+                    _newest = moves.Tick;
+                    // those that come late don't count, and one that is ahead of what comes finds back to it by and by
+                    _head = Math.Max(_newest, _head + (_newest - _head) * 0.1);
+                }
+                _rate = moves.Rate;
+                for (int k = 0; k < moves.Count; k++)
+                {
+                    HostedMotion.Thing thing = moves.Things[k];
+                    if (!_things.TryGetValue((int)thing.I, out Known known)) continue;
+                    List<Sample> was = known.Was;
+                    if (was.Count > 0 && was[was.Count - 1].Tick >= moves.Tick) continue;       // a commit has put it somewhere since
+                    was.Add(new Sample { Tick = moves.Tick, At = thing.At, Q = thing.Turn, V = thing.Speed, Does = thing.Does });
+                }
+                if (moves.Rev == Rev) _restAt = 0f;
+            }
+
+            // -------------------------------------------------------------- what is shown
+
+            /// <summary>Once a frame.</summary>
+            public void Tick(float dt)
+            {
+                _head = Math.Min(_head + dt * 90.0 * _rate, _newest + Behind + On);
+                double shows = Math.Max(_clock, Math.Min(_head - Behind, _newest));
+                World.Passes = (float)((shows - _clock) / 90.0);
+                _clock = shows;
+                if (Time.unscaledTime >= _restAt) { _restAt = float.MaxValue; Settle(true); }
+                World.Joints.Hold(_holds);
+                foreach (Known known in _things.Values) Show(known, Math.Max(_clock, _head - Behind), dt);
+            }
+
+            void Show(Known known, double tick, float dt)
+            {
+                List<Sample> was = known.Was;
+                if (known.Shown == null || was.Count == 0) return;
+                while (was.Count > 1 && was[1].Tick <= tick) was.RemoveAt(0);
+                Sample now = was[0];
+                if (was.Count > 1 && tick > now.Tick)
+                {
+                    Sample next = was[1];
+                    float f = (float)((tick - now.Tick) / (next.Tick - now.Tick));
+                    now.At = Vector3.Lerp(now.At, next.At, f);
+                    now.Q = Quaternion.Slerp(now.Q, next.Q, f);
+                    if (now.Lies) (now.V, now.Does) = (next.V, next.Does);
+                }
+                else if (!now.Lies && tick > now.Tick) now.At += now.V * (float)(Math.Min(tick - now.Tick, On) / 90.0);
+                float pace = new Vector2(now.V.x, now.V.z).magnitude;
+                switch (known.Shown)
+                {
+                    case Prop p:
+                        if (known.Is.Held != null || p.transform.position == now.At && p.transform.rotation == now.Q) return;
+                        p.transform.SetPositionAndRotation(now.At, now.Q);
+                        (p.Body.position, p.Body.rotation) = (now.At, now.Q);
+                        return;
+                    case Creature c:
+                        c.transform.SetPositionAndRotation(now.At, now.Q);
+                        c.Follow(now.Does, now.Does == 1 ? pace : 0f, dt);
+                        return;
+                    case Mover m:
+                        m.transform.SetPositionAndRotation(now.At, now.Q);
+                        m.Follow(pace);
+                        return;
+                }
+            }
+
+            /// <summary>It looks as a commit has it, but for where it is.</summary>
+            void Dress(Known known)
+            {
+                HostedState.Thing thing = known.Is;
+                GameObject shown = known.Shown.gameObject;
+                switch (known.Shown)
+                {
+                    case Prop p:
+                        p.Number = thing.I;
+                        p.Follow(thing.Flags);
+                        p.transform.localScale = thing.Size;
+                        if (p.Tint != thing.Tint) p.SetTint(thing.Tint);
+                        break;
+                    case Creature c:
+                        c.Number = thing.I;
+                        c.enabled = false;
+                        if (Mathf.Abs(c.Size - thing.Size.x) > 0.001f) c.Resize(thing.Size.x / c.Size);
+                        if (c.Tint != thing.Tint) c.SetTint(thing.Tint);
+                        if (c.Role != thing.Role) c.SetBehavior(thing.Role);
+                        break;
+                    case Mover m:
+                        m.Number = thing.I;
+                        m.enabled = false;
+                        m.transform.localScale = thing.Size;
+                        break;
+                }
+                if (thing.Max > 0f) Hurt(shown, thing.Hp, thing.Max);
+            }
+
+            static void Hurt(GameObject shown, float hp, float max)
+            {
+                Health life = shown.TryGetComponent(out Health there) ? there : Health.Give(shown, max);
+                (life.Hp, life.Max, life.Dead) = (hp, max, hp <= 0f);
+            }
+
+            void Remove(Component shown)
+            {
+                if (shown == null) return;
+                if (shown is Prop p) { World.Props.Destroy(p); return; }
+                foreach (Group g in World.Objects.Groups) if (g.Extras.Remove(shown.gameObject)) break;
+                shown.gameObject.SetActive(false);
+                Object.Destroy(shown.gameObject);
+            }
+
+            // -------------------------------------------------------------- which of what is here is which
+
+            readonly List<Component> _free = new List<Component>();
+
+            /// <summary>Each that is known is shown by something. With `all` that is everything there is: what was built here besides goes.</summary>
+            public void Settle(bool all)
+            {
+                foreach (string of in all ? new List<string>(_stood.Keys) : new List<string>(_touched)) Settle(of);
+                _touched.Clear();
+                if (all)
+                    foreach (Group g in new List<Group>(World.Objects.Groups))
+                    {
+                        if (HostedState.Covers(g)) continue;
+                        _stood.TryGetValue(g.Id, out Standing known);
+                        for (int i = g.Items.Count - 1; i >= 0; i--) if (known == null || !known.Items.ContainsKey(g.Items[i].Number)) World.Objects.Take(g, i);
+                    }
+
+                Free();
+                foreach (Known known in _things.Values)
+                {
+                    if (known.Shown != null) continue;
+                    HostedState.Thing thing = known.Is;
+                    int at = _free.FindIndex(each => Like(each, thing));
+                    known.Shown = at >= 0 ? _free[at] : Make(thing);
+                    if (known.Shown == null) continue;
+                    if (at >= 0) _free.RemoveAt(at);
+                    Dress(known);
+                    Show(known, _clock, 0f);
+                }
+                foreach (Component left in _free)
+                {
+                    if (all) Remove(left);
+                    else if (left is Prop p) p.Follow(0);
+                    else ((Behaviour)left).enabled = false;
+                }
+                _free.Clear();
+            }
+
+            /// <summary>What is loose, alive or travels here, and is nothing that is known.</summary>
+            void Free()
+            {
+                _free.Clear();
+                bool Known(int number, Component shown) => _things.TryGetValue(number, out Known known) && known.Shown == shown;
+                foreach (Prop p in World.Props.All) if (p != null && !Known(p.Number, p)) _free.Add(p);
+                foreach (Creature c in Creature.All) if (HostedState.Of(World, c) && c.gameObject.activeSelf && !Known(c.Number, c)) _free.Add(c);
+                foreach (Group g in World.Objects.Groups) foreach (GameObject extra in g.Extras) if (extra != null && extra.TryGetComponent(out Mover m) && !Known(m.Number, m)) _free.Add(m);
+            }
+
+            bool Like(Component shown, in HostedState.Thing thing)
+            {
+                switch (shown)
+                {
+                    case Prop p: return thing.As == "prop" && p.GroupId == thing.Of && p.Def.Id == thing.Asset;
+                    case Creature c: return thing.As == "creature" && c.GroupId == thing.Of && c.Def.Id == thing.Asset;
+                    case Mover m: return thing.As == "mover" && m.Def.Id == thing.Asset && World.Objects.Get(thing.Of) is Group g && g.Extras.Contains(m.gameObject);
+                    default: return false;
+                }
+            }
+
+            /// <summary>Something for which nothing was built here.</summary>
+            Component Make(in HostedState.Thing thing)
+            {
+                AssetDef def = Library.FindAsset(thing.Asset ?? "");
+                if (def == null) return null;
+                if (thing.As == "prop") return World.Props.SpawnLoose(thing.Of, def, thing.At, thing.Q, thing.Size, thing.Tint);
+                Group g = World.Objects.Get(thing.Of);
+                if (g == null) { g = World.Objects.Begin(thing.Of, "spawn", null, 0.3f); g.Asset = def.Id; }
+                GameObject made = thing.As == "creature"
+                    ? Creature.Create(World, def, thing.At, thing.Size.x, thing.Tint, thing.Role ?? "still", thing.Of)
+                    : Mover.Create(World, def, new Route(new List<Vector3> { thing.At, thing.At + thing.Q * Vector3.forward }, false), 0f, 0f, thing.Size, thing.Tint, thing.Of);
+                g.Extras.Add(made);
+                return thing.As == "creature" ? made.GetComponent<Creature>() : (Component)made.GetComponent<Mover>();
+            }
+
+            void Settle(string of)
+            {
+                if (!_stood.TryGetValue(of, out Standing known)) return;
+                Group g = World.Objects.Get(of);
+                if (g == null) { g = World.Objects.Begin(of, "spawn", null, 0.3f); g.Asset = known.Asset; }
+                var left = new Dictionary<int, Placement>(known.Items);
+                for (int i = 0; i < g.Items.Count; i++)
+                    if (left.TryGetValue(g.Items[i].Number, out Placement to)) { left.Remove(to.Number); World.Objects.Put(g, i, to); }
+                int from = 0;
+                foreach (int number in Sorted(left.Keys))
+                {
+                    Placement to = left[number];
+                    // as a rule they are the same ones in the same order. Else the one that stands there, or any
+                    int at = -1;
+                    for (int k = 0; k < g.Items.Count; k++)
+                    {
+                        int i = (from + k) % g.Items.Count;
+                        if (known.Items.ContainsKey(g.Items[i].Number)) continue;
+                        if (at < 0) at = i;
+                        if ((g.Items[i].Position - to.Position).sqrMagnitude > 0.0001f) continue;
+                        at = i;
+                        break;
+                    }
+                    if (at >= 0) { World.Objects.Put(g, at, to); from = at + 1; }
+                    else World.Objects.Put(g, to);
+                }
+                if (g.Tint != known.Tint) g.Tint = known.Tint;
+                if (g.Scale != known.Scale) { g.Scale = known.Scale; g.Dirty = true; }
+                if (g.Motion != known.Motion) g.Motion = known.Motion;
+                foreach (Placement p in g.Items)
+                {
+                    if (!_hurt.TryGetValue(p.Number, out var life)) continue;
+                    foreach (GameObject extra in g.Extras) if (extra != null && extra.TryGetComponent(out Hittable _) && Footing.For(extra, p)) { Hurt(extra, life.Hp, life.Max); break; }
+                }
+            }
+
+            static List<int> Sorted(IEnumerable<int> numbers)
+            {
+                var all = new List<int>(numbers);
+                all.Sort();
+                return all;
+            }
+
+            // -------------------------------------------------------------- all of it at once
+
+            /// <summary>One line of a snapshot.</summary>
+            public void Line(Dictionary<string, object> line)
+            {
+                string op = line.Text("op");
+                World.Quiet = true;
+                try
+                {
+                    if (op == "sky" || op == "terrain") line["t"] = 0.1;
+                    if (op != "state") { if (op != "snapshot") Put(line); return; }
+                    switch (line.Text("k"))
+                    {
+                        case "thing":
+                            if (line.Get("src") is Dictionary<string, object> source) Put(source);
+                            break;
+                        case "game": World.Play.Keep(line); break;
+                        case "joints":
+                            if (line.Get("holds") is Dictionary<string, object> holds) foreach (var each in holds) if (each.Value is List<object> links) _holds[each.Key] = links;
+                            break;
+                        case "doors": World.Structures.KeepDoors(List(line, "open").ConvertAll(id => id as string), List(line, "locked").ConvertAll(id => id as string)); break;
+                        case "ground": Dig(line); break;
+                        case "scenery": Stood(line); break;
+                        case "hurt":
+                            foreach (object each in List(line, "list")) if (each is List<object> h && h.Count == 3) _hurt[(int)HostedState.Number(h, 0)] = (HostedState.Number(h, 1), HostedState.Number(h, 2));
+                            break;
+                        case "now": foreach (Dictionary<string, object> row in line.Each("list")) Made(row, _newest); break;
+                    }
+                }
+                finally { World.Quiet = false; }
+            }
+
+            /// <summary>Nobody sees or hears it, or everybody does.</summary>
+            public void Hides(bool hides)
+            {
+                foreach (Renderer r in World.GetComponentsInChildren<Renderer>(true)) r.forceRenderingOff = hides;
+                foreach (AudioSource a in World.GetComponentsInChildren<AudioSource>(true)) a.mute = hides;
+            }
+        }
+
+        readonly Func<World> _make;
+        readonly Queue<HostedCommit> _waits = new Queue<HostedCommit>();
+        Place _shown, _next;
+        Action<bool> _then;
+
+        /// <summary>The world that is shown, or null.</summary>
+        public World World => _shown?.World;
+        /// <summary>The step of the Mac's world that its clocks are at.</summary>
+        public double Clock => _shown != null ? _shown.Clock : 0;
+        /// <summary>Another one is shown from now on.</summary>
+        public event Action<World> Shown;
+        /// <summary>Something that happens once, and is not for the world to show: a pulse in a hand.</summary>
+        public event Action<Dictionary<string, object>> Happened;
+
+        /// <param name="make">A world with nothing in it, as the app has one.</param>
+        public Follower(Func<World> make)
+        {
+            _make = make;
+            Rules.Elsewhere();
+        }
+
+        public void Whole(HostedSnapshot snapshot, Action<bool> then)
+        {
+            Drop();
+            _waits.Clear();
+            _then = then;
+            World was = World.Instance;
+            World world = _make();
+            world.Follows = true;
+            world.Aside = true;
+            if (was != null) was.Shows();
+            _next = new Place(world, snapshot);
+            foreach (string line in Encoding.UTF8.GetString(snapshot.Lines).Split('\n'))
+                if (line.Length > 0) _next.Lines.Enqueue(MiniJson.ParseObject(line));
+        }
+
+        public void Commit(HostedCommit commit) { _waits.Enqueue(commit); Plays(); }
+
+        /// <summary>One after another. What comes after new ground waits until that is there.</summary>
+        void Plays() { while (_shown != null && _waits.Count > 0 && _shown.Stands) _shown.Commit(_waits.Dequeue(), Happened); }
+
+        public void Moves(HostedMotion motion) { _shown?.Moves(motion); }
+
+        /// <summary>What the wearer does is #281's.</summary>
+        public void Came(HostedAct act) { }
+
+        public void Gone()
+        {
+            Drop();
+            _waits.Clear();
+            if (_shown != null) Object.Destroy(_shown.World.gameObject);
+            _shown = null;
+        }
+
+        void Drop()
+        {
+            if (_next != null) Object.Destroy(_next.World.gameObject);
+            _next = null;
+        }
+
+        /// <summary>Once in each frame, after the link has told what there is to tell.</summary>
+        public void Tick(float dt)
+        {
+            if (_next != null) Builds();
+            if (_shown == null) return;
+            Plays();
+            _shown.Tick(dt);
+        }
+
+        void Builds()
+        {
+            World was = World.Instance;
+            _next.World.Shows();
+            bool good = true, done = false;
+            try
+            {
+                float until = Time.realtimeSinceStartup + Share;
+                while (_next.Lines.Count > 0 && _next.Stands && Time.realtimeSinceStartup < until) _next.Line(_next.Lines.Dequeue() ?? throw new WireFault("not_understood"));
+                if (done = _next.Lines.Count == 0 && _next.Stands && !_next.World.Terrain.Settling) _next.Settle(true);
+            }
+            catch (Exception e)
+            {
+                SessionLog.Write("replica", "what", "not_built", "error", e.GetType().Name, "message", e.Message);
+                Debug.LogException(e);
+                good = false;
+            }
+            finally { if (was != null) was.Shows(); }
+            if (good && !done)
+            {
+                _next.Hides(true);
+                _shown?.World.Structures.Lit();
+                return;
+            }
+            Action<bool> then = _then;
+            if (good)
+            {
+                Place old = _shown;
+                (_shown, _next) = (_next, null);
+                if (old != null)
+                {
+                    old.World.gameObject.SetActive(false);
+                    Object.Destroy(old.World.gameObject);
+                }
+                _shown.World.Shows();
+                _shown.World.Aside = false;
+                _shown.Hides(false);
+                _shown.World.Structures.Lit();
+                Shown?.Invoke(_shown.World);
+            }
+            else Drop();
+            then(good);
+        }
+
+        public void Dispose() { Gone(); }
+    }
+}

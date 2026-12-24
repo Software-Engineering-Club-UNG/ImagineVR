@@ -275,7 +275,7 @@ namespace ImagineVR
                     p.LookedSpeed = p.Body.linearVelocity.magnitude;
                     p.LookedTime = Time.time;
                 }
-            if (effects) Effects(dt);
+            if (effects && !_world.Restoring) Effects(dt);
         }
 
         /// <summary>The user: their head on foot; what they ride carries them in. While they are not here they stay in what they were in.</summary>

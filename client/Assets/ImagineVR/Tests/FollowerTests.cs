@@ -1,0 +1,240 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
+
+namespace ImagineVR.Tests
+{
+    /// <summary>The Mac's world as the headset shows it: the same one, whatever happens on the way (#280).</summary>
+    public sealed class FollowerTests
+    {
+        Followed _two;
+        GameObject _camera;
+
+        [TearDown]
+        public void TearDown()
+        {
+            _two?.Dispose();
+            _two = null;
+            if (_camera != null) Object.DestroyImmediate(_camera);
+        }
+
+        IEnumerator Until(Func<bool> so, string what, float most = 20f)
+        {
+            var watch = Stopwatch.StartNew();
+            while (!so())
+            {
+                if (watch.Elapsed.TotalSeconds > most) Assert.Fail("never: " + what);
+                yield return null;
+                _two.Frame(Time.unscaledDeltaTime);
+            }
+        }
+
+        IEnumerator Plays(params string[] lines)
+        {
+            foreach (string line in lines)
+            {
+                yield return Until(() => _two.Mac.Authority.Stands, "the ground");
+                _two.Mac.Play(line);
+            }
+        }
+
+        /// <summary>The Mac stands, and the headset has all of it.</summary>
+        IEnumerator Same(string when)
+        {
+            _two.Goes = false;
+            yield return Until(() => _two.InStep && !_two.Mac.World.Terrain.Settling, "in step " + when);
+            var watch = Stopwatch.StartNew();
+            yield return Until(() => watch.Elapsed.TotalSeconds > 0.8, "it has settled");
+            Assert.AreEqual("", _two.Differ(), when);
+            _two.Goes = true;
+        }
+
+        [UnityTest]
+        public IEnumerator ABallThroughTheGoalCountsOnceInBothWorlds([Values(false, true)] bool drawn, [Values(0, 1, 2)] int loses)
+        {
+            _two = new Followed(loses);
+            if (drawn) _camera = new GameObject("Camera", typeof(Camera));
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            yield return Plays(OwnWorld.Goal);
+            yield return Same("when it is built");
+            Assert.AreEqual(12, _two.Headset.World.Objects.Get("wood").Items.Count, "precondition: there is a wood");
+
+            OwnWorld mac = _two.Mac;
+            yield return Until(() => mac.HasLease, "it goes");
+            int before = mac.Commits.Count;
+            Prop shown = _two.Headset.World.Props.All.Single(p => p.GroupId == "ball");
+            float furthest = 0f;
+            mac.Kick("ball", new Vector3(0f, 1f, -9f));
+            yield return Until(() => { furthest = Mathf.Min(furthest, shown.transform.position.z); return mac.Changes("game", before).Any(each => each.Under("vars") != null); }, "the goal");
+            yield return Until(() => { furthest = Mathf.Min(furthest, shown.transform.position.z); return mac.Changes("door", before).Count > 0; }, "the door");
+            Assert.Less(furthest, -8f, "the headset saw it fly");
+            yield return Same("when the door is open");
+            World world = _two.Headset.World;
+            Assert.AreEqual(1.0, world.Play.Progress().Under("vars")["score"]);
+            Assert.AreEqual((true, false), HostedState.Doors(world)["way"]);
+            Assert.AreEqual(1, world.Objects.Groups.Where(g => g.Id == "cup").Sum(g => g.Items.Count) + world.Props.All.Count(p => p.GroupId == "cup"));
+            Assert.AreEqual(1, _two.Worlds, "nothing was built anew");
+            if (loses != 0) Assert.Greater(_two.Asked, 0, "precondition: something was lost");
+
+            // it is over, and a headset that has nothing gets what this one has
+            var all = new HostedSnapshot { Id = "0", G = 1, Rev = mac.Authority.Revision, Tick = mac.Authority.Tick, Lines = mac.Authority.Snapshot() };
+            bool? stands = null;
+            _two.Headset.Whole(all, good => stands = good);
+            yield return Until(() => stands != null, "it stands");
+            Assert.IsTrue(stands.Value);
+            Assert.AreNotSame(world, _two.Headset.World);
+            yield return Same("built anew");
+        }
+
+        static readonly string[] Rich =
+        {
+            "{'op':'sky','preset':'morning','cycle':600,'t':0.1}",
+            "{'op':'terrain','type':'hills','height':0.4,'t':0.1,'seed':3}",
+            "{'op':'road','id':'street','kind':'street','points':[[-60,0,40],[60,0,40]],'traffic':{'count':3}}",
+            "{'op':'scatter','asset':'pine_tree','count':40,'radius':[15,60]}",
+            "{'op':'scatter','id':'rocks','asset':'rock','count':8,'radius':[4,9],'solid':true,'health':3,'tint':'#8080FF'}",
+            "{'op':'spawn','id':'crates','asset':'crate','at':[3,0,5],'physics':true,'repeat':4,'step':[0,1,0],'health':2}",
+            "{'op':'spawn','id':'dogs','asset':'dog','at':[-5,0,9],'behavior':'wander','repeat':2,'step':[2,0,0]}",
+            "{'op':'spawn','id':'mill','asset':'windmill','at':[-20,0,25],'rot_y':40,'label':'Mill'}",
+            "{'op':'spawn','id':'lamp','asset':'street_lamp','at':[6,0,8]}",
+            "{'op':'structure','id':'home','theme':'house','entry':'hall','at':[-14,0,-6],'zones':[{'id':'hall','center':[0,0,0],'size':[8,3,8],'openings':[{'side':'south','door':'way'}]}],'doors':[{'id':'way'}]}",
+            "{'op':'door','id':'way','state':'lock'}",
+            "{'op':'var','name':'left','value':90,'rate':-1,'as':'time','label':'Left'}",
+            "{'op':'stage','id':'one','goal':'Find the mill','first':true}",
+            "{'op':'sculpt','mode':'crater','at':[12,0,-12],'radius':4,'depth':1.5}",
+            "{'op':'modify','id':'lamp','at':[8,0,9],'scale':1.5}",
+        };
+
+        [UnityTest]
+        public IEnumerator WhateverIsInItItIsTheSameWorldFromCommitsAndFromASnapshot([Values(false, true)] bool later)
+        {
+            _two = new Followed(later ? 0 : 3);
+            if (!later) { _two.Enters(); yield return Until(() => _two.InStep, "it is in"); }
+            yield return Plays(Rich);
+            if (later) _two.Enters();
+            yield return Same("when it is built");
+            World world = _two.Headset.World;
+            Assert.AreEqual(2, Creature.All.Count(c => c.GroupId == "dogs" && HostedState.Of(world, c)));
+            yield return Until(() => _two.Mac.Authority.Tick > 180, "it goes on for a while");
+            // something is hurt, something goes, something is taken out of the middle
+            World mac = _two.Mac.World;
+            Rules.Subject rock = Rules.Of(Hittable.All.First(h => h.Group == "rocks" && HostedState.Of(mac, h)));
+            rock.Amount = 1f;
+            Health.Strike(mac, rock);
+            mac.Props.Destroy(mac.Props.All.First(p => p.GroupId == "crates"));
+            mac.Objects.Take(mac.Objects.Get("rocks"), 5);
+            yield return Plays("{'op':'spawn','id':'lamp','asset':'street_lamp','at':[7,0,-8]}", "{'op':'remove','id':'mill'}");
+            yield return Until(() => _two.Mac.Authority.Tick > 400, "and a while more");
+            yield return Same("after all that");
+            Assert.AreEqual(7, world.Objects.Get("rocks").Items.Count);
+        }
+
+        [UnityTest]
+        public IEnumerator WhatIsShownStaysUntilTheNextStandsAndIfThatIsBroken()
+        {
+            _two = new Followed();
+            yield return Plays("{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'hills','t':0.1}", "{'op':'scatter','id':'wood','asset':'pine_tree','count':200,'radius':[10,60]}");
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            World world = _two.Headset.World;
+            byte[] lines = _two.Mac.Authority.Snapshot();
+            HostedSnapshot All(byte[] data) => new HostedSnapshot { Id = "0", G = 1, Rev = _two.Mac.Authority.Revision, Tick = _two.Mac.Authority.Tick, Lines = data };
+
+            bool? stands = null;
+            _two.Headset.Whole(All(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(lines) + "nonsense\n")), good => stands = good);
+            yield return Until(() => { if (stands == null) Assert.AreSame(world, _two.Headset.World); return stands != null; }, "it is given up");
+            Assert.IsFalse(stands.Value);
+            Assert.AreSame(world, _two.Headset.World);
+            LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("not_understood"));
+
+            stands = null;
+            int hidden = 0;
+            _two.Headset.Whole(All(lines), good => stands = good);
+            yield return Until(() =>
+            {
+                if (stands != null) return true;
+                Assert.IsTrue(world != null && world.gameObject.activeInHierarchy, "it went before the other was there");
+                foreach (World other in Object.FindObjectsByType<World>(FindObjectsSortMode.None))
+                    if (other != world && other != _two.Mac.World) foreach (Renderer r in other.GetComponentsInChildren<Renderer>()) { Assert.IsTrue(r.forceRenderingOff, r.name + " is seen before all of it stands"); hidden++; }
+                return false;
+            }, "it stands");
+            Assert.Greater(hidden, 0, "precondition: it took some frames");
+            Assert.IsTrue(_two.Headset.World.GetComponentsInChildren<Renderer>().All(r => !r.forceRenderingOff));
+            yield return null;
+            Assert.IsTrue(world == null, "the one before is gone");
+            yield return Same("built anew");
+        }
+
+        [UnityTest]
+        public IEnumerator WhatMovesIsShownATenthOfASecondLateAndGoesOnForAnother()
+        {
+            _two = new Followed();
+            yield return Plays("{'op':'sky','preset':'morning'}", "{'op':'spawn','id':'ball','asset':'ball','at':[0,1,4],'physics':true}");
+            _two.Goes = false;
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            Prop ball = _two.Headset.World.Props.All.Single();
+            long from = _two.Mac.Authority.Tick, rev = _two.Mac.Authority.Revision;
+            var moves = new HostedMotion { G = 1, Rev = rev, Rate = 1f, Count = 1 };
+            // 9 m/s to the right, 30 times a second: so 0.1 m in each step
+            for (int step = 0; step <= 90; step++)
+            {
+                if (step % 3 == 0)
+                {
+                    moves.Tick = from + step;
+                    moves.Things[0] = new HostedMotion.Thing { I = ball.Number, At = new Vector3(step * 0.1f, 1f, 4f), Turn = Quaternion.identity, Speed = new Vector3(9f, 0f, 0f) };
+                    _two.Headset.Moves(moves);
+                }
+                _two.Headset.Tick(1f / 90f);
+                if (step > 12) Assert.AreEqual((step - 9) * 0.1f, ball.transform.position.x, 0.15f, "at step " + step);
+            }
+            // nothing more is heard: it goes on by its speed for a tenth of a second behind what was the last, and then stays
+            for (int step = 0; step < 60; step++) _two.Headset.Tick(1f / 90f);
+            Assert.AreEqual(9.9f, ball.transform.position.x, 0.05f);
+            // a commit that it has come to rest further back counts, and an older place that comes late doesn't
+            _two.Headset.Commit(new HostedCommit
+            {
+                G = 1, Rev = rev + 1, Tick = from + 120, Events = new List<object>(), Acts = new List<object>(),
+                Changes = new List<object> { Hosted.Said("c", "set", "i", ball.Number, "at", new List<object> { 7.0, 1.0, 4.0 }, "v", null) }
+            });
+            moves.Tick = from + 111;
+            _two.Headset.Moves(moves);
+            for (int step = 0; step < 60; step++) _two.Headset.Tick(1f / 90f);
+            Assert.AreEqual(7f, ball.transform.position.x, 0.001f);
+        }
+
+        [UnityTest]
+        public IEnumerator NothingFallsThinksOrIsDecidedInTheHeadset()
+        {
+            _two = new Followed();
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            yield return Plays("{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}", "{'op':'var','name':'n','value':0}",
+                "{'op':'spawn','id':'ball','asset':'ball','at':[0,6,4],'physics':true}", "{'op':'spawn','id':'dog','asset':'dog','at':[4,0,4],'behavior':'wander'}",
+                "{'op':'when','id':'always','event':'every','seconds':0.1,'do':[{'act':'add','var':'n'}]}", "{'op':'zone','id':'all','at':[0,0,0],'size':[90,90,90]}",
+                "{'op':'when','id':'in','event':'enter','zone':'all','do':[{'act':'add','var':'n','by':100}]}");
+            _two.Goes = false;
+            yield return Until(() => _two.InStep, "it has it");
+            // the Mac's world stands, and the clock of the headset's app doesn't
+            _two.Mac.World.gameObject.SetActive(false);
+            Object.DestroyImmediate(_two.Mac.Authority);
+            World world = _two.Headset.World;
+            Time.timeScale = 1f;
+            var began = world.Props.All.Single().transform.position;
+            Vector3 dog = Creature.All.Single(c => HostedState.Of(world, c)).transform.position;
+            for (float t = 0f; t < 1.5f; t += Time.deltaTime) { yield return null; world.Shows(); _two.Headset.Tick(Time.deltaTime); }
+            Assert.AreEqual(began, world.Props.All.Single().transform.position);
+            Assert.AreEqual(dog, Creature.All.Single(c => HostedState.Of(world, c)).transform.position);
+            Assert.AreEqual(0.0, world.Play.Progress().Under("vars")["n"]);
+        }
+    }
+}

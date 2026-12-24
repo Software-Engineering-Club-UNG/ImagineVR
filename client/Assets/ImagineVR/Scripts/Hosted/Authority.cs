@@ -19,7 +19,7 @@ namespace ImagineVR
         /// <summary>The most that one frame makes good, of what a slow one before it took.</summary>
         const float Longest = 0.25f;
         /// <summary>In steps: how long changes are gathered, and how often it is said that the world goes on although nothing moves.</summary>
-        const int Gather = 3, Beat = 18;
+        const int Gather = 3, Beat = 6;
         /// <summary>Bytes of changes in one commit, so that it fits into a message with all that is round them; and how many rows are in one change.</summary>
         const int Room = 44000, Many = 100, Stood = 400;
         /// <summary>As many looks without a move, and it lies still.</summary>
@@ -195,6 +195,7 @@ namespace ImagineVR
             _request = null;
             _world.EndTurn();
             _ledger.EndTurn();
+            _puts.Add("{\"c\":\"ends\"}");
             Look();
         }
 
@@ -220,7 +221,7 @@ namespace ImagineVR
         {
             int at = _open.Pop();
             if (s.Op == "terrain") _dug = 0;
-            if (s.Op == "speak" || s.Op == "narrate") return;       // that is heard, and leaves nothing
+            if (s.Op == "speak" || s.Op == "narrate" || s.Op == "sculpt") return;       // that is heard and leaves nothing, or is what is dug
             var fields = new Dictionary<string, object>(s.Fields) { ["op"] = s.Op };
             fields.Remove("private");
             if (s.AutoId != null && !s.Has("id")) fields["_id"] = s.AutoId;

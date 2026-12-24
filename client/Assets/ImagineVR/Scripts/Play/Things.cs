@@ -50,7 +50,7 @@ namespace ImagineVR
             // ---- living things
             foreach (Creature c in Creature.All)
             {
-                if (c == null || !Mine(c.GroupId, id)) continue;
+                if (c == null || !Mine(c.GroupId, id) || !HostedState.Of(world, c)) continue;
                 if (wantsHealth) Health.Give(c.gameObject, s.Num("health", 1f), team).Breaks = BreakKind(s);
                 else if (team != null && !c.TryGetComponent(out Health _)) Health.Give(c.gameObject, 1f, team).Hp = 1f;
                 c.Configure(s);

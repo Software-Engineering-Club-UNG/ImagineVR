@@ -116,7 +116,7 @@ namespace ImagineVR.Tests
         {
             yield return Build("{'op':'sky','preset':'morning'}", "{'op':'terrain','type':'flat','t':0.1}");
             int before = _mac.Commits.Count;
-            WorldWishQueue.Applied done = _mac.Play("{'op':'spawn','asset':'ball','at':[2,1,4],'physics':true,'repeat':3,'step':[1,0,0],'tint':'#FF0000','hp':4}");
+            WorldWishQueue.Applied done = _mac.Play("{'op':'spawn','asset':'ball','at':[2,1,4],'physics':true,'repeat':3,'step':[1,0,0],'tint':'#FF0000'}");
             Assert.IsTrue(done.Landed);
             Assert.AreEqual((1L, (long)_mac.Commits.Count), (done.Generation, done.Revision), "it speaks of what it changed");
             List<Dictionary<string, object>> changes = _mac.Changes(null, before);
@@ -126,11 +126,10 @@ namespace ImagineVR.Tests
             Assert.IsNotNull(id, "the name that the world gave it");
             List<Dictionary<string, object>> made = changes.Where(each => each.Text("c") == "made").SelectMany(each => each.Each("list")).ToList();
             CollectionAssert.AreEquivalent(_mac.World.Props.All.Select(p => (double)p.Number), made.Select(each => each.Number("i").Value));
-            foreach (Dictionary<string, object> each in made)
-            {
-                Hosted.Has(each, "as", "prop", "of", id, "asset", _mac.World.Props.All[0].Def.Id, "tint", "#FF0000FF");
-                CollectionAssert.AreEqual(new object[] { 4.0, 4.0 }, (List<object>)each["hp"]);
-            }
+            foreach (Dictionary<string, object> each in made) Hosted.Has(each, "as", "prop", "of", id, "asset", _mac.World.Props.All[0].Def.Id, "tint", "#FF0000FF");
+            before = _mac.Commits.Count;
+            _mac.Play("{'op':'spawn','id':'tough','asset':'crate','at':[-2,0,4],'physics':true,'health':4}");
+            CollectionAssert.AreEqual(new object[] { 4.0, 4.0 }, (List<object>)_mac.Changes("made", before).Single().Each("list").Single()["hp"]);
 
             // a line that is said changes nothing, and one that finds nothing does not land
             before = _mac.Commits.Count;

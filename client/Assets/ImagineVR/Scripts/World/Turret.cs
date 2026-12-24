@@ -344,7 +344,7 @@ namespace ImagineVR
 
         void Update()
         {
-            if (_world == null) return;
+            if (_world == null || _world.Restoring) return;
             // a wreck shoots no one, nobody shoots at their own side, and there may be nobody to shoot at
             if (!_world.Player.Here || TryGetComponent(out Health health) && (health.Dead || health.Team.Length > 0 && health.Team == _world.Play.Team)) { _parts.Aiming = false; _shootAt = -1f; return; }
             Vector3 target = _world.Player.Eyes;

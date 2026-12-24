@@ -39,6 +39,43 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>The same thing, but for what `with` says of it, in the words of `Row`.</summary>
+        public static Thing Read(Dictionary<string, object> with, Thing thing = default)
+        {
+            Statement s = Statement.Wrap(with);
+            if (s.Has("i")) thing.I = s.Int("i");
+            if (with.ContainsKey("as")) (thing.As, thing.Size, thing.Q, thing.Tint) = (s.Str("as"), Vector3.one, Quaternion.identity, Color.white);
+            if (with.ContainsKey("of")) thing.Of = s.Str("of");
+            if (with.ContainsKey("asset")) thing.Asset = s.Str("asset");
+            if (s.Has("at")) thing.At = s.Vec("at", thing.At);
+            if (with.TryGetValue("q", out object q) && q is List<object> turn && turn.Count == 4) thing.Q = Turn(turn, 0);
+            if (with.ContainsKey("size")) thing.Size = s.Vec("size", Vector3.one);
+            if (with.ContainsKey("v")) thing.V = s.Vec("v", Vector3.zero);
+            if (with.ContainsKey("tint")) thing.Tint = s.TryColor("tint", out Color tint) ? tint : Color.white;
+            if (with.ContainsKey("flags")) thing.Flags = s.Int("flags");
+            if (with.ContainsKey("does")) thing.Does = s.Int("does");
+            if (with.ContainsKey("held")) thing.Held = s.Str("held");
+            if (with.ContainsKey("role")) thing.Role = s.Str("role");
+            if (with.TryGetValue("hp", out object hp)) (thing.Hp, thing.Max) = hp is List<object> of && of.Count == 2 ? (Number(of, 0), Number(of, 1)) : (0f, 0f);
+            return thing;
+        }
+
+        public static float Number(List<object> list, int at) => at < list.Count && list[at] is double n && !double.IsNaN(n) ? Mathf.Clamp((float)n, -1e6f, 1e6f) : 0f;
+
+        static Quaternion Turn(List<object> list, int at)
+        {
+            var q = new Quaternion(Number(list, at), Number(list, at + 1), Number(list, at + 2), Number(list, at + 3));
+            return Quaternion.Dot(q, q) < 0.5f ? Quaternion.identity : q.normalized;
+        }
+
+        /// <summary>One that stands, as `Row` writes it.</summary>
+        public static Placement Stands(List<object> row, int number)
+        {
+            var at = new Vector3(Number(row, 0), Number(row, 1), Number(row, 2));
+            if (row.Count < 12) return new Placement(null, at, Number(row, 3), Number(row, 4), Color.white) { Number = number };
+            return new Placement(null, at, 0f, 1f, Color.white) { Number = number, Rotation = Turn(row, 5), Scale = new Vector3(Number(row, 9), Number(row, 10), Number(row, 11)) };
+        }
+
         public static List<object> Numbers(params float[] values)
         {
             var list = new List<object>(values.Length);

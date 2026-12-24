@@ -82,6 +82,17 @@ namespace ImagineVR
             if (!Held && !Floating) Body.isKinematic = false;
         }
 
+        /// <summary>It lies, falls or floats in another world, and this only shows it. Where it is is for whoever says so.</summary>
+        public void Follow(int flags)
+        {
+            enabled = false;
+            Body.isKinematic = true;
+            Body.interpolation = RigidbodyInterpolation.None;
+            Given = (flags & HostedState.Given) != 0;
+            Floating = (flags & HostedState.Floating) != 0;
+            Parked = (flags & HostedState.Asleep) != 0;
+        }
+
         public void Drop()
         {
             if (!Floating) return;
@@ -415,7 +426,7 @@ namespace ImagineVR
         /// <param name="rests">They are just where they are to lie, on something (see ObjectSystem.Rest).</param>
         public void SpawnPhysics(Statement s, AssetDef def, List<Pose> copies, Vector3 scale, bool rests = false)
         {
-            string id = s.Str("id") ?? (s.AutoId = NextId("spawn"));
+            string id = s.Str("id") ?? (s.AutoId = _world.Name(s) ?? NextId("spawn"));
             _world.Objects.Supersede(id);
             Color tint = s.TryColor("tint", out Color c) ? c : Color.white;
             foreach (Pose copy in copies)
@@ -455,7 +466,7 @@ namespace ImagineVR
         /// <returns>How many there are.</returns>
         public int ScatterPhysics(Statement s, AssetDef def, int count)
         {
-            string id = s.Str("id") ?? (s.AutoId = NextId("scatter"));
+            string id = s.Str("id") ?? (s.AutoId = _world.Name(s) ?? NextId("scatter"));
             _world.Objects.Supersede(id);
             count = Mathf.Min(count, 30);
             int seed = s.Seed(id.GetHashCode());
@@ -557,7 +568,7 @@ namespace ImagineVR
             bool standIn = def == null;
             if (standIn) def = Library.Asset("cube");
             def = Finishes.Dress(def, s);
-            string id = s.Str("id") ?? (s.AutoId = NextId("give"));
+            string id = s.Str("id") ?? (s.AutoId = _world.Name(s) ?? NextId("give"));
             _world.Objects.Supersede(id);
             _world.Play.Outdate(id);
 

@@ -177,7 +177,7 @@ namespace ImagineVR
         {
             if (string.IsNullOrEmpty(id))
             {
-                id = NextId(kind);
+                id = _world.Name(source) ?? NextId(kind);
                 if (source != null) source.AutoId = id;
             }
             Supersede(id);

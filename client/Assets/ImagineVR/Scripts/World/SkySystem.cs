@@ -202,7 +202,7 @@ namespace ImagineVR
         /// <summary>Seconds a whole day takes, or 0 while time stands still.</summary>
         public float DayLength => _day;
         /// <summary>0..24.</summary>
-        public float Hour => _clock ? _hour : DayCycle.HourOf(_to);
+        public float Hour { get => _clock ? _hour : DayCycle.HourOf(_to); set { if (_clock) _hour = Mathf.Repeat(value, 24f); } }
         /// <summary>`dawn` or `dusk`, as running time passes them.</summary>
         public event System.Action<string> Turned;
         /// <summary>Lightning lighting up the sky, 0..1.</summary>
@@ -316,14 +316,15 @@ namespace ImagineVR
             BlendTo(target, s.T(1.5f));
         }
 
-        public void Tick(float dt)
+        /// <summary>`passes`: how much of the day goes by.</summary>
+        public void Tick(float dt, float passes)
         {
             string turned = null;
             SkyState goal = _to;
             if (_day > 0f)
             {
                 float before = _hour;
-                _hour += dt * 24f / _day;
+                _hour += passes * 24f / _day;
                 if (before < DayCycle.Dawn && _hour >= DayCycle.Dawn) turned = "dawn";
                 else if (before < DayCycle.Dusk && _hour >= DayCycle.Dusk) turned = "dusk";
                 _hour = Mathf.Repeat(_hour, 24f);

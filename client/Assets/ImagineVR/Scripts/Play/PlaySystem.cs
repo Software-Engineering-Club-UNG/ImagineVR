@@ -662,6 +662,17 @@ namespace ImagineVR
         public void Tick(float dt)
         {
             _frame++;
+            if (_world.Follows)
+            {
+                // the clocks of the other world. What comes of them there is told
+                float stands = dt - _world.Passes;
+                _stageStarted += stands;
+                if (_deadUntil > 0f) _deadUntil += stands;
+                Counters(_world.Passes);
+                _zones.Tick(dt, _frame);
+                Surfaces.Tick(_world, _frame);
+                return;
+            }
             // slow motion lasts by the clock on the wall, but no longer than the world goes: one that stands isn't in it
             if (_slow > 0f && dt > 0f && (_slow -= Mathf.Min(Time.unscaledDeltaTime, Time.maximumDeltaTime)) <= 0f) Go(1f);
             // while a saved place is put back no time goes by in it: nothing runs out before it can be played
@@ -674,8 +685,7 @@ namespace ImagineVR
             DesktopPress();
         }
 
-        /// <summary>What goes by the clock: counters that run, a stage's time, and how long the fallen lie there.</summary>
-        void Clocks(float dt)
+        void Counters(float dt)
         {
             foreach (string name in _order)
                 if (_defs.TryGetValue(name, out VarDef def) && def.Rate != 0 && _vars[name] is double v)
@@ -686,7 +696,12 @@ namespace ImagineVR
                     // a clock is a change worth testing for, or drawing, only when its whole seconds change, or the one it shows
                     if (Math.Floor(next) != Math.Floor(v) || def.As == "time" && ShownSecond(next, def.Rate) != ShownSecond(v, def.Rate)) { _world.Rules.Changed(); if (Hud != null) Hud.Changed(); }
                 }
+        }
 
+        /// <summary>What goes by the clock: counters that run, a stage's time, and how long the fallen lie there.</summary>
+        void Clocks(float dt)
+        {
+            Counters(dt);
             if (Stage != null && _stages.TryGetValue(Stage, out StageDef stage) && stage.Timeout > 0f && Time.time - _stageStarted > stage.Timeout)
                 GoStage(!string.IsNullOrEmpty(stage.Fail) ? stage.Fail : stage.Next ?? Stage);
 

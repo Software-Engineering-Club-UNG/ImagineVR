@@ -84,7 +84,25 @@ namespace ImagineVR
         public Player Player { get; private set; }
 
         /// <summary>A saved world is going back up: things are being put where they were, so no rule fires and nobody is hurt.</summary>
-        public bool Restoring;
+        public bool Restoring { get => Follows || _restoring; set => _restoring = value; }
+        bool _restoring;
+
+        /// <summary>
+        /// It only shows another one, on the Mac (docs/hosted-play.md, Follower.cs). No rule fires here, nobody is hurt, nothing falls, thinks or travels: all of that is told.
+        /// </summary>
+        public bool Follows;
+        /// <summary>The seconds that went by in that other world since the frame before: its clocks run here as well.</summary>
+        public float Passes;
+        /// <summary>It is being built while another one is shown: nobody sees or hears it yet, and `Instance` is the other.</summary>
+        public bool Aside;
+        /// <summary>What is done just now was told of with its sounds and its sparks, and makes none itself.</summary>
+        public bool Quiet;
+
+        /// <summary>The name that the other world made up for what has none.</summary>
+        public string Name(Statement s) => Follows ? s?.AutoId : null;
+
+        /// <summary>This is the world from now on.</summary>
+        public void Shows() { Instance = this; }
 
         bool _clearGroundAtTurnEnd, _clearSkyAtTurnEnd;
         bool _everLit;
@@ -217,7 +235,7 @@ namespace ImagineVR
         {
             // The first thing built in the dark room is built around the user as they stand: they
             // are brought to the middle of the world facing along it, whichever way they were turned.
-            if (Unbuilt && Vehicle != null && Builds(s.Op)) Vehicle.Home();
+            if (Unbuilt && Builds(s.Op)) Home();
             switch (s.Op)
             {
                 case "sky":
@@ -284,6 +302,14 @@ namespace ImagineVR
                 case "when": Rules.Install(s); break;
                 case "joint": EnsureLight(); Joints.Apply(s); break;
             }
+        }
+
+        /// <summary>The user is brought to the middle of the world. Where it only shows another one, that says so.</summary>
+        void Home()
+        {
+            if (Follows) return;
+            if (Vehicle != null) Vehicle.Home();
+            else Send(Vector3.zero, 0f);
         }
 
         /// <summary>Defines a thing, and makes what already goes by that name into it where it stands.</summary>
@@ -446,7 +472,7 @@ namespace ImagineVR
             // Likewise the sky: it stays if anything is built under it this turn, and goes dark
             // (which is the user's own room again, in a headset that shows it) if nothing is.
             if (!keep.Contains("sky")) { _clearSkyAtTurnEnd = true; Pictures.DropSky(); }
-            if (Vehicle != null) Vehicle.Home();   // the next place is built around the middle of the world
+            Home();     // the next place is built around the middle of the world
         }
 
         /// <summary>Called when a turn's `done` arrives.</summary>
@@ -486,7 +512,8 @@ namespace ImagineVR
             Sky.Reset(seconds);
             Pictures.DropSky();
             _clearGroundAtTurnEnd = _clearSkyAtTurnEnd = false;
-            if (Vehicle != null) { Vehicle.Dismount(); Vehicle.ForgetAbilities(); Vehicle.Resize(1f); Vehicle.Home(); }
+            if (Vehicle != null) { Vehicle.Dismount(); Vehicle.ForgetAbilities(); Vehicle.Resize(1f); }
+            Home();
         }
 
         /// <summary>
@@ -521,20 +548,29 @@ namespace ImagineVR
 
         void Update()
         {
+            float dt = Time.deltaTime;
+            if (Aside)
+            {
+                World shown = Instance;
+                Instance = this;
+                try { Terrain.Tick(dt); Objects.Tick(dt); }
+                finally { Instance = shown; }
+                return;
+            }
             Player.Tick();
             Structures.Tick();
-            float dt = Time.deltaTime;
-            Sky.Tick(dt);
+            Sky.Tick(dt, Follows ? Passes : dt);
             Terrain.Tick(dt);
             Objects.Tick(dt);
-            Props.Tick(dt);
+            if (Follows) Props.Debris.Tick(dt);
+            else Props.Tick(dt);
             Weather.Tick(dt);
             Ambience.Tick(dt);
 
             // In a headset that can show the real room, the dark room is the user's own room.
             _real = Mathf.MoveTowards(_real, QuestFeature.Passthrough && IsDark ? 1f : 0f, dt / 2.5f);
             Shader.SetGlobalFloat(RealId, _real);
-            Rules.Tick(dt);
+            if (!Follows) Rules.Tick(dt);
             Play.Tick(dt);
             Joints.Tick();
             if (Roads != null) Roads.Tick(dt);
@@ -573,6 +609,7 @@ namespace ImagineVR
 
         void LateUpdate()
         {
+            if (Aside) return;
             Shadows.Render(this, Time.deltaTime);
             Objects.Render();
         }

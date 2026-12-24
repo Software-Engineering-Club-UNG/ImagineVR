@@ -148,6 +148,16 @@ namespace ImagineVR
             Place(1f - Mathf.Exp(-dt * 6f), dt);
         }
         bool _blocked;
+
+        /// <summary>It travels in another world, and this only shows it, going at that pace. Where it is is for whoever says so.</summary>
+        public void Follow(float pace)
+        {
+            enabled = false;
+            if (_parts == null) return;
+            _parts.Speed = pace;
+            _parts.Throttle = Mathf.Clamp01(0.3f + pace / 30f);
+        }
+
         float _stands = float.NaN;      // the height of the ground, or the deck, it is on
 
         bool Blocked()
