@@ -346,6 +346,7 @@ namespace ImagineVR
             _wanted = null;
             _ahead.Clear();
             ToFetch = _announced = null;
+            _moves = false;
         }
 
         /// <summary>Says that the wearer comes in, when all is there that the Mac looks for.</summary>
@@ -489,8 +490,9 @@ namespace ImagineVR
         public bool Moves(ref HostedMotion mine)
         {
             if (!_moves) return false;
-            (_newest, mine) = (mine, _newest);
             _moves = false;
+            if (!Connected || _newest.G != _g) return false;
+            (_newest, mine) = (mine, _newest);
             return true;
         }
 

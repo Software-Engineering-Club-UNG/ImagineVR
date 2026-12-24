@@ -414,6 +414,11 @@ namespace ImagineVR.Tests
             moves[12]++;
             mac.Seat.Hears(moves, moves.Length, mac.Now);
             Assert.IsFalse(mac.Seat.Moves(ref motion));
+
+            moves[4] = 7;
+            mac.Seat.Hears(moves, moves.Length, mac.Now);
+            mac.Begins("recovering");
+            Assert.IsFalse(mac.Seat.Moves(ref motion), "queued motion from before the room changed");
         }
 
         /// <summary>

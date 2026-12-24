@@ -248,6 +248,7 @@ namespace ImagineVR.Tests
         {
             if (_service == null) return;
             _link?.Dispose();
+            while (_main.TryDequeue(out Action cleanup)) cleanup();
             _nearby?.Dispose();
             _world?.Dispose();
             _service.End();
@@ -256,12 +257,16 @@ namespace ImagineVR.Tests
             if (!_service.Gone) _service.EndNow();
             if (Environment.GetEnvironmentVariable("CHECK_OUT") is string kept && Directory.Exists(_folder))
             {
-                string to = Path.Combine(kept, "traces");
+                string to = Path.Combine(kept, "traces", TestContext.CurrentContext.Test.Name);
                 if (Directory.Exists(to)) Directory.Delete(to, true);
                 Directory.CreateDirectory(to);
                 foreach (string each in Directory.GetFiles(_folder, "trace-*.ndjson", SearchOption.AllDirectories)) File.Copy(each, Path.Combine(to, Path.GetFileName(each)));
             }
             if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+            _link = null;
+            _nearby = null;
+            _world = null;
+            _service = null;
         }
 
         /// <summary>The app, opened with what it has kept. (With the one before that goes what it searched with.)</summary>
