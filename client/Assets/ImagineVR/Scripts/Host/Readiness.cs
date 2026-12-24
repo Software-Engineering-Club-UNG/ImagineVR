@@ -9,6 +9,8 @@ namespace ImagineVR
         /// <summary>
         /// Service: `starting` and `failed` before it has said that it listens, then its `state`. Speech: `speech.state`. Provider: `generation.state`.
         /// Headset: `hosting.state`. `absent` where this version has no such thing, and null as long as nothing has been heard of it.
+        /// (Three are the app's own: a service that is `starting` with the code `again` fell over before, speech is `fetching` while its files come, and a
+        /// provider that is `unknown` with `reading` waits for the Keychain.)
         /// </summary>
         public string State;
         /// <summary>The `code` or `why` that goes with it.</summary>
@@ -29,23 +31,6 @@ namespace ImagineVR
         Standing Of(Part part);
         /// <summary>The button beside that part was pressed: set it up, or try it again.</summary>
         void Mend(Part part);
-    }
-
-    /// <summary>This version: there is no service behind the screens yet, and nothing here says otherwise.</summary>
-    public sealed class NothingBehind : IReadiness
-    {
-        public Standing Of(Part part)
-        {
-            switch (part)
-            {
-                case Part.Service: return new Standing { State = "absent", Message = "Nothing is running yet. Hosting comes in a later version." };
-                case Part.Speech: return new Standing { State = "absent", Message = "It comes with the service. Nothing here listens." };
-                case Part.Provider: return new Standing { State = "absent", Message = "No key is needed, and nothing is sent to an AI." };
-                default: return new Standing { State = "absent", Message = "This version can't connect to a headset." };
-            }
-        }
-
-        public void Mend(Part part) { }
     }
 
     /// <summary>What a row of the home screen says of a part. The word says it; the mark and the colour only repeat it.</summary>
@@ -85,11 +70,11 @@ namespace ImagineVR
                 case Part.Service:
                     switch (s.State)
                     {
-                        case "starting": return As(Kind.Busy, "Starting", "The first start after an installation can take a minute.");
+                        case "starting": return As(Kind.Busy, s.Code == "again" ? "Starting again" : "Starting", "The first start after an installation can take a minute.");
                         // it runs, and that is all: what it still loads, or does without, is told beside it
                         case "loading_speech": case "ready": case "degraded": return As(Kind.Good, "Running", "It runs on this Mac.");
                         case "stopping": return As(Kind.Busy, "Stopping");
-                        case "failed": return As(Kind.Wrong, s.Retry ? "Stopped" : "Can't start", "It ended without saying why.");
+                        case "failed": return As(Kind.Wrong, s.Code == "already_running" ? "Already open" : s.Retry ? "Stopped" : "Can't start", "It ended without saying why.");
                     }
                     break;
                 case Part.Speech:
@@ -97,6 +82,7 @@ namespace ImagineVR
                     {
                         case "loading": return As(Kind.Busy, "Loading", "Typing works already.");
                         case "ready": return As(Kind.Good, "Ready", "What is said in the headset is understood on this Mac.");
+                        case "fetching": return As(Kind.Busy, "Downloading", "Its files are on their way.");
                         case "missing": return As(Kind.Setup, "Needs setup", "What it needs has not been downloaded. Typing works without it.");
                         case "failed": return As(Kind.Wrong, "Not working", "Speech can't be understood. Typing works without it.");
                     }
@@ -105,7 +91,7 @@ namespace ImagineVR
                     switch (s.State)
                     {
                         case "ready": return As(Kind.Good, "Ready to build", "The last request was built.");
-                        case "unknown": return s.Code == "key_accepted" ? As(Kind.Waiting, "Key accepted", "Key accepted, model selected.") : As(Kind.Waiting, "Not tried yet", "Nothing has been asked of the AI yet.");
+                        case "unknown": return s.Code == "reading" ? As(Kind.Busy, "Checking", "Waiting for this Mac's Keychain.") : s.Code == "key_accepted" ? As(Kind.Waiting, "Key accepted", "Key accepted, model selected.") : As(Kind.Waiting, "Not tried yet", "Nothing has been asked of the AI yet.");
                         case "not_ready":
                             switch (s.Code)
                             {

@@ -1,6 +1,7 @@
 using System;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace ImagineVR
@@ -83,9 +84,49 @@ namespace ImagineVR
         public static float Breath(float seconds) => Mathf.Lerp(0.22f, 1f, 0.5f + 0.5f * Mathf.Cos(seconds * Mathf.PI * 2f / 1.5f));
     }
 
+    /// <summary>
+    /// Something that is said: a mark, and beside it the words. The mark and its colour only repeat what the words say. It is as high as
+    /// the words need, and not there at all while there is nothing to say.
+    /// </summary>
+    public sealed class Notice
+    {
+        static readonly string[] Marks = { "○", "…", "✓", "○", "!", "✗" };
+        static readonly Color[] Colours = { HostLook.Dim, HostLook.Blue, HostLook.Green, HostLook.Text, HostLook.Yellow, HostLook.Red };
+        const float Beside = 26f;
+
+        public static string Mark(Told.Kind kind) => Marks[(int)kind];
+        public static Color Colour(Told.Kind kind) => Colours[(int)kind];
+
+        readonly TextMeshProUGUI _mark, _words;
+
+        public Notice(Transform parent, string name, float size = 15.5f)
+        {
+            _mark = HostLook.Write(parent, name + " mark", 0f, 0f, 24f, size * 1.4f, size, HostLook.Dim);
+            _words = HostLook.Write(parent, name, 0f, 0f, 0f, 0f, size, HostLook.Text);
+        }
+
+        /// <summary>Says it there, and answers where the next thing may begin. With nothing to say that is where this would have been.</summary>
+        public float Put(Told.Kind kind, string words, float x, float y, float width, float gap = 14f)
+        {
+            bool there = !string.IsNullOrEmpty(words);
+            _mark.gameObject.SetActive(there);
+            _words.gameObject.SetActive(there);
+            if (!there) return y;
+            _mark.text = Mark(kind);
+            _mark.color = Colour(kind);
+            _words.color = kind == Told.Kind.Wrong || kind == Told.Kind.Setup ? HostLook.Bright : HostLook.Text;
+            _words.text = Terminal.Plain(words);
+            HostLook.Move(_mark.rectTransform, x, y, Beside, _mark.rectTransform.sizeDelta.y);
+            HostLook.Move(_words.rectTransform, x + Beside, y, width - Beside, 0f);
+            float high = HostLook.Needs(_words);
+            _words.rectTransform.sizeDelta = new Vector2(width - Beside, high);
+            return y + high + gap;
+        }
+    }
+
     /// <summary>A box with round corners, a line about it if wanted, and light around that. All of it is one small mesh.</summary>
     [RequireComponent(typeof(CanvasRenderer))]
-    public sealed class Box : Graphic
+    public sealed class Box : MaskableGraphic
     {
         const int Corner = 6;
         static readonly Vector2[] A = new Vector2[(Corner + 1) * 4], B = new Vector2[(Corner + 1) * 4];
@@ -175,11 +216,14 @@ namespace ImagineVR
     /// A button of the host's screens. The one that has the focus has a line about it, set off from it, and a mark before
     /// what it says, so that it is not told by its colour alone.
     /// </summary>
-    public sealed class HostButton : Button
+    public class HostButton : Button
     {
         Box _box, _ring;
         TextMeshProUGUI _mark;
         bool _leads;
+
+        /// <summary>It has no mark of its own to show that a key would press it: what is in it has.</summary>
+        protected void Unmarked() { _mark.gameObject.SetActive(false); }
 
         public TextMeshProUGUI Label { get; private set; }
         /// <summary>A line or more under what it says, where there is something to add.</summary>
@@ -189,11 +233,14 @@ namespace ImagineVR
         public bool Marked => _ring != null && _ring.gameObject.activeInHierarchy;
 
         /// <summary>`leads`: it is what this screen is for.</summary>
-        public static HostButton Make(Transform parent, string label, float x, float y, float width, float height, float size, Action pressed, bool leads = false, bool small = false)
+        public static HostButton Make(Transform parent, string label, float x, float y, float width, float height, float size, Action pressed, bool leads = false, bool small = false) =>
+            Make<HostButton>(parent, label, x, y, width, height, size, pressed, leads, small);
+
+        protected static T Make<T>(Transform parent, string label, float x, float y, float width, float height, float size, Action pressed, bool leads, bool small) where T : HostButton
         {
             RectTransform at = HostLook.Place(parent, label, x, y, width, height);
             Box box = at.gameObject.AddComponent<Box>();
-            HostButton b = at.gameObject.AddComponent<HostButton>();
+            T b = at.gameObject.AddComponent<T>();
             b._leads = leads;
             b._box = box;
             b.targetGraphic = box;
@@ -213,6 +260,35 @@ namespace ImagineVR
             return b;
         }
 
+        /// <summary>Another width, and as much more room for what it says.</summary>
+        public virtual void Widen(float width)
+        {
+            var at = (RectTransform)transform;
+            RectTransform label = Label.rectTransform;
+            label.sizeDelta = new Vector2(width - label.anchoredPosition.x - 8f, label.sizeDelta.y);
+            at.sizeDelta = new Vector2(width, at.sizeDelta.y);
+        }
+
+        /// <summary>It is what this screen is for at this moment, which may change with what has been done on it.</summary>
+        public bool Leads
+        {
+            get => _leads;
+            set
+            {
+                if (value == _leads) return;
+                _leads = value;
+                _mark.enabled = true;
+                _mark.color = value ? HostLook.Ink : HostLook.Accent;
+                Dress(currentSelectionState);
+            }
+        }
+
+        /// <summary>What is typed, and the keys that a line or a list has uses of its own for. `typed` is null where there was nothing.</summary>
+        public virtual void Keys(string typed, Keyboard keys, float now) { }
+
+        /// <summary>Esc: takes away what was typed. False if there is nothing of the kind, and it means what it means everywhere.</summary>
+        public virtual bool Clear() => false;
+
         /// <summary>Puts more under what it says, and answers how high that makes it.</summary>
         public float Explain(string note)
         {
@@ -220,6 +296,7 @@ namespace ImagineVR
             float x = label.anchoredPosition.x;
             if (Note == null) Note = HostLook.Write(at, "Note", x, 0f, at.sizeDelta.x - x - 24f, 0f, 14.5f, HostLook.Dim);
             Note.text = note;
+            Note.color = _leads ? HostLook.Ink : HostLook.Dim;
             float high = HostLook.Needs(Note), top = 14f;
             HostLook.Move(label, x, top, label.sizeDelta.x, label.sizeDelta.y);
             HostLook.Move(_mark.rectTransform, _mark.rectTransform.anchoredPosition.x, top, _mark.rectTransform.sizeDelta.x, _mark.rectTransform.sizeDelta.y);
@@ -231,11 +308,12 @@ namespace ImagineVR
 
         protected override void DoStateTransition(SelectionState state, bool instant) { if (Label != null) Dress(state); }      // (it is asked before there is anything to dress)
 
-        void Dress(SelectionState state)
+        protected virtual void Dress(SelectionState state)
         {
             bool marked = state == SelectionState.Selected || state == SelectionState.Pressed && UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject == gameObject;
             bool over = state == SelectionState.Highlighted;
             _ring.gameObject.SetActive(marked);
+            if (Note != null) Note.color = _leads ? HostLook.Ink : HostLook.Dim;
             if (_leads)
             {
                 _box.Set(state == SelectionState.Pressed ? Pal.Hex("#D8703A") : over || marked ? Pal.Hex("#FF9D68") : HostLook.Accent, Color.clear, 0f, 7f);

@@ -133,7 +133,7 @@ namespace ImagineVR.Tests
             CollectionAssert.AreEqual(new[] { "Host" }, own);
             foreach (InputAction action in Bound().Except(before))
                 foreach (InputBinding binding in action.bindings)
-                    if (!binding.isComposite) StringAssert.IsMatch("^<Mouse>/(position|leftButton)$|^<Keyboard>/(enter|numpadEnter|space|escape|tab|shift|(up|down|left|right)Arrow)$", binding.path);
+                    if (!binding.isComposite) StringAssert.IsMatch("^<Mouse>/(position|leftButton|scroll)$|^<Keyboard>/(enter|numpadEnter|space|escape|tab|shift|(up|down|left|right)Arrow)$", binding.path);
             foreach (FieldInfo field in typeof(ImagineVR.Controls).GetFields(BindingFlags.Static | BindingFlags.Public))
                 if (field.GetValue(null) is Control control && control.Desktop != null && control.Desktop.StartsWith("<Keyboard>")) yield return Press(control.Desktop);
             foreach (string key in new[] { "w", "a", "s", "d", "f", "1", "leftShift" }) yield return Press("<Keyboard>/" + (key == "1" ? "digit1" : key));
@@ -182,8 +182,7 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator OpenedAndClosedTenTimesItLeavesNothingBehind()
         {
-            // (of the actions only a host's: a player that was here before may have left some, until they are collected)
-            int[] Left() => new[] { Bound().Count(action => action.actionMap?.name == "Host"), Count(typeof(Camera)), Count(typeof(EventSystem)), Count(typeof(BaseInputModule)), Count(typeof(AudioListener)), Count(typeof(Canvas)),
+            int[] Left() => new[] { Bound().Count, Count(typeof(Camera)), Count(typeof(EventSystem)), Count(typeof(BaseInputModule)), Count(typeof(AudioListener)), Count(typeof(Canvas)),
                 Count(typeof(MonoBehaviour)), Resources.FindObjectsOfTypeAll<InputActionAsset>().Length, Resources.FindObjectsOfTypeAll<InputActionReference>().Length };
             int[] before = null, open = null;
             for (int i = 0; i < 10; i++)
@@ -193,7 +192,7 @@ namespace ImagineVR.Tests
                 _made.Add(go);
                 HostApp host = go.AddComponent<HostApp>();
                 yield return null;
-                foreach (HostPage page in new[] { HostPage.Settings, HostPage.Help, HostPage.Hosting, HostPage.Home }) { host.Screens.Go(page); yield return null; }
+                foreach (HostPage page in new[] { HostPage.Settings, HostPage.Help, HostPage.Hosting, HostPage.Key, HostPage.Speech, HostPage.Choices, HostPage.Models, HostPage.Spending, HostPage.Home }) { host.Screens.Go(page); yield return null; }
                 int[] now = Left();
                 if (i == 1) open = now;
                 if (i > 1) CollectionAssert.AreEqual(open, now, "open for the " + (i + 1) + "th time");
@@ -205,6 +204,26 @@ namespace ImagineVR.Tests
             }
             CollectionAssert.AreEqual(before, Left());
             Assert.AreEqual(0, MacSystem.GoingOn);
+        }
+
+        [UnityTest]
+        public IEnumerator APlayerOpenedAndClosedTenTimesListensToNothingAfterwards()
+        {
+            HashSet<InputAction> before = Bound();
+            int[] open = null;
+            for (int i = 0; i < 10; i++)
+            {
+                yield return Opened(Role.Player);
+                int[] now = { Bound().Count(action => !before.Contains(action)), Count(typeof(Camera)), Count(typeof(AudioListener)) };
+                Assert.Greater(now[0], 20, "it has all that it is played with");
+                if (i == 0) open = now;
+                CollectionAssert.AreEqual(open, now, "open for the " + (i + 1) + "th time");
+                foreach (GameObject each in _made) if (each != null) Object.Destroy(each);
+                _made.Clear();
+                yield return null;
+                yield return null;
+                Assert.IsEmpty(Bound().Where(action => !before.Contains(action)).Select(action => action.name), "closed for the " + (i + 1) + "th time");
+            }
         }
     }
 }

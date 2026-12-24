@@ -44,6 +44,7 @@ if "ImagineVR.EditorTools.Catalog.Export" in args:
             open("shared/catalog.json", "a").write("more\n")
     sys.exit(0)
 if "-runTests" in args:
+    open(log, "a").write("only %s, offline %s\n" % (arg("-testFilter", "none"), os.environ.get("UV_OFFLINE")))
     open(arg("-testResults"), "w").write(os.environ.get("REPORT", '<test-run result="Passed" total="1" passed="1" failed="0" skipped="0" inconclusive="0"/>'))
     left = os.path.join(os.environ["CHECK_OUT"], "playbooks")
     os.makedirs(left, exist_ok=True)
@@ -251,6 +252,13 @@ class CheckTest(unittest.TestCase):
             code, said = self.check(kind, "host", DAMAGE="cut-short", STAGE="home")
             self.assertNotEqual(0, code, said)
             self.assertIn("no picture of home: ", said)
+
+    def test_the_run_with_the_real_service_is_one_test_and_has_no_network(self):
+        code, said = self.check("service")
+        self.assertEqual(code, 0, said)
+        self.assertIn("only ServiceRunTests, offline 1", (self.root / "out" / "play.log").read_text())
+        self.check("play")
+        self.assertIn("only none, offline None", (self.root / "out" / "play.log").read_text())
 
     def test_the_headset_build_is_of_the_app_unless_a_beta_is_asked_for(self):
         for asked, edition in (([], "none"), (["beta"], "beta")):

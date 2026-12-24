@@ -140,7 +140,7 @@ What the app has to do:
 
 1. Before the key is typed, say where things go: what is said is made out on this computer, and the text of it, with what stands in the world, goes to OpenRouter and the maker of the chosen model.
 2. Take it in a masked field. Offer **Use for this session** and **Remember on this Mac**. Send it with `POST /control/key`, then clear the field. Never put it into `PlayerPrefs`, a log, an event, a crash report or the clipboard.
-3. To remember it, write **one** generic password to the user's Keychain with the Security framework (`SecItemAdd`, `SecItemUpdate`, `SecItemCopyMatching`, `SecItemDelete`), called from a native plugin: service = the bundle identifier followed by `.openrouter`,
+3. To remember it, write **one** generic password to the user's Keychain with the Security framework (`SecItemAdd`, `SecItemUpdate`, `SecItemCopyMatching`, `SecItemDelete`), which the app calls itself (`MacKeychain.cs`): service = the bundle identifier followed by `.openrouter`,
    account = `openrouter`, not synchronized (`kSecAttrSynchronizable` false), and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` where the app has the data protection keychain (that takes a signature with a team; without one it is the login keychain, which has no such setting). Not with the `security` command: its arguments can be read by every program of the user.
 4. Read it after `listening`, at every start and after every restart, and send it. `errSecItemNotFound` (-25300) is no error: there is none.
 5. If the Keychain is locked, refuses or is not there, say so and offer to use the key for this session. **Never write it anywhere else instead.** An app that is signed anew for each build is another app to the Keychain and is asked about again.
@@ -246,6 +246,8 @@ What comes out takes the last one's place only after it has been
 
 `service.json` beside it says what it was made of, from which revision (`changed`: with changes that are not committed), and how that went. `--check` does both to one that is there.
 
+- **Where it goes**: `Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service` in the app's bundle (`ServiceProgram.Packed` in the app). It is an app within the app, so it is signed by itself, and what it needs lies in its own
+  bundle. The app starts that file with no arguments, or the one that a developer names after `-imagineService`, and looks for it nowhere else.
 - After a change to `requirements.txt`: `--lock`, and look at what else changed with it. `scripts/test_pack.py` fails until then.
 - **PyAV is left out** (`packing/left-out.txt`). `faster_whisper` imports it to open files of sound, and we only give it samples. With it came 45 MB of FFmpeg and two encoders under the GPL.
 - `onnxruntime` counts its use for Microsoft by default, also on macOS. The service sets `ORT_DISABLE_TELEMETRY=1` before it is loaded, and with that it writes and sends nothing. Leave that in, and look

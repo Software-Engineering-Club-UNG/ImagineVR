@@ -281,7 +281,7 @@ namespace ImagineVR.EditorTools
             Library.EnsureLoaded();
             var root = new Dictionary<string, object>
             {
-                ["language_version"] = 3,
+                ["language_version"] = Statement.Language,
                 ["catalog_version"] = "",
                 ["limits"] = new Dictionary<string, object>
                 {

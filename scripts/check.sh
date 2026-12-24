@@ -7,6 +7,8 @@
 #   scripts/check.sh look|build host      pictures of the screens of the Mac app that hosts, in every state they can be in
 #   scripts/check.sh catalog              export the catalog; fails if the committed one differs
 #   scripts/check.sh server               server tests
+#   scripts/check.sh service              the Mac app starts the real service, hears that speech is ready, and ends it. By hand: it needs
+#                                         the speech weights in ~/.cache/huggingface (it reads them, and fetches nothing)
 #   scripts/check.sh apk [beta]           the headset build. Slow and large: only to put it on a headset.
 #                                         `beta` is an app of its own, which leaves the one that is installed alone
 #
@@ -24,7 +26,7 @@ VERSION=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion
 # Named every time: an APK build leaves the project set to Android, where the controller tests cannot run.
 MAC="-buildTarget StandaloneOSX"
 UNITY=${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}
-case "${1:-}" in play|look|build|catalog|server|apk) ;; *) sed -n '2,20p' "$0"; exit 2 ;; esac
+case "${1:-}" in play|look|build|catalog|server|service|apk) ;; *) sed -n '2,22p' "$0"; exit 2 ;; esac
 case "$1:${2:-}" in apk:|apk:beta) ;; apk:*) echo "there is no edition called $2: apk, or apk beta"; exit 2 ;; esac
 if [ -n "${CHECK_OUT:-}" ]; then
     OUT=$CHECK_OUT; mkdir -p "$OUT" || exit 2
@@ -61,6 +63,8 @@ pictures() {
     python3 -I scripts/snapshots.py verify "$dir" "$run" "$code" "${SNAP_TIMES:-8}" "${SNAP_YAWS:-0}" "$probe" "${files[@]}" || { echo "see $log"; return 1; }
 }
 
+# what this run is by hand is one of the play mode tests, which a whole `play` leaves out
+if [ "$1" = service ]; then export UV_OFFLINE=1; set -- play ServiceRunTests; fi
 case "${1:-}" in
 play)
     rm -f "$OUT/play.xml"
