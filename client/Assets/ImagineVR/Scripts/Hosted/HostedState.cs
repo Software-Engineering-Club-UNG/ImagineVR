@@ -43,7 +43,7 @@ namespace ImagineVR
         public static Thing Read(Dictionary<string, object> with, Thing thing = default)
         {
             Statement s = Statement.Wrap(with);
-            if (s.Has("i")) thing.I = s.Int("i");
+            if (with.Number("i") is double i) thing.I = (int)i;        // (as a float it would be another one, from 17 million on)
             if (with.ContainsKey("as")) (thing.As, thing.Size, thing.Q, thing.Tint) = (s.Str("as"), Vector3.one, Quaternion.identity, Color.white);
             if (with.ContainsKey("of")) thing.Of = s.Str("of");
             if (with.ContainsKey("asset")) thing.Asset = s.Str("asset");

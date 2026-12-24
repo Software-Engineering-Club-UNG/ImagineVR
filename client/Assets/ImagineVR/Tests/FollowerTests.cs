@@ -53,7 +53,8 @@ namespace ImagineVR.Tests
             yield return Until(() => _two.InStep && !_two.Mac.World.Terrain.Settling, "in step " + when);
             var watch = Stopwatch.StartNew();
             yield return Until(() => watch.Elapsed.TotalSeconds > 0.8, "it has settled");
-            Assert.AreEqual("", _two.Differ(), when);
+            string differ = _two.Differ();
+            if (differ.Length > 0) Assert.Fail(when + "\n" + differ);
             _two.Goes = true;
         }
 
@@ -185,6 +186,7 @@ namespace ImagineVR.Tests
             Prop ball = _two.Headset.World.Props.All.Single();
             long from = _two.Mac.Authority.Tick, rev = _two.Mac.Authority.Revision;
             var moves = new HostedMotion { G = 1, Rev = rev, Rate = 1f, Count = 1 };
+            for (int step = 0; step < 30; step++) _two.Headset.Tick(1f / 90f);      // the world has stood for a while
             // 9 m/s to the right, 30 times a second: so 0.1 m in each step
             for (int step = 0; step <= 90; step++)
             {

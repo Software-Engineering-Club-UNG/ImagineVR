@@ -159,7 +159,7 @@ namespace ImagineVR
                 standing.Scale = s.Num("scale", 1f);
                 List<object> motion = List(said, "motion");
                 standing.Motion = new Vector4(HostedState.Number(motion, 0), HostedState.Number(motion, 1), HostedState.Number(motion, 2), HostedState.Number(motion, 3));
-                int number = s.Int("first");
+                int number = (int)(said.Number("first") ?? 0);
                 foreach (object each in List(said, "list"))
                 {
                     if (each is List<object> row) { standing.Items[number] = HostedState.Stands(row, number); _where[number] = of; }
@@ -219,8 +219,8 @@ namespace ImagineVR
                 if (moves.G != G) return;
                 if (moves.Tick > _newest)
                 {
-                    // nothing had come for so long that this stood: it begins anew. Else those that come late don't count, and one that is ahead finds back by and by
-                    _head = _head >= _newest + Behind + On ? moves.Tick : Math.Max(moves.Tick, _head + (moves.Tick - _head) * 0.1);
+                    // so late that nothing is left to draw from: it begins anew. Else those that come late don't count, and one that is ahead finds back by and by
+                    _head = _head > moves.Tick + Behind ? moves.Tick : Math.Max(moves.Tick, _head + (moves.Tick - _head) * 0.1);
                     _newest = moves.Tick;
                 }
                 _rate = moves.Rate;
