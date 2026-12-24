@@ -100,7 +100,7 @@ namespace ImagineVR.Tests
             _mac.HasLease = false;
             yield return null;
             Assert.AreEqual(0f, Time.timeScale);
-            for (int i = 0; i < 8; i++) { Thread.Sleep(200); yield return null; }
+            for (int i = 0; i < 200; i++) { Thread.Sleep(8); yield return null; }
             Assert.AreEqual(0.3f, _mac.World.Play.Rate, 1e-4f, "it ran out while the world stood");
             _mac.HasLease = true;
             yield return Until(() => _mac.World.Play.Rate == 1f, "it is over", 5f);

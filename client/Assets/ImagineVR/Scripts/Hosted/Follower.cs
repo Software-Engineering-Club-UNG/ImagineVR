@@ -300,7 +300,6 @@ namespace ImagineVR
                         break;
                     case Creature c:
                         c.Number = thing.I;
-                        c.enabled = false;
                         if (Mathf.Abs(c.Size - thing.Size.x) > 0.001f) c.Resize(thing.Size.x / c.Size);
                         if (c.Tint != thing.Tint) c.SetTint(thing.Tint);
                         if (c.Role != thing.Role) c.SetBehavior(thing.Role);

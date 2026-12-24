@@ -133,6 +133,7 @@ namespace ImagineVR.Tests
             Health.Strike(mac, rock);
             mac.Props.Destroy(mac.Props.All.First(p => p.GroupId == "crates"));
             mac.Objects.Take(mac.Objects.Get("rocks"), 5);
+            Object.FindObjectsByType<Mover>(FindObjectsSortMode.InstanceID).First(m => HostedState.Of(mac, m)).SetTint(Color.red);
             yield return Plays("{'op':'spawn','id':'lamp','asset':'street_lamp','at':[7,0,-8]}", "{'op':'remove','id':'mill'}");
             yield return Until(() => _two.Mac.Authority.Tick > 400, "and a while more");
             yield return Same("after all that");
@@ -152,7 +153,8 @@ namespace ImagineVR.Tests
         public IEnumerator WhatIsShownStaysUntilTheNextStandsAndIfThatIsBroken()
         {
             _two = new Followed();
-            yield return Plays("{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'hills','t':0.1}", "{'op':'scatter','id':'wood','asset':'pine_tree','count':200,'radius':[10,60]}");
+            yield return Plays("{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'hills','t':0.1}", "{'op':'scatter','id':'wood','asset':'pine_tree','count':200,'radius':[10,60]}",
+                "{'op':'spawn','id':'crates','asset':'crate','at':[3,0,5],'physics':true,'repeat':20,'step':[0,0,1.5]}");
             for (int i = 0; i < 6; i++) yield return Plays("{'op':'scatter','asset':'rock','count':300,'radius':[10,90],'seed':" + i + "}");
             _two.Enters();
             yield return Until(() => _two.InStep, "it is in");
