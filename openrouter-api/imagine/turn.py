@@ -47,7 +47,7 @@ from .statements import Statements, Turn
 
 log = logging.getLogger("imagine.turn")
 
-NO_MODEL = "There's no AI model connected to this server, so I can't build anything yet."
+NO_MODEL = "There's no AI model connected yet, so I can't build anything."
 
 MAKE_MISSING = """You used these assets, but they are not in the CATALOG and you have not made them, so nothing appeared:
 {names}
