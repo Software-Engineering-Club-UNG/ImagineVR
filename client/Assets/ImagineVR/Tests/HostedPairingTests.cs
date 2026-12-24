@@ -124,6 +124,21 @@ namespace ImagineVR.Tests
         }
 
         [Test]
+        public void WhatAHeadsetBuildHasToKeepIsStillCalledSo()
+        {
+            var link = new System.Xml.XmlDocument();
+            link.Load(System.IO.Path.Combine(UnityEngine.Application.dataPath, "ImagineVR", "link.xml"));
+            int many = 0;
+            foreach (System.Xml.XmlElement each in link.GetElementsByTagName("type"))
+            {
+                many++;
+                string name = each.GetAttribute("fullname"), assembly = ((System.Xml.XmlElement)each.ParentNode).GetAttribute("fullname");
+                Assert.IsNotNull(Type.GetType(name + ", " + assembly), name);
+            }
+            Assert.Greater(many, 5);
+        }
+
+        [Test]
         public void EachHelloIsAnother()
         {
             HeadsetSelf me = HeadsetSelf.Here("M4T9");
