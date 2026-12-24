@@ -11,7 +11,7 @@ The contract between the three processes of a hosted game, protocol version **1*
 H talks to S only, over the local network, always inside TLS. W talks to S only, on the loopback address. H and W never talk to each other: S passes on what this page says it passes on.
 What each may never do is in `docs/beta/hosted-simulation.md`; the numbers here are the ones that hold.
 
-The service's half is built, and the headset's end of the line (`Scripts/Hosted` in the client): both tried on a Mac, neither yet on a headset. The world's half and the headset's screens are not. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
+The service and the headset transport have been exercised on a Mac. The Mac and Quest lobbies open, pair and close the room. The authoritative world and Quest replica are separate work under #280 and #281. The Quest app, tracking and LAN pairing still need verification on hardware. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
 
 ## Names of things
 
@@ -667,6 +667,12 @@ All behind the app's own door (`docs/desktop-service.md`), on the loopback addre
 
 **W** connects to `ws://127.0.0.1:<world>/control/world`, where `world` is the port in the `listening` line, with `X-App-Token` too, and sends `{"k":"hello","authority":"<16 hex>","g":1,"rev":0}`; S answers with `{"k":"hello","instance":"…","g":1,"rev":0}`, the last it has of this `authority` (0, 0 for none), and a `room`. `rev` from W is the last it made. `authority` is made with the world, in memory. One W at a time: another is told `busy`. That port has nothing else but `PUT /control/world/snapshot/<id>`, for the snapshot that W is about to announce: 204, or 413 if it is too big, or 422 if its first line is not that of a snapshot.
 If W's connection breaks while the wearer is in the world, the room is suspended. The same `authority` with the same `g` within 5 s goes on, if W still has every commit after the `rev` that S has: H is sent `resync`, and W sends them after `prepare`. Anything else is another world, and the room ends. A wearer in the lobby notices nothing of either.
+
+### Pairing screens
+
+On the Mac, **Pair a headset** displays the current invitation, nearby discovery status and any pending headset label. **New code** replaces the invitation. Leaving the pairing screen closes it. A headset must choose **Remember this Mac** to be saved. The Mac can revoke access under **Remembered headsets**.
+
+On Quest, the beta app opens the lobby before creating a standalone world or microphone client. The six-digit route uses the controller. The scanner uses Unity's OpenXR marker tracking support, requests spatial data access when scanning starts and reads only decoded QR text. It cancels the pending tracker work on success, back, timeout or suspension. Nearby computers remains available after permission denial. For the native contract, see [OpenXR marker tracking](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#XR_EXT_spatial_marker_tracking).
 
 ## Codes
 
