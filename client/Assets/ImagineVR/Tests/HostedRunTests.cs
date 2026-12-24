@@ -142,6 +142,8 @@ namespace ImagineVR.Tests
             }
 
             string _whose;
+            /// <summary>Whose seat it is, as the service names them.</summary>
+            public string Whose => _whose;
 
             public Task Commits(long? act = null)
             {
@@ -306,9 +308,8 @@ namespace ImagineVR.Tests
 
         static void Note(string what) => TestContext.WriteLine(what);
 
-        [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
-        [Timeout(300000)]
-        public IEnumerator AHeadsetFindsTheRealServicePairsPlaysAndComesBack()
+        /// <summary>The service runs, its door is open on this computer's own address, and there is a world.</summary>
+        IEnumerator Begins()
         {
             string folder = _folder = Path.Combine(Path.GetTempPath(), "imaginevr hosted run " + Guid.NewGuid().ToString("N"));
             string program = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "scripts", "service.sh"));
@@ -321,11 +322,23 @@ namespace ImagineVR.Tests
             string address = Addresses.Own().FirstOrDefault();
             Assert.IsNotNull(address, "this computer is on no network at home");
             yield return Asks("/control/room/open", MiniJson.Serialize(new Dictionary<string, object> { ["address"] = address, ["port"] = 0 }));
-            string alias = _said.Text("alias");
-            World world = _world = new World(_service.World, _token);
-            yield return Until(() => world.Here || world.Fault != null, "the world is not let in");
-            Assert.IsNull(world.Fault);
+            yield return Asks("/control/room");
+            _mac = new FoundMac { Alias = _said.Text("alias"), Address = address, Port = (int)_said.Number("port") };
+            _world = new World(_service.World, _token);
+            yield return Until(() => _world.Here || _world.Fault != null, "the world is not let in");
+            Assert.IsNull(_world.Fault);
             Note("ClientWebSocket reaches the way in for the world, with its header");
+        }
+
+        FoundMac _mac;
+
+        [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
+        [Timeout(300000)]
+        public IEnumerator AHeadsetFindsTheRealServicePairsPlaysAndComesBack()
+        {
+            yield return Begins();
+            string folder = _folder, alias = _mac.Alias;
+            World world = _world;
 
             // found
             Nearby nearby = _nearby = new Nearby();
@@ -336,7 +349,7 @@ namespace ImagineVR.Tests
             Note("advertised: " + _said.Text("advertised") + ", found: " + nearby.Macs.Count + ", trouble: " + nearby.Trouble);
             FoundMac found = nearby.Macs.FirstOrDefault(each => each.Alias == alias);
             Assert.IsNotNull(found, "it is not found");
-            Assert.AreEqual((address, (int)_said.Number("port"), true), (found.Address, found.Port, found.Speaks));
+            Assert.AreEqual((_mac.Address, _mac.Port, true), (found.Address, found.Port, found.Speaks));
 
             // paired by the digits
             yield return Asks("/control/pairing/open", "{}");
@@ -423,12 +436,6 @@ namespace ImagineVR.Tests
             Assert.AreEqual("unknown_device", _link.Trouble.Code);
             yield return Until(() => _link.Known.Count == 0, "the headset still knows a Mac that doesn't know it");
 
-            // a headset that can't have a WebSocket
-            Opens(folder, null, noWebSocket: true);
-            _link.Choose(found);
-            yield return Until(() => _link.State == LinkState.Idle || _link.State == LinkState.WantsCode, "nothing came of the spare");
-            Note("the spare: " + _link.State + " " + _link.Trouble?.Code);
-
             // and when the door is shut nobody finds it any more
             nearby = _nearby = new Nearby();
             nearby.Search(this, true);
@@ -436,6 +443,52 @@ namespace ImagineVR.Tests
             yield return Asks("/control/room/close", "{}");
             yield return Until(() => nearby.Macs.All(each => each.Alias != alias), "it is still found", 12.0);
             Note("the door is shut, and it is not found any more");
+        }
+
+        /// <summary>The same Mac for a headset that can't have a WebSocket: all of it goes by the spare.</summary>
+        [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
+        [Timeout(300000)]
+        public IEnumerator ByTheSpareItPairsPlaysAndComesBackToTheSameSeat()
+        {
+            yield return Begins();
+            Opens(_folder, null, noWebSocket: true);
+            yield return Asks("/control/pairing/open", "{}");
+            string code = _said.Text("code");
+            _link.Choose(_mac);
+            yield return Until(() => _link.State == LinkState.WantsCode || _link.State == LinkState.Idle, "nothing came of it");
+            Assert.AreEqual((LinkState.WantsCode, (string)null), (_link.State, _link.Trouble?.Code), "it was not greeted by the spare");
+            Assert.AreEqual((CarrierKind.Spare, "tls_failed"), _link.Carrier);
+            _link.Type(code);
+            yield return Until(LinkState.Lobby);
+            Note("by the spare: paired by the six digits");
+
+            _link.Enter();
+            yield return Until(LinkState.Playing);
+            Assert.AreEqual((1, 5001), (_shown.Wholes, _shown.Lines));
+            HostedAct act = _link.Act("grab", new Dictionary<string, object> { ["hand"] = "r", ["i"] = 1007 });
+            yield return Until(() => act.Code == "done" && _shown.Rev == act.Rev, "no outcome");
+            int posed = _world.Poses;
+            double on = Time.realtimeSinceStartupAsDouble;
+            yield return Until(() => Time.realtimeSinceStartupAsDouble - on > 5.0, "", 10.0);
+            Assert.AreEqual(LinkState.Playing, _link.State);
+            Assert.Greater(_world.Poses, posed, "no poses");
+            Note("by the spare: a world, an action and its outcome, and " + ((_world.Poses - posed) / 5.0).ToString("0.0") + " poses a second");
+
+            // the line breaks, and the seat is the same
+            string whose = _world.Whose;
+            Reach before = _reach;
+            before.Stop();
+            yield return Until(LinkState.Paused);
+            yield return Until(LinkState.Playing);
+            Assert.AreNotSame(before, _reach);
+            Assert.AreEqual((whose, 1), (_world.Whose, _shown.Wholes), "it is somebody else there, or was sent all of it again");
+            act = _link.Act("release", new Dictionary<string, object> { ["hand"] = "r", ["i"] = 1007 });
+            yield return Until(() => act.Code == "done" && _shown.Rev == act.Rev, "no outcome after it came back");
+            Assert.AreEqual((2L, CarrierKind.Spare), (act.Number, _link.Carrier.By));
+            Note("by the spare: the line was cut, and it is back in the same seat");
+            _link.Leave();
+            yield return Until(LinkState.Idle);
+            Assert.IsNull(_link.Trouble);
         }
 
         IEnumerator Until(LinkState state, double seconds) => Until(() => _link.State == state, "it is not " + state, seconds);

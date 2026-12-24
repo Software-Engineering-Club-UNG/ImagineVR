@@ -10,7 +10,7 @@
 #   scripts/check.sh service              the Mac app starts the real service, hears that speech is ready, and ends it. By hand: it needs
 #                                         the speech weights in ~/.cache/huggingface (it reads them, and fetches nothing)
 #   scripts/check.sh hosted               the headset's end of the line finds the real service on this computer's network, pairs with it, plays
-#                                         and comes back. By hand: macOS may ask whether the service may be found there
+#                                         and comes back, and once more by the spare. By hand: macOS may ask whether the service may be found there
 #   scripts/check.sh apk [beta]           the headset build. Slow and large: only to put it on a headset.
 #                                         `beta` is an app of its own, which leaves the one that is installed alone
 #
