@@ -177,7 +177,7 @@ def test_what_becomes_of_a_save(case):
 
 @pytest.mark.parametrize("case", **names(SAID["headset"]["cases"]))
 def test_what_a_headset_does_with_its_saves(case):
-    it = Shelf(case["has"])
+    it = Shelf(case["has"], g=case.get("world", 1))
 
     def step(each):
         nonlocal it

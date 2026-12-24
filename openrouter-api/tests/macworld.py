@@ -109,7 +109,7 @@ class World:
                 self.commit([{"c": "set", "i": i, "held": None}])
 
     def snapshot(self) -> bytes:
-        lines = [{"op": "snapshot", "v": 1, "g": self.g, "rev": self.rev, "tick": self.tick, "catalog": "x", "language": 3, "lines": 1},
+        lines = [{"op": "snapshot", "v": 1, "g": self.g, "rev": self.rev, "tick": self.tick, "catalog": "", "language": 3, "lines": 1},
                  {"op": "state", "k": "now", "list": [{"i": i, "as": "prop", **thing} for i, thing in self.things.items()]}]
         return "".join(json.dumps(line) + "\n" for line in lines).encode()
 
