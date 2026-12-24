@@ -14,6 +14,7 @@ import ssl
 import struct
 
 from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosedOK
 
 
 class AnotherMac(Exception):
@@ -46,6 +47,107 @@ async def carrier(port: int, pin: bytes | None = None, address: str = "127.0.0.1
         raise
     line.pin = shown[0]
     return line
+
+
+class SpareLine:
+    """The same by requests, as a headset has it that cannot have a WebSocket: docs/hosted-play.md, "The spare". It opens with the first thing that is said."""
+
+    def __init__(self, port: int, pin: bytes | None = None):
+        self.port, self.only, self.pin = port, pin, pin
+        self.name, self.part, self.close_code, self.asked = None, 0, None, []
+        self.up = None                          # the connection that is used for one request after the other
+        self._lines: asyncio.Queue[str | bytes | None] = asyncio.Queue()
+        self._over = asyncio.Event()
+        self._one = asyncio.Lock()
+
+    async def _connects(self):
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port, ssl=trusting())
+        shown = hashlib.sha256(writer.get_extra_info("ssl_object").getpeercert(True)).digest()
+        if self.only is not None and shown != self.only:
+            writer.transport.abort()
+            raise AnotherMac
+        self.pin = self.only = shown
+        return reader, writer
+
+    async def send(self, said: str | bytes) -> None:
+        if self.close_code:
+            if self._lines.qsize() < 2:
+                raise ConnectionClosedOK(None, None)
+            return                              # why it is over has not been read yet
+        if self.name is None:
+            await self.opens(said)
+            return
+        line = said if isinstance(said, str) else json.dumps({"b": base64.b64encode(said).decode()}, separators=(",", ":"))
+        async with self._one:
+            self.part += 1
+            for _ in range(3):
+                if await self.asks(self.part, line.encode() + b"\n") is not None:
+                    break                       # whatever it is: that the line is over is heard by the line
+
+    async def opens(self, hello: str) -> None:
+        self.reader, self.writer = await self._connects()
+        self.transport = self.writer.transport
+        self.writer.write(f"POST /v1/hosted/line HTTP/1.1\r\nHost: x\r\nContent-Length: {len(hello.encode())}\r\n\r\n{hello}".encode())
+        self.head = await self.reader.readuntil(b"\r\n\r\n")
+        self.status = int(self.head.split()[1])
+        if self.status != 200:
+            self._ends()
+            return
+        self.name = json.loads(await self._chunk())["line"]
+        self._reading = asyncio.create_task(self._reads())
+
+    async def _chunk(self) -> bytes:
+        size = int(await self.reader.readuntil(b"\r\n"), 16)
+        return (await self.reader.readexactly(size + 2))[:-2]
+
+    async def _reads(self) -> None:
+        try:
+            while chunk := await self._chunk():
+                assert chunk.count(b"\n") == 1 and chunk.endswith(b"\n"), "a message is a line"
+                self._lines.put_nowait(base64.b64decode(json.loads(chunk)["b"]) if chunk.startswith(b'{"b":') else chunk[:-1].decode())
+        except (asyncio.IncompleteReadError, OSError):
+            pass
+        self._ends()
+
+    def _ends(self) -> None:
+        self.close_code = 1000
+        self._lines.put_nowait(None)
+        self._over.set()
+
+    async def asks(self, part, body: bytes, name: str | None = None) -> int | None:
+        """The status, or None: the connection was gone, and it is to be asked again by another."""
+        self.asked.append(part)
+        try:
+            if self.up is None:
+                self.up = await self._connects()
+            reader, writer = self.up
+            writer.write(f"POST /v1/hosted/line/up HTTP/1.1\r\nHost: x\r\nX-Imagine-Line: {name or self.name}\r\nX-Imagine-Part: {part}\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+            head = await reader.readuntil(b"\r\n\r\n")
+            await reader.readexactly(int(re.search(rb"(?i)content-length: ([0-9]+)", head)[1]) if b" 204 " not in head else 0)
+            if b"connection: close" in head.lower():
+                self.hangs_up()
+            return int(head.split()[1])
+        except (asyncio.IncompleteReadError, OSError):
+            self.hangs_up()
+            return None
+
+    def hangs_up(self) -> None:
+        if self.up is not None:
+            self.up[1].transport.abort()
+            self.up = None
+
+    async def recv(self) -> str | bytes:
+        if (said := await self._lines.get()) is None:
+            self._lines.put_nowait(None)
+            raise ConnectionClosedOK(None, None)
+        return said
+
+    async def wait_closed(self) -> None:
+        await self._over.wait()
+
+    async def close(self) -> None:
+        self.transport.abort()
+        self.hangs_up()
 
 
 class Upload:

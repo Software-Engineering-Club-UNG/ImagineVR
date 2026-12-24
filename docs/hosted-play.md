@@ -146,10 +146,13 @@ Do **not** use `ClientWebSocket` on the headset: in 6000.3 its `RemoteCertificat
 
 ### The spare
 
-The same messages, if the WebSocket cannot be had. Nothing else on this page changes. Not built.
+The same messages, if the WebSocket cannot be had. Nothing else on this page changes. Both ends have it (`imagine/spare.py`, `SpareCarrier` in the client); on a headset nobody has tried it.
 
-- `POST /v1/hosted/line`, body: H's `hello`. The answer is streamed, one message a line; the first line is `{"line":"<32 bytes>"}`, then S's `hello`. A binary message is `{"b":"<base64>"}`.
+- `POST /v1/hosted/line`, body: H's `hello`. The answer is streamed, one message a line; the first line is `{"line":"<64 lower case hex>"}`, then S's `hello`. A binary message is `{"b":"<base64>"}`, and an empty line is nothing.
 - `POST /v1/hosted/line/up` with `X-Imagine-Line` and `X-Imagine-Part: 1, 2, 3 …`, body: messages, one a line. One request at a time. If its answer is lost it is sent again under the same number, and taken once.
+- What `/up` answers: 204, it is taken or was before; 409, a part before it is missing; 401, there is no such line, or it is over; 400, that is no number; 413, too much: 16 KB before admission and 512 KB after. What is wrong with a message itself is said by the line, with `bye`.
+- The name of the line is what lets `/up` in. It is in no log. Before admission a connection for `/up` is one of the few at the door like any other ("Attempts"); after it, it is known as soon as its head is read.
+- Unity opens a connection for each request that looks at a certificate (6000.3.26 on a Mac), so by the spare each `/up` costs a handshake, and there are fewer poses. The connection of `/line` is not used again.
 - Closing either side closes the connection.
 
 ## Messages

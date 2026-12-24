@@ -14,6 +14,7 @@ import uvicorn
 from uvicorn.server import ServerState
 
 import headset
+import hosting
 from headset import Entering, Knocks, NotThisMac, Wearer, carrier, of_qr, says
 from hosting import Moved, in_the_world, plays, settles
 from imagine import gate, hosted, pairing
@@ -482,6 +483,7 @@ def test_nothing_but_pairing_is_understood_before_admission(tmp_path, says_it, c
     pairs(tmp_path, test)
 
 
+@pytest.mark.skipif(hosting.SPARE, reason="the spare has a test of its own for it")
 def test_a_hello_that_is_too_long_is_not_looked_at(tmp_path):
     async def test(mac):
         assert (await Knocks(await mac.line()).hello(colour="x" * 4096))["code"] == "too_long"
@@ -498,6 +500,7 @@ def test_somebody_who_goes_on_talking_is_cut_short(tmp_path, monkeypatch):
     pairs(tmp_path, test)
 
 
+@pytest.mark.skipif(hosting.SPARE, reason="the spare opens with a hello")
 def test_whoever_says_nothing_has_little_time(tmp_path):
     async def test(mac):
         line = await mac.line()                     # no hello

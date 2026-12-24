@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
-from . import stt, wire
+from . import spare, stt, wire
 from .devices import Devices
 from .doors import Listener
 from .fix import name_of
@@ -30,6 +30,7 @@ from .gate import Gate, Strangers, before
 from .identity import Identity
 from .pairing import About, Pairing, Shown
 from .room import WORLD, Clock, Refused, Room, bye
+from .spare import Spare
 from .traces import Traces
 from .wire import Fault, Heard, Line
 from .wishes import ENDS, WORDS, Wishes, Words
@@ -54,7 +55,7 @@ _ID = re.compile(r"[0-9a-f]{16}")
 
 # ---------------------------------------------------------------------------- the doors
 
-class _Prompt(WebSocketsSansIOProtocol):
+class _Prompt:
     """
     What is newest can only take the place of what has not been sent yet, so little may be on its way. asyncio by itself takes half a
     megabyte for TLS before it says stop, and the system as much again.
@@ -73,9 +74,11 @@ class _Prompt(WebSocketsSansIOProtocol):
 
 
 class _Door(Listener):
-    def __init__(self, listener: socket.socket, app, **how):
-        self.lines: dict[tuple, asyncio.Transport] = {}         # of the WebSockets
-        super().__init__(listener, app, ws=type("_Prompt", (_Prompt,), {"lines": self.lines}), ws_max_size=2 * wire.LONGEST, ws_ping_interval=None, ws_per_message_deflate=False,
+    def __init__(self, listener: socket.socket, app, http: type | None = None, **how):
+        self.lines: dict[tuple, asyncio.Transport] = {}         # of the WebSockets, and with `http` of what speaks that
+        if http is not None:
+            how["http"] = type("_Request", (_Prompt, http), {"lines": self.lines})
+        super().__init__(listener, app, ws=type("_WebSocket", (_Prompt, WebSocketsSansIOProtocol), {"lines": self.lines}), ws_max_size=2 * wire.LONGEST, ws_ping_interval=None, ws_per_message_deflate=False,
                          proxy_headers=False, **how)
 
     def cut(self, client: tuple) -> None:
@@ -222,6 +225,7 @@ class Hosting:
         self._late, self._looked, self._sampled = 0.0, self.clock.awake(), self.clock.now()
         self._secret = secret.encode()
         self._ends: set[End] = set()
+        self._spares: dict[str, Spare] = {}
         self.hosts = False                      # a world has been here, and from then on nobody builds but by a wish
         self._going: dict[str, Callable[[bool], None]] = {}         # who is told of a turn in hand whether the world goes
         self._goes, self._changed = False, asyncio.Event()
@@ -343,22 +347,72 @@ class Hosting:
 
     async def headset(self, scope, receive, send) -> None:
         if scope["type"] == "http":
-            await self._fetched(scope, receive, send)
+            await {("POST", spare.LINE): self._by_spare, ("POST", spare.UP): self._came_up}.get((scope["method"], scope["path"]), self._fetched)(scope, receive, send)
         elif scope["type"] == "websocket":
             if scope["path"] != PATH:
                 await send({"type": "websocket.close"})
                 return
             await receive()
             await send({"type": "websocket.accept"})
-            end = End(self.headset_door, scope["client"], headset=True)
-            self.strangers.opened(end.client, end)
-            try:
-                await self._talk(end, receive, send, self._hear_headset)
-            finally:
-                self.strangers.known(end.client)        # and gone
-                self.traces.write(end.trace, "link", epoch=end.epoch, what="closed", code=end.line.code)
-                self.room.lost(end)
-                self.flush()
+            await self._talks(End(self.headset_door, scope["client"], headset=True), receive, send)
+
+    async def _talks(self, end: End, receive, send) -> None:
+        """From its hello until it is gone, whatever carries it."""
+        self.strangers.opened(end.client, end)
+        try:
+            await self._talk(end, receive, send, self._hear_headset)
+        finally:
+            self.strangers.known(end.client)        # and gone
+            self.traces.write(end.trace, "link", epoch=end.epoch, what="closed", code=end.line.code)
+            self.room.lost(end)
+            self.flush()
+
+    async def _by_spare(self, scope, receive, send) -> None:
+        """A headset that cannot have a WebSocket, with its hello."""
+        try:
+            hello = await _body(receive, wire.LONGEST_BEFORE)
+            line = Spare(receive, send, hello) if hello is not None else None
+        except (_NotTaken, Fault) as exc:
+            await _answer(send, exc.status if isinstance(exc, _NotTaken) else 400, close=True)
+            return
+        if line is None:
+            await _answer(send, 408, close=True)
+            return
+        line.end = End(self.headset_door, scope["client"], headset=True)
+        self._spares[line.name] = line
+        await line.opens()
+        watching = asyncio.create_task(line.watches())
+        try:
+            await self._talks(line.end, line.receive, line.send)
+        finally:
+            del self._spares[line.name]
+            watching.cancel()
+            await asyncio.gather(watching, return_exceptions=True)
+
+    async def _came_up(self, scope, receive, send) -> None:
+        """What a headset says by the spare. Its line's name is what lets it in, and no body is read of whoever has none."""
+        given, part = _head(scope["headers"], b"x-imagine-line"), spare.number(_head(scope["headers"], b"x-imagine-part"))
+        line = next((each for each in self._spares.values() if hmac.compare_digest(given, each.name.encode())), None)
+        if line is None or part is None:
+            await _answer(send, 401 if line is None else 400, close=True)
+            return
+        known = line.end is self.room.conn
+        if known:
+            self.strangers.known(scope["client"])       # until then it is one more of the few at the door, with as little time as they have
+        try:
+            data = await _body(receive, spare.MOST if known else spare.MOST_BEFORE)
+            if data is None:
+                await _answer(send, 408, close=True)
+                return
+            taken = line.takes(part, data)
+        except _NotTaken:
+            line.end.line.last(bye("too_long"))
+            await _answer(send, 413, close=True)
+            return
+        except Fault as exc:
+            line.end.line.last(bye(exc.code))
+            taken = True
+        await _answer(send, 401 if line.name not in self._spares else 204 if taken else 409)
 
     def _passes(self, scope) -> bool:
         given, passes = _head(scope["headers"], b"x-imagine-pass"), self.room.passes.encode()
