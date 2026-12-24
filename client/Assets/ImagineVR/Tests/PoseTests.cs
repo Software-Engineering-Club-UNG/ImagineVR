@@ -170,6 +170,8 @@ namespace ImagineVR.Tests
             // somebody at this Mac flies about with the mouse and the keys, and has a camera of their own
             var focus = InputSystem.settings.editorInputBehaviorInPlayMode;
             InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            var background = InputSystem.settings.backgroundBehavior;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
             Keyboard keys = InputSystem.AddDevice<Keyboard>();
             Mouse mouse = InputSystem.AddDevice<Mouse>();
             var looks = new GameObject("Somebody else's camera") { tag = "MainCamera" };
@@ -184,6 +186,8 @@ namespace ImagineVR.Tests
                 yield return Frames(3);
                 InputSystem.QueueStateEvent(keys, new KeyboardState(Key.E, Key.Q, Key.W, Key.F, Key.Space, Key.U, Key.R));
                 InputSystem.QueueStateEvent(mouse, new MouseState { delta = new Vector2(200f, 40f) }.WithButton(MouseButton.Left).WithButton(MouseButton.Right));
+                yield return null;
+                Assert.IsTrue(keys.wKey.isPressed && mouse.leftButton.isPressed, "the desktop input was delivered");
                 Vector3 hand = Wearer.RightHand.position;
                 for (int i = 0; i < 15; i++) { Says(); yield return Frames(2); }
                 Assert.Less((Wearer.RightHand.position - hand).magnitude, 0.001f);
@@ -201,6 +205,7 @@ namespace ImagineVR.Tests
                 InputSystem.RemoveDevice(keys);
                 InputSystem.RemoveDevice(mouse);
                 InputSystem.settings.editorInputBehaviorInPlayMode = focus;
+                InputSystem.settings.backgroundBehavior = background;
                 Object.DestroyImmediate(looks);
             }
         }
