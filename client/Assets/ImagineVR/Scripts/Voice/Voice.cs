@@ -118,7 +118,8 @@ namespace ImagineVR
 
         public string HintText()
         {
-            string how = Rig != null && Rig.XrActive ? "hold A to speak" : "hold Space to speak, or type";
+            bool xr = Rig != null && Rig.XrActive;
+            string how = "hold " + Controls.Talk.Name(xr) + " to speak" + (xr ? "" : ", or type");
             // the hint row is narrow, and the bubble by the hand already says how to talk
             return string.IsNullOrEmpty(Idea) ? how : "try \"" + Idea + "\"";
         }

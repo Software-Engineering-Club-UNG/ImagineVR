@@ -397,32 +397,17 @@ namespace ImagineVR
             BoxLine(v, width, Terminal.Tag(d, "  Say what you imagine. Watch it get built."), 43);
             Terminal.Raw(Terminal.Tag(a, bl + bar + br), width);
             Terminal.Blank();
-            if (Rig.XrActive || XRSettings.isDeviceActive)
+            foreach (Controls.Lesson[] row in Controls.Welcome(Rig.XrActive || XRSettings.isDeviceActive))
             {
-                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "hold A") + Terminal.Tag(d, " and speak") + "    " +
-                             Terminal.Tag(Terminal.Text, "touch") + Terminal.Tag(d, " things to take them"), 46);
-                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "Y") + Terminal.Tag(d, " tucks this away") + "    " +
-                             Terminal.Tag(Terminal.Text, "X") + Terminal.Tag(d, " recentres") + "    " +
-                             Terminal.Tag(Terminal.Text, "hold X") + Terminal.Tag(d, " starts over"), 56);
-                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "menu") + Terminal.Tag(d, " stops the building") + "    " +
-                             Terminal.Tag(Terminal.Text, "hold menu") + Terminal.Tag(d, " undoes, with ") + Terminal.Tag(Terminal.Text, "B") + Terminal.Tag(d, " redoes"), 61);
-                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "right stick up") + Terminal.Tag(d, " reads back what has gone by"), 44);
-                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "click left stick") + Terminal.Tag(d, " says what the thing in your hand does"), 55);
-            }
-            else
-            {
-                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "Enter") + Terminal.Tag(d, " to type") + "   " +
-                             Terminal.Tag(Terminal.Text, "Space") + Terminal.Tag(d, " to speak") + "   " +
-                             Terminal.Tag(Terminal.Text, "right mouse") + Terminal.Tag(d, " to look"), 56);
-                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "E") + Terminal.Tag(d, " grab") + "   " +
-                             Terminal.Tag(Terminal.Text, "click") + Terminal.Tag(d, " use") + "   " +
-                             Terminal.Tag(Terminal.Text, "C") + Terminal.Tag(d, " tuck away") + "   " +
-                             Terminal.Tag(Terminal.Text, "F12") + Terminal.Tag(d, " start over"), 56);
-                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "Esc") + Terminal.Tag(d, " stop building") + "   " +
-                             Terminal.Tag(Terminal.Text, "U") + Terminal.Tag(d, " undo") + "   " +
-                             Terminal.Tag(Terminal.Text, "Y") + Terminal.Tag(d, " redo") + "   " +
-                             Terminal.Tag(Terminal.Text, "PgUp") + Terminal.Tag(d, " read back"), 55);
-                Terminal.Raw("  " + Terminal.Tag(Terminal.Text, "H") + Terminal.Tag(d, " says what the thing in your hand does"), 40);
+                var line = new StringBuilder("  ");
+                int length = 2;
+                foreach (Controls.Lesson each in row)
+                {
+                    if (length > 2) { line.Append(Controls.Gap); length += Controls.Gap.Length; }
+                    line.Append(Terminal.Tag(Terminal.Text, each.Do)).Append(Terminal.Tag(d, " " + each.Does));
+                    length += each.Do.Length + 1 + each.Does.Length;
+                }
+                Terminal.Raw(line.ToString(), length);
             }
             Terminal.SetHint(Voice.HintText());
         }
@@ -523,7 +508,7 @@ namespace ImagineVR
                     if (before == ServerState.Unchecked)
                     {
                         Terminal.Note("no server at that address. library: " + library);
-                        Terminal.Note("nothing can be built until it is reachable: check the wifi, then hold X to try again");
+                        Terminal.Note("nothing can be built until it is reachable: check the wifi, then hold " + Controls.Menu.Name(Rig.XrActive) + " to try again");
                         Terminal.Note("it is also tried again by itself, which clears nothing");
                     }
                     else
@@ -557,7 +542,7 @@ namespace ImagineVR
         void Update()
         {
             if (Rig.XrActive && !_foveationSet) _foveationSet = TryFoveation();
-            Terminal.SetFoldKey(Rig.XrActive ? "Y" : "C");
+            Terminal.SetFoldKey(Controls.Fold.Name(Rig.XrActive));
             Sample();
             DarkRoomSound();
 
@@ -580,7 +565,7 @@ namespace ImagineVR
                 else if (held >= ResetHold)
                 {
                     _holdSince = -1f;
-                    ResetEverything("held " + (Rig.XrActive ? "X" : "R"));
+                    ResetEverything("held " + Controls.Menu.Name(Rig.XrActive));
                 }
                 else if (held >= ResetGrace)
                 {
@@ -596,8 +581,8 @@ namespace ImagineVR
             Keyboard kb = Keyboard.current;
             if (kb != null && !Rig.XrActive && !Typing)
             {
-                if (kb.f12Key.wasPressedThisFrame) ResetEverything("F12");
-                if (kb.enterKey.wasPressedThisFrame) _focusField = true;
+                if (Controls.StartOver.Struck) ResetEverything(Controls.StartOver.Name(false));
+                if (Controls.Type.Struck) _focusField = true;
             }
         }
 
@@ -705,7 +690,7 @@ namespace ImagineVR
             if (_typed.Length == 0 && !Typing)
             {
                 GUI.color = new Color(1f, 1f, 1f, 0.45f);
-                GUI.Label(new Rect(rect.x + 8f, rect.y + 5f, rect.width, rect.height), "Press Enter and type what you imagine...");
+                GUI.Label(new Rect(rect.x + 8f, rect.y + 5f, rect.width, rect.height), "Press " + Controls.Type.Name(false) + " and type what you imagine...");
                 GUI.color = Color.white;
             }
             if (_focusField) { GUI.FocusControl(fieldName); _focusField = false; }

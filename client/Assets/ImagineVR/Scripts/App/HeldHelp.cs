@@ -49,7 +49,7 @@ namespace ImagineVR
             int h = right ? Right : Left;
             if (prop == null || _about[h] == prop) return;
             Put(h);
-            string words = Words(prop, _rig.XrActive);
+            string words = Words(prop, _rig.XrActive, right);
             _label[h] = Callout.Show(right ? _rig.RightHand : _rig.LeftHand, Vector3.zero, 0.13f, words, Hints.HandText, 0f);
             _about[h] = prop;
             _words[h] = words;
@@ -60,7 +60,7 @@ namespace ImagineVR
         void Refresh(int h, Grabber hand)
         {
             if (_about[h] == null || _label[h] == null || _about[h].Holder != hand) { Put(h); return; }
-            string now = Words(_about[h], _rig.XrActive);
+            string now = Words(_about[h], _rig.XrActive, h == Right);
             if (now == _words[h]) return;
             _words[h] = now;
             _label[h].Reword(now);
@@ -86,10 +86,10 @@ namespace ImagineVR
         /// (the reaches and the fuse of HeldItemRuntime, a gun's FireEvery), and the words follow the item's state now. Anything
         /// it does not know of gets a line that is true of every held thing.
         /// </summary>
-        public static string Words(Prop prop, bool xr)
+        public static string Words(Prop prop, bool xr, bool right)
         {
-            string pull = xr ? "Pull the trigger" : "Click";
-            string hold = xr ? "Hold the trigger" : "Hold the mouse button";
+            string pull = Controls.Pull(xr, right);
+            string hold = Controls.Keep(xr, right);
             HeldItemRuntime item = prop.GetComponent<HeldItemRuntime>();
             if (item != null && item.Profile != null) return OfAction(prop, item, pull, hold);
             // a weapon made with `fires` (or any blaster) fires with its trigger, held or tapped as its FireEvery works

@@ -32,7 +32,7 @@ namespace ImagineVR
 
         void Update()
         {
-            _terminal.SetPageKey(_rig.XrActive ? "right stick up" : "PgUp");
+            _terminal.SetPageKey(_rig.XrActive ? Controls.StickR.Name(true) + " up" : Controls.Earlier.Name(false));
             if (_rig.LatestPressed && _terminal.Reading) _terminal.Latest();
             int way = _rig.XrActive && _world.Vehicle != null && _world.Vehicle.Riding ? 0 : _rig.Paging;
             if (way != 0 && (way != _way || Time.unscaledTime >= _again))

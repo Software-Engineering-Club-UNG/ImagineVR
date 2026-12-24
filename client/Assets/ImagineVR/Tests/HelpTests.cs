@@ -296,7 +296,7 @@ namespace ImagineVR.Tests
 
             yield return Keys(Key.E, Key.Q, Key.H);
             Assert.AreEqual("Click to scan what it points at, within 20 metres.\nRelease to drop or throw it.", _app.Help.Shown(true));
-            Assert.AreEqual("Click to turn it on.\nRelease to drop or throw it.", _app.Help.Shown(false));
+            Assert.AreEqual("Press Z to turn it on.\nRelease to drop or throw it.", _app.Help.Shown(false), "a click is the right hand's");
             Assert.AreEqual(0, Uses("scope"), "H is not a use");
             yield return Keys(Key.E, Key.Q);
             yield return Keys(Key.E, Key.Q, Key.H);

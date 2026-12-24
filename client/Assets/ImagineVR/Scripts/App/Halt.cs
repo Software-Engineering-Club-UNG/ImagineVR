@@ -45,7 +45,7 @@ namespace ImagineVR
             _conductor = conductor;
             _saves = saves;
             saves.Rig = rig;
-            saves.Stepped += undo => Show(undo ? "Undone. " + (rig.XrActive ? "Menu + B" : "Y") + " redoes it" : "Redone");
+            saves.Stepped += undo => Show(undo ? "Undone. " + (rig.XrActive ? Controls.Halt.Name(true) + " + " + Controls.Alt.Name(true) : Controls.Redo.Name(false)) + " redoes it" : "Redone");
             rig.Pointing = Point;
         }
 
@@ -63,13 +63,13 @@ namespace ImagineVR
 
         void Update()
         {
-            _terminal.StopKey = _conductor.Busy ? _rig.XrActive ? "menu" : "Esc" : null;
-            _terminal.SetRequestHint(_rig.XrActive ? "point at one and pull the trigger to take it back" : "press its number to take it back");
-            _terminal.SetRecapKey(_rig.XrActive ? "trigger" : "I");
+            _terminal.StopKey = _conductor.Busy ? Controls.Halt.Name(_rig.XrActive) : null;
+            _terminal.SetRequestHint(_rig.XrActive ? "point at one and " + Controls.Pull(true, true).ToLowerInvariant() + " to take it back" : "press its number to take it back");
+            _terminal.SetRecapKey(_rig.XrActive ? Controls.Uses(true, true) : Controls.Recap.Name(false));
             if (!_rig.XrActive && !ImagineApp.Typing && !_typing && Keyboard.current != null)
             {
                 for (int n = 1; n <= 9 && _conductor.Busy; n++) if (Keyboard.current[Key.Digit1 + (n - 1)].wasPressedThisFrame) Withdraw(n);
-                if (Keyboard.current.iKey.wasPressedThisFrame) _terminal.TellRecap();
+                if (Controls.Recap.Struck) _terminal.TellRecap();
             }
             Tidy();
             if (_rig.UndoPressed) { Undo(); return; }
@@ -93,7 +93,7 @@ namespace ImagineVR
             {
                 _heldSince = -1f;
                 if (held >= UndoGrace) _terminal.SetOverride(null);
-                else if (!_stopped && !_saves.Loading) Show("Nothing to stop. Hold to undo" + (_saves.CanRedo && _rig.XrActive ? ", and B to redo" : ""));
+                else if (!_stopped && !_saves.Loading) Show("Nothing to stop. Hold to undo" + (_saves.CanRedo && _rig.XrActive ? ", and " + Controls.Alt.Name(true) + " to redo" : ""));
             }
             else if (held >= UndoHold)
             {
@@ -108,7 +108,7 @@ namespace ImagineVR
                 _shownUntil = -1f;
                 _terminal.SetOverride(Terminal.Tag(Terminal.Yellow, _saves.CanUndo ? "Keep holding to undo " : "Nothing to undo ") +
                     (_saves.CanUndo ? Terminal.Tag(Terminal.Accent, new string(_terminal.Dot[0], lit)) + Terminal.Tag(Terminal.Faint, new string(_terminal.Dot[0], dots - lit)) : "") +
-                    (_saves.CanRedo ? Terminal.Tag(Terminal.Dim, _rig.XrActive ? " B redoes" : " Y redoes") : ""));
+                    (_saves.CanRedo ? Terminal.Tag(Terminal.Dim, " " + (_rig.XrActive ? Controls.Alt.Name(true) : Controls.Redo.Name(false)) + " redoes") : ""));
                 if (_saves.CanUndo && Time.frameCount % 6 == 0) _rig.Haptic(false, 0.15f + 0.5f * lit / dots, 0.03f);
             }
         }
@@ -135,7 +135,7 @@ namespace ImagineVR
             if (_conductor.HasStarted(number))
             {
                 SessionLog.Write("withdraw", "number", number, "result", "started");
-                _terminal.Note("#" + number + " has already started, so it is not taken back: " + (_rig.XrActive ? "menu" : "Esc") + " stops it");
+                _terminal.Note("#" + number + " has already started, so it is not taken back: " + Controls.Halt.Name(_rig.XrActive) + " stops it");
                 Show("#" + number + " has already started", true);
             }
             return false;
