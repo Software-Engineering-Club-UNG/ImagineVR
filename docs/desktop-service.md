@@ -265,3 +265,57 @@ What comes out takes the last one's place only after it has been
 - `known.pcm`, the test recording: 4.7 seconds of President Kennedy's inaugural address of 1961, a work of the US government; without it speech is never `ready`.
 - It is signed ad hoc, which is enough on the Mac that made it. For any other: sign it with a Developer ID before the app around it, and have that notarized (#303). Nothing is written into the
   installation, so a signature stays whole.
+
+## Pairing
+
+`scripts/check.sh pair` (`scripts/pair.py`) takes what `scripts/check.sh app` and `scripts/check.sh apk beta` have made and, if the two are of one
+source and all is well, puts them into a new folder `client/Builds/pairs/<version>-<number>-<revision>`: the Mac app, its zip, the APK, `pair.json`,
+`INSTALL.md` (how to install both, what was tried, what is not known, checksums), the evidence and `SHA256SUMS`. It builds nothing, starts no Unity
+and publishes nothing. `client/Builds/pairs/latest.json` names the last pair that passed. It is replaced at the very end, in one step: whatever
+fails or is killed before that leaves it, and the folder that it names, as they were. A folder that is there is never written into. One that a killed
+run left under its name and `latest.json` does not name was never made the latest: remove it by hand.
+
+### What a build says of itself: `imaginevr-build.json`
+
+Both builds carry one small file, written by `ImagineEditor` into `client/Assets/StreamingAssets/imaginevr-build.json` before `BuildPipeline.BuildPlayer`
+and removed afterwards (with the `.meta` files that Unity made for it). Unity puts it at `assets/imaginevr-build.json` in the APK and at
+`Contents/Resources/Data/StreamingAssets/imaginevr-build.json` in the Mac app. **Not written yet: until it is, `pair` refuses both.**
+
+```json
+{"revision": "1482734b0c6e0f4f7a0d2f7f3d6a9b1c2d3e4f50", "changed": false, "protocol": 1, "catalog": "1.416.1f600467", "language": 3, "built": "2026-12-24T12:00:00-05:00"}
+```
+
+UTF-8 JSON, one object, all six fields.
+
+| Field | Type | What |
+|---|---|---|
+| `revision` | string | `git rev-parse HEAD`: all 40 hex digits |
+| `changed` | boolean | whether `git status --porcelain -- openrouter-api shared scripts client/Assets client/Packages client/ProjectSettings` said anything **before** Unity began (Unity writes into some of its own files as it builds) |
+| `protocol` | number | the newest version of hosted play that the client speaks (`docs/hosted-play.md`); the service's is the second of `SPEAKS` in `imagine/pairing.py` |
+| `catalog` | string | `Resources/CatalogVersion.txt`, without the line break at its end |
+| `language` | number | `Statement.Language` |
+| `built` | string | when the build began, ISO 8601 with the offset from UTC |
+
+### The APK
+
+It is read with Python alone. It has to be `com.hacklanta.imaginevr.beta`, of the same `versionName` as the Mac app, `minSdkVersion` 32, ask for
+`INTERNET` and `RECORD_AUDIO`, have libraries for `arm64-v8a` only (with `libil2cpp.so`, `libunity.so`, `libopenxr_loader.so`), and have a signing
+block. The signature itself is not verified. Its CRCs are checked, and `<name>.apk.sha256` beside it if there is one.
+
+### Evidence
+
+A pair needs a run of the `server`, `scripts` and `play` tests for its revision, with nothing failed. Right after each run, with nothing changed:
+
+    python3 scripts/pair.py --record play "$CHECK_OUT/play.xml"                 the numbers are read from Unity's report
+    python3 scripts/pair.py --record server report.txt --passed 3215 --failed 0
+    python3 scripts/pair.py --record scripts report.txt --passed 46 --failed 0
+
+They go to `client/Builds/evidence`. What was tried on hardware is put down by hand, as `hardware-<anything>.json` in that folder:
+`{"revision": "…40 digits", "device": "quest" | "mac" | "both", "observed": "what was done and seen", "at": "…"}`. Without one for this revision,
+`INSTALL.md` says "not tried".
+
+### What the trial of the app does not show
+
+The app out of the zip is started on the Mac that made it, behind the walls of the rehearsal above, and its service hears a spoken request. No model
+answers: the packed service takes no other address for one than OpenRouter's, which the walls shut out. A clean user account, Finder, another Mac and
+the headset are for somebody to try. It needs the speech weights of this Mac (`~/.cache/huggingface`), and fetches nothing.

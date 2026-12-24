@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -90,7 +91,8 @@ def apk(path: Path, stamp: dict | None, xml: bytes | None = None, libraries=pair
 
 
 def tree(place: Path) -> dict:
-    return {str(each.relative_to(place)): (os.readlink(each) if each.is_symlink() else each.read_bytes() if each.is_file() else None) for each in place.rglob("*")}
+    """All that is there, byte for byte: by the number of what is in each file."""
+    return {str(each.relative_to(place)): (os.readlink(each) if each.is_symlink() else hashlib.sha256(each.read_bytes()).hexdigest() if each.is_file() else None) for each in place.rglob("*")}
 
 
 @unittest.skipUnless(sys.platform == "darwin", "it packs for a Mac, on one")
@@ -121,7 +123,7 @@ class PairTest(unittest.TestCase):
                 pairing.record(cls.base / "evidence", check, report, 5, 0)
 
     @classmethod
-    def packed(cls, place: Path, stamp: dict | None, how: str = "", service: str = "", identifier: str = pairing.MAC):
+    def packed(cls, place: Path, stamp: dict | None, how: str = "", service: str = "", identifier: str = pairing.MAC, intel: bool = False):
         """An app and its service that pack_app.py has put together, from stand-ins for what Unity and PyInstaller make."""
         work = Path(tempfile.mkdtemp(prefix="made-", dir=cls.base))
         built = work / "built.app"
@@ -134,11 +136,14 @@ class PairTest(unittest.TestCase):
         if stamp is not None:
             (built / pairing.IN_APP).write_text(json.dumps(stamp))
         helper = test_pack.PackTest.make(None, work / "services" / f"{pack_service.NAME}.app", service, "ready", "ready")
-        # the stand-in speaks as one that has speech; without weights a rehearsal is not asked of it
+        # the stand-in speaks as one that has speech, and the folder that is given for the weights holds none
         shutil.copy(pack_service.SHARED / "catalog.json", helper / "Contents" / "Resources" / "shared" / "catalog.json")
         (helper / "Contents" / "MacOS" / pack_service.NAME).write_text(SERVICE % (service, "", "ready", "ready"))
         info = plistlib.loads((helper / "Contents" / "Info.plist").read_bytes()) | {"CFBundleExecutable": pack_service.NAME, "CFBundleIdentifier": "x.service"}
         (helper / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+        if intel:       # a program of the system, which is for Intel as well
+            (helper / "Contents" / "Frameworks").mkdir()
+            shutil.copy("/usr/bin/true", helper / "Contents" / "Frameworks" / "both")
         pack_app.sign(helper)
         (work / "services" / "service.json").write_text(json.dumps({"changed": False, "folders": {each: cls.of["folders"][each] for each in ("openrouter-api", "shared")},
                                                                    "catalog": CATALOG, "language": 3, "sha256": pack_service.digest(helper), "licences_missing": []}))
@@ -201,6 +206,7 @@ class PairTest(unittest.TestCase):
         self.assertIn(made["files"]["quest"], (place / "SHA256SUMS").read_text())
         self.assertEqual(made["quest"]["package"], pairing.QUEST)
         self.assertEqual(made["tried"]["service_with_speech"]["spoken_request"], "heard and answered, without a model")
+        self.assertEqual((made["tried"]["app"]["doors"], made["mac"]["app_sha256"]), (2, json.loads((self.root / "mac" / "app.json").read_text())["sha256"]))
         told = (place / "INSTALL.md").read_text()
         for says in ("adb install -r", "On a Quest 3S: **not tried**", "On a Mac, by hand: **not tried**", "server tests: 5 passed", made["sha256"][made["files"]["mac"]], made["mac"]["app_sha256"]):
             self.assertIn(says, told)
@@ -280,7 +286,8 @@ class PairTest(unittest.TestCase):
     def test_a_mac_app_that_something_was_done_to_is_refused(self):
         before = self.older()
         inside = self.app / "Contents" / "Helpers" / f"{pack_service.NAME}.app" / "Contents" / "Resources"
-        for says, spoil in (("certifi/cacert.pem is missing", lambda: (inside / "certifi" / "cacert.pem").unlink()),
+        for says, spoil in (("codesign --verify", lambda: (inside / "NOTICES.txt").write_text("changed after it was signed")),
+                            ("certifi/cacert.pem is missing", lambda: (inside / "certifi" / "cacert.pem").unlink()),
                             ("a dependency is missing: Contents/Helpers", lambda: shutil.rmtree(self.app / pack_app.HELPER)),
                             ("checksum mismatch: it is not the app", lambda: (self.app / "Contents" / "MacOS" / "Test").chmod(0o644)),
                             ("does not say what it was built of", lambda: (self.app / pairing.IN_APP).unlink()),
@@ -290,7 +297,8 @@ class PairTest(unittest.TestCase):
                 self.refused(says, before)
                 shutil.rmtree(self.root / "mac")
                 pack_service.said("cp", "-cRp", self.base / "mac", self.root / "mac")
-        for says, how in (("another revision", dict(stamp=self.stamp | {"revision": "0" * 40})), ("wrong package name: com.Hacklanta.Other.beta", dict(stamp=self.stamp, identifier="com.Hacklanta.Other.beta"))):
+        for says, how in (("another revision", dict(stamp=self.stamp | {"revision": "0" * 40})), ("wrong package name: com.Hacklanta.Other.beta", dict(stamp=self.stamp, identifier="com.Hacklanta.Other.beta")),
+                          ("both is for x86_64", dict(stamp=self.stamp, intel=True))):
             with self.subTest("made so: " + says):
                 shutil.rmtree(self.root / "mac")
                 self.packed(self.root / "mac", how.pop("stamp"), **how)
@@ -370,7 +378,7 @@ class PairTest(unittest.TestCase):
                     shutil.rmtree(self.place)
                     before = self.older()
                 else:       # it was put under its name and never made the latest: it is left, and said
-                    self.refused("nothing is written over", now)
+                    self.refused("nothing is written over", {name: what for name, what in now.items() if not name.startswith((".staging-", "latest.json.new"))})
 
     def test_only_one_pairs_at_a_time(self):
         with pairing.alone(self.place), self.assertRaisesRegex(pairing.Failed, "another pairing"):

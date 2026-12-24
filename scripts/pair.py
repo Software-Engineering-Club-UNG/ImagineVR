@@ -377,6 +377,7 @@ def alone(place: Path):
             raise Failed(f"another pairing is under way in {place}") from None
         for left in place.glob(".staging-*"):
             shutil.rmtree(left, ignore_errors=True)
+        (place / "latest.json.new").unlink(missing_ok=True)
         yield
 
 
