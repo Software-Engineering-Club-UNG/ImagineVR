@@ -11,7 +11,6 @@ import datetime
 import errno
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
@@ -21,12 +20,11 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
-from . import private, retention
+from . import private, retention, review
+from .joined import clean_details
 
 _ID = re.compile(r"[0-9a-f]{16}")
-_CODE = re.compile(r"[a-z0-9_]{1,24}")
 _DATE = re.compile(r"[0-9]{8}")
-_PRESSURE = {f"{category}_{measure}" for category in ("ordered", "presence", "motion") for measure in ("bytes", "ms")}
 _TRACE_FILE = re.compile(r"trace-([0-9a-f]{16})-(headset|host|service)-[0-9a-f]{16}\.ndjson")
 _ARCHIVE = re.compile(r"ImagineVR-Feedback-[0-9a-f]{16}-[0-9]{8}\.zip")
 _USAGE_KEYS = ("requests", "in", "out", "confirmed", "calculated", "estimated", "unpriced")
@@ -51,35 +49,6 @@ def _open_dir(folder: Path) -> int | None:
         return os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError:
         return None
-
-
-def _read_regular(folder: Path, filename: str) -> bytes | None:
-    dir_fd = _open_dir(folder)
-    if dir_fd is None:
-        return None
-    try:
-        fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
-        try:
-            about = os.fstat(fd)
-            if not stat.S_ISREG(about.st_mode) or about.st_nlink != 1:
-                return None
-            chunks: list[bytes] = []
-            read_so_far = 0
-            while read_so_far <= retention.MOST_OF_ONE:
-                chunk = os.read(fd, 65536)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                read_so_far += len(chunk)
-            if read_so_far > retention.MOST_OF_ONE:
-                return None
-            return b"".join(chunks)
-        finally:
-            os.close(fd)
-    except OSError:
-        return None
-    finally:
-        os.close(dir_fd)
 
 
 def _discover(data: Path, session_id: str) -> dict:
@@ -121,24 +90,6 @@ def _discover(data: Path, session_id: str) -> dict:
     }
 
 
-def _clean_details(details) -> dict:
-    if not isinstance(details, dict):
-        return {}
-    clean = {}
-    for key, value in details.items():
-        if not isinstance(key, str) or _CODE.fullmatch(key) is None:
-            continue
-        if value is None or type(value) is bool:
-            clean[key] = value
-        elif type(value) in (int, float) and math.isfinite(value):
-            clean[key] = value
-        elif isinstance(value, str) and (_CODE.fullmatch(value) or (key == "to" and _ID.fullmatch(value))):
-            clean[key] = value
-        elif key in ("headset_queue", "world_queue") and isinstance(value, dict) and set(value) == _PRESSURE and all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in value.values()):
-            clean[key] = dict(value)
-    return clean
-
-
 def _parse_lines(raw: bytes, allowed_keys: set[str], text_key: str | None = None, *, sanitize_details: bool = False) -> tuple[list[dict], int]:
     rows: list[dict] = []
     unreadable = 0
@@ -161,7 +112,7 @@ def _parse_lines(raw: bytes, allowed_keys: set[str], text_key: str | None = None
                 if not isinstance(value, str) or _ID.fullmatch(value) is None:
                     continue
             if key == "details" and sanitize_details:
-                clean[key] = _clean_details(value)
+                clean[key] = clean_details(value)
                 continue
             clean[key] = value
         if text_key is not None and isinstance(item.get(text_key), str):
@@ -294,7 +245,7 @@ def export(
     unreadable_total = 0
 
     for role, name, _ in found["traces"]:
-        raw = _read_regular(data / "trace", name)
+        raw = retention.read_regular(data / "trace", name)
         if raw is None:
             skipped_oversized.append(f"diagnostics/{role}/{name}")
             continue
@@ -308,7 +259,7 @@ def export(
                 all_events.setdefault(eid, row)
 
     if found["markers"] is not None:
-        raw = _read_regular(data / "feedback", f"markers-{session_id}.ndjson")
+        raw = retention.read_regular(data / "feedback", f"markers-{session_id}.ndjson")
         if raw is None:
             skipped_oversized.append(f"diagnostics/markers/markers-{session_id}.ndjson")
         else:
@@ -319,7 +270,7 @@ def export(
 
     feedback_items: list[dict] = []
     if found["notes"] is not None:
-        raw = _read_regular(data / "feedback", f"notes-{session_id}.ndjson")
+        raw = retention.read_regular(data / "feedback", f"notes-{session_id}.ndjson")
         if raw is None:
             skipped_oversized.append("feedback.json")
         else:
@@ -334,7 +285,7 @@ def export(
 
     research_included = False
     if include_research and found["research"] is not None:
-        raw = _read_regular(data / "research", f"research-{session_id}.ndjson")
+        raw = retention.read_regular(data / "research", f"research-{session_id}.ndjson")
         if raw is None:
             skipped_oversized.append(f"research/research-{session_id}.ndjson")
         else:
@@ -364,6 +315,11 @@ def export(
         f"Feedback markers: {len(feedback_items)} (notes included: {include_notes})",
         f"Research text included: {research_included}",
     ]
+    try:        # the same figures as a review shows, so that the two can never differ
+        figures = review.overview(data, session_id)
+    except LookupError:
+        figures = {}
+    summary_lines += [f"figures.{name}: {json.dumps(value, sort_keys=True)}" for name, value in figures.items() if name != "session_id"]
     for item in coverage:
         summary_lines.append(f"- {item['role']} {item['process_id'][:6]}: {item['events']} events, {item['missing_sequences']} missing, dropped={item['dropped']}")
     members["summary.txt"] = ("\n".join(summary_lines) + "\n").encode("utf-8")

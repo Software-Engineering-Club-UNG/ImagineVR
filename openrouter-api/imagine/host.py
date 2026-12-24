@@ -17,7 +17,7 @@ from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
 from pathlib import Path
 
-from . import doors, exporter, hosted, identity, nearby, pairing, private
+from . import doors, exporter, hosted, identity, nearby, pairing, private, review
 from .devices import Devices
 from .doors import Problem
 from .room import WORDS, Clock, Refused, bye
@@ -321,6 +321,31 @@ class Host:
 
     async def delete_export(self, filename: str) -> dict:
         return {"ok": await asyncio.to_thread(exporter.delete_export, self._data, filename)}
+
+    async def reviews(self) -> dict:
+        self._room.look()
+        now = self._room.trace if self._room.device else None
+        listed = await asyncio.to_thread(review.sessions, self._data)
+        return {**listed, "sessions": [{**one, "now": one["session_id"] == now} for one in listed["sessions"]]}
+
+    async def review(self, session_id: str | None) -> dict:
+        return await self._reviewed(review.overview, session_id)
+
+    async def review_events(self, session_id: str | None, **asked) -> dict:
+        return await self._reviewed(review.timeline, session_id, **asked)
+
+    async def _reviewed(self, what: Callable, session_id: str | None, **asked) -> dict:
+        """Of the session that is named, or of the one that goes on. Read in a thread of its own, as it can take seconds."""
+        self._room.look()
+        target = session_id or self._room.trace
+        if not target:
+            raise _problem(409, "not_now")
+        try:
+            return await asyncio.to_thread(what, self._data, target, **asked)
+        except ValueError as exc:
+            raise Problem(422, str(exc), "That can't be shown.") from None
+        except LookupError:
+            raise Problem(404, "no_such", "There is nothing of that any more.") from None
 
     async def call(self, alias) -> dict:
         if not isinstance(alias, str):

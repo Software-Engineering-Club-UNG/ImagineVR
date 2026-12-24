@@ -243,6 +243,11 @@ def coalesce_spans(spans: list[tuple[float, float]]) -> list[list[float]]:
 def read_markers(path: Path) -> dict:
     """Recover markers, coalesced spans and deduplicated events from a marker file, tolerating a torn tail."""
     records, unreadable = retention.read_ndjson(path)
+    return {**recovered(records), "unreadable": unreadable}
+
+
+def recovered(records: list[dict]) -> dict:
+    """The same of records that have been read already."""
     markers: dict[str, dict] = {}
     events: dict[str, dict] = {}
     for record in records:
@@ -270,4 +275,4 @@ def read_markers(path: Path) -> dict:
             events.setdefault(record["event_id"], record)
     ordered_events = sorted(events.values(), key=lambda item: (item.get("session_id", ""), item.get("process_id", ""), item.get("sequence", 0)))
     spans = coalesce_spans([(m["start_ms"], m["end_ms"]) for m in markers.values() if isinstance(m["start_ms"], (int, float)) and isinstance(m["end_ms"], (int, float))])
-    return {"markers": list(markers.values()), "spans": spans, "events": ordered_events, "unreadable": unreadable}
+    return {"markers": list(markers.values()), "spans": spans, "events": ordered_events}

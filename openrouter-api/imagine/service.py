@@ -635,6 +635,26 @@ async def write_feedback(request: Request):
     return await host.ask(host.record_feedback(said))
 
 
+@control.get("/control/reviews")
+async def read_reviews(request: Request):
+    host = _host(request)
+    return await host.ask(host.reviews())
+
+
+@control.get("/control/review")
+async def read_review(request: Request):
+    host = _host(request)
+    return await host.ask(host.review(request.query_params.get("session")))
+
+
+@control.get("/control/review/events")
+async def read_review_events(request: Request):
+    host = _host(request)
+    query = request.query_params
+    return await host.ask(host.review_events(query.get("session"), show=query.get("show", ""), marker=query.get("marker"), request=query.get("request"), after=query.get("after"),
+                                             include_research=query.get("include_research") == "1", include_notes=query.get("include_notes") == "1"))
+
+
 @control.get("/control/export/preview")
 async def preview_export(request: Request):
     host = _host(request)

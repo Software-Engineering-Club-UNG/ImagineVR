@@ -846,6 +846,10 @@ class Hosting:
         self._going.pop(request, None)
         self.wishes.written(request)
 
+    def spent(self, request: str, cost: dict) -> None:
+        self.wishes.spent(request, cost)
+        self.flush()
+
     async def may_ask(self, request: str | None, participant: str, who: str) -> int | None:
         """Comes back when a provider may be asked, or None: never."""
         while not (call := self.wishes.asks(request, participant, who)) and call is not None:

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -17,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import hosted_trace  # noqa: E402 - it lives in scripts/
 from hosting import Moved, plays, settles  # noqa: E402
-from imagine import traces  # noqa: E402
+from imagine import joined, traces  # noqa: E402
 from imagine.traces import EVENTS, NUMBERS, Traces  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -387,3 +388,13 @@ def test_a_game_from_the_code_to_the_last_word(tmp_path):
         assert set(samples[0]["headset_queue"]) == set(samples[0]["world_queue"]) == traces._PRESSURE
         assert samples[-1]["headset_queue"] is None
     plays(tmp_path, test, pairs=True)
+
+
+def test_the_beats_are_looked_up_and_say_what_all_of_them_together_say():
+    """A day of them is thousands, so they are not gone through for every line."""
+    some = random.Random(310)
+    for _ in range(200):
+        beats = [(some.uniform(0, 1e8), low := some.uniform(-5000, 5000), low + some.uniform(0, 3000)) for _ in range(some.randint(1, 12))]
+        looked_up = joined._Bounds(beats)
+        for at in (some.uniform(-1e7, 1.1e8), beats[0][0]):
+            assert looked_up.at(at) == (max(low - abs(at - then) * joined.DRIFT for then, low, _ in beats), min(high + abs(at - then) * joined.DRIFT for then, _, high in beats))

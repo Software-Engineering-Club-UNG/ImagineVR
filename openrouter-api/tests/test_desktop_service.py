@@ -386,6 +386,36 @@ def test_a_port_that_somebody_has_is_left_to_them(start):
     assert app.post("room/open", {"address": "127.0.0.1"})["state"] == "waiting"
 
 
+def test_a_session_that_is_over_is_reviewed_by_a_service_that_was_started_since(start):
+    """The made-up session of shared/hosted-review.json, on the disk of the real process."""
+    said = json.loads((SERVER.parent / "shared" / "hosted-review.json").read_text(encoding="utf-8"))
+    app = start()
+
+    def refused(path: str) -> tuple[int, str]:
+        answer = app.client.get("/control/" + path)
+        return answer.status_code, answer.json()["code"]
+
+    assert app.get("reviews") == {"sessions": [], "more": 0} and refused("review") == (409, "not_now")
+    for folder, files in (("trace", said["logs"]), ("feedback", said["feedback"]), ("research", said["research"])):
+        (app.data / folder).mkdir(exist_ok=True)
+        for name, lines in files.items():
+            (app.data / folder / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    session, wish = said["session"], said["requests"][2]
+    assert [(one["session_id"], one["now"]) for one in app.get("reviews")["sessions"]] == [(said["other"], False), (session, False)]
+    assert app.get(f"review?session={session}") == said["overview"]
+    assert app.get(f"review/events?session={session}&show=errors")["total"] == len(said["show"]["errors"]["ids"])
+    assert app.get(f"review/events?session={session}&marker=mark-bug")["window"]["why"] == ["cut_short"]
+    plain = app.get(f"review/events?session={session}&request={wish}")
+    asked = app.get(f"review/events?session={session}&request={wish}&include_research=1&include_notes=1")
+    assert "words" not in plain and [each["text"] for each in asked["words"][wish]] == ["make it blue instead", "Now it is blue."]
+    after = plain["items"][2]["id"]
+    assert app.get(f"review/events?session={session}&request={wish}&after={after}")["items"] == plain["items"][3:]
+    for asks, status, code in (("review?session=..%2Fhosted", 422, "bad_session"), (f"review?session={'0' * 16}", 404, "no_such"), (f"review/events?session={session}&show=all", 422, "bad_show"),
+                               (f"review/events?session={session}&after=nothing", 422, "bad_after"), (f"review/events?session={session}&marker=mark-other", 404, "no_such"),
+                               (f"review/events?session={session}&request=blue", 422, "bad_request")):
+        assert refused(asks) == (status, code), asks
+
+
 def test_a_headset_is_paired_and_plays_in_the_world_of_the_app(start):
     """The real process, with the app, its world and the headset on the outside of it."""
     app = start()

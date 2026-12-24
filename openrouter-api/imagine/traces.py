@@ -34,14 +34,17 @@ _WAKE, _TICK = object(), object()
 _CODE, _ID = re.compile(r"[a-z0-9_]{1,24}"), re.compile(r"[0-9a-f]{16}")
 _FILE = re.compile(r"trace-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}\.ndjson")
 
+# what a turn cost, in US dollars by how that is known, and how many requests that was (docs/hosted-play.md, "Traces")
+SPENT = ("requests", "confirmed", "calculated", "estimated", "unpriced", "beside")
 # the service's events, by their category, and what each may say
 EVENTS = {
     "room": ("session", ("state", "why")), "link": ("session", ("what", "code")), "paired": ("session", ("way",)),
-    "transcribed": ("turn", ("seconds", "outcome")), "dispatched": ("turn", ("call", "who")), "first_token": ("turn", ("call", "who")), "turn_over": ("turn", ("seconds", "outcome", "code", "calls")),
+    "transcribed": ("turn", ("seconds", "outcome")), "dispatched": ("turn", ("call", "who")), "first_token": ("turn", ("call", "who")), "turn_over": ("turn", ("seconds", "outcome", "code", "calls", *SPENT)),
+    "spent": ("turn", SPENT),
     "saved": ("save", ("what", "code")),
     "sample": ("health", ("poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "headset_queue", "world_queue")), "dropped": ("health", ("count", "why")),
 }
-NUMBERS = ("seconds", "call", "calls", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "count")       # the others are codes
+NUMBERS = ("seconds", "call", "calls", *SPENT, "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "count")       # the others are codes
 _PRESSURE = {f"{category}_{measure}" for category in ("ordered", "presence", "motion") for measure in ("bytes", "ms")}
 
 
