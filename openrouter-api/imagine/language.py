@@ -15,7 +15,7 @@ from collections import deque
 
 from . import air, exact, feedback, joints, names, targets, v3
 from .catalog import Catalog
-from .fix import color, flag, name_of, num, own_name, pick, points, read_json, shorten, size3, text_of, vec  # noqa: F401  (re-exported)
+from .fix import color, flag, name_of, num, own_name, pick, points, read_json, shorten, shown, size3, text_of, vec  # noqa: F401  (re-exported)
 from .waiting import spoken_of
 
 STREAM_OPS = ("transcript", "status", "note", "think", "say", "error", "done")
@@ -654,7 +654,7 @@ class Checker(v3.V3):
     # ---- talk
 
     def _say(self, raw):
-        text = " ".join(str(raw.get("text", "")).split())[:320].rstrip()
+        text = shown(" ".join(str(raw.get("text", "")).split()))[:320].rstrip()
         return {"text": text} if text else None
 
     _think = _say
@@ -1002,7 +1002,7 @@ class Checker(v3.V3):
         elif act == "scale":
             out["by"] = num(raw.get("by", raw.get("scale")), 0.1, 10, 1.5)
         elif act == "say":
-            out["text"] = " ".join(str(raw.get("text", "")).split())[:120].rstrip() or None
+            out["text"] = shown(" ".join(str(raw.get("text", "")).split()))[:120].rstrip() or None
         elif act == "score":
             out["add"] = num(raw.get("add", raw.get("value")), -100, 100, 1)
         elif act in ("explode", "launch"):

@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 
 from . import air, expr, joints, prefs, saves, sculpt, style, turret
-from .fix import color, flag, ground, name_of, num, pick, points, short_name, text_of, vec
+from .fix import COUNTER, color, flag, ground, name_of, num, pick, points, short_name, text_of, vec
 
 CAPABILITY = "play-v1"
 GENERATED = "gen-v1"        # the headset can fetch a generated picture, panorama or voice by URL
@@ -422,7 +422,7 @@ class V3:
         return out
 
     def _var(self, raw: dict) -> dict | None:
-        name = short_name(raw.get("name") or raw.get("var") or raw.get("id"), 24)
+        name = short_name(raw.get("name") or raw.get("var") or raw.get("id"), COUNTER)
         if not name:
             return None
         out = {"name": name, "value": num(raw.get("value", raw.get("start")), -1e9, 1e9), "text": text_of(raw.get("text"), 60),
@@ -450,7 +450,7 @@ class V3:
         show = raw.get("show")
         if isinstance(show, (list, tuple, str)):
             listed = [show] if isinstance(show, str) else show
-            out["show"] = [n for n in (short_name(v, 24) for v in listed[:8]) if n] or None
+            out["show"] = [n for n in (short_name(v, COUNTER) for v in listed[:8]) if n] or None
         if flag(raw.get("hide")) or raw.get("objective") == "":
             out["hide"] = True
         board = raw.get("board") if isinstance(raw.get("board"), dict) else raw if op == "scoreboard" else None
@@ -459,7 +459,7 @@ class V3:
             out["board"] = {k: v for k, v in {
                 "id": name_of(board.get("id")) or "board", "at": vec(board.get("at"), 3, -self.limit, self.limit) or [0.0, 2.5, 8.0],
                 "rot_y": num(board.get("rot_y"), -360, 360), "size": num(board.get("size"), 0.3, 12, 1.5),
-                "title": text_of(board.get("title"), 30), "show": [n for n in (short_name(v, 24) for v in listed[:8]) if n] or None,
+                "title": text_of(board.get("title"), 30), "show": [n for n in (short_name(v, COUNTER) for v in listed[:8]) if n] or None,
             }.items() if v is not None}
         out = {k: v for k, v in out.items() if v is not None}
         return out if any(k in out for k in ("objective", "banner", "show", "hide", "board")) else None
@@ -603,7 +603,7 @@ class V3:
         else:
             out = {"act": act, "delay": num(raw.get("delay"), 0, 120)}
             if act in ("set", "add"):
-                name = short_name(raw.get("var") or raw.get("name"), 24)
+                name = short_name(raw.get("var") or raw.get("name"), COUNTER)
                 if not name:
                     return None
                 out["var"] = name

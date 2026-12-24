@@ -35,6 +35,10 @@ def shorten(name: str, most: int = 40) -> str:
     return name if len(name) <= most else f"{name[:most - 6].rstrip('_')}_{zlib.crc32(name.encode()) & 0xFFFFF:05x}"
 
 
+COUNTER = 24        # letters in a counter's name
+_SHOWN = re.compile(r"\{\s*([A-Za-z_]\w{%d,})\s*\}" % COUNTER)
+
+
 def short_name(value, most: int) -> str:
     """A name with room for fewer letters. It ends in one, so that whoever reads it again reads the same."""
     return name_of(value)[:most].rstrip("_")
@@ -110,11 +114,16 @@ def flag(value) -> bool:
     return value is True or (isinstance(value, str) and value.strip().lower() in ("true", "yes", "on"))
 
 
+def shown(text: str) -> str:
+    """The text with every counter in it, as in "{strokes} so far", by the name that counter is kept under."""
+    return _SHOWN.sub(lambda found: "{" + short_name(found[1], COUNTER) + "}", text) if "{" in text else text
+
+
 def text_of(value, most: int) -> str | None:
     """One line of plain words, trimmed to length; None when there are none."""
     if not isinstance(value, (str, int, float)) or isinstance(value, bool):
         return None
-    return " ".join(str(value).split())[:most].rstrip() or None
+    return shown(" ".join(str(value).split()))[:most].rstrip() or None
 
 
 def ground(value, lo: float, hi: float) -> list[float] | None:

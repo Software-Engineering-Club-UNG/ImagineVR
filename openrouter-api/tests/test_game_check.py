@@ -127,6 +127,39 @@ def test_what_can_never_happen_is_found_where_it_lies(lines, fault):
     assert found(lines) == [fault]
 
 
+LONG = "number_of_dragons_that_were_slain"      # longer than a counter's name is kept
+
+
+@pytest.mark.parametrize("reads", [
+    [when("done", "becomes", {"act": "win"}, test=f"{LONG} >= 3")],
+    [when("done", "die", {"act": "win"}, target="zombie", **{"if": f"3 <= min({LONG}, 9)"})],
+    [when("done", "die", {"act": "win", "if": f"not {LONG} < 3"}, target="zombie")],
+    [var("score"), when("done", "die", {"act": "set", "var": "score", "to": f"{LONG} * 2"}, target="zombie"), when("won", "becomes", {"act": "win"}, test="score >= 6")],
+])
+def test_a_counter_is_read_by_the_name_it_was_given_however_long_that_was(reads):
+    """Its own name was cut and what asked for it was not, so nobody could win."""
+    zombies = {"op": "spawn", "id": "zombies", "asset": "zombie", "count": 5, "at": [0, 0, 9]}
+    lines = [zombies, var(LONG), when("slain", "die", add(LONG), target="zombie"), *reads]
+    assert found(lines) == []
+    assert len(Checker(CATALOG, WorldState(), play=True).check(var(LONG))["name"]) <= 24
+
+
+def test_a_text_that_shows_a_counter_with_a_long_name_shows_that_counter():
+    checker = Checker(CATALOG, WorldState(), None, play=True)
+    kept = checker.check(var(LONG))["name"]
+    said = "You slew {%s} of {all}!"
+    for act in ("win", "banner", "objective", "narrate"):
+        assert checker.check(when("w", "start", {"act": act, "text": said % LONG}))["do"][0]["text"] == said % kept
+    assert checker.check({"op": "hud", "objective": said % LONG})["objective"] == said % kept
+    assert checker.check(when("w", "start", {"act": "banner", "text": "{this is no counter at all, of course}"}))["do"][0]["text"] == "{this is no counter at all, of course}"
+
+
+def test_what_a_rule_asks_the_world_about_keeps_its_long_name():
+    zone = "the_very_end_of_the_long_corridor"
+    lines = [{"op": "zone", "id": zone, "at": [0, 0, 9], "radius": 2}, when("done", "becomes", {"act": "win"}, test=f"inside({zone}, player) == 1")]
+    assert found(lines) == []
+
+
 def test_one_fault_is_not_told_as_many():
     """The win waits for a counter, which waits for a rule, which waits for a zone nobody made. Only the zone is wrong."""
     lines = [*SWORDS, var("in"), when("arrive", "enter", add("in"), zone="vault", target="sword"), when("end", "becomes", test="in >= 1")]
