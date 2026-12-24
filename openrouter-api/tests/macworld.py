@@ -316,7 +316,9 @@ class App:
 
     async def stands(self) -> None:
         """Does what `prepare` asks for."""
-        said = await self.hears("prepare")
+        await self.prepares(await self.hears("prepare"))
+
+    async def prepares(self, said: dict) -> None:
         self.world.holding(said["holding"])
         sent = self.has
         await self.send_commits()

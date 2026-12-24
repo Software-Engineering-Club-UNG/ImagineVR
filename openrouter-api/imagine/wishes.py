@@ -34,7 +34,7 @@ WORDS = {
     "not_heard": "I didn't catch that. Hold the button and say it again.", "not_made_out": "I couldn't make out what you said. Say it again.",
     "too_often": "That was a lot at once. Wait a moment, then say it again.", "nobody_there": "They are no longer here, so nobody heard that. Say it again.",
     "lost_place": "The Mac keeps losing this place, so that was not done. Nothing here is lost: say it again in a moment.",
-    "old_world": "Another world has taken the place of this one.", "broke": "Something went wrong on the Mac. What's built so far stays; try again.",
+    "begun": "That is being built already.", "old_world": "Another world has taken the place of this one.", "broke": "Something went wrong on the Mac. What's built so far stays; try again.",
 }
 
 

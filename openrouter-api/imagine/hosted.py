@@ -16,6 +16,7 @@ import logging
 import re
 import socket
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -221,6 +222,9 @@ class Hosting:
         self._late, self._looked, self._sampled = 0.0, self.clock.awake(), self.clock.now()
         self._secret = secret.encode()
         self._ends: set[End] = set()
+        self.hosts = False                      # a world has been here, and from then on nobody builds but by a wish
+        self._going: dict[str, Callable[[bool], None]] = {}         # who is told of a turn in hand whether the world goes
+        self._goes, self._changed = False, asyncio.Event()
 
     # ---- time
 
@@ -250,6 +254,12 @@ class Hosting:
 
     def flush(self) -> None:
         self.wishes.look()
+        if self._goes != (self.room.state == "active"):
+            self._goes = not self._goes
+            for tell in self._going.values():
+                tell(self._goes)
+        self._changed.set()             # whoever waits looks again
+        self._changed = asyncio.Event()
         past, self.room.past = self.room.past, []
         for each in past:
             self.traces.write(each.pop("trace"), "room", **each)
@@ -510,6 +520,46 @@ class Hosting:
             raise Fault("too_fast")
         self.world.line.pass_on("act", wire.body(said), self.room.epoch)
 
+    # ---- the turns, which are done in another loop (hosted_turn.py)
+
+    async def begins(self, request: str, event: bool, cut: Callable[[], None], goes: Callable[[bool], None]) -> tuple[Words | None, str, tuple[str, ...]] | str:
+        """What was said, who said it and what they can play; or why it does not begin. `cut` and `goes` are told when it is over and whether the world goes."""
+        try:
+            words = self.wishes.begins(request, cut, event)
+        except Refused as exc:
+            return exc.code
+        finally:
+            self.flush()
+        self._going[request] = goes
+        goes(self._goes)
+        return words, self.room.participant, self.caps
+
+    async def goes(self, request: str) -> bool:
+        wanted = self.wishes.goes(request)
+        self.flush()
+        return wanted
+
+    async def turned_down(self, request: str, status: int) -> None:
+        self._going.pop(request, None)
+        self.wishes.turned_down(request, status)
+        self.flush()
+
+    async def wrote(self, request: str, stmt: dict) -> dict | None:
+        said = self.wishes.wrote(request, stmt)
+        self.flush()
+        return said
+
+    async def written(self, request: str) -> None:
+        self._going.pop(request, None)
+        self.wishes.written(request)
+
+    async def may_ask(self, request: str | None, participant: str, who: str) -> int | None:
+        """Comes back when a provider may be asked, or None: never."""
+        while not (call := self.wishes.asks(request, participant, who)) and call is not None:
+            await self._changed.wait()
+        self.flush()
+        return call
+
     # ---- the world
 
     async def world_app(self, scope, receive, send) -> None:
@@ -546,7 +596,7 @@ class Hosting:
         if said["k"] != "hello" or not isinstance(authority, str) or not _ID.fullmatch(authority):
             raise Fault("not_understood")
         g, rev = self.room.world(authority, wire.whole(said, "g", 1), wire.whole(said, "rev"))
-        self.world = end
+        self.world, self.hosts = end, True
         end.line.plain({"k": "hello", "instance": self.instance, "g": g, "rev": rev})
         self.wishes.here()
         self.flush()

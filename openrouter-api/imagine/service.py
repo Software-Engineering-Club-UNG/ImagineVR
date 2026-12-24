@@ -35,6 +35,7 @@ from fastapi.responses import JSONResponse
 from . import LANGUAGE_VERSION, account, config, llm, main as server, offered, private, provider, settings, spending, stt, weights
 from .doors import Listener, Problem, listen
 from .host import Host
+from .hosted_turn import HostedTurns
 from .turn import reset_stt_slots
 
 log = logging.getLogger("imagine.service")
@@ -377,6 +378,7 @@ class Service:
             world = await asyncio.to_thread(self.host.start)
         except OSError as exc:
             raise Failed("cannot_listen", "ImagineVR can't open a connection on this computer.", retry=True, detail=type(exc).__name__) from exc
+        self._turns = HostedTurns(server.app, self.host)
         self.local = Door(listener, self.hello.secret, self._route)
         await self.local.open()
         _here_to_stay()
@@ -394,7 +396,7 @@ class Service:
             await llm._client.aclose()
 
     async def _route(self, scope, receive, send) -> None:
-        await (control if scope["path"].startswith("/control/") else server.app)({**scope, "service": self}, receive, send)
+        await (control if scope["path"].startswith("/control/") else self._turns)({**scope, "service": self}, receive, send)
 
     def leave(self, why: str) -> None:
         """From the loop. It is over within LEAVING_SECONDS, whatever is still going on."""

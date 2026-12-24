@@ -87,6 +87,11 @@ class Host:
         except Refused as exc:
             raise _problem(409, exc.code, **exc.more) from None
 
+    def tell(self, what: Callable, *about) -> None:
+        """The same for what nobody waits for. All that is asked and told from one loop happens in that order."""
+        with contextlib.suppress(RuntimeError):         # it is over
+            self._loop.call_soon_threadsafe(what, *about)
+
     async def stop(self) -> None:
         """Whoever plays is told. It has as long as a door takes to shut."""
         if self._thread is not None and self._thread.is_alive():
