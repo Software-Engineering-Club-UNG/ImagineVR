@@ -26,6 +26,7 @@ HANGS = 30.0                # so long the world may say nothing about a wish tha
 TOLD, TOLD_BYTES, TOLD_OF = 128, 65_536, 32         # of the last 32 wishes the last lines
 AT_ONCE = 16                # lines in answer to one question: eight wishes asked after together must not be more than a headset can be told
 ENDS = ("done", "stopped", "failed")
+WORKSHOP = b'{"workshop":true}'      # for the words of a wish: the workshop is asked for (workshop.py)
 FREE = dict.fromkeys(SPENT, 0)
 FOR_THE_WEARER = ("transcript", "think", "note", "say", "error", "prefs", "saves")       # the world gets no more than their name
 NOT_THE_WORLD = (*FOR_THE_WEARER, "ready", "status", "done")
@@ -37,6 +38,7 @@ WORDS = {
     "not_heard": "I didn't catch that. Hold the button and say it again.", "not_made_out": "I couldn't make out what you said. Say it again.",
     "too_often": "That was a lot at once. Wait a moment, then say it again.", "nobody_there": "They are no longer here, so nobody heard that. Say it again.",
     "lost_place": "The Mac keeps losing this place, so that was not done. Nothing here is lost: say it again in a moment.",
+    "lacks": "Install the matching app and headset build.", "not_empty": "Something of yours is already in this world, so the workshop stays closed. Empty the world first, then try again.",
     "begun": "That is being built already.", "old_world": "Another world has taken the place of this one.", "broke": "Something went wrong on the Mac. What's built so far stays; try again.",
 }
 
@@ -57,6 +59,10 @@ class Words(NamedTuple):
         """Of a recording nothing: that is found out later."""
         return "" if self.kind == "audio/wav" else str(json.loads(self.data).get("text") or "")
 
+    @property
+    def workshop(self) -> bool:
+        return self.kind == "application/json" and self.data == WORKSHOP
+
 
 class Wish:
     def __init__(self, request: str, by: str, words: Words | None = None, grant: Grant | None = None):
@@ -64,6 +70,7 @@ class Wish:
         self.grant = grant
         self.words, self.digest = words, words.digest if words else None
         self.to = words.to if words else ""
+        self.workshop = bool(words and words.workshop)
         self.state, self.code, self.message = "heard", None, None
         self.tries = 0                          # how often the world has asked for its turn and was answered
         self.trying = self.begun = False        # it is being looked at; its answer has begun
@@ -91,7 +98,7 @@ class Wish:
         return not self.over and (self.trying or self.begun)
 
     def turn(self) -> dict:
-        return {"request": self.request, "by": self.by, "state": self.state, "code": self.code, "message": self.message, "told": self.i, "landed": self.landed, "asked": self.asked, "g": self.g, "rev": self.rev}
+        return {"request": self.request, "by": self.by, "state": self.state, "code": self.code, "message": self.message, "told": self.i, "landed": self.landed, "asked": self.asked, "g": self.g, "rev": self.rev, **({"workshop": True} if self.workshop else {})}
 
 
 class Wishes:
@@ -161,7 +168,8 @@ class Wishes:
 
     def _to_world(self, kind: str, wish: Wish) -> None:
         if self.room.here:
-            self.room.out.append((WORLD, {"k": kind, "request": wish.request, **({"to": wish.to or None} if kind == "wish" else {})}))
+            more = {"to": wish.to or None, **({"workshop": True} if wish.workshop else {})} if kind == "wish" else {}
+            self.room.out.append((WORLD, {"k": kind, "request": wish.request, **more}))
 
     def _is(self, wish: Wish, state: str, always: bool = False) -> None:
         if wish.state != state:
@@ -237,6 +245,8 @@ class Wishes:
             raise Refused("not_now")
         wish = self._all.get(request)
         if wish is None:
+            if words.workshop:
+                self._may_have_the_workshop(request)
             wish = self._all[request] = Wish(request, "wearer", words, None if grant and prefs.asks(words.text) else grant)
             self._to_world("wish", wish)
         elif wish.digest is None and wish.over:         # it was taken back before it was here
@@ -244,6 +254,13 @@ class Wishes:
         elif wish.digest != words.digest:
             raise Refused("reused")
         return wish.turn()
+
+    def _may_have_the_workshop(self, request: str) -> None:
+        """It clears the place, so it takes nobody's: nothing stands, or only the workshop, and nothing of theirs is on its way."""
+        if self.room.stands == "theirs" or any(each != request for each in self._new()) or any(not each.workshop for each in self._open()):
+            raise Refused("not_empty")
+        if self._open():
+            raise Refused("begun")
 
     # ---- the turn, asked for by the world
 
@@ -261,6 +278,9 @@ class Wishes:
             raise Refused("unknown")
         if wish.in_hand:
             raise Refused("begun")
+        if wish.workshop and self.room.stands == "theirs":          # a world that was brought may have come since it was asked for
+            self._over(wish, "failed", "not_empty", theirs=True)
+            raise Refused("unknown")
         now = self._clock.now()
         while self._begun and now - self._begun[0] >= 60:
             self._begun.popleft()
@@ -284,6 +304,8 @@ class Wishes:
         if wish is None or wish.over or wish.stopping:
             return False
         wish.trying, wish.begun = False, True
+        if wish.workshop:
+            self.room.stands = "workshop"
         self._is(wish, "transcribing" if wish.words is not None and wish.words.kind == "audio/wav" else "asking")
         return True
 
@@ -370,6 +392,8 @@ class Wishes:
     def played(self, request: str, line: int, landed: int, usable: bool, over: str | None, code: str | None, g: int, rev: int) -> None:
         self.look()
         wish = self._all.get(request)
+        if wish is not None and not wish.workshop and landed > 0 and g == self.room.g:
+            self.room.stands = "theirs"         # something of theirs is in it, whatever was there before
         if wish is None or wish.over:
             if over is None:            # nobody waits for it, and it may be of somebody who has gone
                 self._to_world("stop", wish or Wish(request, "world"))

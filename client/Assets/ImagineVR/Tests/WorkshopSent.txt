@@ -1,0 +1,28 @@
+{"op":"clear","everything":true}
+{"op":"sky","preset":"dusk"}
+{"op":"terrain","type":"flat","material":"concrete"}
+{"op":"spawn","id":"stand","asset":"cube","at":[-0.25,0.0,0.45],"scale":[0.18,0.78,0.18],"tint":"#8A6A48","solid":true}
+{"op":"spawn","id":"ball","asset":"basketball","at":[-0.25,0.8,0.45],"physics":true,"bounce":0.3}
+{"op":"spawn","id":"goal_leg","asset":"cube","at":[0.0,0.0,1.5],"scale":[0.12,0.6,0.12],"tint":"#3A4048","solid":true}
+{"op":"spawn","id":"goal_floor","asset":"cube","at":[0.0,0.6,1.5],"scale":[0.68,0.04,0.68],"tint":"#F2F2F2","solid":true}
+{"op":"spawn","id":"goal_back","asset":"cube","at":[0.0,0.64,1.82],"scale":[0.68,0.5,0.04],"tint":"#2E8B57","solid":true,"label":"Goal"}
+{"op":"spawn","id":"goal_left","asset":"cube","at":[-0.32,0.64,1.5],"scale":[0.04,0.3,0.6],"tint":"#2E8B57","solid":true}
+{"op":"spawn","id":"goal_right","asset":"cube","at":[0.32,0.64,1.5],"scale":[0.04,0.3,0.6],"tint":"#2E8B57","solid":true}
+{"op":"spawn","id":"goal_front","asset":"cube","at":[0.0,0.64,1.18],"scale":[0.68,0.1,0.04],"tint":"#2E8B57","solid":true}
+{"op":"zone","id":"goal","shape":"box","at":[0.0,0.8,1.5],"size":[0.58,0.32,0.58]}
+{"op":"spawn","id":"return_button","asset":"push_button","at":[0.28,0.0,0.42],"scale":0.8,"label":"Bring the ball back"}
+{"op":"spawn","id":"light_switch","asset":"lever","at":[-0.55,0.0,0.05],"scale":0.9,"label":"Light switch"}
+{"op":"spawn","id":"skip_button","asset":"push_button","at":[0.57,0.0,0.05],"scale":0.75,"tint":"#4060A0","label":"Skip"}
+{"op":"spawn","id":"pole","asset":"cube","at":[0.9,0.0,2.0],"scale":[0.08,1.6,0.08],"tint":"#3A4048"}
+{"op":"spawn","id":"lamp","asset":"sphere","at":[0.9,1.6,2.0],"scale":0.25,"tint":"#FFC070","light":{"color":"#FFC070","range":10.0,"intensity":2.0}}
+{"op":"var","name":"goals","value":0.0,"label":"Goals"}
+{"op":"var","name":"step","value":1.0}
+{"op":"var","name":"blue","value":0.0}
+{"op":"hud","objective":"Pick up the ball."}
+{"op":"when","id":"took","event":"grab","target":"ball","if":"step == 1","do":[{"act":"set","var":"step","to":2.0},{"act":"objective","text":"Throw it into the goal."}]}
+{"op":"when","id":"scored","event":"enter","target":"ball","zone":"goal","cooldown":1.5,"do":[{"act":"add","var":"goals","by":1.0},{"act":"sound","name":"chime"},{"act":"banner","text":"It's in! Goals: {goals}"},{"act":"objective","text":"Press the red button to get the ball back.","if":"step < 3"},{"act":"set","var":"step","to":3.0,"if":"step < 3"}]}
+{"op":"when","id":"back","event":"press","target":"return_button","do":[{"act":"sound","name":"click"},{"act":"reset","target":"ball"},{"act":"objective","text":"Now press the light switch.","if":"step == 3"},{"act":"set","var":"step","to":4.0,"if":"step == 3"}]}
+{"op":"when","id":"light","event":"press","target":"light_switch","do":[{"act":"sound","name":"click"},{"act":"modify","target":"lamp","tint":"#4090FF","light":{"color":"#4090FF","range":10.0,"intensity":2.0},"if":"blue == 0"},{"act":"modify","target":"lamp","tint":"#FFC070","light":{"color":"#FFC070","range":10.0,"intensity":2.0},"if":"blue == 1"},{"act":"set","var":"blue","to":"1 - blue"},{"act":"objective","text":"Press the switch again to turn the light back.","if":"step == 4"},{"act":"objective","text":"All done! Next, make a world of your own.","if":"step == 5"},{"act":"set","var":"step","to":"step + 1","if":"step == 4 or step == 5"}]}
+{"op":"when","id":"skipped","event":"press","target":"skip_button","if":"step < 6","do":[{"act":"sound","name":"click"},{"act":"set","var":"step","to":6.0},{"act":"objective","text":"Skipped. Next, make a world of your own."}]}
+{"op":"say","text":"Welcome to the workshop, a place to try things out. Start by picking up the ball."}
+{"op":"done","outcome":"world_changed"}

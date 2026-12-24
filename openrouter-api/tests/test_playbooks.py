@@ -24,15 +24,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from imagine import config, gen, llm, main, tts
+from imagine import config, gen, llm, main, tts, workshop
 from imagine.language import canonical, parse_line
 from imagine.playbook import MOST_CHARACTERS, Playbook
+from imagine.turn import Caps
 from test_fanout import NEW, ROOT, who_is_asked
 
 FOLDER = ROOT / "shared" / "playbook"
 CASES = json.loads((ROOT / "shared" / "playbook-cases.json").read_text(encoding="utf-8"))["cases"]
 CATALOG = {asset["id"] for asset in json.loads((ROOT / "shared" / "catalog.json").read_text(encoding="utf-8"))["assets"]}
 KEPT = ROOT / "client" / "Assets" / "ImagineVR" / "Tests" / "PlaybooksSent.txt"
+WORKSHOP_KEPT = KEPT.with_name("WorkshopSent.txt")
 LEFT = Path(os.environ.get("CHECK_OUT") or Path(tempfile.gettempdir()) / "imaginevr-check") / "playbooks" / "server"
 NAMES = sorted(path.stem for path in FOLDER.glob("*.ndjson"))
 AUTHORED, STREAMED, CONTEXT = "AUTHORED LINE", "STREAMED OPERATION", "NEXT-TURN CONTEXT"
@@ -97,6 +99,17 @@ def ask(client, session: str, text: str, pose: str = "home", user: str = "", pla
     answer = client.post("/v1/turn", headers={k: v for k, v in headers.items() if v}, json={"text": text})
     assert answer.status_code == 200, answer.text
     return [json.loads(line) for line in answer.text.splitlines() if line.strip()]
+
+
+def workshop_sent() -> str:
+    """What the headset is sent when the workshop is asked for, which Unity plays by shared/workshop-play.json: no model is asked for it."""
+    with server() as (client, model):
+        world = main.state.sessions.create(uuid.uuid4().hex).world
+        caps = Caps(NEW)
+        checker = caps.checker(caps.library(main.state.files.catalog), world)
+        lines = [checker.check(raw) for raw in workshop.lines()] + [{"op": "done", "outcome": "world_changed"}]
+        assert not model.asked
+    return "".join(json.dumps(stmt, separators=(",", ":"), ensure_ascii=False) + "\n" for stmt in lines)
 
 
 # ---------------------------------------------------------------------------- one example, step by step
@@ -361,6 +374,10 @@ def test_unity_plays_what_the_server_sends():
     assert KEPT.read_text(encoding="utf-8") == "".join(r.kept() for r in sent), "run: python tests/test_playbooks.py"
 
 
+def test_unity_plays_the_workshop_that_the_server_sends():
+    assert WORKSHOP_KEPT.read_text(encoding="utf-8") == workshop_sent(), "run: python tests/test_playbooks.py"
+
+
 def test_nothing_is_asked_that_costs_money():
     with server() as (client, model):
         Run("siege").go(client, model)
@@ -405,4 +422,5 @@ if __name__ == "__main__":
         each.leave()
         print(f"{'ok    ' if each.broken is None else 'FAILED'} {each.title}{'' if each.broken is None else ': ' + str(each.broken)}")
     KEPT.write_text("".join(each.kept() for each in runs), encoding="utf-8")
+    WORKSHOP_KEPT.write_text(workshop_sent(), encoding="utf-8")
     sys.exit(any(each.broken for each in runs))

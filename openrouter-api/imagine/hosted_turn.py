@@ -12,7 +12,7 @@ import json
 import logging
 import re
 
-from . import config, gen, leave, main, private, tts
+from . import config, gen, leave, main, private, tts, workshop
 from .turn import Caps
 from .wishes import WORDS
 
@@ -167,7 +167,8 @@ class HostedTurns:
         both = sorted(set(caps).intersection(Caps(_head(scope, b"x-client-capabilities")).names))
         theirs = {b"content-type": kind, b"content-length": str(len(data)), b"x-client-capabilities": ",".join(both), b"x-talk-to": words.to if words else "", b"x-preferences": words.preferences if words else ""}
         inner = {**scope, "headers": [(name, value) for name, value in scope["headers"] if name not in theirs] + [(name, value.encode("latin-1")) for name, value in theirs.items() if value]}
-        await self._answered(request, going, inner, data, receive, send)
+        app = workshop.answer if words and words.workshop else self._app
+        await self._answered(app, request, going, inner, data, receive, send)
 
     @staticmethod
     async def _said(receive) -> dict:
@@ -183,7 +184,7 @@ class HostedTurns:
             said = None
         return said if isinstance(said, dict) else {}
 
-    async def _answered(self, request: str, going: _Going, scope, data: bytes, receive, send) -> None:
+    async def _answered(self, app, request: str, going: _Going, scope, data: bytes, receive, send) -> None:
         """The server's answer to it, line by line past whoever has a say in it, until it is over or nobody wants it any more."""
         host, hosting = self._host, self._host.hosting
         status, given = 0, False
@@ -211,7 +212,7 @@ class HostedTurns:
 
         async def works() -> None:
             leave.of.set(going)             # and whatever it begins has it from here
-            await self._app(scope, takes, gives)
+            await app(scope, takes, gives)
 
         work, cut = asyncio.create_task(works()), asyncio.create_task(going.cut.wait())
         try:

@@ -37,7 +37,7 @@ from .room import WORLD, Clock, Refused, Room, bye
 from .spare import Spare
 from .traces import Traces
 from .wire import Fault, Heard, Line
-from .wishes import ENDS, WORDS, Wishes, Words
+from .wishes import ENDS, WORDS, WORKSHOP, Wishes, Words
 
 log = logging.getLogger("imagine.hosted")
 
@@ -197,9 +197,12 @@ def _words(headers, data: bytes) -> Words:
     else:
         kind = b"application/json"
         try:
-            text = json.loads(data).get("text")
-        except (ValueError, AttributeError, RecursionError):
-            text = None
+            said = json.loads(data)
+        except (ValueError, RecursionError):
+            said = None
+        if said == {"workshop": True} and said["workshop"] is True:
+            return Words(kind.decode(), WORKSHOP)
+        text = said.get("text") if isinstance(said, dict) else None
         if not isinstance(text, str) or not (text := text.strip()[:LETTERS]):
             raise _NotTaken(400, "nothing_said")
         data = json.dumps({"text": text}).encode()
@@ -509,7 +512,10 @@ class Hosting:
             if refused:
                 await _refuse(send, 409, refused if refused == "unknown" or self.room.state == "active" else "not_now")
                 return
-            turn = self.wishes.claim(request, _words(scope["headers"], data), grant if grant == self._research_grant() else None)
+            words = _words(scope["headers"], data)
+            if words.workshop and "play-v1" not in self.caps:
+                raise _NotTaken(409, "lacks")
+            turn = self.wishes.claim(request, words, grant if grant == self._research_grant() and not words.workshop else None)
         except _NotTaken as exc:
             await _refuse(send, exc.status, exc.code)
         except Refused as exc:

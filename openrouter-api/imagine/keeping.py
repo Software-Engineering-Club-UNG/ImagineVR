@@ -111,8 +111,8 @@ class Keeping:
 
     @property
     def unsaved(self) -> bool:
-        """Something has changed since the newest that is safe."""
-        return self.changed is not None and (self.newest is None or self.newest.g != self.room.g or self.changed > self.newest.rev)
+        """Something has changed since the newest that is safe, and it is theirs: of the workshop nothing is kept unless they ask."""
+        return self.room.stands != "workshop" and self.changed is not None and (self.newest is None or self.newest.g != self.room.g or self.changed > self.newest.rev)
 
     # ---- time
 
@@ -262,7 +262,7 @@ class Keeping:
         self.look()
         room, save = self.room, self._all.get(id)
         if save is None:
-            code = "lacks" if not self.can else "not_now" if room.conn is None or room.state not in ("active", "suspended") or (e, g) != (room.e, room.g) else \
+            code = "lacks" if not self.can else "not_now" if room.conn is None or room.state not in ("active", "suspended") or (e, g) != (room.e, room.g) or room.stands == "workshop" else \
                 "full" if any(each.by == "world" for each in self._open()) else None
             if code:
                 self._to_world({"k": "safe", "id": id, **self._said(code)})
