@@ -152,6 +152,20 @@ def test_who_wrote_nothing_is_unavailable_and_not_zero(tmp_path):
     assert it["generation"]["dispatched_to_first_token_ms"]["n"] == 4
 
 
+def test_a_build_with_three_shapes_was_asked_for_once(tmp_path):
+    """And one that the world tried again was asked for once in each try. Only the same job in the same try is another matter (wish 2)."""
+    data = laid_out(tmp_path)
+    path = next((data / "trace").glob(f"*{SID}-service*"))
+    lines = path.read_text().splitlines()
+    first = next(e for e in map(json.loads, (line for line in lines if '"dispatched"' in line)) if e["event"] == "dispatched" and e["request_id"] == W[0])
+    more = [(1, "craft"), (1, "craft"), (1, "craft"), (1, "voice"), (1, "voice"), (1, "picture"), (1, "picture"), (2, first["details"]["who"])]
+    for n, (attempt, who) in enumerate(more):
+        lines.append(json.dumps({**first, "sequence": 1000 + n, "event_id": f"more-{n}", "attempt": attempt, "details": {"call": 10 + n, "who": who}}, separators=(",", ":")))
+    path.write_text("\n".join(lines) + "\n")
+    it = review.overview(data, SID)
+    assert it["events"] == SAID["overview"]["events"] + len(more) and it["retries"]["provider_again"] == SAID["overview"]["retries"]["provider_again"]
+
+
 def test_a_trace_from_before_costs_were_written_is_unknown_and_not_free(tmp_path):
     data = laid_out(tmp_path)
     for path in (data / "trace").glob("*service*"):

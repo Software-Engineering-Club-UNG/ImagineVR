@@ -233,7 +233,7 @@ Made of what is on the disk of this Mac: the traces (`docs/hosted-play.md`, "Tra
 | `wishes` | `attempted`: all that anything was written of. `accepted`: it ended `done`, or something of it was placed, shown or usable. `usable`: the headset wrote that it could be used. `unverified`: accepted, and nobody wrote that. `outcomes`: `done`, `stopped`, `failed`, `unknown`. They are four counts and not one rate, and a wish that was tried again is one |
 | `generation` | per wish: `asked_to_first_token_ms`, `dispatched_to_first_token_ms`, `asked_to_placed_ms`, `asked_to_shown_ms`, `asked_to_usable_ms`, `turn_ms` |
 | `corrections` | `after_undo`: the wishes said next after something was taken back. Nothing that is written says more of one wish putting another right |
-| `retries` | `asked_again`: the world asked for its turn once more. `provider_again`: a provider was asked for the same job more than once |
+| `retries` | `asked_again`: the world asked for its turn once more. `provider_again`: within one turn a provider was asked once more for the same job. Not told of shapes, voices and pictures (`craft`, `voice`, `picture`): a turn asks for several of them |
 | `first_use` | `first_action_ms`, `first_usable_ms`: from first standing in the world |
 | `stops`, `failures` | counts of wishes, with `by_code`; `no_code` is one that has none (the wearer's own stop) |
 | `actions`, `refused_actions` | `total` and `by_do`, so that `undo`, `redo` and `reset` are each under their own name; those that were not done, `by_code` |

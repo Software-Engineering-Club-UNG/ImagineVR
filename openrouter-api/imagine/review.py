@@ -30,6 +30,7 @@ SHOW = ("", "errors", "slow", "feedback", "world")
 OUTCOMES = ("done", "stopped", "failed", "unknown")
 _ID = re.compile(r"[0-9a-f]{16}")
 _NAME = re.compile(r"[A-Za-z0-9_-]{1,80}")
+_MANY = ("craft", "voice", "picture")       # of which one turn asks for several, each another
 _WORLD = ("committed", "applied", "first_placed", "first_shown", "usable")
 _reading = threading.Lock()     # one session at a time, as one can be 200 MB
 
@@ -250,11 +251,11 @@ def _retries(s: _Session) -> dict:
         if e["device_role"] == "service" and isinstance(request := e.get("request_id"), str):
             if type(e.get("attempt")) is int and e["attempt"] > 1:
                 tried.add(request)
-            if e["event"] == "dispatched":
-                jobs[request, _word(e["details"].get("who"))] += 1
+            if e["event"] == "dispatched" and (who := _word(e["details"].get("who"))) not in _MANY:
+                jobs[request, str(e.get("attempt")), who] += 1
     known = "service" in s.roles
     return {"asked_again": _count(len(tried) if known else None, len(s.wishes)),
-            "provider_again": _count(len({request for (request, _), times in jobs.items() if times > 1}) if known else None, len(s.wishes))}
+            "provider_again": _count(len({request for (request, _, _), times in jobs.items() if times > 1}) if known else None, len(s.wishes))}
 
 
 def _setup(s: _Session) -> tuple[dict, dict]:
