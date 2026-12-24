@@ -693,7 +693,7 @@ namespace ImagineVR
                 {
                     string[] verbs = _state == TerminalState.Thinking ? ThinkingVerbs : BuildingVerbs;
                     _verb = verbs[(_verbStart + Mathf.FloorToInt(elapsed / 3.5f)) % verbs.Length];
-                    text = Tag(Accent, spin) + " " + Tag(Accent, _verb + Ellipsis) + Tag(Dim, " (" + Mathf.FloorToInt(elapsed) + "s)");
+                    text = Tag(Accent, spin) + " " + Tag(Accent, (_detail.Length > 0 ? Plain(_detail) : _verb) + Ellipsis) + Tag(Dim, " (" + Mathf.FloorToInt(elapsed) + "s)");
                     break;
                 }
                 case TerminalState.Problem:

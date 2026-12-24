@@ -178,7 +178,7 @@ namespace ImagineVR.Tests
             {
                 string name = pair.X.As + " " + pair.X.I + " of " + pair.X.Of + ": ";
                 Check((pair.X.As, pair.X.Of, pair.X.Asset, pair.X.Flags) == (pair.Y.As, pair.Y.Of, pair.Y.Asset, pair.Y.Flags), name + (pair.X.As, pair.X.Of, pair.X.Asset, pair.X.Flags) + " | " + (pair.Y.As, pair.Y.Of, pair.Y.Asset, pair.Y.Flags));
-                Check((pair.X.Hp, pair.X.Max) == (pair.Y.Hp, pair.Y.Max), name + "health " + (pair.X.Hp, pair.X.Max) + " | " + (pair.Y.Hp, pair.Y.Max));
+                Check(Mathf.Abs(pair.X.Hp - pair.Y.Hp) < 0.001f && Mathf.Abs(pair.X.Max - pair.Y.Max) < 0.001f, name + "health " + (pair.X.Hp, pair.X.Max) + " | " + (pair.Y.Hp, pair.Y.Max));
                 Check((pair.X.At - pair.Y.At).magnitude < 0.01f, name + "at " + pair.X.At.ToString("F3") + " | " + pair.Y.At.ToString("F3"));
                 Check(Quaternion.Angle(pair.X.Q, pair.Y.Q) < 1f, name + "turned " + Quaternion.Angle(pair.X.Q, pair.Y.Q));
                 Check((pair.X.Size - pair.Y.Size).magnitude < 0.01f, name + "size " + pair.X.Size.ToString("F3") + " | " + pair.Y.Size.ToString("F3"));

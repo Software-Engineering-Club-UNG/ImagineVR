@@ -16,7 +16,7 @@ namespace ImagineVR.Tests
     public sealed class HostedWorldTests
     {
         /// <summary>The service: whatever is asked of it is written down, and answered as the test wants.</summary>
-        sealed class Service : IDisposable
+        public sealed class Service : IDisposable
         {
             public sealed class Call { public string Path, Session, Request, Attempt, Body; public bool More; public volatile bool Cut; }
 

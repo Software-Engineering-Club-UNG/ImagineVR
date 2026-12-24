@@ -532,13 +532,13 @@ namespace ImagineVR
         {
             Drop();
             _waits.Clear();
-            if (_shown != null) Object.Destroy(_shown.World.gameObject);
+            if (_shown != null && _shown.World != null) Object.Destroy(_shown.World.gameObject);
             _shown = null;
         }
 
         void Drop()
         {
-            if (_next != null) Object.Destroy(_next.World.gameObject);
+            if (_next != null && _next.World != null) Object.Destroy(_next.World.gameObject);
             _next = null;
         }
 

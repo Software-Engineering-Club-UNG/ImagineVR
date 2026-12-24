@@ -75,6 +75,36 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator ThereIsAWorldAsLongAsSomebodyMayComeAndAnotherForAnotherService()
+        {
+            using (var played = new PlayedService())
+            {
+                HostApp.Made = played.Service;
+                yield return OpenAtHome();
+                yield return Until(() => _host.Service.Runs, "it runs");
+                yield return UntilRead("Not connected");
+                Assert.IsNull(_host.World);
+                Assert.AreEqual(1f, Time.timeScale);
+
+                played.Now(() => played.Status.Under("room")["state"] = "waiting");
+                yield return Until(() => _host.World != null, "somebody may come");
+                HostWorld first = _host.World;
+                Assert.AreEqual(0f, Time.timeScale, "it stands as long as nobody is there");
+
+                played.Last.Ended = 1;
+                yield return Until(() => _host.World != first, "that service is over");
+                yield return Until(() => _host.World != null, "there is one for the next");
+                Assert.IsTrue(first == null);
+
+                played.Now(() => played.Status.Under("room")["state"] = "closed");
+                yield return Until(() => _host.World == null, "nobody may come any more");
+                Assert.AreEqual(1f, Time.timeScale);
+                yield return null;
+                Assert.AreEqual(0, Object.FindObjectsByType<World>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator ClosingWithAWearerShowsAChoiceBeforeStoppingTheService()
         {
             using (var played = new PlayedService())

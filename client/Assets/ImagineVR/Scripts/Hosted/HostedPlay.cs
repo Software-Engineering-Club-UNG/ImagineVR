@@ -152,14 +152,20 @@ namespace ImagineVR
         void Asked(string request, string text)
         {
             object line = Terminal.Prompt(text);
-            if (request == null)
-            {
-                Terminal.Error("That wasn't sent. Say it again when you are in the world.");
-                Terminal.SetState(TerminalState.Problem, HostedWishView.StatusLabel(null));
-                return;
-            }
-            _open[request] = line;
-            Terminal.SetState(TerminalState.Thinking);
+            if (request != null) _open[request] = line;
+            else Terminal.Error("That could not be sent just now. Say it again in a moment.");
+            Now(request == null ? "Not sent." : null);
+        }
+
+        /// <summary>What the status line says: how it is with the last that is still open, or what went wrong with the one before.</summary>
+        void Now(string wrong = null)
+        {
+            if (Terminal.State == TerminalState.Listening) return;
+            HostedWishView.Entry entry = _view.HasActive ? _view.Current : null;
+            if (entry == null) foreach (string request in _open.Keys) entry = _view.Find(request) ?? entry;
+            if (wrong != null) Terminal.SetState(TerminalState.Problem, wrong);
+            else if (_open.Count == 0) Terminal.SetState(TerminalState.Ready);
+            else Terminal.SetState(entry?.State == "building" ? TerminalState.Building : TerminalState.Thinking, HostedWishView.StatusLabel(entry).TrimEnd('…'));
         }
 
         /// <summary>What has become of a request, or a line of the answer to it.</summary>
@@ -172,7 +178,7 @@ namespace ImagineVR
             if (!entry.Final)
             {
                 if (!_open.ContainsKey(entry.Request)) _open[entry.Request] = null;     // a story's, for which nobody said anything
-                Terminal.SetState(entry.State == "building" ? TerminalState.Building : TerminalState.Thinking, HostedWishView.StatusLabel(entry));
+                Now();
                 return;
             }
             _open.Remove(entry.Request);
@@ -181,7 +187,7 @@ namespace ImagineVR
             if (wrong) Terminal.Error(status);
             else if (entry.State == "stopped") Terminal.Note(status);
             if (entry.CostNote != null && entry.CostNote != status) Terminal.Note(entry.CostNote);
-            Terminal.SetState(_open.Count > 0 ? TerminalState.Thinking : wrong ? TerminalState.Problem : TerminalState.Ready, wrong ? status : null);
+            Now(wrong ? status : null);
         }
 
         void Reads(string request, Dictionary<string, object> line)
