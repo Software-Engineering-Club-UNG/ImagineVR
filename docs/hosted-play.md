@@ -112,7 +112,7 @@ The door listens on one address of the Mac, never on all of them. There is nothi
 | `GET /v1/audio/<name>`, `GET /v1/gen/<key>` | a voice or a picture that a statement names. 404: there is none. 202: the picture is still being made, ask again |
 | later | saves (#283) |
 
-Whatever is long goes by a request of its own, so that nothing on the WebSocket waits behind it. Without the right `pass` everything is a 401 with no body, before anything is read or looked up; a wrong path is a 404.
+Whatever is long goes by a request of its own, so that nothing on the WebSocket waits behind it. Without the right `pass` everything is a 401 with no body, before anything is read or looked up; a wrong path is a 404. **Of what is sent up, a wish or a line to speak, S reads nothing before it has looked at the `pass`**, and with a 401 it closes the connection: who is still sending may find it broken and never see the 401. H takes both for the same and sends again with the `pass` that it has by then. With the right `pass` S reads all of it, within 30 s, before it says anything, so that a refusal arrives too.
 
 ### Why this carrier
 
@@ -207,13 +207,14 @@ They belong to version 1; none of them is negotiated.
 | commits | one a tick; W gathers for up to 33 ms unless one answers an action | |
 | actions | 100 a second, with all else that is ordered | `bye` `too_fast` |
 | actions without an outcome | 32 | H does nothing more until one has come. `bye` `too_fast` |
-| ordered messages that wait for H | 256, or 1 MB | S throws away the commits and outcomes among them and sends `resync` |
+| ordered messages that wait for H | 256, or 1 MB | S throws away the commits, outcomes, `turn` and `told` among them and sends `resync` |
 | ordered messages that wait for W, or for S from W | 256 | no lease: the world stands until they are through |
 | commits that S keeps to repair a gap | 1024, or 4 MB, of this generation. At most 128, or 512 KB, are sent at once | a snapshot instead |
 | outcomes that W keeps | 256 of the participant | `too_old` |
 | the words of a wish | a recording of 30 s and 1 100 000 bytes, 4 KB if typed; there within 30 s | 413 `wish_too_long`; the connection is closed |
 | wishes that are not over | 8 | 409 `full` |
 | wishes of one participant | 20 begun in a minute; 10 000 in all | `too_often`; `full` |
+| new voices for the lines of rules | 20 in a minute for one participant | 429 `too_often`. The words are there to read |
 | turns of a story | 6 begun in a minute, and 4 s from one to the next | 429 to W, which drops it. Nobody is told |
 | a snapshot | 4 MB, 20 000 lines | 413 to W, `no` `too_big` to H, and it does not get in |
 
@@ -421,14 +422,16 @@ What was said stays with S. H gets it back in words, the provider gets the words
 S tells W `{"k":"wish","request":"…","to":"rosa"}`, `to` null for the builder. W puts it into the queue that it has, and asks for it when its turn has come and it holds a lease: `POST /v1/turn` with the headers of today, `X-Request-Id` the `request`, and `{"wish":true}` for a body. S puts the words, the preferences and what both H and W can play in their places.
 
 - **It has begun when the answer is a 200**, and it begins once. Before that S looks: the wish is of the wearer who is here, it has not begun, it is not over, and the room is `active`. Else a 403 with `not_now` (W asks again when it holds a lease), `begun` or `unknown` (W lets go of it).
-- If W closes the answer or loses it before its `done`, S breaks off what is out, as today. W then says how it ended; if it has not in 5 s of an `active` room, S ends it as `failed`, `broke`.
+- If W closes the answer or loses it before its `done`, S breaks off what is out, as today, and W says how it ended.
+- **No wish hangs.** When it is W's move (the wish is the oldest, none is in hand and W has not asked for it; or its answer is over and W has not said `over`), S waits for a word from W about it: `/v1/turn`, `/v1/session/restore` with its `X-Request-Id`, or `played`. After 30 s without one, counted only while the room is `active`, S ends it as `failed`, `broke`, and tells W `stop`. S also says `stop` when W speaks of one as going on that is over.
 - **409**, the builder has forgotten the place: as today. W restores it and asks once more, with `X-Request-Attempt: 2`. Nothing had been asked of a provider, and it is the same wish. A second 409 is its end, `lost_place`; so is a 429, `too_often`.
 - W gets every line of the answer, so that lines are counted as today. Those that are for the wearer have only their `op`: `transcript`, `think`, `note`, `say`, `error`, `prefs`, `saves`. `ready` comes whole.
-- **`played`** is how far W is: `{"k":"played","request":"…","line":23,"landed":9,"usable":false,"over":null,"g":3,"rev":57}`. All of the answer up to `line` has been played, `landed` of its lines have changed the world, the last of them in `rev`; `usable`: all that `ready` names stands. W sends it after each line without words, at the first that lands, when `usable` changes and at the end, always behind the commits that it speaks of: if those have to wait in W, it waits with them. Every one says all of it, so the last is enough. S takes it in every state of the room.
+- A line with `"private":true` says that the wearer may be telling what they prefer everywhere: from it on W's log has only the kind and the length of each line of this turn, as today of a `Private` one. S puts it on the first line after it knows the words, and on a `prefs` that changes something. W could not know it by itself any more.
+- **`played`** is how far W is: `{"k":"played","request":"…","line":23,"landed":9,"usable":false,"over":null,"g":3,"rev":57}`. All of the answer up to `line` has been played, `landed` of its lines have changed the world, the last of them in `rev`; `usable`: all that `ready` names stands. W sends it after each line without words, at the first that lands, when `usable` changes, at the end, and at least every 10 s for the wish whose turn it is, also before it has asked for it; always behind the commits that it speaks of: if those have to wait in W, it waits with them. Every one says all of it, so the last is enough. S takes it in every state of the room.
 - `over` is `done` when the last line has been played, `stopped`, or `failed` with a `code`, when W could not go on: `nobody_there` (whom it was said to has gone), `lost_place`, `broke`.
 - When W's connection has been away, S says every `wish` that is not over again, and W its last `played` of each that it has.
 
-**What no wearer asked for** costs money too and goes the same way. A story that calls back is `{"event":"…"}` as today, with a `request` that W makes, and H hears of it as of a wish. What is modelled, dressed or put right after the first look belongs to its turn. For the voice of a line that a rule speaks **H** asks, when it hears the line: `POST /v1/speak` at its own door, as today. So nobody pays for what nobody hears, and W never asks for one.
+**What no wearer asked for** costs money too and goes the same way. A story that calls back is `{"event":"…"}` as today, with a `request` that W makes, and H hears of it as of a wish. What is modelled, dressed or put right after the first look belongs to its turn. For the voice of a line that a rule speaks **H** asks, when it hears the line: `POST /v1/speak` at its own door, as today. So nobody pays for what nobody hears, and W never asks for one. The same line in the same voice is made once, also when it is asked for twice at the same moment or again after a `resync`: S has it for five minutes after it was last asked for, and who asks for it again gets the same address, at no cost and against no limit.
 
 Once a world has said `hello` in this `instance`, nothing but this gets through `/v1/turn` at the app's door, and `/v1/speak` there is shut. Before that it is as `docs/desktop-service.md` says.
 
@@ -451,18 +454,18 @@ Once a world has said `hello` in this `instance`, nothing but this gets through 
 | `unknown` | only as an answer to `ask`: S has nothing about it |
 
 - While the room is `active` H gets a `turn` whenever `state` changes; `heard` is already the answer to the words. `done`, `stopped` and `failed` are ends: nothing that comes later changes them.
-- `by` is `wearer` or `world`. `asked` is how many requests a provider has taken for it, or may have. **0: it has cost nothing. Else, if it did not end as `done`, H says that it may have cost something.**
-- `told` is a line for the wearer, as a statement of the language, counted by `i` for each request: 1, 2, 3 … S lets go of it when W has played up to it, so that nobody hears "There's your lighthouse" before it stands. `ready` is told when W says `usable`. `error` is not among them: that is `message`. `prefs` is H's to do, and `saves` too (#283).
+- `by` is `wearer` or `world`. `asked` is how many requests a provider has taken for it, or may have: one that is asked again counts as another, and one that was certainly turned away does not count. **0: it has cost nothing. Else, if it did not end as `done`, H says that it may have cost something.**
+- `told` is a line for the wearer, as a statement of the language, counted by `i` for each request: 1, 2, 3 … S lets go of it when W has played up to it, so that nobody hears "There's your lighthouse" before it stands; only `transcript`, what S made out, goes at once. `ready` is told when W says `usable`, without its `text` if nothing more is to be built: the last words say as much. `error` is not among them: that is `message`. `prefs` is H's to do, and `saves` too (#283).
 - What lands comes as commits and in no other way. Whose it is says `by` in `put`.
 - **`{"k":"ask","request":"…","had":4}`**: how is it with that one, and I have been told up to 4. S answers with the later `told`, as they were, and with `turn`, whatever state the room is in. H asks after each wish of which it has had no end, once the room is `active` again and it has asked after its actions, and when an `i` is missing. What it had already it passes over.
 - Of an address in a statement H uses only the end, as today for pictures: `/v1/audio/<name>`, `/v1/gen/<key>`. It asks for that at its own door, with the pass, and for nothing else.
 
 ### When the world stands
 
-S asks the room before **every** request to a provider, not only the first of a turn; before one for a voice or a picture as well. (A network that falls silent is noticed after 5 s: until then game and turn go on.) While the room is not `active`:
+S asks the room before **every** request to a provider, not only the first of a turn; before one for a voice or a picture as well, and before one that `provider.py` asks again: that is a new request, and it waits like any other. (A network that falls silent is noticed after 5 s: until then game and turn go on.) While the room is not `active`:
 
 - **What has not been asked yet waits**, and costs nothing. It is asked when the room is back.
-- **What has been asked goes on.** A part of it is paid for already, and to break it off would lose all of it. Its lines go to W and wait there.
+- **What has been asked goes on**, for the minute that the seat is kept. A part of it is paid for already, and to break it off would lose all of it. Its lines go to W and wait there.
 - W plays no line without a lease, and none between `prepare` and `active`.
 - **The 70 s of a turn stand still with the world.** S sends W an empty line every 3 s all the while, so W gives an answer up only when nothing has come for 15 s, and by no other limit.
 - Back within the minute, W goes on with the next line. H has the commits it lacked before it asks after the words.
