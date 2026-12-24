@@ -438,20 +438,21 @@ namespace ImagineVR.EditorTools
     {
         /// <summary>
         /// Builds as an app of its own: `beta` has an identifier and a name apart from those people have installed, so that the system
-        /// installs it beside that one and gives it a folder of its own, with none of its settings, saves or photos. With no edition
-        /// it is the app as it always was. What the project says of itself is as it was afterwards, however the build went.
+        /// installs it beside that one and gives it a folder of its own, with none of its settings, saves or photos. So has `check`, which
+        /// is made to be tried and thrown away: macOS keeps preferences by the identifier alone, whatever folder a run is given. With no
+        /// edition it is the app as it always was. What the project says of itself is as it was afterwards, however the build went.
         /// On the command line: -imagineEdition beta.
         /// </summary>
         public static void As(string edition, BuildTargetGroup group, Action build)
         {
             if (string.IsNullOrEmpty(edition)) { build(); return; }
-            if (edition != "beta") throw new ArgumentException("ImagineVR build: there is no edition called \"" + edition + "\"");
+            if (edition != "beta" && edition != "check") throw new ArgumentException("ImagineVR build: there is no edition called \"" + edition + "\"");
             UnityEditor.Build.NamedBuildTarget target = UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(group);
             string name = PlayerSettings.productName, id = PlayerSettings.GetApplicationIdentifier(target);
             Meanwhile(() =>
             {
-                PlayerSettings.productName = name + " Beta";
-                PlayerSettings.SetApplicationIdentifier(target, id + ".beta");
+                PlayerSettings.productName = name + (edition == "beta" ? " Beta" : " Check");
+                PlayerSettings.SetApplicationIdentifier(target, id + "." + edition);
                 Debug.Log("ImagineVR build: as " + PlayerSettings.productName + ", " + PlayerSettings.GetApplicationIdentifier(target));
             }, build, () =>
             {
@@ -536,8 +537,9 @@ namespace ImagineVR.EditorTools
         /// <summary>
         /// A player for this Mac, to check a real build without the headset: it goes through the same
         /// shader stripping as the headset build, which the editor does not. Run what it makes with
-        ///   Builds/ImagineVRCheck.app/Contents/MacOS/ImagineVR -batchmode -snapOut dir -snapScripts "a.ndjson;b.ndjson" -snapProbe 1
-        /// (the same -snap arguments as the editor snapshot). Start Unity with -buildTarget StandaloneOSX.
+        ///   "Builds/ImagineVRCheck.app/Contents/MacOS/ImagineVR Check" -batchmode -snapOut dir -snapScripts "a.ndjson;b.ndjson" -snapProbe 1
+        /// (the same -snap arguments as the editor snapshot). Start Unity with -buildTarget StandaloneOSX. With no edition named it is
+        /// the `check` one, so that nothing it writes is ever among what belongs to an app that somebody has.
         /// </summary>
         public static void BuildMacCheck()
         {
@@ -558,7 +560,7 @@ namespace ImagineVR.EditorTools
             // what the Mac app opens with is its own opening, and not Unity's before it (which a headset still has)
             bool unitys = PlayerSettings.SplashScreen.show;
             Meanwhile(() => PlayerSettings.SplashScreen.show = false,
-                () => As(edition, BuildTargetGroup.Standalone, () => summary = BuildPipeline.BuildPlayer(options).summary),
+                () => As(edition.Length > 0 ? edition : "check", BuildTargetGroup.Standalone, () => summary = BuildPipeline.BuildPlayer(options).summary),
                 () => PlayerSettings.SplashScreen.show = unitys);
             Debug.Log("ImagineVR check build: " + summary.result + ", " + summary.totalErrors + " errors -> " + output);
             if (Application.isBatchMode) EditorApplication.Exit(summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);

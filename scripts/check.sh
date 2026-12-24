@@ -118,13 +118,13 @@ look)
     ;;
 build)
     shift; [ $# -gt 0 ] || { echo "build needs at least one .ndjson, or host"; exit 2; }
-    player=client/Builds/ImagineVRCheck.app
+    player=client/Builds/ImagineVRCheck.app; program="$player/Contents/MacOS/ImagineVR Check"      # by a name and an identifier of its own (Builder.As)
     mkdir -p client/Builds; hold 8 client/Builds/check.lock    # every output folder shares the one player
     rm -rf "$player" "$OUT/build.log"    # a player left from before must not stand in for this one
     limited 3600 "$UNITY" -batchmode -quit -projectPath client $MAC -executeMethod ImagineVR.EditorTools.Builder.BuildMacCheck -logFile "$OUT/build.log"
     code=$?; errors "$OUT/build.log"; grep 'ImagineVR check build:' "$OUT/build.log"; [ $code = 0 ] || exit $code
-    [ -x "$player/Contents/MacOS/ImagineVR" ] || { echo "FAILED: no player was built: see $OUT/build.log"; exit 1; }
-    pictures "$OUT/build" "$OUT/player.log" $((120 + 240 * $#)) 1 "$player/Contents/MacOS/ImagineVR" -batchmode -- "$@"
+    [ -x "$program" ] || { echo "FAILED: no player was built: see $OUT/build.log"; exit 1; }
+    pictures "$OUT/build" "$OUT/player.log" $((120 + 240 * $#)) 1 "$program" -batchmode -- "$@"
     ;;
 catalog)
     log="$OUT/catalog.log"; rm -f "$log"

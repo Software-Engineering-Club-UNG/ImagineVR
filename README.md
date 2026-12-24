@@ -214,7 +214,7 @@ The host starts the server by itself, as a process of its own that ends with it 
 in the app (nothing is packed yet), or the one that a developer names. So, with the app from `scripts/check.sh build host` and the server out of this repository:
 
 ```
-client/Builds/ImagineVRCheck.app/Contents/MacOS/ImagineVR -imagineService "$PWD/scripts/service.sh"
+"client/Builds/ImagineVRCheck.app/Contents/MacOS/ImagineVR Check" -imagineService "$PWD/scripts/service.sh"
 ```
 
 It needs `uv`. It reads no `.env` and nothing of your own server's: what it keeps is in `service/` in the app's folder, its log in `service/logs`. Without a service the app says so, and can be looked at.
@@ -343,7 +343,7 @@ $UNITY -batchmode -projectPath client -executeMethod ImagineVR.EditorTools.Snaps
 
 # CHECK A BUILD: the same thing inside a real player, which strips shaders as the headset build does
 $UNITY -batchmode -quit -projectPath client -buildTarget StandaloneOSX -executeMethod ImagineVR.EditorTools.Builder.BuildMacCheck
-client/Builds/ImagineVRCheck.app/Contents/MacOS/ImagineVR -batchmode \
+"client/Builds/ImagineVRCheck.app/Contents/MacOS/ImagineVR Check" -batchmode \
   -snapOut "$PWD/out" -snapScripts "$PWD/a.ndjson" -snapBare 1 -snapProbe 1
 cat out/census.ndjson      # renderers, items and triangles really drawn; and the instancing probe
 

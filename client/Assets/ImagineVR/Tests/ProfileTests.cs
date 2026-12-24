@@ -249,6 +249,8 @@ namespace ImagineVR.Tests
             }
             Assert.IsNull(Built("beta", () => built = Named()));
             Assert.AreEqual("ImagineVR Beta|com.hacklanta.imaginevr.beta", built);
+            Assert.IsNull(Built("check", () => built = Named()));
+            Assert.AreEqual("ImagineVR Check|com.hacklanta.imaginevr.check", built, "what is built to be tried keeps nothing where the app does");
             Assert.AreEqual(app, Named());
             Assert.AreEqual(was, File.ReadAllText(file));
 

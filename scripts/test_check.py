@@ -61,7 +61,7 @@ if "ImagineVR.EditorTools.Builder.BuildMacCheck" in args:
         folder = os.path.join(arg("-projectPath"), "Builds", "ImagineVRCheck.app", "Contents", "MacOS")
         os.makedirs(folder, exist_ok=True)
         import shutil
-        shutil.copy(__file__, os.path.join(folder, "ImagineVR"))
+        shutil.copy(__file__, os.path.join(folder, "ImagineVR Check"))
     sys.exit(0)
 if mode == "silent":
     sys.exit(0)
