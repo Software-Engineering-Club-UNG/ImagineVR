@@ -102,14 +102,17 @@ namespace ImagineVR
                 }
                 if (best != null) return best;
             }
-            return null;
+            return !whole && AnyBegun ? Read(PathOf(LastFile + Begun)) : null;
         }
 
         /// <summary>Is a place kept, all of it, that they were in before?</summary>
         bool AnyWhole => There(PathOf(LastFile)) || There(PathOf(AutoFile));
 
         /// <summary>Is there anything to go back to that is not a save by name?</summary>
-        bool AnyLast(bool whole) => AnyWhole || !whole && (There(PathOf(LastFile + Part)) || There(PathOf(AutoFile + Part)));
+        bool AnyLast(bool whole) => AnyWhole || !whole && (There(PathOf(LastFile + Part)) || There(PathOf(AutoFile + Part)) || AnyBegun);
+
+        /// <summary>Was something being built when the app was last left, that never came to its end?</summary>
+        bool AnyBegun => There(PathOf(LastFile + Begun));
 
         /// <summary>What the user is told of a save that is not what was last written, or not all of it; null when it is.</summary>
         static string Amiss(Reading reading, string label)

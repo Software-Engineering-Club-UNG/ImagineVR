@@ -115,7 +115,7 @@ namespace ImagineVR
                 middle += foot / was.Count;
                 if (hits && way == Vector3.zero) way = Flat(foot + copy.rotation * Vector3.Scale(def.Bounds.center, scale) - feet);
             }
-            if (way.sqrMagnitude < 0.0025f) way = Flat(_world.Head.forward);
+            if (way.sqrMagnitude < 0.0025f) way = Flat(_world.Player.Look);
             float first = way.sqrMagnitude > 0.0001f ? Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg : 0f;
             Vector3 half = Vector3.Scale(def.Bounds.extents, scale);
             float across = new Vector2(half.x, half.z).magnitude, most = across * 2f + 4f, step = Mathf.Max(most / 40f, 0.1f), run = 0f;

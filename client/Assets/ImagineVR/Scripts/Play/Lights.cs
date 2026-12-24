@@ -58,7 +58,7 @@ namespace ImagineVR
             if (_world != null)
             {
                 HeldLights.Gather(Positions, Directions, Colors);
-                if (_world.Head != null) Gather(_world);
+                Gather(_world);
             }
             if (_sent && Same(Positions, SentPositions) && Same(Directions, SentDirections) && Same(Colors, SentColors)) return;
             _sent = true;
@@ -88,7 +88,7 @@ namespace ImagineVR
 
         static void Gather(World world)
         {
-            Vector3 head = world.Head.position;
+            Vector3 head = world.Player.Eyes;
             if (Time.time >= _nextSort)
             {
                 _nextSort = Time.time + 0.5f;

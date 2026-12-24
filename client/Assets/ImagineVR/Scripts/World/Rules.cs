@@ -169,8 +169,7 @@ namespace ImagineVR
         public static Subject Of(Hittable h) => new Subject { Hit = h, Asset = h.Asset, Group = h.Group, Position = h.transform.position };
         public Subject OfPlayer()
         {
-            Vector3 at = _world.Head != null ? _world.Head.position : Vector3.zero;
-            return new Subject { Player = true, Asset = "player", Group = "player", Position = at };
+            return new Subject { Player = true, Asset = "player", Group = "player", Position = _world.Player.Eyes };
         }
 
         /// <summary>
@@ -315,7 +314,7 @@ namespace ImagineVR
                 Do(Statement.Wrap(p.Action), p.Subject, p.Frame);
             }
             if (_rules.Count == 0) return;
-            Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
+            Player player = _world.Player;
             bool testNow = _changed || Time.time >= _testAt;
             if (testNow) { _changed = false; _testAt = Time.time + 0.2f; }
             for (int i = 0; i < _rules.Count; i++)
@@ -325,15 +324,16 @@ namespace ImagineVR
                 if (rule.Event == "every" && Time.time >= rule.Next)
                 {
                     rule.Next = Time.time + rule.Seconds;
-                    if (!Ready(rule)) continue;
+                    if (rule.Target == "player" && !player.Here || !Ready(rule)) continue;
                     Subject due = Nearest(rule.Target);
                     due.Routine = true;
                     Run(rule, due);
                 }
                 else if (rule.Event == "near" && Time.frameCount % 6 == i % 6)
                 {
+                    if (!player.Here) continue;     // nobody comes near anything, or goes from it
                     Subject nearest = Nearest(rule.Target, true, out bool found);
-                    Vector3 to = nearest.Position - user;
+                    Vector3 to = nearest.Position - player.Eyes;
                     to.y = 0f;
                     bool inside = found && to.magnitude < rule.Radius;
                     // what they came near is gone (picked up, broken): the next one in reach is come near in its turn,
@@ -343,15 +343,18 @@ namespace ImagineVR
                     {
                         rule.Reached = nearest;
                         rule.Since = _made;
-                        if (Ready(rule)) Run(rule, nearest);
+                        if (!player.JustBack && Ready(rule)) Run(rule, nearest);
                     }
                     rule.Inside = inside;
                 }
                 else if (rule.Event == "becomes" && testNow && rule.Test != null)
                 {
                     // on the rising edge only: it fires when it turns true, and again only after it has been false
+                    _world.Play.AskedOfPlayer = false;
                     bool now = (rule.Stage == null || rule.Stage == _world.Play.Stage) && rule.Test.Truth(_world.Play);
-                    if (now && !rule.WasTrue && Ready(rule))
+                    bool theirs = _world.Play.AskedOfPlayer;
+                    if (theirs && !player.Here) continue;       // it is about somebody who is not here: it stays what it was
+                    if (now && !rule.WasTrue && !(theirs && player.JustBack) && Ready(rule))
                     {
                         rule.WasTrue = true;
                         Run(rule, OfPlayer());
@@ -383,8 +386,7 @@ namespace ImagineVR
         /// <summary>`any`: not the one thing meant but whichever of all it names is nearest, and which of its group that is: what the user came near.</summary>
         Subject Nearest(string target, bool any, out bool found)
         {
-            Transform head = _world.Head;
-            Vector3 user = head != null ? head.position : Vector3.zero;
+            Vector3 user = _world.Player.Eyes;
             Subject best = NearestThing(target, out found, any);
             if (target == "player") return best;
             float bestD = !found ? float.MaxValue : !any && best.Group == target ? -1f : Across(best.Position, user);
@@ -395,7 +397,7 @@ namespace ImagineVR
             }
             if (!found)
             {
-                Vector3 ahead = head != null ? head.forward : Vector3.forward;
+                Vector3 ahead = _world.Player.Look;
                 ahead.y = 0f;
                 ahead = ahead.sqrMagnitude > 0.01f ? ahead.normalized : Vector3.forward;
                 Vector3 spot = user + ahead * 7f;
@@ -415,13 +417,13 @@ namespace ImagineVR
         /// </summary>
         public Subject NearestThing(string target, out bool found, bool any = false)
         {
-            Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
+            Vector3 user = _world.Player.Eyes;
             Subject best = default;
             float bestD = float.MaxValue;
             bool own = false;
             Group standing = null;      // the scenery it is, when it is that, and which of it
             int which = -1;
-            if (target == "player") { found = true; return OfPlayer(); }
+            if (target == "player") { found = _world.Player.Here; return OfPlayer(); }
             void Offer(in Subject s)
             {
                 bool its = !any && s.Group == target;
@@ -482,11 +484,11 @@ namespace ImagineVR
             return false;
         }
 
-        /// <summary>Where the user's feet are; `else` is where it is asked from when there is no user at all.</summary>
+        /// <summary>Where the user's feet are; `otherwise` is where it is asked from when there is no user at all.</summary>
         Vector3 Feet(Vector3 otherwise)
         {
             if (_world.Vehicle != null) return _world.Vehicle.Foothold;
-            Vector3 feet = _world.Head != null ? _world.Head.position : otherwise;
+            Vector3 feet = _world.Player.Here ? _world.Player.Eyes : otherwise;
             feet.y = _world.SurfaceHeight(feet.x, feet.z);
             return feet;
         }
@@ -496,8 +498,8 @@ namespace ImagineVR
         {
             if (name == "player")
             {
-                at = Feet(Vector3.zero);
-                return true;
+                at = Feet(_world.Player.Eyes);
+                return _world.Player.Here;
             }
             Subject s = Nearest(name, out bool found);
             at = s.Creature != null ? s.Creature.transform.position : s.Position;
@@ -602,7 +604,7 @@ namespace ImagineVR
                     break;
                 case "banner":
                     play.Banner(Expr.Fill(a.Str("text", ""), play), a.Num("seconds", 2.5f), a.TryColor("color", out Color banner) ? banner : (Color?)null);
-                    if (a.Has("sound")) Sfx.Play(a.Str("sound"), _world.Head != null ? _world.Head.position : at, 0.8f);
+                    if (a.Has("sound")) Sfx.Play(a.Str("sound"), _world.Player.Here ? _world.Player.Eyes : at, 0.8f);
                     break;
                 case "objective": play.SetObjective(Expr.Fill(a.Str("text", ""), play)); break;
                 case "win": play.Finish(true, Expr.Fill(a.Str("text", "You win!"), play), a.Has("sound") ? a.Str("sound") : "fanfare"); break;
@@ -752,7 +754,7 @@ namespace ImagineVR
             if (source.Creature != null) source.Creature.Vanish();
             else if (source.Prop != null) _world.Props.Destroy(source.Prop);
             ImagineApp app = ImagineApp.Instance;
-            if (app != null && app.Rig != null && _world.Head != null && (_world.Head.position - at).magnitude < 25f)
+            if (app != null && app.Rig != null && _world.Player.Here && (_world.Player.Eyes - at).magnitude < 25f)
             {
                 app.Rig.Haptic(true, 1f, 0.18f);
                 app.Rig.Haptic(false, 1f, 0.18f);
@@ -785,7 +787,12 @@ namespace ImagineVR
                     over = at.y - _world.Objects.Foot(new Vector3(at.x, 0f, at.z), def != null && def.OnWater).y;
                 }
             }
-            Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
+            if (aroundUser && !_world.Player.Here)
+            {
+                SessionLog.Write("spawn_skipped", "asset", a.Str("asset", "cube"), "near", "player", "reason", "nobody is here");
+                return;
+            }
+            Vector3 user = _world.Player.Eyes;
             string id = a.Str("id");
             int most = a.Int("max", 40);
             if (Creature.All.Count >= most && a.Has("behavior")) return;

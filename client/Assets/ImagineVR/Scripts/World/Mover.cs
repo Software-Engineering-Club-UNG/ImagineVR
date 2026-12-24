@@ -163,12 +163,12 @@ namespace ImagineVR
         /// <summary>The user on foot, or all of what they ride, in this one's way and too near to leave stopping any later.</summary>
         bool UserAhead(Vector3 forward)
         {
-            Transform head = _world.Head;
-            if (head == null) return false;
-            Vector3 at = head.position, right = transform.right;
-            float along = 0.4f, across = 0.4f, closing = _now;
             Vehicle ride = _world.Vehicle;
-            if (ride != null && ride.Riding && ride.Def != null)
+            bool rides = ride != null && ride.Riding && ride.Def != null;
+            if (!rides && !_world.Player.Here) return false;        // (what they rode stands there without them)
+            Vector3 at = _world.Player.Eyes, right = transform.right;
+            float along = 0.4f, across = 0.4f, closing = _now;
+            if (rides)
             {
                 Bounds b = ride.Def.Bounds;
                 Transform body = ride.Body;

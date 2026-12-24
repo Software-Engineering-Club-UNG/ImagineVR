@@ -133,7 +133,7 @@ namespace ImagineVR
         AudioSource Sound(AudioClip clip, Transform speaker, bool placed, Vector3 at)
         {
             var go = new GameObject("Speech");
-            go.transform.position = placed ? at : World.Head != null ? World.Head.position + World.Head.forward * 0.6f : Vector3.zero;
+            go.transform.position = placed ? at : World.Player.Eyes + World.Player.Look * 0.6f;
             if (speaker != null) go.transform.SetParent(speaker, true);
             AudioSource source = go.AddComponent<AudioSource>();
             source.clip = clip;

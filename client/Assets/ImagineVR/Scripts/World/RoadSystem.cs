@@ -103,7 +103,7 @@ namespace ImagineVR
 
             // where a ride starts: in the right-hand lane of the street nearest the user, facing along it. In a town of
             // several the first one laid is at its far side, and all else that was written is about where they stand.
-            Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
+            Vector3 user = _world.Player.Eyes;
             int street = 0, nearest = 0;
             float best = float.MaxValue;
             for (int l = 0; l < road.Lines.Count; l++)
@@ -622,7 +622,7 @@ namespace ImagineVR
             var groups = new Dictionary<AssetDef, Group>();
             var rng = new System.Random(road.Id.GetHashCode());
             float sidewalk = road.Kind == "street" ? 2.6f : 0.5f;
-            Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
+            Vector3 user = _world.Player.Eyes;
             int total = 0;
 
             void Lot(Vector3 front, Vector3 facing, float roomAlong, float roomDeep)
@@ -891,8 +891,8 @@ namespace ImagineVR
 
         public void Tick(float dt)
         {
-            if (_roads.Count == 0 || _world.Head == null) return;
-            Vector3 p = _world.Vehicle != null && _world.Vehicle.Riding ? _world.Vehicle.transform.position : _world.Head.position;
+            if (_roads.Count == 0 || !_world.Player.Here) return;
+            Vector3 p = _world.Vehicle != null && _world.Vehicle.Riding ? _world.Vehicle.transform.position : _world.Player.Eyes;
             foreach (Road road in _roads.Values)
             {
                 if (road.Gates == null) continue;

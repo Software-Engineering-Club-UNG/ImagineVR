@@ -16,7 +16,7 @@ namespace ImagineVR.Tests
     /// </summary>
     public sealed class SnapshotTests
     {
-        string _root, _player, _out;
+        string _root, _player, _out, _dataBefore;
         Dictionary<string, string> _before;
         GameObject _runner;
         int? _exit;
@@ -26,6 +26,7 @@ namespace ImagineVR.Tests
         [SetUp]
         public void SetUp()
         {
+            _dataBefore = ImagineApp.DataFolder;
             _root = Path.Combine(Path.GetTempPath(), "imaginevr-snapshot-tests-" + System.Guid.NewGuid().ToString("N"));
             _player = Path.Combine(_root, "player");
             _out = Path.Combine(_root, "out");
@@ -47,7 +48,7 @@ namespace ImagineVR.Tests
             while (ImagineApp.Instance != null) Object.DestroyImmediate(ImagineApp.Instance.gameObject);
             Library.ForgetMade();
             Physics.gravity = new Vector3(0f, -9.81f, 0f);
-            ImagineApp.DataFolder = null;
+            ImagineApp.DataFolder = _dataBefore;
             ImagineApp.Quiet = false;
             Directory.Delete(_root, true);
         }

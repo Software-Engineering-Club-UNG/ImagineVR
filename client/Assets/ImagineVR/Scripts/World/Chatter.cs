@@ -42,9 +42,8 @@ namespace ImagineVR
         {
             if (_world == null || _lines.Count == 0 || Time.time < _lookAt) return;
             _lookAt = Time.time + 0.5f;
-            Transform head = _world.Head;
-            if (head == null || !_who.Up) return;
-            Vector3 to = head.position - transform.position;
+            if (!_world.Player.Here || !_who.Up) return;
+            Vector3 to = _world.Player.Eyes - transform.position;
             to.y = 0f;
             float d = to.magnitude;
             if (d > Close + 1f) _near = false;

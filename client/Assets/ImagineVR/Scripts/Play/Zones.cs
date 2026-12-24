@@ -224,7 +224,7 @@ namespace ImagineVR
         public bool Inside(string zone, string who)
         {
             if (zone == null || !_zones.TryGetValue(zone, out Zone z)) return false;
-            if (string.IsNullOrEmpty(who) || who == "player") return z.PlayerInside;
+            if (string.IsNullOrEmpty(who) || who == "player") return _play.AskOfPlayer() && z.PlayerInside;
             Vector3 centre = CentreOf(z);
             foreach (Prop p in _world.Props.All) if (p != null && Rules.Names(who, Rules.Of(p)) && Contains(z, centre, p.transform.position)) return true;
             foreach (Creature c in Creature.All) if (c != null && c.Up && Rules.Names(who, Rules.Of(c)) && Contains(z, centre, c.transform.position + Vector3.up * c.Height * 0.5f)) return true;
@@ -240,21 +240,12 @@ namespace ImagineVR
             foreach (Zone z in _now)
             {
                 if (!Stands(z)) continue;
+                if (z.On == "player" && !_world.Player.Here) continue;      // it is wherever they are, with all that is in it
                 bool stood = z.Centre != Nowhere;
                 Vector3 centre = z.Centre = CentreOf(z);
                 if (z.Acts && stood != z.Placed) WakeLoose();      // what it is fixed to has just turned up, or gone
                 if (z.Marker != null) Mark(z);
-                // the user: their head on foot; what they ride carries them in
-                Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
-                bool userIn = Contains(z, centre, user) || (_world.Vehicle != null && _world.Vehicle.Riding && Contains(z, centre, _world.Vehicle.transform.position));
-                if (userIn != z.PlayerInside)
-                {
-                    z.PlayerInside = userIn;
-                    _world.Rules.Fire(userIn ? "enter" : "exit", _world.Rules.OfPlayer(), z.Id);
-                    if (_world.Vehicle != null && _world.Vehicle.Riding)
-                        _world.Rules.Fire(userIn ? "enter" : "exit", new Rules.Subject { Asset = _world.Vehicle.Asset, Group = _world.Vehicle.Asset, Position = user }, z.Id);
-                    _world.Rules.Changed();
-                }
+                if (_world.Player.Here) LookForUser(z, centre);
                 if (frame % 3 != 0) continue;
                 _seen.Clear();
                 _loose.Clear();
@@ -285,6 +276,20 @@ namespace ImagineVR
                     p.LookedTime = Time.time;
                 }
             if (effects) Effects(dt);
+        }
+
+        /// <summary>The user: their head on foot; what they ride carries them in. While they are not here they stay in what they were in.</summary>
+        void LookForUser(Zone z, Vector3 centre)
+        {
+            Vector3 user = _world.Player.Eyes;
+            bool riding = _world.Vehicle != null && _world.Vehicle.Riding, userIn = Contains(z, centre, user) || riding && Contains(z, centre, _world.Vehicle.transform.position);
+            if (userIn == z.PlayerInside) return;
+            z.PlayerInside = userIn;
+            _world.Rules.Changed();
+            if (_world.Player.JustBack) return;
+            _world.Rules.Fire(userIn ? "enter" : "exit", _world.Rules.OfPlayer(), z.Id);
+            if (riding) _world.Rules.Fire(userIn ? "enter" : "exit", new Rules.Subject { Asset = _world.Vehicle.Asset, Group = _world.Vehicle.Asset, Position = user }, z.Id);
+            _world.Rules.Changed();
         }
 
         void Check(Zone z, Vector3 centre, int id, bool inside, in Rules.Subject subject)

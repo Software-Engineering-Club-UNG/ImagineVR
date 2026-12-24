@@ -121,6 +121,8 @@ namespace ImagineVR
         public Vector2 Autopilot;
 
         public bool Riding => _visual != null;
+        /// <summary>It follows its route, and no control has a say in it.</summary>
+        public bool OnRails => _route != null;
         /// <summary>The body of the ride as drawn, or null on foot.</summary>
         public Transform Body => _visual != null ? _visual.transform : null;
         /// <summary>Where the body stands under the rider when it is not leaning or bobbing.</summary>
@@ -476,7 +478,7 @@ namespace ImagineVR
 
                 if (xr && _rig.StickClicked && _model.Altitude < 2f) { Dismount(true); return; }      // not out of a plane in the sky
                 var kbd = Keyboard.current;
-                bool leaving = !xr && kbd != null && !ImagineApp.Typing && kbd.qKey.isPressed && _speed < 2f;
+                bool leaving = !xr && kbd != null && !ImagineApp.Typing && Controls.GetOff.Down && _speed < 2f;
                 if (!leaving) _offSince = -1f;
                 else if (_offSince < 0f) _offSince = Time.time;
                 else if (Time.time - _offSince > 0.5f) { Dismount(true); return; }
@@ -517,7 +519,7 @@ namespace ImagineVR
                 // Backward is movement, not dismounting. Click the right stick, or hold Q on desktop.
                 if (xr && _rig.StickClicked) { Dismount(true); return; }
                 var kb = Keyboard.current;
-                bool off = !xr && kb != null && !ImagineApp.Typing && kb.qKey.isPressed;
+                bool off = !xr && kb != null && !ImagineApp.Typing && Controls.GetOff.Down;
                 if (!off) _offSince = -1f;
                 else if (_offSince < 0f) _offSince = Time.time;
                 else if (Time.time - _offSince > 0.5f) { Dismount(true); return; }

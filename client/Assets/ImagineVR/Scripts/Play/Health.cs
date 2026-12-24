@@ -63,7 +63,7 @@ namespace ImagineVR
             world.Rules.Fire("die", subject);
             if (go == null || !h.Dead) return true;      // a `die` rule removed it, or brought it back
             if (!string.IsNullOrEmpty(h.Breaks) && !(subject.Creature != null && subject.Creature.Awaited)) Shatter(world, go, h.Breaks, subject);
-            else if (subject.Creature != null) { subject.Creature.StayDown = true; subject.Creature.Knock(go.transform.position - (from ?? (world.Head != null ? world.Head.position : Vector3.zero)), from.HasValue); }
+            else if (subject.Creature != null) { subject.Creature.StayDown = true; subject.Creature.Knock(go.transform.position - (from ?? world.Player.Eyes), from.HasValue); }
             return true;
         }
 
@@ -106,9 +106,9 @@ namespace ImagineVR
                 s.Amount = amount * (1f - 0.6f * d / radius);
                 Blow(world, s);
             }
-            if (world.Head != null)
+            if (world.Player.Here)
             {
-                float d = Vector3.Distance(world.Head.position, at);
+                float d = Vector3.Distance(world.Player.Eyes, at);
                 if (d < radius) world.Play.HurtPlayer(amount * (1f - 0.6f * d / radius), at, routine);
             }
         }

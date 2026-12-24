@@ -275,7 +275,7 @@ namespace ImagineVR
             {
                 // the signature moment: light enters the dark room
                 _firstLight = false;
-                Sfx.Play("reveal", World.Head != null ? World.Head.position + World.Head.forward : Vector3.zero, 0.8f);
+                Sfx.Play("reveal", World.Player.Eyes + World.Player.Look, 0.8f);
                 if (Rig != null) { Rig.Haptic(true, 0.4f, 0.4f); Rig.Haptic(false, 0.4f, 0.4f); }
             }
             else

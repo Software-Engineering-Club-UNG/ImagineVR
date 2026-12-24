@@ -676,7 +676,7 @@ namespace ImagineVR
                 // where the nearest one actually stands, not where the scatter was centred
                 Vector3 nearest = s.Frame().position;
                 float best = float.MaxValue;
-                Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
+                Vector3 user = _world.Player.Eyes;
                 foreach (Placement p in g.Items) { float d = Flat(p.Position - user).sqrMagnitude; if (d < best) { best = d; nearest = p.Position; } }
                 foreach (GameObject extra in g.Extras) if (extra != null) { float d = Flat(extra.transform.position - user).sqrMagnitude; if (d < best) { best = d; nearest = extra.transform.position; } }
                 _world.Placed(s, name, def, standIn, nearest, none,

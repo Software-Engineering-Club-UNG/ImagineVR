@@ -294,9 +294,9 @@ namespace ImagineVR
         /// <summary>A walking creature, told each frame where it is in its stride. Only the nearest few are heard.</summary>
         public void CreatureStep(Creature c, float phase, float pace)
         {
-            if (pace < 0.5f || c.Def.Airborne || _world.Head == null) return;
+            if (pace < 0.5f || c.Def.Airborne || !_world.Player.Here) return;
             Vector3 at = c.transform.position;
-            float d = (at - _world.Head.position).sqrMagnitude, now = Time.time;
+            float d = (at - _world.Player.Eyes).sqrMagnitude, now = Time.time;
             if (d > Hearing * Hearing) return;
             int beat = Mathf.FloorToInt(phase / Mathf.PI), slot = -1, far = -1;
             float furthest = d;

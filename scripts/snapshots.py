@@ -5,6 +5,7 @@
     snapshots.py limit SECONDS command...     run it; stop it and all it started after SECONDS (exit 124)
     snapshots.py verify DIR RUN EXIT TIMES YAWS PROBE script...
                                               zero only if run RUN exited well and made every picture
+    snapshots.py clear DIR                    clear away the profiles that runs made for themselves in DIR, or nothing
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
 import signal
 import struct
 import subprocess
@@ -242,11 +244,62 @@ def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe:
     return 1 if problems else 0
 
 
+MARKER = ".imaginevr-run"      # as in Profile.cs
+
+
+def _refusal(folder: Path) -> str | None:
+    """Why what is there is not a run's own to clear away, or None: Profile.Clear goes by the same rules."""
+    marker = folder / MARKER
+    if folder.is_symlink():
+        return "it is a link to somewhere else"
+    if not folder.is_dir():
+        return "it is not a run's folder"
+    try:
+        ours = not marker.is_symlink() and marker.read_text(encoding="utf-8").strip() == folder.name
+    except (OSError, ValueError):
+        ours = False
+    return None if ours else f"no run called {folder.name} has marked it as its own"
+
+
+def clear(root: Path) -> int:
+    """Clears away the folders that runs made for themselves in `root`, and then `root`. If anything else is there, nothing is touched."""
+    if root.is_symlink():
+        print(f"FAILED: refusing to clear {root}: it is a link to somewhere else")
+        return 1
+    if not root.exists():
+        return 0
+    if not root.is_dir():
+        print(f"FAILED: refusing to clear {root}: it is not a folder")
+        return 1
+    runs = sorted(each for each in root.iterdir() if each.name != ".DS_Store")      # (that is only the Finder's)
+    refused = [(run, why) for run in runs if (why := _refusal(run))]
+    for run, why in refused:
+        print(f"FAILED: refusing to clear {run}: {why}")
+    if refused:
+        print("nothing was touched: see whose that is and clear it by hand, or give another $CHECK_OUT")
+        return 1
+    for run in runs:
+        for each in sorted(run.iterdir()):
+            if each.name == MARKER:
+                continue
+            if each.is_dir() and not each.is_symlink():
+                shutil.rmtree(each)     # (which takes a link in it for what it is, and leaves what it leads to)
+            else:
+                each.unlink()
+        (run / MARKER).unlink()         # last, so that a clearing that was cut short can be gone on with
+        run.rmdir()
+    (root / ".DS_Store").unlink(missing_ok=True)
+    root.rmdir()
+    return 0
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[0] == "lock":
         return lock(int(argv[1]))
     if len(argv) >= 3 and argv[0] == "limit":
         return limit(float(argv[1]), argv[2:])
+    if len(argv) == 2 and argv[0] == "clear":
+        return clear(Path(argv[1]))
     if len(argv) >= 7 and argv[0] == "verify":
         return verify(Path(argv[1]), argv[2], int(argv[3]), argv[4], argv[5], argv[6] == "1", argv[7:])
     print(__doc__)

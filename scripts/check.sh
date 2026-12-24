@@ -6,7 +6,8 @@
 #   scripts/check.sh build a.ndjson [...] the same pictures from a real Mac player, for shader and material changes
 #   scripts/check.sh catalog              export the catalog; fails if the committed one differs
 #   scripts/check.sh server               server tests
-#   scripts/check.sh apk                  the headset build. Slow and large: only to put it on a headset.
+#   scripts/check.sh apk [beta]           the headset build. Slow and large: only to put it on a headset.
+#                                         `beta` is an app of its own, which leaves the one that is installed alone
 #
 # Compile errors show up in `play`; no build is needed to find them. Results go to $CHECK_OUT
 # (default: a new folder under $TMPDIR for each run, whose path is printed). A second run is refused
@@ -22,7 +23,8 @@ VERSION=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion
 # Named every time: an APK build leaves the project set to Android, where the controller tests cannot run.
 MAC="-buildTarget StandaloneOSX"
 UNITY=${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}
-case "${1:-}" in play|look|build|catalog|server|apk) ;; *) sed -n '2,18p' "$0"; exit 2 ;; esac
+case "${1:-}" in play|look|build|catalog|server|apk) ;; *) sed -n '2,19p' "$0"; exit 2 ;; esac
+case "$1:${2:-}" in apk:|apk:beta) ;; apk:*) echo "there is no edition called $2: apk, or apk beta"; exit 2 ;; esac
 if [ -n "${CHECK_OUT:-}" ]; then
     OUT=$CHECK_OUT; mkdir -p "$OUT" || exit 2
 else
@@ -47,7 +49,8 @@ pictures() {
     while [ "$1" != -- ]; do command+=("$1"); shift; done; shift
     for f in "$@"; do f="$(cd "$(dirname "$f")" && pwd)/$(basename "$f")"; files+=("$f"); list="$list${list:+;}$f"; done
     run="$(date +%Y%m%d%H%M%S)-$$-$RANDOM"
-    mkdir -p "$dir"; rm -rf "$dir/manifest.ndjson" "$dir/census.ndjson" "$dir/profile" "$log"
+    python3 -I scripts/snapshots.py clear "$dir/profile" || return 1      # what earlier runs marked as their own, and nothing else
+    mkdir -p "$dir"; rm -rf "$dir/manifest.ndjson" "$dir/census.ndjson" "$log"
     limited "$seconds" "${command[@]}" -snapRun "$run" -snapScripts "$list" -snapOut "$dir" -snapTimes "${SNAP_TIMES:-8}" -snapYaws "${SNAP_YAWS:-0}" -snapBare 1 -snapProbe "$probe" -logFile "$log"
     code=$?
     local say='^Snapshot: (missing|failed|refusing|two)|^Snapshot: .* timed out'
@@ -78,6 +81,10 @@ if run.tag != 'test-run':
 for case in run.iter('test-case'):
     if case.get('result') == 'Failed':
         print('FAILED', case.get('fullname'), '|', ' '.join((case.findtext('.//message') or '').split())[:400], '|', ' '.join((case.findtext('.//stack-trace') or '').split())[:300])
+for suite in run.iter('test-suite'):     # what is looked at when they are all over: whose folder they were in (OwnProfile)
+    said = ' '.join((suite.findtext('failure/message') or '').split())
+    if 'TearDown :' in said:
+        print('FAILED after', suite.get('fullname'), '|', said[said.index('TearDown :'):][:400])
 names = ('total', 'passed', 'failed', 'skipped', 'inconclusive')
 try:
     total, passed, failures, skipped, inconclusive = (int(run.get(name)) for name in names)
@@ -124,7 +131,7 @@ server)
     cd openrouter-api && uv run --no-project --python 3.13 --with-requirements requirements-dev.txt python -m pytest -q
     ;;
 apk)
-    "$UNITY" -batchmode -projectPath client -buildTarget Android -executeMethod ImagineVR.EditorTools.Builder.BuildAndroid -logFile "$OUT/apk.log"
+    "$UNITY" -batchmode -projectPath client -buildTarget Android -executeMethod ImagineVR.EditorTools.Builder.BuildAndroid ${2:+-imagineEdition "$2"} -logFile "$OUT/apk.log"
     code=$?; errors "$OUT/apk.log"; grep 'ImagineVR build:' "$OUT/apk.log"; exit $code
     ;;
 esac

@@ -116,8 +116,8 @@ namespace ImagineVR
 
         public void Tick(float dt)
         {
+            if (!_world.Player.Here) return;
             Transform head = _world.Head;
-            if (head == null) return;
             if (Time.time >= _lookAt)
             {
                 _lookAt = Time.time + 0.25f;

@@ -11,12 +11,14 @@ namespace ImagineVR
     /// headset (the editor, or a desktop build) the mouse looks around and the keyboard stands in
     /// for the controllers, so everything can be tried without putting the headset on.
     ///
+    /// What each is bound to, and so what it is called in all that the user reads, is said in Controls.
+    ///
     /// Controls:            headset                     desktop
     ///   talk               hold A (right)              hold Space
     ///   take / hold        hold grip                   hold E (right), Q (left)
     ///   drop / throw       release grip                release E / Q
     ///   climb              grip a hold and pull        hold E at it, then W A S D
-    ///   use held thing     trigger                     left mouse button
+    ///   use held thing     trigger                     left mouse button (right hand), Z (left)
     ///   next colour / demo B (right)                   B
     ///   recentre terminal  X (left)                    R
     ///   reset everything   hold X for two seconds      hold R (or F12 at once)
@@ -30,8 +32,10 @@ namespace ImagineVR
     ///   walk / strafe      left thumbstick             W A S D
     ///   turn 45 degrees    right thumbstick
     ///   open nearby door   point + free-hand trigger   F (look at door)
-    ///   move when riding   left thumbstick             W A S D
-    ///   turn when riding   right thumbstick (45°)
+    ///   ride what drives   triggers go and brake,      W S, and A D steer
+    ///                      left thumbstick steers      (how each kind goes: Vehicle.ReadDrive, Hints.Riding)
+    ///   ride anything else left thumbstick, right      W A S D
+    ///                      turns 45 degrees
     ///   get off a ride     click right thumbstick      hold Q
     ///   look                                           hold right mouse button
     /// </summary>
@@ -61,6 +65,8 @@ namespace ImagineVR
         internal void OnReleased(Prop prop, bool right) { Released?.Invoke(prop, right); }
 
         InputAction _talk, _alt, _menu, _fold, _halt, _help, _undo, _redo, _earlier, _later, _latest, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
+        InputAction _known;      // what of the head's pose the headset knows
+        bool _everKnown;
         InputAction _posL, _rotL, _posR, _rotR, _aimL, _aimR, _look, _lookHold;
         TrackedPoseDriver _headDriver;
         float _yaw, _pitch;
@@ -110,6 +116,17 @@ namespace ImagineVR
         /// <summary>The grip itself, even while its key is only a letter being typed: what the hands go by then (see Grabber.Rests).</summary>
         internal float Squeeze(bool right) => (right ? _gripR : _gripL).ReadValue<float>();
 
+        /// <summary>Is the head where the user's is? Not while the headset has lost track of it.</summary>
+        public bool Tracked { get; private set; } = true;
+
+        /// <summary>Does the headset say that it knows where the head is? From one that has never said so it is no news that it does not.</summary>
+        public bool Knows()
+        {
+            bool known = (_known.ReadValue<int>() & (int)InputTrackingState.Position) != 0;
+            _everKnown |= known;
+            return known || !_everKnown;
+        }
+
         public void Build()
         {
             var offset = new GameObject("Offset");
@@ -138,31 +155,33 @@ namespace ImagineVR
             _headDriver.updateType = TrackedPoseDriver.UpdateType.UpdateAndBeforeRender;
             headPos.Enable();
             headRot.Enable();
+            _known = new InputAction("HeadKnown", InputActionType.Value, "<XRHMD>/trackingState", expectedControlType: "Integer");
+            _known.Enable();
             _headDriver.enabled = false;   // switched on once a headset is actually running
 
             LeftHand = MakeHand(offset.transform, "LeftHand", false, out _handVisualL);
             RightHand = MakeHand(offset.transform, "RightHand", true, out _handVisualR);
 
-            _talk = Button("Talk", "<XRController>{RightHand}/primaryButton", "<Keyboard>/space");
-            _alt = Button("Alt", "<XRController>{RightHand}/secondaryButton", "<Keyboard>/b");
-            _menu = Button("Menu", "<XRController>{LeftHand}/primaryButton", "<Keyboard>/r");
-            _fold = Button("Fold", "<XRController>{LeftHand}/secondaryButton", "<Keyboard>/c");
-            _halt = Button("Halt", "<XRController>{LeftHand}/menu", "<Keyboard>/escape");
-            _undo = Button("Undo", "<Keyboard>/u", null);
-            _redo = Button("Redo", "<Keyboard>/y", null);
-            _help = Button("Help", "<XRController>{LeftHand}/thumbstickClicked", "<Keyboard>/h");
-            _earlier = Button("Earlier", "<Keyboard>/pageUp", null);
-            _later = Button("Later", "<Keyboard>/pageDown", null);
-            _latest = Button("Latest", "<Keyboard>/end", null);
-            _gripR = Axis("GripR", "<XRController>{RightHand}/grip", "<Keyboard>/e");
-            _gripL = Axis("GripL", "<XRController>{LeftHand}/grip", "<Keyboard>/q");
-            _triggerR = Axis("TriggerR", "<XRController>{RightHand}/trigger", "<Mouse>/leftButton");
-            _triggerL = Axis("TriggerL", "<XRController>{LeftHand}/trigger", "<Keyboard>/z");
-            _stickR = new InputAction("StickR", InputActionType.Value, "<XRController>{RightHand}/thumbstick", expectedControlType: "Vector2");
+            _talk = Button("Talk", Controls.Talk);
+            _alt = Button("Alt", Controls.Alt);
+            _menu = Button("Menu", Controls.Menu);
+            _fold = Button("Fold", Controls.Fold);
+            _halt = Button("Halt", Controls.Halt);
+            _undo = Button("Undo", Controls.Undo);
+            _redo = Button("Redo", Controls.Redo);
+            _help = Button("Help", Controls.Help);
+            _earlier = Button("Earlier", Controls.Earlier);
+            _later = Button("Later", Controls.Later);
+            _latest = Button("Latest", Controls.Latest);
+            _gripR = Axis("GripR", Controls.GripR);
+            _gripL = Axis("GripL", Controls.GripL);
+            _triggerR = Axis("TriggerR", Controls.TriggerR);
+            _triggerL = Axis("TriggerL", Controls.TriggerL);
+            _stickR = new InputAction("StickR", InputActionType.Value, Controls.StickR.Headset, expectedControlType: "Vector2");
             _stickR.Enable();
-            _stickL = new InputAction("StickL", InputActionType.Value, "<XRController>{LeftHand}/thumbstick", expectedControlType: "Vector2");
+            _stickL = new InputAction("StickL", InputActionType.Value, Controls.StickL.Headset, expectedControlType: "Vector2");
             _stickL.Enable();
-            _stickClick = Button("StickClick", "<XRController>{RightHand}/thumbstickClicked", "<Keyboard>/t");
+            _stickClick = Button("StickClick", Controls.StickClick);
             _posL = Pose("PosL", "<XRController>{LeftHand}/devicePosition", "Vector3");
             _rotL = Pose("RotL", "<XRController>{LeftHand}/deviceRotation", "Quaternion");
             _posR = Pose("PosR", "<XRController>{RightHand}/devicePosition", "Vector3");
@@ -171,7 +190,7 @@ namespace ImagineVR
             _aimR = Pose("AimR", "<XRController>{RightHand}/pointerRotation", "Quaternion");
             _look = new InputAction("Look", InputActionType.Value, "<Mouse>/delta", expectedControlType: "Vector2");
             _look.Enable();
-            _lookHold = Button("LookHold", "<Mouse>/rightButton", null);
+            _lookHold = Button("LookHold", Controls.LookHold);
 
             LeftGrabber = LeftHand.gameObject.AddComponent<Grabber>();
             LeftGrabber.Init(this, false);
@@ -186,20 +205,13 @@ namespace ImagineVR
             Application.onBeforeRender -= UpdateHandPoses;
         }
 
-        static InputAction Button(string name, string binding, string desktop)
-        {
-            var action = new InputAction(name, InputActionType.Button);
-            action.AddBinding(binding);
-            if (desktop != null) action.AddBinding(desktop);
-            action.Enable();
-            return action;
-        }
+        static InputAction Button(string name, Control control) => Bound(new InputAction(name, InputActionType.Button), control);
+        static InputAction Axis(string name, Control control) => Bound(new InputAction(name, InputActionType.Value, expectedControlType: "Axis"), control);
 
-        static InputAction Axis(string name, string binding, string desktop)
+        static InputAction Bound(InputAction action, Control control)
         {
-            var action = new InputAction(name, InputActionType.Value, expectedControlType: "Axis");
-            action.AddBinding(binding);
-            if (desktop != null) action.AddBinding(desktop);
+            if (control.Headset != null) action.AddBinding(control.Headset);
+            if (control.Desktop != null) action.AddBinding(control.Desktop);
             action.Enable();
             return action;
         }
@@ -254,6 +266,7 @@ namespace ImagineVR
             {
                 XrActive = xr;
                 _headDriver.enabled = xr;
+                _everKnown = false;
                 _floorSet = false;
             }
             if (XrActive)
@@ -264,6 +277,7 @@ namespace ImagineVR
             {
                 DesktopLook();
             }
+            Tracked = !XrActive || Knows();
             UpdateHandPoses();
             if (Mathf.Abs(Stick.x) > 0.5f || MoveStick.magnitude > 0.5f) ActedAt = Time.time;     // (up and down reads the terminal)
 

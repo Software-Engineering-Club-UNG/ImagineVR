@@ -590,11 +590,10 @@ namespace ImagineVR
         /// <summary>A free spot in the air in front of the user, at the height of a hand: where things wait to be taken.</summary>
         Vector3 InReach()
         {
-            Transform head = _world.Head;
-            Vector3 forward = head != null ? head.forward : Vector3.forward;
+            Vector3 forward = _world.Player.Look;
             forward.y = 0f;
             forward = forward.sqrMagnitude > 0.01f ? forward.normalized : Vector3.forward;
-            Vector3 origin = head != null ? head.position : new Vector3(0f, 1.6f, 0f);
+            Vector3 origin = _world.Player.Eyes;
             int waiting = 0;
             foreach (Prop p in _props) if (p != null && p.Floating && !p.Held && (p.transform.position - origin).magnitude < Reach) waiting++;
             // At the hip and off to one side, where a hand finds it and the eyes need not: hung at
@@ -608,7 +607,7 @@ namespace ImagineVR
         /// <summary>True for something the user was given that is waiting in the air close enough to take.</summary>
         public bool WithinReach(Prop p)
         {
-            return p != null && p.Floating && !p.Held && _world.Head != null && (p.transform.position - _world.Head.position).magnitude < Reach;
+            return p != null && p.Floating && !p.Held && _world.Player.Here && (p.transform.position - _world.Player.Eyes).magnitude < Reach;
         }
 
         /// <summary>Hung in the air within reach, to be taken: what was in a hand when the world was saved.</summary>
@@ -731,9 +730,9 @@ namespace ImagineVR
                 // Something waiting to be taken waits where the user can take it. They may have been put
                 // somewhere else since it was hung in the air: set down from a ride, shrunk from a giant
                 // (in the 20:45 session the blaster was left floating overhead), or walked well away.
-                if (p.Given && p.Floating && !p.Held && _world.Head != null)
+                if (p.Given && p.Floating && !p.Held && _world.Player.Here)
                 {
-                    bool away = (pos - _world.Head.position).magnitude > LeftBehind;
+                    bool away = (pos - _world.Player.Eyes).magnitude > LeftBehind;
                     if (!away) p.AwaySince = -1f;
                     else if (p.AwaySince < 0f) p.AwaySince = Time.time;
                     else if (Time.time - p.AwaySince > 2f)
@@ -748,7 +747,7 @@ namespace ImagineVR
                 // put down stays down, where a point and a squeeze of the grip picks it up: coming
                 // back to hang in front of someone who had just dropped it on purpose annoyed everyone.
                 float since = Time.time - p.LetGoAt;
-                if (p.Given && p.Def.Tool && p.Thrown && !p.Held && !p.Floating && p.Joined == 0
+                if (p.Given && p.Def.Tool && p.Thrown && !p.Held && !p.Floating && p.Joined == 0 && _world.Player.Here
                     && (p.GetComponent<HeldItemRuntime>() == null || !p.GetComponent<HeldItemRuntime>().Busy)
                     && ((since > 1.2f && p.Body.linearVelocity.sqrMagnitude < 0.05f) || since > 4f))
                 {
@@ -780,8 +779,7 @@ namespace ImagineVR
                     if (p.Given)
                     {
                         // fell out of the world: bring it back to the user
-                        Transform head = _world.Head;
-                        Vector3 back = (head != null ? head.position + head.forward * 0.5f : new Vector3(0f, 1.2f, 0.5f)) + Vector3.down * 0.3f;
+                        Vector3 back = _world.Player.Eyes + _world.Player.Look * 0.5f + Vector3.down * 0.3f;
                         p.Body.linearVelocity = Vector3.zero;
                         p.Body.angularVelocity = Vector3.zero;
                         p.FloatAt(back);

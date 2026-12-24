@@ -81,10 +81,13 @@ namespace ImagineVR
         /// <summary>The turn is about to change the place. The first time in a turn, how it is now is noted.</summary>
         public void Mark()
         {
+            if (_marked && _changing) return;
+            Task<Words> now = InWordsSoon();
+            Hold(now);
             if (_marked) return;
             _marked = true;
             _aside = (_past, _next, _tooBig);
-            Noted here = Note();
+            Noted here = Note(now);
             _tooBig = here == null;
             _past = _tooBig ? new List<Change>() : new List<Change>(_past) { new Change { Place = here, Asked = Asked } };     // (what is too big to note leaves none: the one before it is not what undoing would mean)
             _next = new List<Change>();
@@ -107,12 +110,10 @@ namespace ImagineVR
         }
 
         /// <summary>The place as it is, or null when it is too big for that.</summary>
-        Noted Note()
+        Noted Note(Task<Words> now)
         {
             if (Ledger.Count > MaxNoted) return null;
-            Ledger ledger = Ledger.Copy();
-            List<Dictionary<string, object>> state = Lines(out _);
-            var here = new Noted { Name = Current, Words = Task.Run(() => Utf8.GetBytes(string.Join("\n", ledger.Lines()) + "\n" + string.Join("\n", state.ConvertAll(line => MiniJson.Serialize(line))))) };
+            var here = new Noted { Name = Current, Words = now.ContinueWith(words => Utf8.GetBytes(string.Join("\n", words.Result.Lines) + "\n" + string.Join("\n", words.Result.State)), TaskScheduler.Default) };
             if (Rig == null) return here;
             if (Rig.LeftGrabber != null) here.Left = Rig.LeftGrabber.Hold;
             if (Rig.RightGrabber != null) here.Right = Rig.RightGrabber.Hold;
@@ -153,7 +154,7 @@ namespace ImagineVR
         {
             if (Loading || from.Count == 0) return false;
             Loading = true;
-            _loading = StartCoroutine(PutBack(from, to, Mathf.Clamp(steps, 1, from.Count), Note()));
+            _loading = StartCoroutine(PutBack(from, to, Mathf.Clamp(steps, 1, from.Count), Note(InWordsSoon())));
             return true;
         }
 

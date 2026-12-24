@@ -88,7 +88,7 @@ namespace ImagineVR
             _last = Time.time;
             _next = _last + Mathf.Max(MinGap, Mathf.Lerp(30f, 7f, _rate) * Random.Range(0.7f, 1.3f));
             Strikes++;
-            Vector3 head = _world.Head != null ? _world.Head.position : Vector3.zero;
+            Vector3 head = _world.Player.Eyes;
             Rules.Subject subject;
             Vector3 top;
             if (on != null) { subject = on.Value; top = TopOf(subject); }

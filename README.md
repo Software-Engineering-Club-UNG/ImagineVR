@@ -200,10 +200,10 @@ and not only what is new, so one that is late or comes twice changes nothing. Ea
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
 Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw
 (while you type, letters are only letters: what you hold stays in your hand, and is put down when you are done if you let go of the key),
-click uses, **H** says what each thing in your hands does (press it again to put it away), **C** folds the terminal, **F12** starts over, **Esc** stops what is being built, **U** (or hold **Esc**) undoes the last change and **Y** redoes it. Headset: hold **A** to speak,
+click uses what is in the right hand and **Z** what is in the left, **H** says what each thing in your hands does (press it again to put it away), **C** folds the terminal, **F12** starts over, **Esc** stops what is being built, **U** (or hold **Esc**) undoes the last change and **Y** redoes it. Headset: hold **A** to speak,
 **Y** folds the terminal, **X** recentres it, hold **X** two seconds to start over, press **menu** (on the left
 controller) to stop what is being built, hold it to undo the last change (and press **B** while you hold it to redo), click the left thumbstick to be told what the things in your hands do, grip
-must stay squeezed to hold any item; release drops or throws it. Trigger uses held items, left stick moves/strafes, and right stick turns 45 degrees both on foot and while riding. Touch and trigger alone do not grab. Grip a ladder or anything made climbable and pull to climb, hand over hand (desktop: hold E or Q at it, then WASD). Point an empty hand at a nearby door and press trigger to open it (desktop: look and press F). See [explorable interiors](INTERIORS.md).
+must stay squeezed to hold any item; release drops or throws it. Trigger uses held items, left stick moves/strafes, and right stick turns 45 degrees. What drives goes by its own controls, and a label says which as you get on: a car by the right trigger, with the left trigger to brake and the left stick to steer. Touch and trigger alone do not grab. Grip a ladder or anything made climbable and pull to climb, hand over hand (desktop: hold E or Q at it, then WASD). Point an empty hand at a nearby door and press trigger to open it (desktop: look and press F). See [explorable interiors](INTERIORS.md).
 
 Stopping and undoing are done by the headset itself, with or without a server. What was built
 before a stop stays, and what comes later is ignored. Undo takes back the last turn that changed
@@ -227,7 +227,8 @@ down while on foot (hold it to go on turning). The lines stay where they are whi
 
 A place is saved, loaded, renamed and deleted by saying so ("save this as my castle", "call it ice castle instead",
 "delete my castle", "bring back the deleted castle"); the last 10 deleted are kept. Where you were is kept by itself while
-you play, and offered after a restart: "bring back my last world".
+you play, and offered after a restart: "bring back my last world". If you left in the middle of a build that is the place from
+before it, and what had been built by then is "the unfinished world".
 
 Say what you prefer in every place, and it is kept on the headset, in a file of its own: "remember that I prefer short
 explanations", "never build me any combat". What rules something out holds whatever you ask for; anything else gives way to the
@@ -238,7 +239,17 @@ apply as each place is built. They are in no saved world and not in the session 
 The [held-item expansion](HELD_ITEMS.md) adds 100 built-in item recipes with native trigger/throw behaviors, plus upgrades to existing fishing rods, boomerangs, discs and portable lights.
 
 The headset reads its server URL and token from `imagine.json` in the app's files folder
-(falling back to `Resources/ImagineSettings.asset`).
+(falling back to `Resources/ImagineSettings.asset`). On a Quest that is
+`/sdcard/Android/data/com.hacklanta.imaginevr/files/`.
+
+A beta is an app of its own, `com.hacklanta.imaginevr.beta`, called ImagineVR Beta: it installs beside the
+other, has a folder of its own, and starts with no address, saves or photos. Nothing is brought over from the other and
+nothing of it is changed. `scripts/check.sh apk beta` (or ImagineVR, Build Quest APK (beta)) builds it as
+`client/Builds/ImagineVR-beta.apk`.
+
+Whose folder the app is in is said in one place (`Profile.cs`). Tests and pictures get one that they made and marked, before
+the app starts: settings, saves, preferences, photos and logs are read and written there, and no server is asked unless that
+folder has an `imagine.json` naming one. Only a folder with a run's own mark in it (`.imaginevr-run`) is ever cleared away.
 
 ### From the command line (macOS; the editor must be closed)
 
@@ -266,8 +277,8 @@ compares what stands with what the server holds after each; `python tests/test_w
 one at each of `SNAP_TIMES` (default 8 seconds) and a `_final_` one taken when the script has played
 and the world has stopped changing, which is what `census.ndjson` counts. `manifest.ndjson` names
 them: `name_t8_y0.png`, or `name-folder_...` where two scripts have one file name, and more places
-where two times or yaws would read the same. Each script starts in a fresh app, and saved worlds and session logs go to `profile/` under
-the output folder, never to your own. `python3 scripts/test_check.py` tests the wrapper without Unity.
+where two times or yaws would read the same. Each script starts in a fresh app, and saved worlds, photos and session logs go to `profile/` under
+the output folder, never to your own; your own address and token are not read. `python3 scripts/test_check.py` tests the wrapper without Unity.
 
 A picture can be fine and the lighthouse in it behind a wall. A script with `name.see.json` beside it
 is also asked whether what that names can be seen:
@@ -282,7 +293,7 @@ The output folder is `$CHECK_OUT`. With none given, every run makes a new one un
 prints its path, so runs at once do not touch each other's results. A folder you name yourself is one
 run's at a time: a second is refused while the first is going.
 
-`scripts/check.sh apk` makes the headset build. It is slow and large: use it only to put the app
+`scripts/check.sh apk` makes the headset build, and `scripts/check.sh apk beta` the one that installs beside it. It is slow and large: use it only to put the app
 on a headset. The commands underneath:
 
 ```
@@ -349,7 +360,7 @@ Headset performance is not measured here.
 
 Every run writes an NDJSON log (the newest 20 are kept): on Quest in
 `/sdcard/Android/data/com.hacklanta.imaginevr/files/logs`. `python3 scripts/headset_log.py pull`
-copies them into the ignored `headset-logs/` and prints the newest as a timeline. They contain
+(`pull beta` for a beta) copies them into the ignored `headset-logs/` and prints the newest as a timeline. They contain
 what people said, but not what they say they prefer in every place: of such a request only the length of each line is there.
 
 Every request has a name made of chance that the headset sends with each attempt at it, so that one

@@ -28,8 +28,8 @@ namespace ImagineVR
 
         void LateUpdate()
         {
-            Transform head = World.Instance != null ? World.Instance.Head : null;
-            if (head != null) Face(head.position);
+            Player player = World.Instance != null ? World.Instance.Player : null;
+            if (player != null && player.Here) Face(player.Eyes);
         }
 
         public void Face(Vector3 eye)

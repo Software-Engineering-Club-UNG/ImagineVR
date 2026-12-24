@@ -67,6 +67,8 @@ namespace ImagineVR
             public ulong Mark;
             /// <summary>Where the user was, which the mark says nothing of.</summary>
             public Vector3 At;
+            /// <summary>And what the clocks said that go on by themselves.</summary>
+            public ulong Clocks;
         }
 
         Words InWords(string name)
@@ -80,8 +82,8 @@ namespace ImagineVR
         {
             var words = new Words { Name = name, Saved = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture), Lines = ledger.Lines(), State = new List<string>(state.Count), Hurt = hurt };
             foreach (Dictionary<string, object> line in state) words.State.Add(MiniJson.Serialize(line));
-            words.Mark = MarkOf(words.Lines, state, out words.At);
-            int size = Size(Header(words, 0));
+            words.Mark = MarkOf(words.Lines, state, out words.At, out words.Clocks);
+            int size = Size(Header(words, words.Lines.Count + words.State.Count, 0));
             foreach (string line in words.Lines) size += Size(line);
             foreach (string line in words.State) size += Size(line);
             if (words.Lines.Count > Ledger.MaxEntries) words.TooBig = "it has " + words.Lines.Count + " parts, and a save holds " + Ledger.MaxEntries;
@@ -91,11 +93,11 @@ namespace ImagineVR
 
         static int Size(string line) => Utf8.GetByteCount(line) + 1;
 
-        static string Header(Words words, int omitted)
+        static string Header(Words words, int count, int omitted)
         {
             var header = new Dictionary<string, object>
             {
-                ["imagine_save"] = Version, ["name"] = words.Name, ["saved"] = words.Saved, ["count"] = words.Lines.Count + words.State.Count,
+                ["imagine_save"] = Version, ["name"] = words.Name, ["saved"] = words.Saved, ["count"] = count,
             };
             if (omitted > 0) { header["partial"] = true; header["omitted"] = omitted; }
             return MiniJson.Serialize(header);
@@ -103,17 +105,18 @@ namespace ImagineVR
 
         /// <summary>
         /// The headset's own copy of the place (`_auto`, `_last`). A place too big for one file does not go
-        /// over the last whole copy: what fits of it goes beside that, and is there only while it is the newer.
+        /// over the last whole copy: what fits of it goes beside that, and is there only while it is the newer. So is what
+        /// had only been begun.
         /// </summary>
         SaveWrite Keep(string file, Words words) =>
-            words.TooBig == null ? Write(PathOf(file), words, false, PathOf(file + Part)) : Write(PathOf(file + Part), words, false);
+            words.TooBig == null ? Write(PathOf(file), words, false, PathOf(file + Part), PathOf(file + Begun)) : Write(PathOf(file + Part), words, false, PathOf(file + Begun));
 
         /// <summary>
         /// The words are what the world is now; the file is written on another thread, one write after
         /// the other, beside the old file and then put in its place, so there is always a whole one.
         /// Once it is there, `outdated` goes.
         /// </summary>
-        SaveWrite Write(string path, Words words, bool named, string outdated = null)
+        SaveWrite Write(string path, Words words, bool named, params string[] outdated)
         {
             string folder = _folder;
             var write = new SaveWrite { Name = words.Name, Named = named, Path = path, Place = _place, Hurt = words.Hurt };
@@ -121,17 +124,19 @@ namespace ImagineVR
             {
                 try
                 {
+                    List<string> lines = words.Lines, state = words.State;
                     if (words.TooBig != null)
                     {
-                        int all = words.Lines.Count + words.State.Count;
-                        write.Omitted = Fit(words.Lines, words.State, MaxBytes - Size(Header(words, all)));
+                        int all = lines.Count + state.Count;
+                        // (the words themselves stay as they are: they may have to be written again)
+                        write.Omitted = Fit(lines = new List<string>(lines), state = new List<string>(state), MaxBytes - Size(Header(words, all, all)));
                     }
                     var text = new StringBuilder();
-                    text.Append(Header(words, write.Omitted)).Append('\n');
-                    foreach (string line in words.Lines) text.Append(line).Append('\n');
-                    foreach (string line in words.State) text.Append(line).Append('\n');
+                    text.Append(Header(words, lines.Count + state.Count, write.Omitted)).Append('\n');
+                    foreach (string line in lines) text.Append(line).Append('\n');
+                    foreach (string line in state) text.Append(line).Append('\n');
                     Put(folder, path, Utf8.GetBytes(text.ToString()));
-                    if (outdated != null) Guard("outdated", () => Erase(outdated));
+                    foreach (string old in outdated) Guard("outdated", () => Erase(old));
                 }
                 catch (Exception e) { write.Error = e; }
             }, TaskScheduler.Default);
@@ -208,7 +213,7 @@ namespace ImagineVR
 
         void Done(SaveWrite write)
         {
-            if (!write.Named) { _toldOfCopies = false; return; }
+            if (!write.Named) { _toldOfCopies = false; Refresh(); return; }
             int at = _saved.FindIndex(save => save.Key == write.Path);
             var saved = new KeyValuePair<string, string>(write.Path, write.Name);
             if (at < 0) _saved.Add(saved); else _saved[at] = saved;
@@ -226,6 +231,7 @@ namespace ImagineVR
         {
             SessionLog.Write("saves", "what", "write", "file", Path.GetFileName(write.Path), "error", write.Error.GetType().Name, "message", write.Error.Message);
             if (write.Place == _place) _dirty = true;       // it is tried again at the next turn's end, or before that
+            _owed |= write == _keeping;
             if (write.Named)
                 Tell("could not save \"" + write.Name + "\": the headset would not write the file. " +
                     (There(write.Path) ? "What was saved under that name before is still there" : "Nothing is kept under that name yet") +
