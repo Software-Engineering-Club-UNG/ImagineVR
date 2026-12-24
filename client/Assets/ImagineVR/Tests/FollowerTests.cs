@@ -170,10 +170,12 @@ namespace ImagineVR.Tests
             Assert.AreSame(world, _two.Headset.World);
             LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("not_understood"));
 
-            // it is read bit by bit, and not all of it in the frame in which it comes: one that is broken since then is found to be so
-            byte[] torn = (byte[])lines.Clone();
+            // it is read bit by bit, and not all of it in the frame in which it comes, nor in the next: one that is broken since then is found to be so
+            byte[] torn = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("{\"op\":\"state\",\"k\":\"hurt\",\"list\":[[1,1,2],[2,1,2],[3,1,2],[4,1,2],[5,1,2],[6,1,2],[7,1,2],[8,1,2]]}\n", 20000)));
             stands = null;
             _two.Headset.Whole(All(torn), good => stands = good);
+            _two.Headset.Tick(1f / 90f);
+            Assert.IsNull(stands, "all of it was read in one frame");
             torn[torn.Length - 2] = (byte)'!';
             LogAssert.ignoreFailingMessages = true;
             yield return Until(() => stands != null, "it is given up as well");
