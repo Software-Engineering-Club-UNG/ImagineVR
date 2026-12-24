@@ -89,6 +89,7 @@ namespace ImagineVR.Tests
                 played.Now(() => played.Status.Under("room")["state"] = "waiting");
                 yield return Until(() => _host.World != null, "somebody may come");
                 HostWorld first = _host.World;
+                yield return Frames(2);
                 Assert.AreEqual(0f, Time.timeScale, "it stands as long as nobody is there");
 
                 played.Last.Ended = 1;

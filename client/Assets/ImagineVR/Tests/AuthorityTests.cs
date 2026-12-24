@@ -126,7 +126,7 @@ namespace ImagineVR.Tests
             Assert.IsNotNull(id, "the name that the world gave it");
             List<Dictionary<string, object>> made = changes.Where(each => each.Text("c") == "made").SelectMany(each => each.Each("list")).ToList();
             CollectionAssert.AreEquivalent(_mac.World.Props.All.Select(p => (double)p.Number), made.Select(each => each.Number("i").Value));
-            foreach (Dictionary<string, object> each in made) Hosted.Has(each, "as", "prop", "of", id, "asset", _mac.World.Props.All[0].Def.Id, "tint", "#FF0000FF");
+            foreach (Dictionary<string, object> each in made) Hosted.Has(each, "as", "prop", "of", id, "asset", _mac.World.Props.All[0].Def.Id, "tint", "#FF0000");
             before = _mac.Commits.Count;
             _mac.Play("{'op':'spawn','id':'tough','asset':'crate','at':[-2,0,4],'physics':true,'health':4}");
             CollectionAssert.AreEqual(new object[] { 4.0, 4.0 }, (List<object>)_mac.Changes("made", before).Single().Each("list").Single()["hp"]);

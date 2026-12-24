@@ -82,11 +82,7 @@ namespace ImagineVR.Tests
         string Printed() => Regex.Replace(string.Join(" ", _play.Terminal.GetComponentsInChildren<TextMeshPro>(true).Where(row => row.name.StartsWith("Row")).Reverse().Select(row => Plain(row.text))), "\\s+", " ");
         string Status() => Plain(_play.Terminal.GetComponentsInChildren<TextMeshPro>(true).Single(row => row.name == "Status").text);
 
-        IEnumerator Reads(string what)
-        {
-            for (int i = 0; i < 600 && !Printed().Contains(what); i++) yield return Frames(1);
-            StringAssert.Contains(what, Printed());
-        }
+        IEnumerator Reads(string what) => PlayedService.Until(() => { _play.Tick(Time.deltaTime, true); return Printed().Contains(what); }, "never read: " + what);
 
         IEnumerator Press(Key key)
         {
@@ -177,8 +173,7 @@ namespace ImagineVR.Tests
             // the ground under them is raised
             float was = _rig.transform.position.y;
             Commit("c", "ground", "edits", new List<object> { new List<object> { 0.0, 12.0, -7.0, 6.0, 2.0 } });
-            for (int i = 0; i < 300 && Mathf.Abs(_rig.transform.position.y - was) < 0.5f; i++) yield return Frames(1);
-            Assert.Greater(Mathf.Abs(_rig.transform.position.y - was), 0.5f, "precondition: it is not where it was");
+            yield return PlayedService.Until(() => { _play.Tick(Time.deltaTime, true); return Mathf.Abs(_rig.transform.position.y - was) > 0.5f; }, "they are not where it was");
             Assert.AreEqual(world.SurfaceHeight(12f, -7f), _rig.transform.position.y, 0.05f);
 
             _play.Follower.Gone();
