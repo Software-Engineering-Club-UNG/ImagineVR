@@ -270,8 +270,9 @@ namespace ImagineVR.Tests
             {
                 _play.Tick(Time.deltaTime, true);
                 Vector3 feet = _rig.transform.position, eye = _rig.Head.position;
-                return !world.Terrain.Settling && Mathf.Abs(feet.y - was) > 0.5f &&
-                    Mathf.Abs(world.SurfaceHeight(eye.x, eye.z) - feet.y) < 0.05f;
+                // The character controller stands on the coarser collision triangles in a cut.
+                float ground = Mathf.Max(world.SurfaceHeight(eye.x, eye.z), world.Terrain.SolidHeightAt(eye.x, eye.z));
+                return !world.Terrain.Settling && Mathf.Abs(feet.y - was) > 0.5f && Mathf.Abs(ground - feet.y) < 0.1f;
             }, "the wearer did not settle on the edited ground");
 
             _play.Follower.Gone();
