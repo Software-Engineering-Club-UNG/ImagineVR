@@ -135,7 +135,7 @@ def look(app: Path) -> None:
 
 # ---------------------------------------------------------------------------- running it
 
-def _walls(work: Path) -> str:
+def walls(work: Path) -> str:
     """Nothing beyond this Mac can be reached, and nothing of a developer's can be read."""
     away = [ROOT, Path.home() / ".cache", Path.home() / ".local", "/opt", "/usr/local", "/Library/Frameworks/Python.framework", "/Library/Developer"]
     return "\n".join(["(version 1)", "(allow default)", "(deny network-outbound)", '(allow network-outbound (remote ip "localhost:*"))', "(allow network-outbound (remote unix-socket))",
@@ -168,7 +168,7 @@ def rehearse(app: Path, weights: Path | None = None, seconds: float = 90) -> dic
                  "language": number(SERVER / "imagine" / "version.py", "LANGUAGE_VERSION"), "build": "rehearsal"}
         began = time.monotonic()
         with (work / "errors.txt").open("wb") as errors:
-            process = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", _walls(work), str(there / "Contents" / "MacOS" / NAME)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+            process = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", walls(work), str(there / "Contents" / "MacOS" / NAME)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
                                        cwd="/", env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, start_new_session=True)
         late = _alarm(process, seconds)
         try:
@@ -282,9 +282,21 @@ def notices(packages: Path, into: Path, python: Path) -> list[str]:
     return lacking
 
 
-def source() -> dict:
-    changed = said("git", "status", "--porcelain", "--", "openrouter-api", "shared", "scripts/pack_service.py", cwd=ROOT).strip()
-    return {"revision": said("git", "rev-parse", "HEAD", cwd=ROOT).strip(), "changed": bool(changed)}
+def source(*folders: str) -> dict:
+    """From what it is made: the revision, which of them it is, whether anything in these folders is not committed, and what is in each."""
+    folders = folders or ("openrouter-api", "shared")
+    changed = said("git", "status", "--porcelain", "--", *folders, "scripts", cwd=ROOT).strip()
+    return {"revision": said("git", "rev-parse", "HEAD", cwd=ROOT).strip(), "number": int(said("git", "rev-list", "--count", "HEAD", cwd=ROOT)), "changed": bool(changed),
+            "folders": {each: said("git", "rev-parse", f"HEAD:{each}", cwd=ROOT).strip() for each in folders}}
+
+
+def is_of(place: Path, now: dict) -> bool:
+    """Whether what is there was made of what is here now, and is still as it was made."""
+    try:
+        made = json.loads((place / "service.json").read_text(encoding="utf-8"))
+        return not (made["changed"] or now["changed"]) and made["folders"] == now["folders"] and made["sha256"] == digest(place / f"{NAME}.app")
+    except (OSError, ValueError, KeyError):
+        return False
 
 
 def digest(app: Path) -> str:
@@ -331,7 +343,7 @@ def pack(place: Path, version: str, identifier: str) -> dict:
         print("packing", flush=True)
         said(python, "-m", "PyInstaller", "--noconfirm", "--distpath", work / "new", "--workpath", work / "work", PACKING / "service.spec", cwd=SERVER,
              env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(work), "PYINSTALLER_CONFIG_DIR": str(work / "config"), "PYTHONDONTWRITEBYTECODE": "1", "PACK_VERSION": version,
-                  "PACK_BUILD": of["revision"][:12], "PACK_MINIMUM": MINIMUM, "PACK_ID": identifier, "PACK_NOTICES": str(work / "NOTICES.txt")})
+                  "PACK_BUILD": str(of["number"]), "PACK_MINIMUM": MINIMUM, "PACK_ID": identifier, "PACK_NOTICES": str(work / "NOTICES.txt")})
         app = work / "new" / f"{NAME}.app"
         shutil.rmtree(work / "new" / NAME, ignore_errors=True)      # the same once more, without the app around it
         print("looking at it, and running it", flush=True)
@@ -354,6 +366,7 @@ def pack(place: Path, version: str, identifier: str) -> dict:
 def main() -> int:
     asks = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     asks.add_argument("--check", type=Path, metavar="APP", help="looks at one that is there, and changes nothing")
+    asks.add_argument("--if-needed", action="store_true", help="does nothing if the one that is there is of this source")
     asks.add_argument("--lock", action="store_true", help="resolves what is packed anew")
     asks.add_argument("--out", type=Path, default=BUILDS / "service")
     asks.add_argument("--version", default="0.1.0")
@@ -364,6 +377,8 @@ def main() -> int:
             lock()
         elif given.check:
             print(json.dumps(tried(given.check.resolve()), indent=1))
+        elif given.if_needed and is_of(given.out.resolve(), source()):
+            print(f"{given.out / NAME}.app is of this source already")
         else:
             made = pack(given.out.resolve(), given.version, given.identifier)
             print(json.dumps({name: made[name] for name in ("revision", "changed", "megabytes", "minimum_macos", "licences_missing", "rehearsed", "sha256")}, indent=1))

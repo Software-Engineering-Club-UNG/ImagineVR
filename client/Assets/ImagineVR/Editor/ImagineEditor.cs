@@ -541,7 +541,12 @@ namespace ImagineVR.EditorTools
         /// </summary>
         public static void BuildMacCheck()
         {
-            string edition = Asked, output = Output("ImagineVRCheck", ".app", edition);
+            string edition = Asked;
+            BuildMac(Output("ImagineVRCheck", ".app", edition), edition, "ImagineVR check build: ");
+        }
+
+        static void BuildMac(string output, string edition, string says)
+        {
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             // macOS will not package an app that uses the microphone without saying why
             if (string.IsNullOrEmpty(PlayerSettings.macOS.microphoneUsageDescription))
@@ -560,9 +565,15 @@ namespace ImagineVR.EditorTools
             Meanwhile(() => PlayerSettings.SplashScreen.show = false,
                 () => As(edition, BuildTargetGroup.Standalone, () => summary = BuildPipeline.BuildPlayer(options).summary),
                 () => PlayerSettings.SplashScreen.show = unitys);
-            Debug.Log("ImagineVR check build: " + summary.result + ", " + summary.totalErrors + " errors -> " + output);
+            Debug.Log(says + summary.result + ", " + summary.totalErrors + " errors -> " + output);
             if (Application.isBatchMode) EditorApplication.Exit(summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }
+
+        /// <summary>
+        /// The Mac app as somebody opens it, but for the service, which `scripts/pack_app.py` puts into it: `scripts/check.sh app` does both.
+        /// It is the beta, which has a name and an identifier of its own.
+        /// </summary>
+        public static void BuildMacApp() { BuildMac(Output("ImagineVR", ".app", "beta"), "beta", "ImagineVR app build: "); }
 
         /// <summary>The 90 Hz and passthrough feature is ours, so nothing switches it on unless we do.</summary>
         static void EnableQuestExtras()
