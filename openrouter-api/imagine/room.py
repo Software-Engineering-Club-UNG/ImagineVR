@@ -12,6 +12,8 @@ import secrets
 import sys
 import time
 
+from .wire import History
+
 SILENCE = 5.0           # so long without a fresh beat, and the headset is gone
 KEPT = 60.0             # so long the seat is kept for it
 ENTERING = 30.0         # so long the first way in may take
@@ -85,6 +87,7 @@ class Room:
         self.authority: str | None = None               # whose world it is. It is kept a while when they are away
         self.here = False                               # and whether they are here
         self.g, self.rev, self.tick = 0, 0, 0           # of the last commit that was taken
+        self.history = History()
         self._world_until: float | None = None
         self._panel_until: float | None = None
         self._looked, self._looked_awake = self._clock.now(), self._clock.awake()
@@ -101,7 +104,19 @@ class Room:
         self._until: float | None = None        # the seat is kept, or the way back open, until then
         self._entering: float | None = None
         self._step: str | None = None           # who is awaited on the way in: "world" or "headset"
+        self.wants_snapshot = False
+        self._at, self._holding = 0, {}         # what it has already, and what is in its hands
         self._goal = (0, 0)
+
+    @property
+    def e(self) -> int:
+        """The epoch, or 0 while the seat is free."""
+        return self.epoch if self.device else 0
+
+    @property
+    def takes_commits(self) -> bool:
+        """The world goes, or says what it had still to say. Else it stands."""
+        return self.state == "active" or self._step == "world"
 
     # ---- what is said
 
@@ -110,7 +125,7 @@ class Room:
             self.out.append((to, said))
 
     def _tell(self, to: object, new_epoch: bool = False) -> None:
-        said = {"k": "room", "e": self.epoch if self.device else 0, "state": self.state, "why": self.why, "left_ms": self.left_ms(), "g": self.g, "rev": self.rev, "tick": self.tick}
+        said = {"k": "room", "e": self.e, "state": self.state, "why": self.why, "left_ms": self.left_ms(), "g": self.g, "rev": self.rev, "tick": self.tick}
         if to is WORLD:
             said |= {"room": self.room, "participant": self.participant, "trace": self.trace}
         elif new_epoch:
@@ -128,7 +143,7 @@ class Room:
 
     def no(self, to: object, code: str, of: int = 0) -> None:
         """It is not done, and the connection goes on."""
-        self._say(to, {"k": "no", "e": self.epoch, "of": of, "code": code, "message": WORDS[code]})
+        self._say(to, {"k": "no", "e": self.e, "of": of, "code": code, "message": WORDS[code]})
 
     def left_ms(self) -> int | None:
         return max(0, round((self._until - self._clock.now()) * 1000)) if self._until is not None and self.state in ("suspended", "recovering") else None
@@ -256,20 +271,30 @@ class Room:
             self._to("recovering", None, new_epoch=True)
         elif self.state == "connected":
             self._entering = self._clock.now() + ENTERING
-        self._step = "world"
-        self._say(WORLD, {"k": "prepare", "e": self.epoch, "holding": holding, "snapshot": not self.has(g, rev)})
+        self._at, self._holding = rev, holding
+        self._prepare(g != self.g or self.history.after(rev, self.rev) is None)
 
-    def has(self, g: int, rev: int) -> bool:
-        """Whether what a headset lacks can be told it commit by commit."""
-        return (g, rev) == (self.g, self.rev)
+    def _prepare(self, snapshot: bool) -> None:
+        self._step, self.wants_snapshot = "world", snapshot
+        self._say(WORLD, {"k": "prepare", "e": self.epoch, "holding": self._holding, "snapshot": snapshot})
 
-    def ready(self, g: int, rev: int, tick: int) -> bool:
-        """The world has said all that it had to say, and stands. Whether anybody still waits for that."""
+    def ready(self, g: int, rev: int, tick: int) -> list[str] | None:
+        """The world has said all that it had to say, and stands: the commits that the headset lacks, if it needs no snapshot. None: nobody waits for that."""
         self.look()
         if self._step != "world" or (g, rev) != (self.g, self.rev):
-            return False
+            return None
+        lacking = [] if self.wants_snapshot else self.history.after(self._at, rev)
+        if lacking is None:         # what it had kept was more than can be told one by one
+            self._prepare(True)
+            return None
         self._step, self._goal, self.tick = "headset", (g, rev), tick
-        return True
+        return lacking
+
+    def too_big(self) -> None:
+        """The world cannot be sent, so nobody gets into it."""
+        if self._step == "world":
+            self._step = self._entering = None
+            self.no(self.conn, "too_big")
 
     def applied(self, conn: object, g: int, rev: int) -> None:
         self.look()
@@ -299,6 +324,7 @@ class Room:
             if self.entered:
                 self.end("world_gone")
             self.authority, self.g, self.rev, self.tick = authority, g, rev, 0
+            self.history.clear()
         self.here, self._world_until = True, None
         if same and self.entered and self.conn is not None:
             self._say(self.conn, {"k": "resync", "e": self.epoch, "why": "world_lost"})
@@ -323,6 +349,7 @@ class Room:
             self.no(WORLD, "out_of_order", n)
             return False
         self.g, self.rev, self.tick, self._step = g, 0, 0, None
+        self.history.clear()
         if self.state in ("active", "recovering") or self._entering is not None:
             self._say(self.conn, {"k": "world", "e": self.epoch, "g": g, "why": why})
         if self.state == "active":
@@ -330,14 +357,15 @@ class Room:
             self._to("recovering", "new_world")
         return True
 
-    def take(self, g: int, prev: int, rev: int, tick: int) -> str | None:
+    def take(self, g: int, prev: int, rev: int, tick: int, text: str = "") -> str | None:
         """Why this commit is not taken, or None. While the world stands there are none, but for those it had kept, on the way back."""
         self.look()
-        if self.state != "active" and self._step != "world":
+        if not self.takes_commits:
             return "not_now"
         if (g, prev, rev) != (self.g, self.rev, self.rev + 1):
             return "out_of_order"
         self.rev, self.tick = rev, tick
+        self.history.add(rev, text)
         return None
 
     def lease(self, n: int, t: int) -> dict | None:

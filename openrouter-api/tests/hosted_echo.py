@@ -29,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from imagine import doors, hosted, identity
+from imagine import doors, hosted, identity, wire
 
 SNAPSHOT = (b'{"op":"trial"}\n' * 300_000)[:4_194_304]
 BEGAN = time.monotonic()
@@ -76,7 +76,7 @@ async def app(scope, receive, send) -> None:
         if kind == "flow":
             flows.append(asyncio.create_task(flow(send, float(wish.get("seconds", 10)))))
         elif kind == "long":
-            await send({"type": "websocket.send", "text": '{"k":"long","x":"' + "x" * (hosted.MOST_MESSAGE - 19) + '"}'})
+            await send({"type": "websocket.send", "text": '{"k":"long","x":"' + "x" * (wire.LONGEST - 19) + '"}'})
         elif kind == "bye":
             await send({"type": "websocket.send", "text": '{"k":"bye","code":"ended","message":"This was a trial."}'})
             await send({"type": "websocket.close"})

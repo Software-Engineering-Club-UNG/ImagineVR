@@ -152,8 +152,8 @@ The same messages, if the WebSocket cannot be had. Nothing else on this page cha
 
 Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose` and `motion`, are binary. After admission every message has the epoch `e` and a number `n`, and what is about the world has `g`.
 
-- Fields that are not known are passed over, and so are kinds, after admission. Numbers are finite. At most 8 levels deep.
-- A message with another `e` than the connection's is dropped unread. One with another `g` than the current is dropped, but for `act`, which is answered `old_world`.
+- Fields that are not known are passed over, and so are kinds, after admission. Numbers are finite, and whole ones below 2³². At most 8 levels deep, from W 16.
+- A message with another `e` than the connection's is dropped unread. One with another `g` than the current is dropped, but for `act`, which is answered `old_world`. `world` is read whatever its `e` is: W may not know yet who has just come.
 - **Ordered** kinds share one count `n` for each direction, 1, 2, 3 …, begun anew with each epoch. On W's connection it is counted through the connection, and `e` is the epoch of the last `room`, 0 while the seat is free. One that was had already is dropped. If one is missing the carrier is at fault: `bye` `out_of_order`.
 - **Latest** kinds count for themselves. Only the newest matters: it takes the place of one that still waits, and one that is not newer than the last is dropped.
 
@@ -178,7 +178,7 @@ Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose`
 | `snapshot` | S→H | ordered | see Snapshot |
 | `applied` | H→S | ordered | `g`, `rev` |
 | `renew`, `lease` | W↔S | latest | see above |
-| `prepare`, `ready`, `world` | S→W, W→S, W→S→H | ordered | see Coming into step |
+| `prepare`, `ready`, `world` | S→W, W→S and S→H, W→S→H | ordered | see Coming into step |
 | `watch`, `stop`, `ask` and what they are answered with | H→S→W | ordered | later: #286 #306, #282, #302 |
 
 `ready` in a beat: the headset is worn and the app is in front. `focus` is false while the system's menu is over it: then nothing the hands do counts, and the room goes on. `t` and `at` are the sender's own clock in ms, from its start.
@@ -196,13 +196,13 @@ They belong to version 1; none of them is negotiated.
 | poses | 30 a second (S and W work with the newest) | the older are dropped |
 | `motion` | 30 a second, at least 20 while something moves | the older are dropped |
 | commits | one a tick; W gathers for up to 33 ms unless one answers an action | |
-| actions | 100 a second | `bye` `too_fast` |
+| actions | 100 a second, with all else that is ordered | `bye` `too_fast` |
 | actions without an outcome | 32 | H does nothing more until one has come. `bye` `too_fast` |
 | ordered messages that wait for H | 256, or 1 MB | S throws away the commits and outcomes among them and sends `resync` |
-| ordered messages that wait for W, or for S from W | 256, or 4 MB | the world stands until they are through |
-| commits that S keeps to repair a gap | 1024, or 4 MB, of this generation | a snapshot instead |
+| ordered messages that wait for W, or for S from W | 256 | no lease: the world stands until they are through |
+| commits that S keeps to repair a gap | 1024, or 4 MB, of this generation. At most 128, or 512 KB, are sent at once | a snapshot instead |
 | outcomes that W keeps | 256 of the participant | `too_old` |
-| a snapshot | 4 MB, 20 000 lines | `no` `too_big` to W and H, and H does not get in |
+| a snapshot | 4 MB, 20 000 lines | 413 to W, `no` `too_big` to H, and it does not get in |
 
 What is ordered is never dropped to make room for something else: either it all arrives, or H is told by `resync` that it did not.
 
@@ -287,7 +287,7 @@ The one way for entering, for coming back, after `resync` and for a new world:
 1. H sends `enter` with the `g` and `rev` it has (0, 0 for nothing, or if it wants a snapshot) and `holding`: `{"l":null,"r":1007}`, what each hand still squeezes. The first `enter` is the wearer's own choice. The others H sends when the head is tracked again.
 2. S looks: the connection is the current one, the last beat is fresh and `ready`, a pose with a tracked head came in the last second, W is there. Else `no` with `not_ready`, `not_tracked` or `world_not_ready`.
 3. S sends W `{"k":"prepare","holding":{…},"snapshot":true}`; `snapshot` is false if S has every commit since H's `rev` in this `g`. **This allows commits, and no step.** W sends the commits it kept, then puts down, and never throws, what H does not hold any more (what H says it holds and W knows nothing of, it does not get), and sends `{"k":"ready","g":3,"rev":43,"tick":90431,"snapshot":"<id>"}`, or null for the last.
-4. H gets the commits it lacks, or `snapshot`, and answers `{"k":"applied","g":3,"rev":43}`.
+4. H gets `snapshot`; or the commits it lacks and after them `{"k":"ready","g":3,"rev":43,"tick":90431}`, also when it lacks none. When it has that revision it answers `{"k":"applied","g":3,"rev":43}`.
 5. S sends `room` `active` to both. W asks for a lease and goes on at that tick. Then H asks after the actions that never got an outcome: it sends each once more, in order, as it was, with `"again":true`. W answers with the outcome it kept. One that never came it does not do any more: `given_up`, and its number is used.
 
 A new world: W sends `{"k":"world","g":4,"why":"load"}` (`load`, `reset`, `history`), with `g` one more than before. The room is `recovering`, everything of `g` 3 is void, and H answers with `enter`.
@@ -340,7 +340,7 @@ What a wearer does once. H sends it at once, shows its own hand doing it, and wa
 To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked, and `at` within 1 m of where the newest pose has it.
 
 - **Once.** W does each `a` once, in order, when its turn comes, and looks again at everything at that moment. The outcome is kept. The same `a` with the same content (all but `e`, `n` and `again`), on any connection, gets the same outcome with `"again":true` and does nothing. With another content: `reused`. No longer kept: `too_old`. If one is missing before it: `missing` with `from`, and it is not done.
-- `rev` in the outcome is the commit it is in; H gets that commit first. Without a commit `rev` is null.
+- `rev` in the outcome is the commit it is in; H gets that commit first. Without a commit `rev` is null. An outcome that comes to S while the world stands is dropped there: H asks after it when it is back.
 - **Refused**: H puts the thing back where the last commit has it, says why, and moves neither hand nor head.
 - **Tracking or focus lost**: H sends a `release` with `thrown: false` for what the hand holds, and takes the next squeeze only after the grip has been let go of.
 - **Connection lost**: H guesses nothing. `holding` in the next `enter` settles it.
@@ -501,7 +501,7 @@ All behind the app's own door (`docs/desktop-service.md`), on the loopback addre
 
 `advertised`: `on`, `off`, `denied`, `failed`. `world`: W is there. `why` as in `room`: `silent`, `closed`, `not_ready`, `slept`, `world_lost`, `resync`, `new_world`; and for the last end `left`, `ended`, `forgotten`, `too_late`, `world_gone`, `stopping`.
 
-**W** connects to `ws://127.0.0.1:<world>/control/world`, where `world` is the port in the `listening` line, with `X-App-Token` too, and sends `{"k":"hello","authority":"<16 hex>","g":1,"rev":0}`; S answers with `{"k":"hello","instance":"…","g":1,"rev":0}`, the last it has of this `authority` (0, 0 for none), and a `room`. `rev` from W is the last it made. `authority` is made with the world, in memory. One W at a time: another is told `busy`. That port has nothing else but `PUT /control/world/snapshot/<id>`, for the snapshot that W is about to announce: 204, or 413 `too_big`.
+**W** connects to `ws://127.0.0.1:<world>/control/world`, where `world` is the port in the `listening` line, with `X-App-Token` too, and sends `{"k":"hello","authority":"<16 hex>","g":1,"rev":0}`; S answers with `{"k":"hello","instance":"…","g":1,"rev":0}`, the last it has of this `authority` (0, 0 for none), and a `room`. `rev` from W is the last it made. `authority` is made with the world, in memory. One W at a time: another is told `busy`. That port has nothing else but `PUT /control/world/snapshot/<id>`, for the snapshot that W is about to announce: 204, or 413 if it is too big, or 422 if its first line is not that of a snapshot.
 If W's connection breaks while the wearer is in the world, the room is suspended. The same `authority` with the same `g` within 5 s goes on, if W still has every commit after the `rev` that S has: H is sent `resync`, and W sends them after `prepare`. Anything else is another world, and the room ends. A wearer in the lobby notices nothing of either.
 
 ## Codes

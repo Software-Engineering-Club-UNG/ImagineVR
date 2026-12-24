@@ -5,29 +5,13 @@ from pathlib import Path
 
 import pytest
 
+from hosting import Moved
 from imagine import room
 from macworld import Lease
 from imagine.room import WORLD, Refused, Room
 
 SAID = json.loads((Path(__file__).resolve().parents[2] / "shared" / "hosted-room.json").read_text(encoding="utf-8"))
 NONE = {"l": None, "r": None}
-
-
-class Moved:
-    """A clock that goes when it is told to. In sleep only the one goes on."""
-
-    def __init__(self):
-        self.at, self.up = 1000.0, 50.0
-
-    def now(self):
-        return self.at
-
-    def awake(self):
-        return self.up
-
-    def by(self, seconds, asleep=False):
-        self.at += seconds
-        self.up += 0 if asleep else seconds
 
 
 class Played:
@@ -91,7 +75,7 @@ class Played:
         elif what == "enter":
             it.enter(line, step["g"], step["rev"], step.get("holding", NONE))
         elif what == "ready":
-            return {"ignored": not it.ready(step["g"], step["rev"], step["tick"])}
+            return {"ignored": it.ready(step["g"], step["rev"], step["tick"]) is None}
         elif what == "applied":
             it.applied(line, step["g"], step["rev"])
         elif what in ("leave", "lost"):
@@ -182,3 +166,43 @@ def test_nobody_is_told_a_code_that_has_no_words():
     source = Path(room.__file__).read_text(encoding="utf-8")
     import re
     assert set(re.findall(r'\b(?:no|end|Refused|bye)\((?:conn, |WORLD, |self\.conn, )?"(\w+)"', source)) <= set(room.WORDS)
+
+
+def _entering(rev, had=0):
+    """A room to which a headset comes back with `had` of the `rev` commits that the world has said."""
+    it, line = Room(Moved()), object()
+    it.open()
+    it.world("a" * 16, 1, 0)
+    it.admit(line, "A")
+    it.beat(line, 1, True)
+    it.pose(line, True)
+    it.enter(line, 1, had, NONE)
+    _says(it, 1, rev)
+    it.enter(line, 1, had, NONE)
+    return it
+
+
+def _says(it, first, last):
+    for each in range(first, last + 1):
+        assert it.take(1, each - 1, each, each, f"commit {each}") is None
+
+
+def test_what_the_headset_lacks_is_told_one_by_one_or_all_at_once():
+    assert _entering(5, 3).ready(1, 5, 5) == ["commit 4", "commit 5"]
+    it = _entering(100)
+    assert it.wants_snapshot is False
+    _says(it, 101, 199)                     # the world had kept more of them than can be told one by one
+    it.out.clear()
+    assert it.ready(1, 199, 199) is None and it.wants_snapshot
+    assert [said["k"] for _to, said in it.out] == ["prepare"] and it.out[0][1]["snapshot"] is True
+    assert it.ready(1, 199, 199) == []
+
+
+def test_nothing_of_another_world_is_told_as_if_it_were_of_this_one():
+    it = _entering(5)
+    it.world_lost()
+    it.world("b" * 16, 1, 5)                # another run of the app, whose world has the same numbers by chance
+    assert it.history.after(3, 5) is None
+    it = _entering(5)
+    it.new_world(2, "load")
+    assert it.history.after(3, 5) is None

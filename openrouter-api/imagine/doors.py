@@ -31,7 +31,7 @@ class Listener:
     def __init__(self, listener: socket.socket, app, **how):
         self.port = listener.getsockname()[1]
         self._listener = listener
-        self._server = _Uvicorn(uvicorn.Config(app, lifespan="off", log_config=None, access_log=False, server_header=False, timeout_graceful_shutdown=2, **how))
+        self._server = _Uvicorn(uvicorn.Config(app, interface="asgi3", lifespan="off", log_config=None, access_log=False, server_header=False, timeout_graceful_shutdown=2, **how))
         self._task: asyncio.Task | None = None
 
     async def open(self) -> None:

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from headset import AnotherMac, carrier, says, trusting
-from imagine import doors, hosted, identity
+from imagine import doors, hosted, identity, wire
 
 
 @contextlib.asynccontextmanager
@@ -87,7 +87,7 @@ def test_what_is_said_comes_back_and_a_headset_says_nothing_to_another_mac(tmp_p
             await line.send(bytes(range(128)))
             assert await says(line) == {"k": "hello"} and await says(line) == bytes(range(128))
             assert line.response.headers.get("Sec-WebSocket-Extensions") is None        # asked to, it compresses nothing beside a secret
-            long = "x" * hosted.MOST_MESSAGE
+            long = "x" * wire.LONGEST
             await line.send(json.dumps(long))
             assert await says(line) == long
             await line.close()
@@ -101,7 +101,7 @@ def test_what_is_far_too_long_is_not_read(tmp_path):
     async def run():
         async with door(tmp_path, echo) as (opened, who):
             line = await carrier(opened.port, who.pin)
-            await line.send("x" * (3 * hosted.MOST_MESSAGE))
+            await line.send("x" * (3 * wire.LONGEST))
             await asyncio.wait_for(line.wait_closed(), 5)
             assert line.close_code == 1009
     asyncio.run(run())
@@ -172,7 +172,7 @@ def test_the_tool_that_unity_tries_the_carrier_with(tmp_path):
             await line.send('{"k":"flow","seconds":0.2}')
             assert [int.from_bytes((await says(line))[:4], "little") for _ in range(6)] == [1, 2, 3, 4, 5, 6]
             await line.send('{"k":"long"}')
-            assert len(await line.recv()) == hosted.MOST_MESSAGE
+            assert len(await line.recv()) == wire.LONGEST
             await line.send('{"k":"bye"}')
             assert (await says(line))["code"] == "ended"
             await asyncio.wait_for(line.wait_closed(), 5)

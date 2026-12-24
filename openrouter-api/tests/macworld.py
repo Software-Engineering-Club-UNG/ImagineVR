@@ -1,6 +1,15 @@
-"""The Mac's Unity app, as far as docs/hosted-play.md goes: whether it may step its world. It knows nothing else of the service."""
+"""The Mac's Unity app, as far as docs/hosted-play.md goes: whether it may step its world, what it does when a wearer does something, and what it says of that. It knows nothing else of the service."""
 
 from __future__ import annotations
+
+import asyncio
+import json
+import math
+import struct
+import urllib.error
+import urllib.request
+
+from websockets.asyncio.client import connect
 
 
 class Lease:
@@ -29,3 +38,161 @@ class Lease:
 
     def holds(self, now: int) -> bool:
         return now < self.until
+
+
+class World:
+    """Loose things, whose hand they are in, and a goal that counts. Every action is done once, and its outcome kept."""
+
+    KEPT = 256
+
+    def __init__(self, g: int = 1, rev: int = 0, things: dict | None = None):
+        self.g, self.rev, self.tick = g, rev, 0
+        self.things = {int(i): {"at": [0, 0, 0], "held": None, **thing} for i, thing in (things or {}).items()}
+        self.score = 0
+        self.commits: list[dict] = []           # what S may not have yet
+        self._last, self._kept = 0, {}
+
+    def commit(self, changes: list, acts: list | None = None, events: list | None = None) -> int:
+        self.commits.append({"k": "commit", "g": self.g, "prev": self.rev, "rev": self.rev + 1, "tick": self.tick, "acts": acts or [], "changes": changes, "events": events or []})
+        self.rev += 1
+        return self.rev
+
+    def act(self, said: dict) -> dict:
+        """The outcome."""
+        a, same = said["a"], {key: value for key, value in said.items() if key not in ("e", "n", "again")}
+        out = {"k": "outcome", "g": self.g, "a": a}
+        if a <= self._last:
+            if a not in self._kept:
+                return {**out, "code": "too_old", "rev": None}
+            content, outcome = self._kept[a]
+            return {**outcome, "again": True} if content == same else {**out, "code": "reused", "rev": None}
+        if a != self._last + 1:
+            return {**out, "code": "missing", "from": self._last + 1, "rev": None}
+        code = "given_up" if said.get("again") else "old_world" if said["g"] != self.g else self._does(said)
+        outcome = {**out, "code": code, "rev": self.rev if code == "done" else None}
+        self._last, self._kept[a] = a, (same, outcome)
+        self._kept.pop(a - self.KEPT, None)
+        return outcome
+
+    def _does(self, said: dict) -> str:
+        do, hand, thing = said["do"], said.get("hand"), self.things.get(said.get("i"))
+        if thing is None:
+            return "no_such"
+        if do == "grab":
+            if thing["held"]:
+                return "held"
+            if math.dist(said["at"][:3], thing["at"]) > 0.16 + 0.25:
+                return "too_far"
+            thing["held"] = hand
+            self.commit([{"c": "set", "i": said["i"], "held": hand}], [said["a"]])
+            return "done"
+        if do == "release":
+            if thing["held"] != hand:
+                return "not_yours"
+            thing["held"], thing["at"] = None, said["at"][:3]
+            self.commit([{"c": "set", "i": said["i"], "held": None, "v": said["v"]}], [said["a"]])
+            return "done"
+        return "no_such"
+
+    def goal(self) -> None:
+        """What a rule does, a tick later."""
+        self.tick += 1
+        self.score += 1
+        self.commit([{"c": "game", "vars": {"score": self.score}}], events=[{"act": "banner", "text": "Goal!"}])
+
+    def holding(self, said: dict) -> None:
+        """What the wearer does not hold any more is put down, and never thrown."""
+        for i, thing in self.things.items():
+            if thing["held"] and said.get(thing["held"]) != i:
+                thing["held"] = None
+                self.commit([{"c": "set", "i": i, "held": None}])
+
+    def snapshot(self) -> bytes:
+        lines = [{"op": "snapshot", "v": 1, "g": self.g, "rev": self.rev, "tick": self.tick, "catalog": "x", "language": 3, "lines": 2},
+                 {"op": "state", "k": "now", "list": [{"i": i, "as": "prop", **thing} for i, thing in self.things.items()]}]
+        return "".join(json.dumps(line) + "\n" for line in lines).encode()
+
+
+class App:
+    """The connection of the app that has that world."""
+
+    def __init__(self, world: World, port: int, secret: str, authority: str = "a" * 16):
+        self.world, self.port, self.secret, self.authority = world, port, secret, authority
+        self.e = self.has = 0
+        self.state = None
+        self.told: list[dict] = []
+        self._n = self._renewals = self._moves = self._snapshots = 0
+
+    async def open(self) -> App:
+        self.line = await connect(f"ws://127.0.0.1:{self.port}/control/world", additional_headers={"X-App-Token": self.secret}, compression=None, ping_interval=None, proxy=None, max_size=None, close_timeout=2)
+        self._n = self._renewals = self._moves = 0
+        await self.line.send(json.dumps({"k": "hello", "authority": self.authority, "g": self.world.g, "rev": self.world.rev}))
+        self.hello = json.loads(await asyncio.wait_for(self.line.recv(), 5))
+        return self
+
+    async def say(self, said: dict) -> int:
+        self._n += 1
+        await self.line.send(json.dumps({**said, "e": self.e, "n": self._n}))
+        return self._n
+
+    async def renew(self) -> int:
+        self._renewals += 1
+        await self.line.send(json.dumps({"k": "renew", "e": self.e, "n": self._renewals, "t": self._renewals}))
+        return self._renewals
+
+    async def move(self, *things: tuple) -> None:
+        self._moves += 1
+        await self.line.send(motion(self.e, self.world.g, self._moves, self.world.tick, self.world.rev, *things))
+
+    async def send_commits(self, since: int | None = None) -> None:
+        """All that the service may lack."""
+        for one in self.world.commits:
+            if one["rev"] > (self.has if since is None else since):
+                await self.say(one)
+
+    async def hears(self, *kinds: str, seconds: float = 5.0) -> dict | bytes:
+        while True:
+            said = await asyncio.wait_for(self.line.recv(), seconds)
+            if isinstance(said, bytes):
+                if "pose" in kinds:
+                    return said
+                continue
+            said = json.loads(said)
+            self.told.append(said)
+            if said["k"] == "room":
+                self.e, self.state = said["e"], said["state"]
+            if said["k"] in ("room", "lease"):
+                self.has = said["rev"]
+                self.world.commits = [one for one in self.world.commits if one["rev"] > self.has]
+            if said["k"] in kinds:
+                return said
+
+    def put(self, name: str, data: bytes, secret: str | None = None) -> int:
+        asked = urllib.request.Request(f"http://127.0.0.1:{self.port}/control/world/snapshot/{name}", data, {"X-App-Token": secret or self.secret}, method="PUT")
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(asked, timeout=5) as answer:
+                return answer.status
+        except urllib.error.HTTPError as exc:
+            return exc.code
+
+    async def stands(self) -> None:
+        """Does what `prepare` asks for."""
+        said = await self.hears("prepare")
+        self.world.holding(said["holding"])
+        sent = self.has
+        await self.send_commits()
+        self.has = max(sent, self.world.rev)
+        name = None
+        if said["snapshot"]:
+            self._snapshots += 1
+            name = f"{self._snapshots:016x}"
+            assert await asyncio.to_thread(self.put, name, self.world.snapshot()) == 204
+        await self.say({"k": "ready", "g": self.world.g, "rev": self.world.rev, "tick": self.world.tick, "snapshot": name})
+
+
+def motion(e: int, g: int, n: int, tick: int, rev: int, *things: tuple, speed: int = 1000) -> bytes:
+    """docs/hosted-play.md, `motion`. A thing is (i, place, rotation, speed in m/s, what it does)."""
+    out = struct.pack("<BBH5IHH", 2, 1, len(things), e, g, n, tick, rev, speed, 0)
+    for i, at, turn, v, does in things:
+        out += struct.pack("<I3f4h3hH", i, *at, *(round(each * 32767) for each in turn), *(round(each * 100) for each in v), does)
+    return out
