@@ -14,13 +14,15 @@ from pathlib import Path
 import pytest
 
 from headset import AnotherMac, carrier, says, trusting
+from hosting import Moved
 from imagine import doors, hosted, identity, wire
+from imagine.gate import Strangers
 
 
 @contextlib.asynccontextmanager
 async def door(tmp_path, app):
     who = identity.own(tmp_path)
-    opened = hosted.HeadsetDoor(doors.listen("127.0.0.1", 0), who, app)
+    opened = hosted.HeadsetDoor(doors.listen("127.0.0.1", 0), who, app, Strangers(Moved()))
     await opened.open()
     try:
         yield opened, who

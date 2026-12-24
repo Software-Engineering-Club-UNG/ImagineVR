@@ -30,9 +30,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from imagine import doors, hosted, identity, wire
+from imagine.gate import Strangers
+from imagine.room import Clock
 
 SNAPSHOT = (b'{"op":"trial"}\n' * 300_000)[:4_194_304]
 BEGAN = time.monotonic()
+STRANGERS = Strangers(Clock())
 
 
 def tell(what: str, **more) -> None:
@@ -49,6 +52,7 @@ async def flow(send, seconds: float) -> None:
 
 async def app(scope, receive, send) -> None:
     who = f"{scope['client'][0]}:{scope['client'][1]}"
+    STRANGERS.known(scope["client"])        # everybody may come in here
     if scope["type"] == "http":
         good = scope["path"] == "/v1/hosted/snapshot/trial" and (b"x-imagine-pass", b"trial") in scope["headers"]
         tell("asked for", who=who, path=scope["path"], answered=200 if good else 401)
@@ -98,7 +102,7 @@ async def main() -> None:
     said = how.parse_args()
     with tempfile.TemporaryDirectory() as folder:
         who = identity.own(said.data or Path(folder))
-        door = hosted.HeadsetDoor(doors.listen(said.address, said.port), who, app)
+        door = hosted.HeadsetDoor(doors.listen(said.address, said.port), who, app, STRANGERS)
         await door.open()
         tell("listening", address=said.address, port=door.port, host=who.host, sha256=who.pin.hex(), snapshot=hashlib.sha256(SNAPSHOT).hexdigest(),
              qr=f"IVR1:{said.address}:{door.port}:{who.host}:{'A' * 26}", advertise=f"dns-sd -R 'ImagineVR TEST' _imaginevr._tcp local {door.port} v=1")

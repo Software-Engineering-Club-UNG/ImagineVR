@@ -18,7 +18,7 @@ class Problem(Exception):
         self.status, self.told = status, {"code": code, "message": message, **more}
 
 
-class _Uvicorn(uvicorn.Server):
+class Server(uvicorn.Server):
     """Several of them share a process, and none is the one to say what a signal means."""
 
     def capture_signals(self):
@@ -28,10 +28,10 @@ class _Uvicorn(uvicorn.Server):
 class Listener:
     """A socket that listens, and uvicorn behind it, in the loop that opens it."""
 
-    def __init__(self, listener: socket.socket, app, **how):
+    def __init__(self, listener: socket.socket, app, server=Server, **how):
         self.port = listener.getsockname()[1]
         self._listener = listener
-        self._server = _Uvicorn(uvicorn.Config(app, interface="asgi3", lifespan="off", log_config=None, access_log=False, server_header=False, timeout_graceful_shutdown=2, **how))
+        self._server = server(uvicorn.Config(app, interface="asgi3", lifespan="off", log_config=None, access_log=False, server_header=False, timeout_graceful_shutdown=2, **how))
         self._task: asyncio.Task | None = None
 
     async def open(self) -> None:

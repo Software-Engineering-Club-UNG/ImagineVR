@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
+import hmac
+import ipaddress
 import json
+import re
+import secrets
 import ssl
 import struct
 
@@ -48,6 +53,110 @@ async def says(line: ClientConnection, seconds: float = 5.0) -> dict | bytes:
     said = await asyncio.wait_for(line.recv(), seconds)
     return json.loads(said) if isinstance(said, str) else said
 
+
+# ---------------------------------------------------------------------------- pairing, the side that enters the code
+
+HELLO = {"k": "hello", "v": [1, 1], "build": "1.0.0-test", "catalog": "1.2.0badcafe", "language": 3, "caps": ["play-v1", "edits-v1", "structures-v2"], "label": "M4T9"}
+
+
+class NotThisMac(Exception):
+    """It has not shown that it knows the code. Nothing more is said to it."""
+
+
+def f1(u: bytes, v: bytes, x: bytes, z: int) -> bytes:
+    return hmac.new(x, u + v + bytes([z]), hashlib.sha256).digest()[:16]
+
+
+def u_of(ours: str, theirs: str) -> bytes:
+    return hashlib.sha256(hashlib.sha256(ours.encode()).digest() + hashlib.sha256(theirs.encode()).digest()).digest()
+
+
+class Entering:
+    """The twenty rounds. `goes_on(None)` is the first message, and then each answer gives the next one, until `done`."""
+
+    def __init__(self, u: bytes, v: bytes, code: str, nonces=None):
+        self.u, self.v, self.bits = u, v, [0x80 | (int(code) >> each) % 2 for each in range(20)]
+        self.nonces = iter(nonces or (secrets.token_bytes(16) for _ in range(20)))
+        self.i, self.cb, self.done, self.mine = 0, None, False, set()
+
+    def _begins(self) -> dict:
+        self.i += 1
+        self.na, self.cb = next(self.nonces), None
+        ca = f1(self.u, self.v, self.na, self.bits[self.i - 1])
+        self.mine |= {self.na, ca}
+        return {"k": "pass", "i": self.i, "c": ca.hex()}
+
+    def goes_on(self, said: dict | None) -> dict | None:
+        if said is None:
+            return self._begins()
+        if self.done:
+            return None
+        name = "x" if self.cb else "c"
+        if said["k"] != "pass" or said["i"] != self.i or bytes.fromhex(said.get(name, "")) in self.mine | {b""}:
+            raise NotThisMac
+        if name == "c":
+            self.cb = bytes.fromhex(said["c"])
+            return {"k": "pass", "i": self.i, "x": self.na.hex()}
+        if f1(self.v, self.u, bytes.fromhex(said["x"]), self.bits[self.i - 1]) != self.cb:
+            raise NotThisMac
+        self.done = self.i == 20
+        return None if self.done else self._begins()
+
+
+class Knocks:
+    """A headset at the door that is not let in yet."""
+
+    def __init__(self, line: ClientConnection):
+        self.line = line
+
+    async def hello(self, **other) -> dict:
+        self.ours = json.dumps({**HELLO, "random": secrets.token_urlsafe(32), **other})
+        await self.line.send(self.ours)
+        self.theirs = await asyncio.wait_for(self.line.recv(), 5)
+        return json.loads(self.theirs)
+
+    async def asks(self, way: str, **said) -> dict:
+        """The answer to `pair`, or to anything else that is said now."""
+        await self.line.send(json.dumps({"k": "pair", "way": way, **said}))
+        return await says(self.line)
+
+    async def by_code(self, code: str, v: bytes | None = None, rounds: int = 20) -> dict:
+        """Types it, and goes through so many rounds: what the Mac said last. `v`: which certificate it takes the Mac's to be."""
+        await self.line.send(json.dumps({"k": "pair", "way": "code"}))
+        self.rounds = Entering(u_of(self.ours, self.theirs), v or self.line.pin, code)
+        self.next = self.rounds.goes_on(None)
+        return await self.goes_on(rounds)
+
+    async def step(self) -> dict:
+        """One message of the rounds, and the answer."""
+        await self.line.send(json.dumps(self.next))
+        if (said := await says(self.line))["k"] != "bye":
+            self.next = self.rounds.goes_on(said)
+        return said
+
+    async def goes_on(self, rounds: int = 20) -> dict:
+        said = None
+        while self.next is not None and (self.next["i"] <= rounds or "x" in self.next):
+            if (said := await self.step())["k"] == "bye":
+                return said
+        return await says(self.line) if self.rounds.done else said
+
+
+def of_qr(text: str) -> tuple[str, int, bytes, str] | None:
+    """Address, port, the certificate's hash and the proof; or None if it is no text of ours."""
+    found = re.fullmatch(r"IVR1:([0-9.]{7,15}):([0-9]{4,5}):([A-Z2-7]{52}):([A-Z2-7]{26})", text, re.ASCII)
+    if not found or int(found[2]) > 65535:
+        return None
+    try:
+        address = ipaddress.IPv4Address(found[1])
+    except ValueError:
+        return None
+    if not any(address in ipaddress.IPv4Network(each) for each in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")):
+        return None
+    return found[1], int(found[2]), base64.b32decode(found[3] + "===="), found[4]
+
+
+# ---------------------------------------------------------------------------- the world
 
 class Replica:
     """What a headset has of the world, and what it does about a commit that is missing. `says` is what it wants to be sent."""

@@ -6,8 +6,10 @@ import asyncio
 import contextlib
 
 import macworld
-from headset import Wearer, carrier, says
+from headset import Knocks, Wearer, carrier, says
 from imagine import doors, hosted, identity, wire
+from imagine.devices import Devices
+from imagine.pairing import About, Shown
 
 
 class Moved:
@@ -27,24 +29,28 @@ class Moved:
         self.up += 0 if asleep else seconds
 
 
+CATALOG, LANGUAGE = "1.2.0badcafe", 3
 SECRET = "the-secret-of-the-app-0123456789-marker"
 
 
 class Mac:
     """Both doors, and nobody behind them but what the test puts there."""
 
-    def __init__(self, tmp_path, meet=None):
+    def __init__(self, tmp_path, pairs=False):
+        """`pairs`: a headset has to show who it is. Else its word is taken for it."""
         self.clock, self.who = Moved(), identity.own(tmp_path)
-        self.hosting = hosted.Hosting(SECRET, "1" * 16, self.clock, meet or self._takes_their_word)
-        self.room = self.hosting.room
+        self.hosting = hosted.Hosting(SECRET, "1" * 16, self.who, Devices(tmp_path, self.who.new), About("1.0.0-test", CATALOG, LANGUAGE, "ImagineVR K7Q2"), self.clock)
+        self.room, self.pairing = self.hosting.room, self.hosting.pairing
+        if not pairs:
+            self.pairing.meet = self._takes_their_word
         self.ends: list = []
 
     async def _takes_their_word(self, end, receive):
-        return wire.read(await self.hosting.first(receive))["device"]
+        return Shown(wire.read(await receive())["device"], "TEST", {})
 
     async def open(self) -> Mac:
         h = self.hosting
-        h.headset_door = hosted.HeadsetDoor(doors.listen("127.0.0.1", 0), self.who, h.headset)
+        h.headset_door = hosted.HeadsetDoor(doors.listen("127.0.0.1", 0), self.who, h.headset, h.strangers)
         h.world_door = hosted.WorldDoor(doors.listen("127.0.0.1", 0), h.world_app)
         await h.headset_door.open()
         await h.world_door.open()
@@ -77,11 +83,25 @@ class Mac:
         await line.send('{"k":"hello","device":"%s"}' % device)
         return Wearer(line, await says(line), before)
 
+    async def knocks(self, **hello) -> Knocks:
+        """Somebody at the door who has said hello, and heard it."""
+        at_the_door = Knocks(await self.line())
+        await at_the_door.hello(**hello)
+        return at_the_door
+
+    async def paired(self, before: Wearer | None = None) -> Wearer:
+        """A headset that has scanned the code on the screen."""
+        self.pairing.open()
+        at_the_door = await self.knocks()
+        return Wearer(at_the_door.line, await at_the_door.asks("qr", proof=self.pairing.invitation.proof), before)
+
     async def close(self) -> None:
         for line in self.ends:
             with contextlib.suppress(Exception):
                 line.transport.abort()
-        await asyncio.gather(self.hosting.headset_door.shut(), self.hosting.world_door.shut())
+        for door in (self.hosting.headset_door, self.hosting.world_door):       # how one is shut in peace is tested once, and takes a third of a second
+            door._task.cancel()
+            door._listener.close()
 
 
 def plays(tmp_path, test, **how) -> None:

@@ -20,8 +20,11 @@ from typing import NamedTuple
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
 from . import wire
+from .devices import Devices
 from .doors import Listener
+from .gate import Gate, Strangers, before
 from .identity import Identity
+from .pairing import About, Pairing, Shown
 from .room import WORLD, Clock, Refused, Room, bye
 from .wire import Fault, Heard, Line
 
@@ -61,7 +64,7 @@ class _Prompt(WebSocketsSansIOProtocol):
 
 class _Door(Listener):
     def __init__(self, listener: socket.socket, app, **how):
-        self.lines: dict[tuple, asyncio.Transport] = {}
+        self.lines: dict[tuple, asyncio.Transport] = {}         # of the WebSockets
         super().__init__(listener, app, ws=type("_Prompt", (_Prompt,), {"lines": self.lines}), ws_max_size=2 * wire.LONGEST, ws_ping_interval=None, ws_per_message_deflate=False,
                          proxy_headers=False, **how)
 
@@ -74,9 +77,10 @@ class _Door(Listener):
 class HeadsetDoor(_Door):
     """`app` gets what comes by it. A message far over the limit ends the connection before it has been read."""
 
-    def __init__(self, listener: socket.socket, identity: Identity, app):
+    def __init__(self, listener: socket.socket, identity: Identity, app, strangers: Strangers):
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, SYSTEM_BYTES)      # whoever is let in has it from here
-        super().__init__(listener, app, ssl_context_factory=lambda _config, _default: identity.context)
+        super().__init__(listener, app, server=lambda config: Gate(config, strangers), http=before(strangers), h11_max_incomplete_event_size=16_384,
+                         ssl_context_factory=lambda _config, _default: identity.context)
 
 
 class WorldDoor(_Door):
@@ -92,7 +96,18 @@ class End:
         self.door, self.client = door, tuple(client)
         self.line, self.heard = Line(by_epoch=headset), Heard(by_epoch=headset)
         self.unanswered: set[int] = set()       # actions that no outcome has come to yet
-        self.ends_by: float | None = None
+        self.by: float | None = None            # until then it has to have said something
+        self.proves = False                     # it is in the middle of showing who it is
+        self._cut_at: float | None = None
+
+    def look(self, now: float) -> None:
+        if self.by is not None and now >= self.by:
+            self.by = None
+            self.line.last(bye("silent"))
+        if self.line.ending and self._cut_at is None:
+            self._cut_at = now + 1
+        elif self._cut_at is not None and now >= self._cut_at:
+            self.door.cut(self.client)
 
 
 class Snapshot(NamedTuple):
@@ -108,22 +123,25 @@ def _head(headers, name: bytes) -> bytes:
     return next((value for each, value in headers if each == name), b"")
 
 
-async def _answer(send, status: int, data: bytes = b"", kind: bytes = b"application/x-ndjson") -> None:
-    headers = [(b"content-length", str(len(data)).encode()), (b"cache-control", b"no-store")] + ([(b"content-type", kind)] if data else [])
+async def _answer(send, status: int, data: bytes = b"") -> None:
+    headers = [(b"content-length", str(len(data)).encode()), (b"cache-control", b"no-store")] + ([(b"content-type", b"application/x-ndjson")] if data else [])
+    if status == 401:
+        headers.append((b"connection", b"close"))
     await send({"type": "http.response.start", "status": status, "headers": headers})
     await send({"type": "http.response.body", "body": data})
 
 
 class Hosting:
-    """`meet(end, receive)` finds out which device a connection is of, before it may do anything."""
-
-    def __init__(self, secret: str, instance: str, clock: Clock | None = None, meet=None):
+    def __init__(self, secret: str, instance: str, identity: Identity, devices: Devices, about: About, clock: Clock | None = None):
         self.clock = clock or Clock()
         self.room = Room(self.clock)
+        self.identity, self.strangers = identity, Strangers(self.clock)
+        self.pairing = Pairing(self.room, self.clock, devices, identity.pin, about)
+        self.label: str | None = None           # of the headset that has the seat
         self.world: End | None = None
         self.snapshot: Snapshot | None = None
         self.instance = instance
-        self._secret, self._meet = secret.encode(), meet
+        self._secret = secret.encode()
         self._ends: set[End] = set()
 
     # ---- time
@@ -136,12 +154,9 @@ class Hosting:
     def look(self) -> None:
         self.room.look()
         self.flush()
-        now = self.clock.now()
+        self.strangers.look()
         for end in list(self._ends):
-            if end.line.ending and end.ends_by is None:
-                end.ends_by = now + 1
-            elif end.ends_by is not None and now >= end.ends_by:
-                end.door.cut(end.client)
+            end.look(self.clock.now())
 
     # ---- what the room has to say
 
@@ -154,8 +169,9 @@ class Hosting:
             if what["k"] == "room" and what["state"] != "active":
                 end.line.drop("lease", "pose", "motion")
             end.line.say(what, self.room.e)
+        self.pairing.look()
         if self.room.device is None:
-            self.snapshot = None
+            self.snapshot = self.label = None
         conn = self.room.conn
         if conn is None:
             return
@@ -208,13 +224,10 @@ class Hosting:
             writing.cancel()
             await asyncio.gather(reading, writing, return_exceptions=True)
 
-    async def first(self, receive) -> str:
-        """The next message of somebody who has not shown yet who they are, in time."""
-        try:
-            got = await asyncio.wait_for(receive(), HELLO)
-        except TimeoutError:
-            raise Refused("silent") from None
-        if got["type"] != "websocket.receive":
+    @staticmethod
+    async def _text(receive) -> str:
+        """The next message of somebody who has not shown yet who they are."""
+        if (got := await receive())["type"] != "websocket.receive":
             raise Refused("silent")
         if got.get("text") is None:
             raise Fault("not_understood")
@@ -232,9 +245,11 @@ class Hosting:
             await receive()
             await send({"type": "websocket.accept"})
             end = End(self.headset_door, scope["client"], headset=True)
+            self.strangers.opened(end.client, end)
             try:
                 await self._talk(end, receive, send, self._hear_headset)
             finally:
+                self.strangers.known(end.client)        # and gone
                 self.room.lost(end)
                 self.flush()
 
@@ -243,13 +258,15 @@ class Hosting:
         given, passes = _head(scope["headers"], b"x-imagine-pass"), self.room.passes.encode()
         if not passes or not hmac.compare_digest(given, passes):
             await _answer(send, 401)
-        elif scope["method"] == "GET" and self.snapshot is not None and scope["path"] == SNAPSHOTS + self.snapshot.id:
+            return
+        self.strangers.known(scope["client"])
+        if scope["method"] == "GET" and self.snapshot is not None and scope["path"] == SNAPSHOTS + self.snapshot.id:
             await _answer(send, 200, self.snapshot.data)
         else:
             await _answer(send, 404)
 
     async def _hear_headset(self, end: End, receive) -> None:
-        self.admit(end, await self._meet(end, receive))
+        self.admit(end, await self.pairing.meet(end, lambda: self._text(receive)))
         while (got := await receive())["type"] == "websocket.receive":
             if end is not self.room.conn:       # somebody else has the seat, or nobody, and it has been told so
                 continue
@@ -259,12 +276,33 @@ class Hosting:
                 self._said_headset(end, wire.read(got["text"]))
             self.flush()
 
-    def admit(self, end: End, device: str, **more) -> None:
+    def admit(self, end: End, shown: Shown) -> None:
         room = self.room
-        room.admit(end, device)
+        room.admit(end, shown.device)
+        self.label, end.by = shown.label, None
+        self.strangers.known(end.client)
+        with self._written():
+            self.pairing.devices.seen(shown.device)
         end.heard.anew(room.epoch)
-        end.line.plain({"k": "admitted", "e": room.epoch, "instance": self.instance, "room": room.room, "participant": room.participant, "trace": room.trace, "pass": room.passes, "state": room.state, **more})
+        end.line.plain({"k": "admitted", "e": room.epoch, "instance": self.instance, "room": room.room, "participant": room.participant, "trace": room.trace, "pass": room.passes, "state": room.state, **shown.more})
         self.flush()
+
+    @contextlib.contextmanager
+    def _written(self):
+        """What is about the list of headsets, if nobody waits for it to have been done."""
+        try:
+            yield
+        except OSError as exc:
+            log.warning("the list of remembered headsets cannot be written: %s", type(exc).__name__)
+
+    def forget(self, device: str) -> bool:
+        """It is not known any more, and if it plays it is over. An OSError if it could not be written down; it holds until the service ends."""
+        try:
+            return self.pairing.forget(device)
+        finally:
+            if self.room.device == device:
+                self.room.end("forgotten")
+                self.flush()
 
     def _posed(self, end: End, data: bytes) -> None:
         said = wire.pose(data)
@@ -295,6 +333,15 @@ class Hosting:
             self._wanted(end, wire.whole(said, "g"), wire.whole(said, "from"))
         elif kind == "act":
             self._acted(end, said)
+        elif kind == "remember":
+            try:
+                self.pairing.remember(room.device)
+                end.line.say({"k": "remembered"}, room.epoch)
+            except OSError:
+                room.no(end, "not_saved", n)
+        elif kind == "forget":
+            with self._written():
+                self.forget(room.device)
 
     def _wanted(self, end: End, g: int, since: int) -> None:
         """Something is missing between two commits."""
@@ -348,7 +395,9 @@ class Hosting:
                 self.flush()
 
     async def _hear_world(self, end: End, receive) -> None:
-        said = wire.read(await self.first(receive))
+        end.by = self.clock.now() + HELLO
+        said = wire.read(await self._text(receive))
+        end.by = None
         authority = said.get("authority")
         if said["k"] != "hello" or not isinstance(authority, str) or not _ID.fullmatch(authority):
             raise Fault("not_understood")

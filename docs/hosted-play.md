@@ -382,7 +382,7 @@ Three ways to the same admission. H tries one at a time; S admits one at a time,
 
 **Before `qr` and `device` H has compared the certificate with the `host` it knows, in the TLS handshake, and closed if it is another one.** Only then may the proof or the secret be sent. With `code` it knows no `host` yet: it accepts any certificate, sends nothing but `hello`, `pair` and the rounds, and keeps the `host` only after the last round.
 
-Versions: S takes the highest that both have. `caps` is what `X-Client-Capabilities` says today. `catalog` and `language` have to be equal, and `caps` have to hold `play-v1`, `edits-v1` and `structures-v2`. If not, H is told so before any code is typed: `bye` with `wrong_version`, `wrong_catalog` or `lacks`, `build` of the Mac, and `update`: `headset` or `mac`. H shows both builds and stays where it is.
+Versions: S takes the highest that both have. `caps` is what `X-Client-Capabilities` says today. `catalog` and `language` have to be equal, and `caps` have to hold `play-v1`, `edits-v1` and `structures-v2`. If not, H is told so before any code is typed: `bye` with `wrong_version`, `wrong_catalog` or `lacks`, `build` of the Mac, and `update`: `headset`, `mac`, or null when two catalogs differ and nobody can tell which is newer. H shows both builds and stays where it is.
 
 ### By QR
 
@@ -401,7 +401,7 @@ A code that is only compared lets in whoever's headset is there, and a short cod
 | 7.2.3: a random passkey of 6 digits for one pairing, never used again; 20 rounds, one for each bit; each side commits to the bit with a fresh nonce of 128 bits, then they reveal in turn; at the first commitment that is wrong, stop | the same. Bit 0 in round 1. S draws the code evenly from 000000 to 999999 |
 | 7.7.1: f1(U, V, X, Z) = the first 16 bytes of HMAC-SHA-256 with the key X over U ‖ V ‖ Z, with 32 bytes for U and V, 16 for X; Z is 0x80 for a bit 0 and 0x81 for a bit 1 | the same |
 | 7.2.3: Ca = f1(PKa, PKb, Na, ra), Cb = f1(PKb, PKa, Nb, rb) | Ca = f1(**U**, **V**, Na, r), Cb = f1(**V**, **U**, Nb, r) |
-| 7.1: stop if both public keys have the same x | stop if U = V, or if a nonce or a commitment comes back that one sent oneself in that round |
+| 7.1: stop if both public keys have the same x | stop if U = V, or if a nonce or a commitment comes back that one sent oneself in these rounds |
 | 7.1, 7.3: the keys make a shared secret, and check values prove that both have it | TLS has done that: whoever answers has the key of the certificate in V |
 
 The public keys stand there for the two ends of the connection. Here these are:
@@ -447,14 +447,14 @@ We computed these ourselves, and OpenSSL gives the same. The specification has a
 - **A code is used up with the first message of round 1**, whatever comes of it, because each round gives away a bit. Then there is another code on the screen; the proof in the QR stays. A guess is right once in a million.
 - **H never begins the rounds twice with the same code**, whatever Mac it is for: it says "That code wasn't right" and wants another. A false Mac gets about two bits out of each try, and after ten tries with one code it would have the code. The real Mac knows nothing of such a try and still shows the old code, so H tells it.
 - **`"spent": true`** in `{"k":"pair","way":"code","spent":true}` says so. H sends it when its own check failed or the connection ended in the middle of the rounds: at once, so that the Mac shows another code before the wearer looks. And when the wearer types a code that H has used already. S puts another code in the place of the one it shows, counts a failed attempt, with the waits that belong to that, and answers `wrong_code`. Rounds that another connection has under way go on with the code they began with. Anybody can send this, and anybody can use up a code by beginning round 1: it gives nothing away. The panel has a button "New code" too (`pairing/open` again), which nobody has to press.
-- After the 3rd attempt that failed since the panel was opened, S takes no code for 10 s, then 20, 40 … up to 5 minutes. Whoever comes meanwhile gets `wait`, with `wait_ms`, which counts for nothing. **The QR is not affected**, and neither are remembered devices, so nobody can lock the owner out.
+- After the 3rd attempt that failed since the panel was opened, S takes no code for 10 s, then 20, 40 … up to 5 minutes. Whoever comes meanwhile gets `wait`, with `wait_ms`, which counts for nothing, also with `spent`. Another code by the button changes nothing about it. **The QR is not affected**, and neither are remembered devices, so nobody can lock the owner out.
 - A proof is used up when it is taken. A wrong one uses up nothing, but closes the connection.
 - One at a time goes through the rounds: another is told `busy` and tries again after a second. Rounds may take 30 s in all, one message 5 s.
-- Before admission S does nothing but this. `hello` has to come within 5 s of the connection. 8 connections may wait, for 3 minutes; a ninth closes the oldest that is not in its rounds.
+- Before admission S does nothing but this. `hello` has to come within 5 s of the connection, the TLS handshake and all. 8 connections may wait, for 3 minutes, and those whose handshake is not over count too. A ninth closes one without a word: the oldest, not in its rounds, of the address that has the most of them, so that one address cannot shut out another. Time that is over is told as `silent`. S takes at most 50 connections a second, because each handshake costs the thread that the game runs in. A request without the right pass gets 401, and its connection is closed.
 
 ### Remembering and forgetting
 
-- By itself nothing is remembered: `device` and `secret` hold until the room ends, for coming back within the 60 s. When the wearer says so, H sends `remember`, S writes the device down and answers `remembered`, and only then does H keep it.
+- By itself nothing is remembered: `device` and `secret` hold until the room ends, for coming back within the 60 s. When the wearer says so, H sends `remember`, S writes the device down and answers `remembered`, and only then does H keep it. If it cannot be written, `no` with `not_saved`: H keeps nothing, and may ask again. A headset that is not remembered and comes when its minute is over is told `too_late`, and later `unknown_device`.
 - **H keeps** `host`, `alias`, the last address and port, `device`, `secret`, in the app's own private folder (`Context.getNoBackupFilesDir()`). Not in `Application.persistentDataPath`: on a Quest anyone with a cable can read that. (Of a *development build* the private folder can be read too, with `adb shell run-as`: such a build is for testers who know it.) Not in `imagine.json`, which pairing never touches.
 - **S keeps** in `data/hosted/`, a folder with mode 0700: `devices.json` (0600) with `device`, `label`, the day it was paired and last seen, and the **SHA-256** of `secret`: whoever reads it cannot come in with it. At most 16; the one not seen for longest goes. And `host.pem` (0600), the Mac's key and certificate. Whoever reads *that* can pass for this Mac, as with the key of an SSH server. Later: the Keychain. Neither goes into a report or a trace.
 - If `host.pem` is gone or damaged, S makes another and empties `devices.json`.
@@ -521,9 +521,9 @@ If W's connection breaks while the wearer is in the world, the room is suspended
 | `replaced` | ends | nothing: this headset has a newer connection |
 | `left`, `ended`, `world_gone`, `stopping` | ends | the way back to their own place |
 | `too_late` | ends | "The Mac waited a minute and closed the room." Pair, or connect again if remembered |
-| `silent` | ends | S heard no beat, or no `hello`: connect again |
+| `silent` | ends | S heard no beat, or before admission not what it waited for: connect again |
 | `too_long`, `too_many`, `too_fast`, `out_of_order`, `not_understood` | ends | a fault of ours: connect again, and log it |
-| `not_ready`, `not_tracked`, `world_not_ready`, `too_slow`, `too_big`, `not_now` | goes on | try again when it has changed |
+| `not_ready`, `not_tracked`, `world_not_ready`, `too_slow`, `too_big`, `not_now`, `not_saved` | goes on | try again when it has changed |
 
 What H finds out by itself: another `host` ("This computer's identity has changed. Pair again to continue."), and an address from a QR that does not answer within 5 s ("The code worked. Your headset can't reach this Mac.").
 
@@ -607,7 +607,7 @@ Played by `openrouter-api/tests` and by Unity's tests, both from the same files.
 | `shared/` | |
 |---|---|
 | `hosted-room.json` | what happens at which second, and the state, codes and lease after it: every transition and refusal above, 4.999 and 5.000 s, 59.999 and 60.000 s, old and repeated beats, two devices, sleep, 31 minutes without speech, a step under way as the lease ends |
-| `hosted-pairing.json` | `hello` to `admitted` byte for byte, all 20 rounds; a wrong bit in rounds 1 and 20; another certificate; a commitment sent back; a code used twice and by two at once; texts of QR codes, good and bad; version answers |
+| `hosted-pairing.json` | f1; the two `hello` and all 80 messages of the 20 rounds byte for byte; for each side a wrong bit in rounds 1 and 20, another certificate, a commitment and a nonce sent back; texts of QR codes, good and bad; version answers. What only S has to know (a code used twice and by two at once, waits, limits) is in the Python tests |
 | `hosted-wire.json` | `pose` and `motion` as hex and as fields; messages and what becomes of them: dropped, repeated, late, too long; commits with gaps; the ball example; actions again, reused, too old, missing |
 | `hosted-trace.json` | three traces 90 s apart, one clock set anew, events twice and missing, a reload; and what they join to |
 

@@ -40,6 +40,7 @@ WORDS = {
     "too_long": "Something went wrong between the headset and the Mac.", "too_many": "Something went wrong between the headset and the Mac.", "too_fast": "Something went wrong between the headset and the Mac.",
     "out_of_order": "Something went wrong between the headset and the Mac.", "not_understood": "Something went wrong between the headset and the Mac.",
     "not_ready": "Put the headset on first.", "not_tracked": "The headset doesn't know where it is. Look around for a moment.", "world_not_ready": "The world on the Mac isn't ready yet.",
+    "not_saved": "The Mac couldn't write that down. Look whether its disk is full, then try again.",
     "too_slow": "The world didn't get here in time. Try again.", "too_big": "This world is too big to be sent to the headset.", "not_now": "That can't be done just now.",
 }
 
