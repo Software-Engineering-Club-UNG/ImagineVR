@@ -205,6 +205,15 @@ click uses what is in the right hand and **Z** what is in the left, **H** says w
 controller) to stop what is being built, hold it to undo the last change (and press **B** while you hold it to redo), click the left thumbstick to be told what the things in your hands do, grip
 must stay squeezed to hold any item; release drops or throws it. Trigger uses held items, left stick moves/strafes, and right stick turns 45 degrees. What drives goes by its own controls, and a label says which as you get on: a car by the right trigger, with the left trigger to brake and the left stick to steer. Touch and trigger alone do not grab. Grip a ladder or anything made climbable and pull to climb, hand over hand (desktop: hold E or Q at it, then WASD). Point an empty hand at a nearby door and press trigger to open it (desktop: look and press F). See [explorable interiors](INTERIORS.md).
 
+A build for the Mac opens as the **host**, which is no player: it has no world, hands, microphone or saves of its own, and none of the keys above do
+anything in it (`Startup.cs` decides what a run is, `HostApp.cs` is what opens). It goes on when its window is minimised. For the player that Play in the editor gives, ask for it:
+
+```
+open client/Builds/ImagineVRCheck.app --args -imaginePlayer
+```
+
+Pictures (`scripts/check.sh build`) need no such argument, a headset is always a player, and so is a Windows build for now.
+
 Stopping and undoing are done by the headset itself, with or without a server. What was built
 before a stop stays, and what comes later is ignored. Undo takes back the last turn that changed
 the place, all of it, whether the user or the story started it, and puts back what had happened there
@@ -374,9 +383,10 @@ word and the end. The two clocks are never compared, and nothing that was said i
 
 ```
 client/Assets/ImagineVR/Scripts/
-  App/       ImagineApp (builds everything at startup), Rig (head, hands, input, Grabber),
+  App/       Startup (what a run is: a player, pictures or the host), ImagineApp (builds everything of a player), Rig (head, hands, input, Grabber),
              Vehicle (ride), Conductor (plays statements at a readable pace), Hints,
              SessionLog, SnapshotRunner (pictures, in the editor or a built player)
+  Host/      HostApp (the Mac app that hosts)
   Core/      MiniJson, Statement
   Net/       TurnClient (POST, streamed NDJSON reply), ImagineSettings
   Voice/     push-to-talk

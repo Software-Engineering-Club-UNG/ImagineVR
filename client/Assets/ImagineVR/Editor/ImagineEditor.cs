@@ -260,7 +260,7 @@ namespace ImagineVR.EditorTools
             if (!File.Exists(ScenePath))
             {
                 var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-                new GameObject("ImagineVR").AddComponent<ImagineApp>();
+                new GameObject("ImagineVR").AddComponent<Startup>();
                 EditorSceneManager.SaveScene(scene, ScenePath);
             }
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };

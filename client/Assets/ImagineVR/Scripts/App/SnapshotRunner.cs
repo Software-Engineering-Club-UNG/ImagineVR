@@ -54,15 +54,23 @@ namespace ImagineVR
 
         bool _bare, _probe;
 
+        /// <summary>Pictures are what this run was started for. Read once, by Startup, before anything else is done.</summary>
+        public static bool Asked =>
+#if UNITY_EDITOR
+            UnityEditor.SessionState.GetBool("ImagineSnap.Active", false);
+#else
+            Arg("-snapOut", "").Length > 0;
+#endif
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Hook()
         {
             ImagineApp.DataFolder = null;
+            if (Startup.Role != Role.Pictures) return;
             string scripts, output, times, yaws, run, sheet = "";
             float pitch;
             bool welcome, bare, probe;
 #if UNITY_EDITOR
-            if (!UnityEditor.SessionState.GetBool("ImagineSnap.Active", false)) return;
             UnityEditor.SessionState.SetBool("ImagineSnap.Active", false);
             scripts = UnityEditor.SessionState.GetString("ImagineSnap.Scripts", "");
             output = UnityEditor.SessionState.GetString("ImagineSnap.Out", "Snapshots");
@@ -76,7 +84,6 @@ namespace ImagineVR
             run = UnityEditor.SessionState.GetString("ImagineSnap.Run", "");
 #else
             output = Arg("-snapOut", "");
-            if (output.Length == 0) return;
             scripts = Arg("-snapScripts", "");
             times = Arg("-snapTimes", "");
             yaws = Arg("-snapYaws", "");

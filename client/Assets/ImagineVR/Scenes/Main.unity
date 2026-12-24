@@ -145,9 +145,9 @@ MonoBehaviour:
   m_GameObject: {fileID: 349445546}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 8b69b8b02e79e864bb634d796f24c153, type: 3}
+  m_Script: {fileID: 11500000, guid: 1e82882dc0024fdbb6b35585b5ab2190, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: ImagineVR.Runtime::ImagineVR.ImagineApp
+  m_EditorClassIdentifier: ImagineVR.Runtime::ImagineVR.Startup
 --- !u!4 &349445548
 Transform:
   m_ObjectHideFlags: 0
