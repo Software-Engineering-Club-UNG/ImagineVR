@@ -406,6 +406,7 @@ def test_a_headset_is_paired_and_plays_in_the_world_of_the_app(start):
         await asyncio.gather(world.stands(), wearer.enters())
         now = app.get("room")
         assert (now["state"], now["label"], now["world"], now["trace"]) == ("active", "M4T9", True, wearer.admitted["trace"])
+        assert now["research"] == {"enabled": False, "version": 0}
         while world.state != "active":
             await world.hears("room")
         await wearer.act("grab", i=7, hand="r", at=[1.5, 1.1, -3, 0, 0, 0, 1])
@@ -429,6 +430,11 @@ def test_a_headset_is_paired_and_plays_in_the_world_of_the_app(start):
         await wearer.hears("remembered")
         (one,) = app.get("devices")
         assert one["here"] and one["label"] == "M4T9" and one["device"] == wearer.admitted["device"] and set(one) == {"device", "label", "paired", "seen", "here"}
+
+        await wearer.say("research", enabled=True)
+        assert (await wearer.hears("research_state"))["enabled"] and app.get("room")["research"] == {"enabled": True, "version": 1}
+        assert app.post("research/delete") == {"ok": True}
+        assert (await wearer.hears("research_deleted"))["ok"] and app.get("room")["research"] == {"enabled": False, "version": 2}
 
         assert app.post("room/end")["state"] == "waiting" and (await wearer.hears("bye"))["code"] == "ended"
         back = Knocks(await carrier(port))
@@ -830,7 +836,8 @@ def test_no_key_and_no_secret_is_anywhere_but_on_its_way_to_the_provider(start, 
 
 # ---------------------------------------------------------------------------- what is written down
 
-def test_an_error_in_the_log_says_where_and_not_what_was_being_said():
+def test_an_error_in_the_log_says_where_and_not_what_was_being_said(monkeypatch):
+    monkeypatch.setattr(config, "LOG_CONTENT", True)     # a developer's setting must not change the managed log
     try:
         raise RuntimeError("the marker they said, with sk-or-v1-0123456789abcdef")
     except RuntimeError:

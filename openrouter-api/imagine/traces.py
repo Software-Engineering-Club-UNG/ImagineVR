@@ -15,17 +15,22 @@ import math
 import os
 import queue
 import re
+import stat
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable
 from pathlib import Path
 
+from . import retention
+from .windows import MarkerWindows
+
 log = logging.getLogger("imagine.hosted")
 
-MOST_SESSIONS, MOST_BYTES = 20, 250_000_000
-MOST_OF_ONE = 50_000_000                    # a day and more of it
+MOST_SESSIONS, MOST_BYTES = retention.MOST_SESSIONS, retention.MOST_BYTES
+MOST_OF_ONE = retention.MOST_OF_ONE        # a day and more of it
 WAITING, WAITING_SAMPLES = 1024, 512        # a sample goes first when the disk does not keep up
+_WAKE, _TICK = object(), object()
 _CODE, _ID = re.compile(r"[a-z0-9_]{1,24}"), re.compile(r"[0-9a-f]{16}")
 _FILE = re.compile(r"trace-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}\.ndjson")
 
@@ -52,10 +57,12 @@ def _fits(name: str, value) -> bool:
 class Traces:
     def __init__(self, data: Path, process: str, build: str, now: Callable[[], float], utc: Callable[[], float] = time.time):
         """`now`: the clock whose time goes out as `at`."""
-        self._folder, self._process, self._build, self._now, self._utc = data / "trace", process, build, now, utc
+        self._data, self._folder, self._process, self._build, self._now, self._utc = data, data / "trace", process, build, now, utc
+        self.windows = MarkerWindows(data, now, utc)
         self._n: dict[str, int] = {}            # the last number, by trace. Only the last few can still come
         self._lost: Counter = Counter()
         self._counting = threading.Lock()
+        self._markers: deque = deque()
         self._queue: queue.Queue = queue.Queue(WAITING)
         self._thread: threading.Thread | None = None
         self._warned = False
@@ -80,9 +87,11 @@ class Traces:
         self._n[trace] = n = self._n.pop(trace, 0) + 1
         if len(self._n) > 8:
             del self._n[next(iter(self._n))]
+        monotonic_ms = round(self._now() * 1000, 1)
+        event_id = f"{trace}-{self._process}-{n}"
         said = {
-            "schema_version": 1, "build_id": self._build, "session_id": trace, "device_role": "service", "process_id": self._process, "sequence": n, "event_id": f"{trace}-{self._process}-{n}",
-            "timestamp_utc": datetime.datetime.fromtimestamp(self._utc(), datetime.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"), "monotonic_ms": round(self._now() * 1000, 1),
+            "schema_version": 1, "build_id": self._build, "session_id": trace, "device_role": "service", "process_id": self._process, "sequence": n, "event_id": event_id,
+            "timestamp_utc": datetime.datetime.fromtimestamp(self._utc(), datetime.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"), "monotonic_ms": monotonic_ms,
             "epoch": epoch or None, "world_generation": g or None, "revision": rev if g else None, "action": action, "request_id": request, "attempt": attempt,
             "category": category, "event": event, "severity": "warning" if event == "dropped" or details.get("code") or details.get("why") else "info",
         }
@@ -93,9 +102,33 @@ class Traces:
         try:
             if event == "sample" and self._queue.qsize() >= WAITING_SAMPLES:
                 raise queue.Full
-            self._queue.put_nowait((trace, event, details, json.dumps(line, separators=(",", ":")).encode() + b"\n"))
+            self._queue.put_nowait((trace, event, details, json.dumps(line, separators=(",", ":")).encode() + b"\n", monotonic_ms, event_id))
         except queue.Full:
             self._not_written(event, details, "busy")
+
+    def mark(self, trace: str | None, marker_id: str, *, at_ms: float | None = None, revision: int | None = None, request: str | None = None) -> None:
+        """Capture the rolling 60 s / 15 s context around a marker without blocking the caller."""
+        if trace is None:
+            return
+        stamp = round(self._now() * 1000, 1) if at_ms is None else round(float(at_ms), 1)
+        with self._counting:
+            self._markers.append((trace, marker_id, stamp, revision, request))
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._writes, name="traces", daemon=True)
+            self._thread.start()
+        try:
+            self._queue.put_nowait(_WAKE)
+        except queue.Full:
+            pass
+
+    def tick(self) -> None:
+        """Close expired marker trailing windows on the writer thread even during quiet periods."""
+        if self._thread is None:
+            return
+        try:
+            self._queue.put_nowait(_TICK)
+        except queue.Full:
+            pass
 
     def _loses(self, why: str, many: int = 1) -> None:
         with self._counting:
@@ -125,9 +158,26 @@ class Traces:
 
     # ---- the thread
 
+    def _drain_markers(self) -> None:
+        while True:
+            with self._counting:
+                if not self._markers:
+                    return
+                trace, marker_id, stamp, revision, request = self._markers.popleft()
+            self.windows.mark(trace, marker_id, at_ms=stamp, revision=revision, request_id=request)
+
     def _writes(self) -> None:
         while (said := self._queue.get()) is not None:
-            trace, event, details, line = said
+            if said is _WAKE:
+                self._drain_markers()
+                continue
+            if said is _TICK:
+                self._drain_markers()
+                self.windows.tick()
+                continue
+            trace, event, details, line, monotonic_ms, event_id = said
+            self.windows.observe(trace, event, event_id, monotonic_ms, line)
+            self._drain_markers()
             try:
                 file, size = self._file(trace)
                 if size + len(line) > MOST_OF_ONE:
@@ -142,6 +192,8 @@ class Traces:
                     log.warning("a trace cannot be written: %s", type(exc).__name__)
                 self._shut()
                 self._not_written(event, details, "storage")
+        self._drain_markers()
+        self.windows.close()
         self._shut()
 
     def _shut(self) -> None:
@@ -157,24 +209,21 @@ class Traces:
         path = self._folder / f"trace-{trace}-service-{self._process}.ndjson"
         if not path.exists():
             self._make_room(trace)
-        file = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
-        self._open = (trace, file, size := os.fstat(file).st_size)
+        dir_fd = os.open(self._folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            file = os.open(path.name, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+        finally:
+            os.close(dir_fd)
+        about = os.fstat(file)
+        if not stat.S_ISREG(about.st_mode) or about.st_nlink != 1:
+            os.close(file)
+            raise OSError("trace path is not a regular file")
+        self._open = (trace, file, size := about.st_size)
         if size:
-            os.lseek(file, -1, os.SEEK_END)
-            if os.read(file, 1) != b"\n":       # the last line was cut off. The next one is not to be lost with it
-                size += os.write(file, b"\n")
+            size = retention.ensure_newline(file, size)
+            self._open = (trace, file, size)
         return file, size
 
     def _make_room(self, but: str) -> None:
-        """The oldest games go first, the world's trace with the service's. Nothing else in the folder is touched."""
-        games: dict[str, list[tuple[float, int, Path]]] = {}
-        for path in self._folder.iterdir():
-            if (named := _FILE.fullmatch(path.name)) and named[1] != but and not path.is_symlink():
-                about = path.stat()
-                games.setdefault(named[1], []).append((about.st_mtime, about.st_size, path))
-        old = sorted(games.values(), key=lambda files: max(files)[0])
-        size = sum(each[1] for files in old for each in files)
-        while old and (len(old) >= MOST_SESSIONS or size > MOST_BYTES - MOST_OF_ONE):
-            for _, bytes_, path in old.pop(0):
-                path.unlink(missing_ok=True)
-                size -= bytes_
+        """The oldest games go first across trace, research and feedback windows. Nothing else is touched."""
+        retention.prune(self._data, keep=but, most_sessions=MOST_SESSIONS, most_bytes=MOST_BYTES, reserve=MOST_OF_ONE)

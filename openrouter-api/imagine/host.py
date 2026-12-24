@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import ipaddress
 import logging
 import threading
@@ -16,7 +17,7 @@ from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
 from pathlib import Path
 
-from . import doors, hosted, identity, nearby, pairing, private
+from . import doors, exporter, hosted, identity, nearby, pairing, private
 from .devices import Devices
 from .doors import Problem
 from .room import WORDS, Clock, Refused, bye
@@ -52,6 +53,7 @@ class Host:
                  addresses: Callable[[], list] = nearby.addresses, library: Callable = nearby.system):
         """An OSError if what it keeps cannot be written."""
         who = identity.own(data)
+        self._data = data
         self._name = nearby.Name(data)
         about = pairing.About(build, catalog, language, self._name.alias)
         self.hosting = hosted.Hosting(secret, instance, who, Devices(data, who.new), about, data, clock)
@@ -122,6 +124,7 @@ class Host:
         await self._shut("stopping")
         await door.shut()
         await asyncio.to_thread(self.hosting.traces.close)
+        await asyncio.to_thread(self.hosting.research.close)
 
     async def _look(self) -> None:
         while True:
@@ -250,12 +253,62 @@ class Host:
         room, door = self._room, self.hosting.headset_door
         return {"state": room.state, "why": room.why, "left_ms": room.left_ms(), "alias": self._alias(), "address": self._address, "port": door.port if door else None,
                 "label": self.hosting.label, "addresses": [{"address": address, "interface": name} for address, name in self._addresses()],
-                "advertised": self._nearby.state, "world": room.here, "trace": room.trace if room.device else None}
+                "advertised": self._nearby.state, "world": room.here, "trace": room.trace if room.device else None, "research": self.hosting.research.state}
 
     async def end(self) -> dict:
         self._room.end("ended")
         self.hosting.flush()
         return self.room()
+
+    async def delete_research(self) -> dict:
+        pending = self.hosting.delete_research()
+        return {"ok": await pending if pending is not None else False}
+
+    async def record_feedback(self, said: dict) -> dict:
+        self._room.look()
+        trace = self._room.trace
+        default_rev = self._room.rev if self._room.g else None
+        if trace is None:
+            raise _problem(409, "not_now")
+        try:
+            return await asyncio.to_thread(self.hosting.record_feedback, said, source="host", trace=trace, default_rev=default_rev)
+        except ValueError as exc:
+            raise Problem(422, str(exc), "That feedback could not be recorded.") from None
+        except OSError:
+            raise _problem(500, "not_saved") from None
+
+    async def list_feedback(self, session_id: str | None = None) -> dict:
+        self._room.look()
+        trace = session_id or self._room.trace
+        return {"session_id": trace, "markers": await asyncio.to_thread(self.hosting.markers.list, trace)}
+
+    async def preview_export(self, session_id: str | None, *, include_research: bool = False, include_notes: bool = False) -> dict:
+        self._room.look()
+        target = session_id or self._room.trace
+        if not target:
+            raise _problem(409, "not_now")
+        try:
+            return await asyncio.to_thread(exporter.preview, self._data, target, include_research=include_research, include_notes=include_notes)
+        except ValueError as exc:
+            raise Problem(422, str(exc), "That diagnostic export cannot be prepared.") from None
+
+    async def export_diagnostics(self, session_id: str | None, *, include_research: bool = False, include_notes: bool = False, usage: dict | None = None) -> dict:
+        self._room.look()
+        target = session_id or self._room.trace
+        if not target:
+            raise _problem(409, "not_now")
+        current_usage = usage if target == self._room.trace else None
+        try:
+            return await asyncio.to_thread(exporter.export, self._data, target, include_research=include_research, include_notes=include_notes, usage=current_usage)
+        except ValueError as exc:
+            raise Problem(422, str(exc), "That diagnostic export cannot be created.") from None
+        except OSError as exc:
+            if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+                raise Problem(507, "no_space", "There isn't enough free disk space on this Mac for the diagnostic export.") from None
+            raise _problem(500, "not_saved") from None
+
+    async def delete_export(self, filename: str) -> dict:
+        return {"ok": await asyncio.to_thread(exporter.delete_export, self._data, filename)}
 
     async def call(self, alias) -> dict:
         if not isinstance(alias, str):

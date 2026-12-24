@@ -48,6 +48,7 @@ MOST_BODY = 64_000
 _KEY = re.compile(r"[\x21-\x7e]{8,300}")      # whatever they look like next year, it is one word
 _SECRET = re.compile(r"[A-Za-z0-9_-]{32,200}")
 _BUILD = re.compile(r"[0-9A-Za-z.+_-]{1,64}")
+_INSTANCE = re.compile(r"[0-9a-f]{16}")
 
 
 class Failed(Exception):
@@ -120,6 +121,7 @@ class Folder:
 
     def __init__(self, path: Path):
         self.path = path
+        self.previous_exit: dict = {"clean": True}
         self._lock = None
         try:
             path.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -136,7 +138,24 @@ class Folder:
             if time.monotonic() - began > (LEAVING_SECONDS + 1 if other.get("leaving") else WAIT_SECONDS):
                 raise Failed("already_running", "ImagineVR is already running for this user.", retry=True, pid=other.get("pid"))
             time.sleep(0.1)
+        self._check_previous_exit()
         self.say(instance)
+
+    def _check_previous_exit(self) -> None:
+        marker = self.path / "service.json"
+        if not marker.exists() and not marker.is_symlink():
+            self.previous_exit = {"clean": True}
+            return
+        previous = self.other()
+        raw_instance = previous.get("instance")
+        prev_instance = raw_instance if isinstance(raw_instance, str) and _INSTANCE.fullmatch(raw_instance) else None
+        reason = "interrupted_exit" if previous.get("leaving") is True else "unfinished"
+        self.previous_exit = {"clean": False, "reason": reason, "instance": prev_instance}
+        crash = self.path / "logs" / "crash.log"
+        if crash.exists() and not crash.is_symlink():
+            with contextlib.suppress(OSError):
+                if crash.stat().st_size > 0:
+                    crash.replace(self.path / "logs" / "crash-previous.log")
 
     def _locked(self) -> bool:
         try:
@@ -154,7 +173,11 @@ class Folder:
     def say(self, instance: str, leaving: bool = False) -> None:
         with contextlib.suppress(OSError):
             made = self.path / "service.json.new"
-            made.write_text(json.dumps({"pid": os.getpid(), "instance": instance, "leaving": leaving}), encoding="utf-8")
+            if made.is_symlink():
+                made.unlink()
+            fd = os.open(made, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(json.dumps({"pid": os.getpid(), "instance": instance, "leaving": leaving}))
             made.replace(self.path / "service.json")
 
     def other(self) -> dict:
@@ -172,11 +195,11 @@ class _Plain(logging.Formatter):
     """An error in the log is what went wrong and where. What was being said when it did is not in it, and no key is."""
 
     def formatException(self, ei) -> str:
-        return private.failure(ei[1])
+        return private.failure(ei[1], include_content=False)
 
     def format(self, record: logging.LogRecord) -> str:
         record.exc_text = None
-        return private.without_keys(super().format(record))
+        return private.redacted(super().format(record))
 
 
 def _log_to(folder: Path) -> None:
@@ -300,7 +323,11 @@ class Speech:
             return
         if whole:
             raise Problem(409, "already_there", "The files for speech recognition are there and whole.")
-        if lacking := weights.lacking(self.data):
+        try:
+            lacking = weights.lacking(self.data)
+        except OSError:
+            raise Problem(409, "cannot_write", self.WORDS["cannot_write"]) from None
+        if lacking:
             raise Problem(409, "no_space", self.WORDS["no_space"], lacking=lacking)
         self.download, self.failure = "running", None
         self._fetching = asyncio.create_task(self._fetch())
@@ -419,6 +446,7 @@ class Service:
         return {
             "contract": CONTRACT, "instance": self.instance, "pid": os.getpid(), "state": self.state(),
             "catalog": server.state.files.catalog.version, "language": LANGUAGE_VERSION,
+            "previous_exit": self.folder.previous_exit,
             "speech": self.speech.told(),
             "generation": self.generation(),
             "room": await self.host.ask(self.host.told()),
@@ -589,6 +617,44 @@ async def call_room(request: Request):
     return await host.ask(host.call(said.get("alias")))
 
 
+@control.post("/control/research/delete")
+async def delete_research(request: Request):
+    host = _host(request)
+    return await host.ask(host.delete_research())
+
+
+@control.get("/control/feedback")
+async def read_feedback(request: Request):
+    host = _host(request)
+    return await host.ask(host.list_feedback(request.query_params.get("session_id")))
+
+
+@control.post("/control/feedback")
+async def write_feedback(request: Request):
+    said, host = await _said(request), _host(request)
+    return await host.ask(host.record_feedback(said))
+
+
+@control.get("/control/export/preview")
+async def preview_export(request: Request):
+    host = _host(request)
+    query = request.query_params
+    return await host.ask(host.preview_export(query.get("session_id"), include_research=query.get("include_research") == "1", include_notes=query.get("include_notes") == "1"))
+
+
+@control.post("/control/export")
+async def create_export(request: Request):
+    said, host = await _said(request), _host(request)
+    usage = spending.purse.tell(settings.now().ceiling)
+    return await host.ask(host.export_diagnostics(said.get("session_id"), include_research=said.get("include_research") is True, include_notes=said.get("include_notes") is True, usage=usage))
+
+
+@control.post("/control/export/delete")
+async def delete_export(request: Request):
+    said, host = await _said(request), _host(request)
+    return await host.ask(host.delete_export(said.get("filename")))
+
+
 @control.get("/control/pairing")
 async def read_pairing(request: Request):
     host = _host(request)
@@ -679,6 +745,7 @@ def _end(folder: Folder | None, code: int) -> None:
 
 
 def main() -> None:
+    config.LOG_CONTENT = False           # detailed research requires the current hosted wearer's grant
     parent, instance = Parent(), secrets.token_hex(8)
     parent.watch()
     code, folder = 0, None
@@ -688,6 +755,8 @@ def main() -> None:
         held.take(instance)
         folder = held
         _log_to(folder.path / "logs")
+        if not held.previous_exit["clean"]:
+            log.warning("previous session ended abnormally: %s (%s)", held.previous_exit["reason"], held.previous_exit.get("instance") or "unknown")
         asyncio.run(_serve(parent, hello, folder, instance, _prepare(hello, folder)))
     except Failed as exc:
         _say(exc.told)

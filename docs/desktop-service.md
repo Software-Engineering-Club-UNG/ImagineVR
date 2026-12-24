@@ -87,11 +87,15 @@ An error is `{"code": "…", "message": "…"}`, with a sentence that can be sho
 | `GET /control/room`, `POST /control/room/open`, `POST /control/room/close`, `POST /control/room/end`, `POST /control/room/alias` | a headset that plays here: `docs/hosted-play.md`, for these and the next two |
 | `GET /control/pairing`, `POST /control/pairing/open`, `POST /control/pairing/close` | the code on the screen |
 | `GET /control/devices`, `POST /control/devices/forget` | the headsets that this Mac knows |
+| `POST /control/research/delete` | turns off research and removes service research for the current session. No arguments. `{"ok":true}` when removed or absent, `{"ok":false}` without a session or on failure |
+| `GET /control/feedback`, `POST /control/feedback` | lists or records feedback markers and optional notes for the current session with zero provider or world changes (#308) |
+| `GET /control/export/preview`, `POST /control/export`, `POST /control/export/delete` | previews, atomically builds (redacted by default) and deletes local diagnostic ZIP archives under `exports/` (#309) |
 
 ### How it is
 
 ```json
 {"contract": 2, "instance": "1567546f20ed65b6", "pid": 89715, "state": "ready", "catalog": "1.416.1f600467", "language": 3,
+ "previous_exit": {"clean": true},
  "speech": {"state": "ready", "code": null, "message": null, "model": "base.en", "copy": "app",
             "download": {"state": "none", "code": null, "message": null, "from": "huggingface.co", "licence": "MIT", "size": 147769510, "done": 0, "lacking": 0}},
  "generation": {"key": "set", "model": "anthropic/claude-haiku-5.5", "preset": "balanced", "revision": 0,
@@ -213,7 +217,7 @@ say in a sum what is in it.** `unresolved_at_most` is how much more the estimate
 ## The headset's door
 
 Another door altogether, on a port of its own and by TLS, and shut until the app opens it with `POST /control/room/open`. By it one headset, which has shown who it is, plays in the world of the app: `docs/hosted-play.md`
-is the contract between the headset, the service and the app's world. "What the app asks" there has the routes under `/control/room`, `/control/pairing` and `/control/devices` one by one, with their answers and errors.
+is the contract between the headset, the service and the app's world. "What the app asks" there has the routes under `/control/room`, `/control/pairing`, `/control/devices` and `/control/research` one by one, with their answers and errors.
 
 - Nothing of the door that this page is about can be reached by it, with whatever secret.
 - `world` in the `listening` line is a third port, on the loopback address, for the WebSocket of the app's world.

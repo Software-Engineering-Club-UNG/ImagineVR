@@ -11,6 +11,7 @@ line breaks, and the next time goes on from there; it goes when somebody calls i
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
 import hashlib
 import logging
@@ -178,12 +179,17 @@ def install(data: Path) -> Path:
     """What was fetched is the app's own copy from now on."""
     place = own(data)
     old = place.with_name(place.name + ".old")
+    moved_old = False
     try:
         shutil.rmtree(old, ignore_errors=True)
         if place.exists():
             place.replace(old)
+            moved_old = True
         _staging(data).replace(place)
     except OSError as exc:
-        raise NotFetched("cannot_write") from exc
+        if moved_old and not place.exists() and old.exists():
+            with contextlib.suppress(OSError):
+                old.replace(place)
+        raise NotFetched("no_space" if exc.errno in (errno.ENOSPC, errno.EDQUOT) else "cannot_write") from exc
     shutil.rmtree(old, ignore_errors=True)
     return place

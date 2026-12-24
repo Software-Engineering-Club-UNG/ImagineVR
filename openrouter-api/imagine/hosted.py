@@ -14,6 +14,7 @@ import hmac
 import json
 import logging
 import re
+import secrets
 import socket
 from collections import Counter
 from collections.abc import Callable, Coroutine
@@ -22,13 +23,15 @@ from typing import NamedTuple
 
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
-from . import spare, stt, wire
+from . import prefs, spare, stt, wire
 from .devices import Devices
 from .doors import Listener
 from .fix import name_of
 from .gate import Gate, Strangers, before
 from .identity import Identity
+from .markers import MarkerStore
 from .pairing import About, Pairing, Shown
+from .research import Grant, Research
 from .room import WORLD, Clock, Refused, Room, bye
 from .spare import Spare
 from .traces import Traces
@@ -39,6 +42,7 @@ log = logging.getLogger("imagine.hosted")
 
 PATH, SNAPSHOTS = "/v1/hosted", "/v1/hosted/snapshot/"
 WISH = re.compile(r"/v1/hosted/wish/([0-9a-f]{16})/([0-9a-f]{16})")
+FEEDBACK, FEEDBACK_TRANSCRIBE = "/v1/hosted/feedback", "/v1/hosted/feedback/transcribe"
 SPEAK, MADE = "/v1/speak", re.compile(r"/v1/audio/[0-9a-f]{32}\.(?:mp3|wav)|/v1/gen/[0-9a-f]{24}")
 WORLD_PATH, WORLD_SNAPSHOTS = "/control/world", "/control/world/snapshot/"
 WAITING_BYTES = 32_768      # what may lie between us and the system before a sender has to wait
@@ -48,7 +52,7 @@ HELLO = 5.0                 # so long the first message may take
 MOST_WAITING, MOST_WAITING_BYTES = 256, 1_048_576       # of what is ordered, for a headset
 MOST_UNANSWERED = 32
 MOST_SNAPSHOT, MOST_LINES = 4_194_304, 20_000
-MOST_SOUND, MOST_TYPED = 1_100_000, 4096
+MOST_SOUND, MOST_TYPED, MOST_FEEDBACK = 1_100_000, 4096, 8192
 LETTERS = 600               # of what was typed
 ARRIVES = 30.0              # so long what a headset sends up may take
 _ID = re.compile(r"[0-9a-f]{16}")
@@ -223,6 +227,8 @@ class Hosting:
         self.snapshot: Snapshot | None = None
         self.instance = instance
         self.traces = Traces(data, instance, about.build, self.clock.now)
+        self.research = Research(data, self.clock.now)
+        self.markers = MarkerStore(data, self.clock.now)
         self._counts: Counter = Counter()       # since the last sample
         self._late, self._looked, self._sampled = 0.0, self.clock.awake(), self.clock.now()
         self._secret = secret.encode()
@@ -256,6 +262,7 @@ class Hosting:
                           waiting=len(line.waiting) if line else None, waited_ms=round(line.waited() * 1000, 1) if line else None, late_ms=round(max(0.0, late) * 1000, 1),
                           headset_queue=line.pressure() if line else None, world_queue=self.world.line.pressure() if self.world else None)
         self.traces.tell_lost(room.trace)
+        self.traces.tick()
 
     # ---- what the room has to say
 
@@ -284,6 +291,8 @@ class Hosting:
         self.pairing.look()
         if self.room.device is None:
             self.snapshot, self.label, self.caps = None, None, ()
+        if self.research.follow(self.room.trace, self.room.e, self.room.state in ("connected", "recovering", "active")):
+            self._tell_research()
         conn = self.room.conn
         if conn is None:
             return
@@ -429,6 +438,10 @@ class Hosting:
         self.strangers.known(scope["client"])
         if scope["method"] == "POST" and (wish := WISH.fullmatch(scope["path"])):
             await self._wished(*wish.groups(), scope, receive, send)
+        elif scope["method"] == "POST" and scope["path"] == FEEDBACK:
+            await self._feedback(scope, receive, send)
+        elif scope["method"] == "POST" and scope["path"] == FEEDBACK_TRANSCRIBE:
+            await self._feedback_transcribe(scope, receive, send)
         elif scope["method"] == "POST" and scope["path"] == SPEAK:
             await self._speaks(scope, receive, send)
         elif scope["method"] == "GET" and self.builder is not None and MADE.fullmatch(scope["path"]):
@@ -442,7 +455,7 @@ class Hosting:
 
     async def _wished(self, participant: str, request: str, scope, receive, send) -> None:
         """What was said. All of it is read before anything is said of it, or whoever is still sending would not hear that."""
-        refused = None
+        refused, grant = None, self._research_grant()
         if participant != self.room.participant:
             refused = "unknown"
         else:
@@ -461,7 +474,7 @@ class Hosting:
             if refused:
                 await _refuse(send, 409, refused if refused == "unknown" or self.room.state == "active" else "not_now")
                 return
-            turn = self.wishes.claim(request, _words(scope["headers"], data))
+            turn = self.wishes.claim(request, _words(scope["headers"], data), grant if grant == self._research_grant() else None)
         except _NotTaken as exc:
             await _refuse(send, exc.status, exc.code)
         except Refused as exc:
@@ -472,6 +485,91 @@ class Hosting:
         finally:
             if refused is None:
                 self.wishes.went(request)
+
+    async def _feedback(self, scope, receive, send) -> None:
+        """Record a marker or note with zero turn, provider or world side effects (#308)."""
+        try:
+            data = await _body(receive, MOST_FEEDBACK)
+        except _NotTaken as exc:
+            await _refuse(send, exc.status, exc.code)
+            return
+        if data is None:
+            await _answer(send, 408, close=True)
+            return
+        if not self._passes(scope):
+            await _answer(send, 401)
+            return
+        self.room.look()
+        trace = self.room.trace
+        default_rev = self.room.rev if self.room.g else None
+        if trace is None:
+            await _refuse(send, 409, "not_now")
+            return
+        try:
+            said = json.loads(data or b"{}")
+            if not isinstance(said, dict):
+                raise ValueError("not_json")
+            receipt = await asyncio.to_thread(self.record_feedback, said, source="headset", trace=trace, default_rev=default_rev)
+        except ValueError as exc:
+            await _say(send, 400, {"code": str(exc), "message": "That feedback could not be recorded."})
+        except Refused as exc:
+            await _refuse(send, 409, exc.code)
+        except OSError:
+            await _say(send, 500, {"code": "not_saved", "message": "That feedback could not be saved."})
+        else:
+            await _say(send, 200, receipt)
+
+    async def _feedback_transcribe(self, scope, receive, send) -> None:
+        """Local-only Whisper transcription for feedback dictation. Never stored, never sent to a provider (#308)."""
+        try:
+            data = await _body(receive, MOST_SOUND)
+        except _NotTaken as exc:
+            await _refuse(send, exc.status, exc.code)
+            return
+        if data is None:
+            await _answer(send, 408, close=True)
+            return
+        if not self._passes(scope):
+            await _answer(send, 401)
+            return
+        seconds = stt.wav_seconds(data)
+        if seconds <= 0:
+            await _refuse(send, 400, "bad_sound")
+            return
+        if seconds > 30:
+            await _refuse(send, 413, "wish_too_long")
+            return
+        if stt.unready:
+            await _say(send, 503, {"code": "speech_not_ready", "message": stt.unready})
+            return
+        try:
+            text = await stt.transcribe(data)
+        except Exception:  # noqa: BLE001 - local STT failure must never fall back to a cloud provider
+            await _say(send, 503, {"code": "speech_not_ready", "message": "Local speech recognition is unavailable. Type your note instead."})
+            return
+        await _say(send, 200, {"text": text})
+
+    def record_feedback(self, said: dict, *, source: str, trace: str | None = None, default_rev: int | None = None) -> dict:
+        if trace is None:
+            self.room.look()
+            trace = self.room.trace
+            default_rev = self.room.rev if self.room.g else None
+        if trace is None:
+            raise Refused("not_now")
+        event_id = said.get("event_id") or secrets.token_hex(8)
+        revision = said["revision"] if "revision" in said else default_rev
+        return self.markers.record(
+            trace,
+            event_id,
+            marker_id=said.get("marker_id"),
+            category=str(said.get("category") or "other"),
+            rating=said.get("rating"),
+            note=said.get("note"),
+            request_id=said.get("request_id"),
+            revision=revision,
+            source=source,
+            traces=self.traces,
+        )
 
     async def _speaks(self, scope, receive, send) -> None:
         """A line that a rule speaks, which only who hears it asks for."""
@@ -600,6 +698,48 @@ class Hosting:
             self.wishes.ask(_id(said), wire.whole(said, "had"))
         elif kind == "stop":
             self.wishes.stop(_id(said) if said.get("request") is not None else None)
+        elif kind == "research":
+            if type(enabled := said.get("enabled")) is not bool:
+                raise Fault("not_understood")
+            room.look()
+            self.flush()
+            if end is room.conn:
+                if room.state in ("connected", "recovering", "active"):
+                    self.research.set(room.trace, room.e, enabled)
+                self._tell_research()
+        elif kind == "research_delete":
+            self.delete_research(end)
+
+    def _research_grant(self) -> Grant | None:
+        return self.research.grant(self.room.trace, self.room.e) if self.room.state == "active" else None
+
+    def _tell_research(self) -> None:
+        for end in (self.room.conn, self.world):
+            if end is not None:
+                end.line.say({"k": "research_state", **self.research.state}, self.room.e)
+
+    def delete_research(self, end: End | None = None) -> asyncio.Future | None:
+        """Delete only the service's records for the current seat. Only the local Mac may omit `end`."""
+        self.room.look()
+        if self.room.trace is None or end is not None and end is not self.room.conn:
+            return None
+        loop, trace = asyncio.get_running_loop(), self.room.trace
+        receipt = loop.create_future()
+        self.research.set(trace, self.room.e, False)
+        self._tell_research()
+
+        def tells(ok: bool):
+            if not receipt.done():
+                receipt.set_result(ok)
+            if self.room.trace == trace and self.room.conn is not None:
+                self.room.conn.line.say({"k": "research_deleted", "ok": ok}, self.room.e)
+
+        def done(ok: bool):
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(tells, ok)
+
+        self.research.delete(trace, done)
+        return receipt
 
     def _wanted(self, end: End, g: int, since: int) -> None:
         """Something is missing between two commits."""
@@ -630,13 +770,16 @@ class Hosting:
     async def begins(self, request: str, event: bool, cut: Callable[[], None], goes: Callable[[bool], None]) -> tuple[Words | None, str, tuple[str, ...]] | str:
         """What was said, who said it and what they can play; or why it does not begin. `cut` and `goes` are told when it is over and whether the world goes."""
         try:
-            words = self.wishes.begins(request, cut, event)
+            words = self.wishes.begins(request, cut, event, self._research_grant())
         except Refused as exc:
             return exc.code
         finally:
             self.flush()
         self._going[request] = goes
         goes(self._goes)
+        grant, attempt = self.wishes.research(request)
+        if grant is not None and grant == self._research_grant() and attempt == 1 and words is not None and not prefs.asks(words.text):
+            self.research.write(grant, request, "typed", words.text)
         return words, self.room.participant, self.caps
 
     async def goes(self, request: str) -> bool:
@@ -651,6 +794,9 @@ class Hosting:
 
     async def wrote(self, request: str, stmt: dict) -> dict | None:
         said = self.wishes.wrote(request, stmt)
+        grant, _ = self.wishes.research(request)
+        if grant is not None and grant == self._research_grant() and said is not None and not said.get("private"):
+            self.research.write(grant, request, stmt["op"], stmt.get("text"))
         self.flush()
         return said
 

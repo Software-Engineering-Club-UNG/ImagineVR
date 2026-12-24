@@ -111,6 +111,7 @@ class Mac:
         for door in (self.hosting.headset_door, self.hosting.world_door):       # how one is shut in peace is tested once, and takes a third of a second
             door._task.cancel()
             door._listener.close()
+        await asyncio.to_thread(self.hosting.research.close)
 
 
 def plays(tmp_path, test, **how) -> None:
