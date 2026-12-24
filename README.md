@@ -239,7 +239,17 @@ apply as each place is built. They are in no saved world and not in the session 
 The [held-item expansion](HELD_ITEMS.md) adds 100 built-in item recipes with native trigger/throw behaviors, plus upgrades to existing fishing rods, boomerangs, discs and portable lights.
 
 The headset reads its server URL and token from `imagine.json` in the app's files folder
-(falling back to `Resources/ImagineSettings.asset`).
+(falling back to `Resources/ImagineSettings.asset`). On a Quest that is
+`/sdcard/Android/data/com.hacklanta.imaginevr/files/`.
+
+A beta is an app of its own, `com.hacklanta.imaginevr.beta`, called ImagineVR Beta: it installs beside the
+other, has a folder of its own, and starts with no address, saves or photos. Nothing is brought over from the other and
+nothing of it is changed. `scripts/check.sh apk beta` (or ImagineVR, Build Quest APK (beta)) builds it as
+`client/Builds/ImagineVR-beta.apk`.
+
+Whose folder the app is in is said in one place (`Profile.cs`). Tests and pictures get one that they made and marked, before
+the app starts: settings, saves, preferences, photos and logs are read and written there, and no server is asked unless that
+folder has an `imagine.json` naming one. Only a folder with a run's own mark in it (`.imaginevr-run`) is ever cleared away.
 
 ### From the command line (macOS; the editor must be closed)
 
@@ -267,8 +277,8 @@ compares what stands with what the server holds after each; `python tests/test_w
 one at each of `SNAP_TIMES` (default 8 seconds) and a `_final_` one taken when the script has played
 and the world has stopped changing, which is what `census.ndjson` counts. `manifest.ndjson` names
 them: `name_t8_y0.png`, or `name-folder_...` where two scripts have one file name, and more places
-where two times or yaws would read the same. Each script starts in a fresh app, and saved worlds and session logs go to `profile/` under
-the output folder, never to your own. `python3 scripts/test_check.py` tests the wrapper without Unity.
+where two times or yaws would read the same. Each script starts in a fresh app, and saved worlds, photos and session logs go to `profile/` under
+the output folder, never to your own; your own address and token are not read. `python3 scripts/test_check.py` tests the wrapper without Unity.
 
 A picture can be fine and the lighthouse in it behind a wall. A script with `name.see.json` beside it
 is also asked whether what that names can be seen:
@@ -283,7 +293,7 @@ The output folder is `$CHECK_OUT`. With none given, every run makes a new one un
 prints its path, so runs at once do not touch each other's results. A folder you name yourself is one
 run's at a time: a second is refused while the first is going.
 
-`scripts/check.sh apk` makes the headset build. It is slow and large: use it only to put the app
+`scripts/check.sh apk` makes the headset build, and `scripts/check.sh apk beta` the one that installs beside it. It is slow and large: use it only to put the app
 on a headset. The commands underneath:
 
 ```
@@ -350,7 +360,7 @@ Headset performance is not measured here.
 
 Every run writes an NDJSON log (the newest 20 are kept): on Quest in
 `/sdcard/Android/data/com.hacklanta.imaginevr/files/logs`. `python3 scripts/headset_log.py pull`
-copies them into the ignored `headset-logs/` and prints the newest as a timeline. They contain
+(`pull beta` for a beta) copies them into the ignored `headset-logs/` and prints the newest as a timeline. They contain
 what people said, but not what they say they prefer in every place: of such a request only the length of each line is there.
 
 Every request has a name made of chance that the headset sends with each attempt at it, so that one

@@ -21,11 +21,12 @@ namespace ImagineVR
         /// A file on the device that overrides the built-in address and token, so the real token never
         /// has to be committed or baked into the APK, and the server can change without a rebuild:
         ///   {"server_url": "https://1-2-3-4.sslip.io", "app_token": "..."}
-        /// On the Quest it is /sdcard/Android/data/com.hacklanta.imaginevr/files/imagine.json.
+        /// On the Quest it is /sdcard/Android/data/com.hacklanta.imaginevr/files/imagine.json (a beta's: com.hacklanta.imaginevr.beta).
+        /// A profile that was made to be thrown away has only what is written in its own: not this machine's, nor what is built in.
         /// </summary>
-        public static string OverridePath => Path.Combine(Application.persistentDataPath, "imagine.json");
+        public static string OverridePath => Path.Combine(ImagineApp.Data, "imagine.json");
 
-        /// <summary>Where the address came from, for the terminal: "built in" or "imagine.json".</summary>
+        /// <summary>Where the address came from, for the terminal: "built in", "imagine.json", or "none" in a profile that was given none.</summary>
         public string Source = "built in";
 
         public static ImagineSettings Load()
@@ -33,6 +34,7 @@ namespace ImagineVR
             ImagineSettings built = Resources.Load<ImagineSettings>("ImagineSettings");
             // a copy, so that an override on this machine is never written back into the asset
             ImagineSettings s = built != null ? Instantiate(built) : CreateInstance<ImagineSettings>();
+            if (Profile.Disposable) { s.ServerUrl = Profile.NoServer; s.AppToken = "none"; s.Source = "none"; }
             try
             {
                 if (File.Exists(OverridePath) && MiniJson.Parse(File.ReadAllText(OverridePath)) is Dictionary<string, object> file)

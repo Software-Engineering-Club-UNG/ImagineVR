@@ -42,7 +42,7 @@ namespace ImagineVR
         public static bool Typing;
         /// <summary>Where saved worlds and session logs go instead of the player's own folder: set by snapshot runs, before the app starts.</summary>
         public static string DataFolder;
-        public static string Data => DataFolder ?? Application.persistentDataPath;
+        public static string Data => DataFolder ?? Profile.Personal;
 
         ImagineSettings _settings;
         TMP_FontAsset _font;

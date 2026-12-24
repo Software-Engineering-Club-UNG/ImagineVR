@@ -130,7 +130,8 @@ namespace ImagineVR
                     Fx.Burst(tip, profile.Color, Color.white, 4, 0.8f, 0.025f, 0.4f, 0, false);
                     if (TargetProp(TouchReach, out Prop painted)) painted.SetTint(profile.Color); break;
                 case "camera":
-                    string path = System.IO.Path.Combine(Application.persistentDataPath, "ImagineVR-photo-" + (photoSlot++ % 5) + ".png");
+                    string path = System.IO.Path.Combine(ImagineApp.Data, "ImagineVR-photo-" + (photoSlot++ % 5) + ".png");
+                    System.IO.Directory.CreateDirectory(ImagineApp.Data);
                     ScreenCapture.CaptureScreenshot(path); Sfx.Play("tap", tip, 0.6f); World.Emit("Camera photo: " + path); break;
                 case "grapple": case "teleport":
                     if (Ray(tip, aim, profile.Action == "grapple" ? GrappleReach : TeleportReach, out RaycastHit landing) && World.Vehicle != null && landing.normal.y > 0.65f && landing.collider.attachedRigidbody == null)

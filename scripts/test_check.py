@@ -50,6 +50,9 @@ if "-runTests" in args:
     open(os.path.join(left, "report.txt"), "w").write(mode)
     wait_to_be_released()
     sys.exit(3 if mode == "crash" else 0)
+if "ImagineVR.EditorTools.Builder.BuildAndroid" in args:
+    open(log, "a").write("ImagineVR build: Succeeded, edition %s\n" % arg("-imagineEdition", "none"))
+    sys.exit(0)
 if "ImagineVR.EditorTools.Builder.BuildMacCheck" in args:
     if mode == "build-fails":
         sys.exit(1)
@@ -227,6 +230,74 @@ class CheckTest(unittest.TestCase):
             for name in ("a_2.0_y0.png", "a_final_y90.png", "b_8.0_y90.png", "census.ndjson"):
                 self.assertIn(str(self.root / "out" / kind / name), said)
 
+    def test_the_headset_build_is_of_the_app_unless_a_beta_is_asked_for(self):
+        for asked, edition in (([], "none"), (["beta"], "beta")):
+            code, said = self.check("apk", *asked)
+            self.assertEqual(0, code, said)
+            self.assertIn(f"edition {edition}", said)
+        code, said = self.check("apk", "betta")
+        self.assertEqual(2, code)
+        self.assertIn("no edition called betta", said)
+        self.assertNotIn("Succeeded", said)
+
+    def profile(self, name, run=None):
+        """A folder in the profiles of the pictures, as a run named so marks it; with no run, as nobody has."""
+        folder = self.root / "out" / "look" / "profile" / name
+        (folder / "scene0" / "worlds").mkdir(parents=True)
+        (folder / "scene0" / "worlds" / "_auto.ndjson").write_text(name)
+        if run is not None:
+            (folder / ".imaginevr-run").write_text(run + "\n")
+        return folder
+
+    def test_what_earlier_runs_marked_as_theirs_is_cleared_and_what_it_led_to_stays(self):
+        own = self.root / "own"
+        (own / "worlds").mkdir(parents=True)
+        (own / "worlds" / "castle.ndjson").write_text("mine")
+        for name in ("run1", "run2"):
+            folder = self.profile(name, name)
+            (folder / "scene0" / "more").symlink_to(own / "worlds")
+            (folder / "all").symlink_to(own)
+            (folder / "one.ndjson").symlink_to(own / "worlds" / "castle.ndjson")
+        (self.root / "out" / "look" / "profile" / ".DS_Store").write_text("")
+        code, said = self.check("look", self.a)
+        self.assertEqual(0, code, said)
+        self.assertFalse((self.root / "out" / "look" / "profile").exists())
+        self.assertEqual("mine", (own / "worlds" / "castle.ndjson").read_text())
+
+    def test_what_no_run_marked_is_not_cleared_and_nothing_is_started(self):
+        own = self.root / "own"
+        (own / "run3").mkdir(parents=True)
+        (own / "run3" / "castle.ndjson").write_text("mine")
+        (own / "run3" / ".imaginevr-run").write_text("run3\n")
+        profiles = self.root / "out" / "look" / "profile"
+
+        def a_link():
+            profiles.mkdir(parents=True)
+            (profiles / "run3").symlink_to(own / "run3")
+
+        def all_a_link():
+            profiles.parent.mkdir(parents=True)
+            profiles.symlink_to(own)
+
+        def a_marker_that_is_a_link():
+            (self.profile("run3") / ".imaginevr-run").symlink_to(own / "run3" / ".imaginevr-run")
+
+        def a_file():
+            profiles.mkdir(parents=True)
+            (profiles / "castle.ndjson").write_text("mine")
+
+        for name, make in (("unmarked", lambda: self.profile("run3")), ("another run's", lambda: self.profile("run3", "run4")), ("a link", a_link),
+                           ("all a link", all_a_link), ("a marker that is a link", a_marker_that_is_a_link), ("a file", a_file)):
+            with self.subTest(name):
+                shutil.rmtree(self.root / "out" / "look", ignore_errors=True)
+                make()
+                before = {path: path.is_symlink() or path.is_dir() or path.read_text() for path in self.root.rglob("*") if "look" in path.parts or "own" in path.parts}
+                code, said = self.check("look", self.a)
+                self.assertNotEqual(0, code, said)
+                self.assertIn("refusing to clear", said)
+                after = {path: path.is_symlink() or path.is_dir() or path.read_text() for path in self.root.rglob("*") if "look" in path.parts or "own" in path.parts}
+                self.assertEqual(before, after)
+
     def test_old_pictures_do_not_cover_for_a_run_that_made_none(self):
         for kind in ("look", "build"):
             self.assertEqual(0, self.check(kind, self.a)[0])
@@ -325,6 +396,16 @@ class CheckTest(unittest.TestCase):
             self.assertNotEqual(0, code, report + said)
             self.assertIn(str(self.root / "out" / "play.xml"), said)
             self.assertNotIn("Traceback", said)
+
+    def test_what_is_found_when_the_tests_are_over_fails_and_is_named(self):
+        report = ('<test-run result="Failed(Child)" total="1" passed="1" failed="0" skipped="0" inconclusive="0"><test-suite type="Assembly" fullname="All" result="Failed">'
+                  '<failure><message>One or more child tests had errors</message></failure><test-suite type="SetUpFixture" fullname="ImagineVR.Tests" result="Failed">'
+                  '<failure><message>One or more child tests had errors\nTearDown : AssertionException :   a test wrote in the player\'s own folder: logs</message></failure>'
+                  '<test-case fullname="A.b" result="Passed"/></test-suite></test-suite></test-run>')
+        code, said = self.check("play", REPORT=report)
+        self.assertNotEqual(0, code, said)
+        self.assertIn("FAILED after ImagineVR.Tests | TearDown : AssertionException : a test wrote in the player's own folder: logs", said)
+        self.assertNotIn("FAILED after All", said)
 
     def test_a_failed_test_fails_and_is_named(self):
         report = self.report("Failed(Child)", passed=2, failed=1).replace("/>", '><test-case fullname="A.B" result="Failed"/></test-run>')

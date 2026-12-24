@@ -56,6 +56,9 @@ namespace ImagineVR.Tests
             new Thread(Accept) { IsBackground = true }.Start();
         }
 
+        /// <summary>Every request so far, oldest first.</summary>
+        public List<Request> All { get { lock (_requests) return new List<Request>(_requests); } }
+
         /// <summary>Every request so far to a path, oldest first.</summary>
         public List<Request> To(string path)
         {

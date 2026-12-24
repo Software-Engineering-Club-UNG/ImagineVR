@@ -87,8 +87,8 @@ namespace ImagineVR
             run = Arg("-snapRun", "");
 #endif
             if (run.Length == 0) run = System.Guid.NewGuid().ToString("N");
-            // before the app exists, and so before anything could touch the player's saves
-            Isolate(output, run);
+            // before the app exists, and so before anything could read the player's settings or touch their saves
+            if (!SetAside(output, run)) { Quit(1); return; }
             ImagineApp.Quiet = !welcome;
             var go = new GameObject("SnapshotRunner");
             DontDestroyOnLoad(go);
@@ -111,12 +111,22 @@ namespace ImagineVR
             return fallback;
         }
 
-        /// <summary>Points the app's storage (saved worlds, session logs) at a folder that only this run uses.</summary>
+        /// <summary>Gives the app a profile that only this run uses: settings, saved worlds, preferences, photos and logs. Empty, even when a run's id is used again.</summary>
         public static void Isolate(string output, string run)
         {
-            string root = Path.GetFullPath(Path.Combine(output, "profile", run));
-            if (Directory.Exists(root)) Directory.Delete(root, true);     // empty, even when a run's id is used again
-            ImagineApp.DataFolder = Path.Combine(root, "scene0");
+            ImagineApp.DataFolder = Path.Combine(Profile.Make(Path.GetFullPath(Path.Combine(output, "profile")), run), "scene0");
+        }
+
+        /// <summary>The same, or false where it cannot be done. The app may still wake before it is made to quit: then in a folder that is nobody's.</summary>
+        public static bool SetAside(string output, string run)
+        {
+            try { Isolate(output, run); return true; }
+            catch (System.Exception e)
+            {
+                ImagineApp.DataFolder = Path.Combine(Path.GetTempPath(), "imaginevr-refused-" + System.Guid.NewGuid().ToString("N"));
+                Debug.LogError("Snapshot: refusing to run: " + e.Message);
+                return false;
+            }
         }
 
         static void Quit(int code)
@@ -267,7 +277,7 @@ namespace ImagineVR
                 yield break;
             }
             _dataRoot = Path.GetDirectoryName(ImagineApp.DataFolder);
-            Debug.Log("Snapshot: storage " + ImagineApp.DataFolder + " in place of " + Application.persistentDataPath);
+            Debug.Log("Snapshot: storage " + ImagineApp.DataFolder + " in place of " + Profile.Personal);
             _atStart.AddRange(SceneManager.GetActiveScene().GetRootGameObjects());
             Bare(app);
 

@@ -434,6 +434,52 @@ namespace ImagineVR.EditorTools
 
     public static class Builder
     {
+        /// <summary>
+        /// Builds as an app of its own: `beta` has an identifier and a name apart from those people have installed, so that the system
+        /// installs it beside that one and gives it a folder of its own, with none of its settings, saves or photos. With no edition
+        /// it is the app as it always was. What the project says of itself is as it was afterwards, however the build went.
+        /// On the command line: -imagineEdition beta.
+        /// </summary>
+        public static void As(string edition, BuildTargetGroup group, Action build)
+        {
+            if (string.IsNullOrEmpty(edition)) { build(); return; }
+            if (edition != "beta") throw new ArgumentException("ImagineVR build: there is no edition called \"" + edition + "\"");
+            UnityEditor.Build.NamedBuildTarget target = UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(group);
+            string file = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "ProjectSettings", "ProjectSettings.asset"));
+            byte[] was = File.ReadAllBytes(file);
+            string name = PlayerSettings.productName, id = PlayerSettings.GetApplicationIdentifier(target);
+            try
+            {
+                PlayerSettings.productName = name + " Beta";
+                PlayerSettings.SetApplicationIdentifier(target, id + ".beta");
+                Debug.Log("ImagineVR build: as " + PlayerSettings.productName + ", " + PlayerSettings.GetApplicationIdentifier(target));
+                build();
+            }
+            finally
+            {
+                PlayerSettings.productName = name;
+                PlayerSettings.SetApplicationIdentifier(target, id);
+                AssetDatabase.SaveAssets();
+                File.WriteAllBytes(file, was);
+            }
+        }
+
+        static string Asked
+        {
+            get
+            {
+                string[] args = Environment.GetCommandLineArgs();
+                int at = Array.IndexOf(args, "-imagineEdition");
+                if (at < 0) return "";
+                if (at + 1 >= args.Length) throw new ArgumentException("ImagineVR build: -imagineEdition names no edition");
+                return args[at + 1];
+            }
+        }
+
+        /// <summary>Where an edition is put: never over the other's.</summary>
+        static string Output(string name, string extension, string edition) =>
+            Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Builds", name + (string.IsNullOrEmpty(edition) ? "" : "-" + edition) + extension));
+
         /// <summary>A real Windows player for shader/collision snapshot checks without a headset.</summary>
         public static void BuildWindowsCheck()
         {
@@ -452,9 +498,14 @@ namespace ImagineVR.EditorTools
             if (Application.isBatchMode) EditorApplication.Exit(summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }
         [MenuItem("ImagineVR/Build Quest APK", priority = 40)]
-        public static void BuildAndroid()
+        public static void BuildAndroid() { BuildAndroid(Asked); }
+
+        [MenuItem("ImagineVR/Build Quest APK (beta, beside the app)", priority = 41)]
+        public static void BuildAndroidBeta() { BuildAndroid("beta"); }
+
+        static void BuildAndroid(string edition)
         {
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Builds", "ImagineVR.apk"));
+            string output = Output("ImagineVR", ".apk", edition);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             EnableQuestExtras();
             var options = new BuildPlayerOptions
@@ -465,8 +516,8 @@ namespace ImagineVR.EditorTools
                 targetGroup = BuildTargetGroup.Android,
                 options = BuildOptions.None,
             };
-            UnityEditor.Build.Reporting.BuildReport report = BuildPipeline.BuildPlayer(options);
-            UnityEditor.Build.Reporting.BuildSummary summary = report.summary;
+            UnityEditor.Build.Reporting.BuildSummary summary = default;
+            As(edition, BuildTargetGroup.Android, () => summary = BuildPipeline.BuildPlayer(options).summary);
             Debug.Log("ImagineVR build: " + summary.result + ", " + (summary.totalSize / (1024 * 1024)) + " MB, " +
                       summary.totalErrors + " errors, " + summary.totalWarnings + " warnings -> " + output);
             if (Application.isBatchMode) EditorApplication.Exit(summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
@@ -480,7 +531,7 @@ namespace ImagineVR.EditorTools
         /// </summary>
         public static void BuildMacCheck()
         {
-            string output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Builds", "ImagineVRCheck.app"));
+            string edition = Asked, output = Output("ImagineVRCheck", ".app", edition);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             // macOS will not package an app that uses the microphone without saying why
             if (string.IsNullOrEmpty(PlayerSettings.macOS.microphoneUsageDescription))
@@ -493,7 +544,8 @@ namespace ImagineVR.EditorTools
                 targetGroup = BuildTargetGroup.Standalone,
                 options = BuildOptions.None,
             };
-            UnityEditor.Build.Reporting.BuildSummary summary = BuildPipeline.BuildPlayer(options).summary;
+            UnityEditor.Build.Reporting.BuildSummary summary = default;
+            As(edition, BuildTargetGroup.Standalone, () => summary = BuildPipeline.BuildPlayer(options).summary);
             Debug.Log("ImagineVR check build: " + summary.result + ", " + summary.totalErrors + " errors -> " + output);
             if (Application.isBatchMode) EditorApplication.Exit(summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }

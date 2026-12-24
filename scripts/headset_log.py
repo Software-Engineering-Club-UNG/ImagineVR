@@ -2,6 +2,7 @@
 """Reads the session logs the app keeps on the headset.
 
     python3 scripts/headset_log.py pull            # copy every log off the plugged-in headset, show the newest
+    python3 scripts/headset_log.py pull beta       # the same of the beta, which is an app of its own
     python3 scripts/headset_log.py show [file]     # print one log as a timeline (newest pulled one by default)
     python3 scripts/headset_log.py show --all      # ...including the two-second position samples
     python3 scripts/headset_log.py trace [file] --server server.log
@@ -18,13 +19,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEVICE = "/sdcard/Android/data/com.hacklanta.imaginevr/files/logs"
+DEVICE = "/sdcard/Android/data/%s/files/logs"
+APPS = {"": "com.hacklanta.imaginevr", "beta": "com.hacklanta.imaginevr.beta"}
 LOCAL = Path(__file__).resolve().parent.parent / "headset-logs"
 
 
-def pull() -> None:
+def pull(edition: str = "") -> None:
+    if edition not in APPS:
+        sys.exit(f"there is no edition called {edition}: pull, or pull beta")
     LOCAL.mkdir(exist_ok=True)
-    done = subprocess.run(["adb", "pull", DEVICE + "/.", str(LOCAL)], text=True, capture_output=True)
+    done = subprocess.run(["adb", "pull", DEVICE % APPS[edition] + "/.", str(LOCAL)], text=True, capture_output=True)
     print((done.stdout or done.stderr).strip())
     if done.returncode != 0:
         sys.exit("adb could not copy the logs: is the headset plugged in, awake, and allowed to debug?")
@@ -245,7 +249,7 @@ def main() -> None:
     args = [a for a in args if a != "--all"]
     command = args[0] if args else "show"
     if command == "pull":
-        pull()
+        pull(args[1] if len(args) > 1 else "")
         show(newest(), everything)
     elif command == "show":
         show(Path(args[1]) if len(args) > 1 else newest(), everything)
