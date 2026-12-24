@@ -245,7 +245,7 @@ namespace ImagineVR
             float elapsed = Time.time - releasedAt;
             if (returning && elapsed > 0.7f)
             {
-                Vector3 destination = returningHand != null ? returningHand.position : World.Head.position + World.Head.forward * 0.3f;
+                Vector3 destination = returningHand != null ? returningHand.position : World.Player.Eyes + World.Player.Look * 0.3f;
                 Vector3 delta = destination - transform.position;
                 if (delta.magnitude < 0.3f)
                 {

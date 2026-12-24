@@ -266,7 +266,7 @@ namespace ImagineVR
         public void Finish(bool won, string text, string sound)
         {
             Banner(text, 5f, won ? new Color(1f, 0.85f, 0.3f) : new Color(1f, 0.35f, 0.3f));
-            Vector3 at = _world.Head != null ? _world.Head.position + _world.Head.forward * 2f : Vector3.zero;
+            Vector3 at = _world.Player.Eyes + _world.Player.Look * 2f;
             if (!string.IsNullOrEmpty(sound)) Sfx.Play(sound, at, 0.9f);
             if (won) { Fx.Confetti(at + Vector3.up, 140, 3f, 0.07f); Shake(0.4f); }
             Set(won ? "wins" : "losses", Number(won ? "wins" : "losses") + 1);
@@ -301,7 +301,7 @@ namespace ImagineVR
             SessionLog.Write("stage", "id", stage.Id);
             if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal); _goal = true; if (!_world.Restoring) Banner(stage.Goal, 3f, null); }
             if (!_world.Restoring && stage.Enter != null && stage.Enter.Count > 0) _world.Rules.RunActions(stage.Enter, stage.Frame);
-            _world.Rules.Fire("stage", new Rules.Subject { Asset = stage.Id, Group = stage.Id, Position = _world.Head != null ? _world.Head.position : Vector3.zero });
+            _world.Rules.Fire("stage", new Rules.Subject { Asset = stage.Id, Group = stage.Id, Position = _world.Player.Eyes });
             _world.Rules.Changed();
             if (Hud != null) Hud.Changed();
         }
@@ -348,13 +348,13 @@ namespace ImagineVR
         /// </summary>
         public void HurtPlayer(float amount, Vector3 from, bool routine = false)
         {
-            if (PlayerMax <= 0f || amount == 0f || _world.Restoring || _deadUntil > 0f && (amount > 0f || routine)) return;
+            if (PlayerMax <= 0f || amount == 0f || _world.Restoring || !_world.Player.Here || _deadUntil > 0f && (amount > 0f || routine)) return;
             _deadUntil = -1f;
             PlayerHealth = Mathf.Clamp(PlayerHealth - amount, 0f, PlayerMax);
             if (Hud != null) { Hud.Changed(); if (amount > 0f) Hud.Hurt(from); }
             ImagineApp app = ImagineApp.Instance;
             if (amount > 0f && app != null && app.Rig != null) { app.Rig.Haptic(true, 0.8f, 0.12f); app.Rig.Haptic(false, 0.8f, 0.12f); }
-            if (amount > 0f) { Sfx.Play("hurt", _world.Head != null ? _world.Head.position : from, 0.7f); _world.Rules.Fire("hurt", _world.Rules.OfPlayer()); }
+            if (amount > 0f) { Sfx.Play("hurt", _world.Player.Eyes, 0.7f); _world.Rules.Fire("hurt", _world.Rules.OfPlayer()); }
             _world.Rules.Changed();
             // (what a `hurt` rule did may have healed them, killed them already, or cleared the place)
             if (PlayerHealth > 0f || _deadUntil > 0f || PlayerMax <= 0f) return;
@@ -512,6 +512,11 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ the world, as expressions ask it
 
+        /// <summary>Set when what is asked here is about the user, whether or not they are here to be asked about.</summary>
+        public bool AskedOfPlayer;
+        /// <summary>Something about the user is wanted. False with nobody here.</summary>
+        internal bool AskOfPlayer() { AskedOfPlayer = true; return _world.Player.Here; }
+
         public double World(string function, IReadOnlyList<string> args)
         {
             string a = args.Count > 0 ? args[0] : null;
@@ -531,20 +536,24 @@ namespace ImagineVR
                 case "holding":
                 {
                     ImagineApp app = ImagineApp.Instance;
-                    if (app == null || app.Rig == null) return 0;
+                    if (!AskOfPlayer() || app == null || app.Rig == null) return 0;
                     foreach (Grabber g in new[] { app.Rig.LeftGrabber, app.Rig.RightGrabber })
                         if (g != null && g.Held != null && (a == null || Rules.Names(a, Rules.Of(g.Held)))) return 1;
                     return 0;
                 }
                 case "riding":
-                    return _world.Vehicle != null && _world.Vehicle.Riding && (a == null || Rules.Names(a, new Rules.Subject { Asset = _world.Vehicle.Asset, Group = _world.Vehicle.Asset })) ? 1 : 0;
+                    return AskOfPlayer() && _world.Vehicle != null && _world.Vehicle.Riding && (a == null || Rules.Names(a, new Rules.Subject { Asset = _world.Vehicle.Asset, Group = _world.Vehicle.Asset })) ? 1 : 0;
                 case "speed":
-                    if (a == null || a == "player") return _world.Vehicle != null ? _world.Vehicle.Speed : 0;
+                    if (a == null || a == "player") return AskOfPlayer() && _world.Vehicle != null ? _world.Vehicle.Speed : 0;
                     return SpeedOf(a);
                 case "height":
                 {
                     Vector3 p;
-                    if (a == null || a == "player") p = _world.Vehicle != null ? _world.Vehicle.transform.position : Vector3.zero;
+                    if (a == null || a == "player")
+                    {
+                        if (!AskOfPlayer() || _world.Vehicle == null) return 0;
+                        p = _world.Vehicle.transform.position;
+                    }
                     else if (!PositionOf(a, out p)) return 0;
                     float ground = _world.SurfaceHeight(p.x, p.z), water = _world.Terrain.WaterY;
                     if (!float.IsNaN(water) && water > ground) ground = water;
@@ -611,7 +620,7 @@ namespace ImagineVR
         {
             at = default;
             if (string.IsNullOrEmpty(name)) return false;
-            if (name == "player") { at = _world.Head != null ? _world.Head.position : Vector3.zero; at.y = _world.Vehicle != null ? _world.Vehicle.transform.position.y : at.y; return true; }
+            if (name == "player") { at = _world.Player.Eyes; at.y = _world.Vehicle != null ? _world.Vehicle.transform.position.y : at.y; return AskOfPlayer(); }
             if (_zones.Centre(name, out at)) return true;
             Rules.Subject s = _world.Rules.Nearest(name, out bool found);
             at = s.Object != null ? s.Object.transform.position : s.Position;
@@ -689,14 +698,15 @@ namespace ImagineVR
         /// <summary>What has fallen over, and what has come to rest after moving: `tip` and `rest`.</summary>
         void Watch(float dt)
         {
-            Vector3 head = _world.Head != null ? _world.Head.position : Vector3.zero;
+            bool here = _world.Player.Here;
+            Vector3 head = _world.Player.Eyes;
             _struck.Clear();
             _watched.Clear();
             _watched.AddRange(_world.Props.All);      // a copy: a rule may add to or take from the world
             foreach (Prop p in _watched)
             {
                 // a shot fired at the user reaches them: they are hurt (only when they can be)
-                if (p != null && p.Hostile && (p.transform.position - head).sqrMagnitude < 0.22f) { _struck.Add(p); continue; }
+                if (here && p != null && p.Hostile && (p.transform.position - head).sqrMagnitude < 0.22f) { _struck.Add(p); continue; }
                 if (p == null || p.Body == null || p.GroupId == "shot" || p.Held || p.Floating) continue;
                 if (!_tracks.TryGetValue(p, out Track t)) { _tracks[p] = new Track { Tipped = IsTipped(p), Up = p.transform.up }; continue; }
                 if (t.Propped && !Leans(p, t)) t.Propped = false;      // stood up again

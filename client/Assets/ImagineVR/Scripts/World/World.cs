@@ -74,6 +74,8 @@ namespace ImagineVR
         public readonly Outcomes Outcomes = new Outcomes();
         /// <summary>What no builder may change.</summary>
         public Locks Locks { get; private set; }
+        /// <summary>Whether anyone is here, and where. `Head` is only what they are moved by.</summary>
+        public Player Player { get; private set; }
 
         /// <summary>A saved world is going back up: things are being put where they were, so no rule fires and nobody is hurt.</summary>
         public bool Restoring;
@@ -94,9 +96,9 @@ namespace ImagineVR
         public void Placed(Statement s, string asked, AssetDef used, bool standIn, Vector3 position, string problem, int still = -1, int alive = -1, Vector3? moved = null)
         {
             float distance = 0f, bearing = 0f;
-            if (Head != null)
+            if (Player.Here)
             {
-                Vector3 to = position - Head.position, look = Head.forward;
+                Vector3 to = position - Player.Eyes, look = Player.Look;
                 to.y = 0f;
                 look.y = 0f;
                 distance = to.magnitude;
@@ -116,6 +118,7 @@ namespace ImagineVR
         {
             Instance = this;
             Head = head;
+            Player = new Player(this);
             Font = font;
             Library.EnsureLoaded();
             Lights.Of(this);
@@ -495,6 +498,7 @@ namespace ImagineVR
 
         void Update()
         {
+            Player.Tick();
             Structures.Tick();
             float dt = Time.deltaTime;
             Sky.Tick(dt);
@@ -565,9 +569,9 @@ namespace ImagineVR
     {
         void LateUpdate()
         {
-            Transform head = World.Instance != null ? World.Instance.Head : null;
-            if (head == null) return;
-            Vector3 away = transform.position - head.position;
+            Player player = World.Instance != null ? World.Instance.Player : null;
+            if (player == null || !player.Here) return;
+            Vector3 away = transform.position - player.Eyes;
             away.y = 0f;
             if (away.sqrMagnitude > 0.001f) transform.rotation = Quaternion.LookRotation(away);
         }

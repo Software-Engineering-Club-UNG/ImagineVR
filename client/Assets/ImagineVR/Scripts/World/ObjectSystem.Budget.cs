@@ -79,7 +79,7 @@ namespace ImagineVR
         {
             bool changed = _replan;
             foreach (Group g in _order) changed |= g.Changed;
-            Vector3 user = _world.Head != null ? _world.Head.position : Vector3.zero;
+            Vector3 user = _world.Player.Eyes;      // (with nobody here, all is as fine as it was for whoever was last)
             // an over-full world is looked at again as the user moves through it
             if (!changed && !(_over && Flat(user - _plannedAt).sqrMagnitude > Moved * Moved)) return;
             _replan = false;

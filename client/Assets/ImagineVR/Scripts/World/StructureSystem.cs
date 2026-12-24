@@ -151,7 +151,7 @@ namespace ImagineVR
                 if (reached.Count != newZones.Count) throw new ArgumentException("Disconnected rooms.");
                 // An entry must fit the current tracked player before replacing anything.
                 Room entryRoom = newZones.Find(r => r.Id == s.Str("entry"));
-                if (s.Flag("enter") && world.Vehicle != null && (world.Head.position.y - world.Vehicle.transform.position.y > entryRoom.Size.y - 0.15f))
+                if (s.Flag("enter") && world.Vehicle != null && world.Player.Here && (world.Player.Eyes.y - world.Vehicle.transform.position.y > entryRoom.Size.y - 0.15f))
                     throw new ArgumentException("The player is too tall for this ceiling; resize the player or increase room height.");
                 Clear();
                 root = candidate; Id = s.Str("id", "interior"); theme = newTheme; entry = s.Str("entry");
@@ -542,7 +542,7 @@ namespace ImagineVR
         public void Clear()
         {
             locked.Clear();
-            if (Active && world.Vehicle != null && Contains(world.Head.position))
+            if (Active && world.Vehicle != null && Contains(world.Player.Eyes))
             {
                 Vector3 local = zones[0].Center - Vector3.forward * (zones[0].Size.z / 2 + 2);
                 Vector3 outside = root.transform.TransformPoint(local); outside.y = world.Terrain.HeightAt(outside.x, outside.z);

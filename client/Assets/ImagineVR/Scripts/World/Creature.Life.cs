@@ -139,11 +139,14 @@ namespace ImagineVR
             }
 
             // looks up when the user comes close (a timid one from further off), and now and then after
-            float d = (user - p).magnitude;
-            bool near = d < (_mode == Mode.Flee ? 12f : 5f) + _radius;
-            if (near && (!_userNear || Random.value < 0.04f)) _lookUntil = Time.time + Random.Range(2f, 5f);
-            if (!near) _lookUntil = 0f;
-            _userNear = near;
+            if (_world.Player.Here)
+            {
+                float d = (user - p).magnitude;
+                bool near = d < (_mode == Mode.Flee ? 12f : 5f) + _radius;
+                if (near && (!_userNear || Random.value < 0.04f)) _lookUntil = Time.time + Random.Range(2f, 5f);
+                if (!near) _lookUntil = 0f;
+                _userNear = near;
+            }
 
             Company(p, user);
         }
@@ -291,7 +294,7 @@ namespace ImagineVR
         }
 
         /// <summary>With nowhere to go: it looks at the user if they are close, and now and then sits or grazes.</summary>
-        void Idle(Vector3 toUser, ref Vector3 heading)
+        void Idle(bool met, Vector3 toUser, ref Vector3 heading)
         {
             if (!Ordinary || Flies) { _mood = Mood.Stand; return; }
             if (Time.time < _scaredUntil || Time.time < _gatherUntil) return;
@@ -304,7 +307,7 @@ namespace ImagineVR
                 _moodUntil = Time.time + held;
                 if (_mood != Mood.Stand) _pause = Mathf.Max(_pause, held);      // stays put for it
             }
-            if (Time.time < _lookUntil)
+            if (met && Time.time < _lookUntil)
             {
                 heading = toUser;
                 if (_mood == Mood.Graze) _mood = Mood.Stand;

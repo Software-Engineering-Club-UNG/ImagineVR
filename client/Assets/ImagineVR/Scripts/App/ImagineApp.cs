@@ -79,6 +79,7 @@ namespace ImagineVR
             World = new GameObject("World").AddComponent<World>();
             World.transform.SetParent(transform, false);
             World.Init(Rig.Head, _font);
+            World.Player.Tracked = () => Rig.Tracked;
 
             Terminal = new GameObject("Terminal").AddComponent<Terminal>();
             Terminal.transform.SetParent(transform, false);

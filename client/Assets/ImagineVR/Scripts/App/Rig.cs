@@ -61,6 +61,8 @@ namespace ImagineVR
         internal void OnReleased(Prop prop, bool right) { Released?.Invoke(prop, right); }
 
         InputAction _talk, _alt, _menu, _fold, _halt, _help, _undo, _redo, _earlier, _later, _latest, _gripL, _gripR, _triggerL, _triggerR, _stickL, _stickR, _stickClick;
+        InputAction _known;      // what of the head's pose the headset knows
+        bool _everKnown;
         InputAction _posL, _rotL, _posR, _rotR, _aimL, _aimR, _look, _lookHold;
         TrackedPoseDriver _headDriver;
         float _yaw, _pitch;
@@ -110,6 +112,17 @@ namespace ImagineVR
         /// <summary>The grip itself, even while its key is only a letter being typed: what the hands go by then (see Grabber.Rests).</summary>
         internal float Squeeze(bool right) => (right ? _gripR : _gripL).ReadValue<float>();
 
+        /// <summary>Is the head where the user's is? Not while the headset has lost track of it.</summary>
+        public bool Tracked { get; private set; } = true;
+
+        /// <summary>Does the headset say that it knows where the head is? From one that has never said so it is no news that it does not.</summary>
+        public bool Knows()
+        {
+            bool known = (_known.ReadValue<int>() & (int)InputTrackingState.Position) != 0;
+            _everKnown |= known;
+            return known || !_everKnown;
+        }
+
         public void Build()
         {
             var offset = new GameObject("Offset");
@@ -138,6 +151,8 @@ namespace ImagineVR
             _headDriver.updateType = TrackedPoseDriver.UpdateType.UpdateAndBeforeRender;
             headPos.Enable();
             headRot.Enable();
+            _known = new InputAction("HeadKnown", InputActionType.Value, "<XRHMD>/trackingState", expectedControlType: "Integer");
+            _known.Enable();
             _headDriver.enabled = false;   // switched on once a headset is actually running
 
             LeftHand = MakeHand(offset.transform, "LeftHand", false, out _handVisualL);
@@ -254,6 +269,7 @@ namespace ImagineVR
             {
                 XrActive = xr;
                 _headDriver.enabled = xr;
+                _everKnown = false;
                 _floorSet = false;
             }
             if (XrActive)
@@ -264,6 +280,7 @@ namespace ImagineVR
             {
                 DesktopLook();
             }
+            Tracked = !XrActive || Knows();
             UpdateHandPoses();
             if (Mathf.Abs(Stick.x) > 0.5f || MoveStick.magnitude > 0.5f) ActedAt = Time.time;     // (up and down reads the terminal)
 

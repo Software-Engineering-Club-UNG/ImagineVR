@@ -361,11 +361,8 @@ namespace ImagineVR
 
         public void Tick(float dt)
         {
-            if (_world.Head != null)
-            {
-                Vector3 p = _world.Head.position;
-                _root.position = new Vector3(p.x, 0f, p.z);
-            }
+            Vector3 user = _world.Player.Eyes;
+            _root.position = new Vector3(user.x, 0f, user.z);
             Wind.Tick(dt);
             Storm.Tick(dt);
             _world.Sky.Flash = Storm.Flash;
@@ -383,7 +380,7 @@ namespace ImagineVR
                 Carry(l);
                 l.Rate = Mathf.MoveTowards(l.Rate, l.Target, Mathf.Max(l.Def.Rate, 10f) * dt);
                 ParticleSystem.EmissionModule em = l.System.emission;
-                bool sheltered = _world.Head != null && _world.Structures.Active && _world.Structures.Contains(_world.Head.position);
+                bool sheltered = _world.Structures.Active && _world.Structures.Contains(user);
                 em.rateOverTime = sheltered ? 0 : l.Rate;
                 if (sheltered && l.System.particleCount > 0) l.System.Clear();
                 if (l.Target <= 0f && l.Rate <= 0f && l.System.particleCount == 0)

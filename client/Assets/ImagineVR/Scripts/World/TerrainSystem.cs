@@ -1032,8 +1032,8 @@ namespace ImagineVR
 
         static Vector2 UserAt()
         {
-            Transform head = World.Instance != null ? World.Instance.Head : null;
-            return head != null ? new Vector2(head.position.x, head.position.z) : Vector2.zero;
+            Vector3 at = World.Instance != null ? World.Instance.Player.Eyes : Vector3.zero;
+            return new Vector2(at.x, at.z);
         }
 
         static void Sample(TerrainData data, Vector2 centre, Vector3[] verts)

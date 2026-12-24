@@ -203,7 +203,7 @@ namespace ImagineVR
                     _windupUntil = -1f;
                     _readyAt = Time.time + Random.Range(1.4f, 2.4f);
                     Vector3 from = transform.position + Vector3.up * (_height * 0.75f) + transform.forward * (_radius + 0.3f);
-                    Vector3 aim = foe != null ? foe.transform.position + Vector3.up * (foe._height * 0.6f) - from : (_world.Head != null ? _world.Head.position : User + Vector3.up * 1.5f) - from;
+                    Vector3 aim = foe != null ? foe.transform.position + Vector3.up * (foe._height * 0.6f) - from : User - from;
                     aim += Random.insideUnitSphere * aim.magnitude * 0.04f;      // not every shot finds its mark
                     _world.Props.Fire(from, aim, new Color(1f, 0.3f, 0.2f), null, null, _damage, !_ally, Side.Length > 0 ? this : null);
                 }
@@ -336,14 +336,10 @@ namespace ImagineVR
         void Awake() { _alive++; All.Add(this); }
         void OnDestroy() { _alive--; All.Remove(this); Target(null); }
 
-        Vector3 User
-        {
-            get
-            {
-                Transform head = _world.Head;
-                return head != null ? head.position : Vector3.zero;
-            }
-        }
+        /// <summary>Further off than anything here reaches: with nobody here nobody is near, seen or followed.</summary>
+        static readonly Vector3 Nowhere = new Vector3(100000f, 0f, 100000f);
+
+        Vector3 User => _world.Player.Here ? _world.Player.Eyes : Nowhere;
 
         void Arrive()
         {
@@ -367,6 +363,7 @@ namespace ImagineVR
             _t += dt;
             Vector3 p = transform.position;
             p.y = 0f;
+            bool met = _world.Player.Here;
             Vector3 user = User;
             Vector3 toUser = new Vector3(user.x - p.x, 0f, user.z - p.z);
             Vector3 heading = Vector3.zero;
@@ -380,7 +377,7 @@ namespace ImagineVR
                     else _visual.localScale = Vector3.one * (_size * Mathf.Clamp01(_t / 0.5f));
                     _shadow.Fade = _rises ? f : Mathf.Clamp01(_t / 0.5f);
                     if (_t >= (_rises ? RiseSeconds : 0.5f)) { _state = State.Walking; _t = 0f; _visual.localScale = Vector3.one * _size; _shadow.Fade = 1f; }
-                    if (_mode == Mode.Chase) heading = toUser;
+                    if (_mode == Mode.Chase && met) heading = toUser;
                     break;
                 }
                 case State.Walking:
@@ -404,8 +401,8 @@ namespace ImagineVR
                     else if (_still) { if (_role == "guard" && toUser.magnitude < _sight) heading = toUser; }
                     else if (_mode == Mode.Chase)
                     {
-                        heading = toUser;
-                        if (toUser.magnitude > (_ally ? _radius + 1.8f : _stop)) pace = _speed;
+                        if (met) heading = toUser;
+                        if (met && toUser.magnitude > (_ally ? _radius + 1.8f : _stop)) pace = _speed;
                     }
                     else if (_mode == Mode.Flee && toUser.magnitude < 7f + _radius)
                     {
@@ -417,10 +414,11 @@ namespace ImagineVR
                         if (Ordinary) Scare(user, 1.2f);
                     }
                     else if (!Live(p, user, dt, ref heading, ref pace)) Roam(p, user, _centre, 9f, dt, ref heading, ref pace);
-                    if (!battle && pace <= 0f && Time.time >= _flinchUntil) { _drift = Vector3.zero; Idle(toUser, ref heading); }
+                    if (!battle && pace <= 0f && Time.time >= _flinchUntil) { _drift = Vector3.zero; Idle(met, toUser, ref heading); }
                     if (pace > 0f && heading.sqrMagnitude > 0.0001f) p += Steer(p, heading.normalized) * (pace * dt);
                     if (!_still) p += _apart * dt;
                     if (battle) Fight(toFoe, _foe);
+                    else if (!met) _windupUntil = -1f;      // a blow begun at somebody who has gone is not struck when they are back
                     else if (!_ally && (_role == "attack" || _role == "shoot")) Fight(toUser, null);
                     if (p.magnitude > World.Radius - 4f) p = p.normalized * (World.Radius - 4f);
                     if (!battle && _mode != Mode.Chase && !Passable(p)) { p = new Vector3(transform.position.x, 0f, transform.position.z); _goal = p; _drift = Vector3.zero; }
@@ -461,13 +459,13 @@ namespace ImagineVR
                     break;
                 case State.Gone:
                     if (StayDown) { if (!Awaited) Destroy(gameObject); return; }
-                    if (_t >= _wait)
+                    if (_t >= _wait && (met || _mode != Mode.Chase))        // (it comes back for somebody)
                     {
                         if (_mode == Mode.Chase)
                         {
                             // comes back from a new direction, mostly from where the user is looking
-                            Transform head = _world.Head;
-                            float facing = head != null ? Mathf.Atan2(head.forward.x, head.forward.z) : 0f;
+                            Vector3 look = _world.Player.Look;
+                            float facing = Mathf.Atan2(look.x, look.z);
                             float angle = facing + Random.Range(-1.9f, 1.9f);
                             p = new Vector3(user.x + Mathf.Sin(angle) * _home, 0f, user.z + Mathf.Cos(angle) * _home);
                             if (p.magnitude > World.Radius - 4f) p = p.normalized * (World.Radius - 4f);
