@@ -58,7 +58,7 @@ namespace ImagineVR
             _qrCard = HostLook.Block(At, "Pairing QR", 696f, 16f, 428f, 474f, Pal.Hex("#0B0D12"));
             _qr = HostLook.Place(_qrCard.transform, "QR symbol", 0f, 20f, 0f, 0f).gameObject.AddComponent<RawImage>();
             _qr.raycastTarget = false;
-            HostLook.Write(_qrCard.transform, "Scan guidance", 28f, 406f, 372f, 48f, 15f, HostLook.Text,
+            HostLook.Write(_qrCard.transform, "Scan guidance", 28f, 406f, 372f, 64f, 15f, HostLook.Text,
                 "On the headset, choose Scan desktop QR. Keep both devices on the same network.", TextAlignmentOptions.Center);
             _qrCard.gameObject.SetActive(false);
         }
@@ -362,6 +362,7 @@ namespace ImagineVR
                 }
             }
             _qrCard.gameObject.SetActive(_symbol != null);
+            ShowBeside(_symbol == null);
             float size = _large ? 364f : 280f;
             HostLook.Move(_qr.rectTransform, (428f - size) / 2f, (404f - size) / 2f, size, size);
         }

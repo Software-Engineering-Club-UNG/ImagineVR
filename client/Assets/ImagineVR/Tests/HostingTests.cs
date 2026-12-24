@@ -49,6 +49,7 @@ namespace ImagineVR.Tests
                 Assert.IsFalse(played.Http.All.Any(request => request.Path == "/control/room/open"));
                 yield return Press(Key.Enter);
                 yield return UntilRead("ImagineVR Test.*Visible in Nearby computers");
+                Screens.Select(Screens.Order.Single(button => button.Label.text == "Pair a headset"));
                 yield return Press(Key.Enter);
                 yield return UntilRead("061729.*Pairing request from Q3S7");
                 RawImage qr = _host.GetComponentsInChildren<RawImage>().Single();

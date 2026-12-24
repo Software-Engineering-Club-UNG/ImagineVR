@@ -54,6 +54,7 @@ namespace ImagineVR
         readonly Stack<(HostPage Page, HostButton Focus)> _from = new Stack<(HostPage, HostButton)>();
         HostButton _toKey, _toSpeech, _toChoices, _toSpending, _skip, _still, _typedInto;
         TextMeshProUGUI _kept, _keys;
+        Action _confirmClose;
         bool _laid;
         int _news = -1;
 
@@ -105,6 +106,7 @@ namespace ImagineVR
                 "Open Host a session and then Pair a headset. In the headset, open Nearby computers and choose the name shown on this Mac.",
                 "If discovery is blocked, check ImagineVR under Privacy & Security > Local Network in System Settings. If the Mac's firewall blocks incoming connections, allow ImagineVR.");
             Choices();
+            ClosePage();
             _sheets[HostPage.Key] = new KeySheet(this);
             _sheets[HostPage.Speech] = new SpeechSheet(this);
             _sheets[HostPage.Choices] = new ChoicesSheet(this);
@@ -187,20 +189,22 @@ namespace ImagineVR
 
         public void AskBeforeClosing(Action close)
         {
-            if (!_fixed.ContainsKey(HostPage.CloseHosting))
-            {
-                Transform at = Sheet(HostPage.CloseHosting, "Keep hosting?", 768f, out Box sheet);
-                HostLook.Write(at, "Explanation", 32f, 84f, 704f, 56f, 18f, HostLook.Text,
-                    "Keep ImagineVR open to continue hosting, or end hosting and quit. Ending disconnects any paired headset.");
-                _fixed[HostPage.CloseHosting] = new[]
-                {
-                    HostButton.Make(at, "Keep hosting", 32f, 164f, 218f, 50f, 18f, () => Back(), true),
-                    HostButton.Make(at, "End and quit", 266f, 164f, 218f, 50f, 18f, close),
-                    HostButton.Make(at, "Cancel", 500f, 164f, 218f, 50f, 18f, Back)
-                };
-                sheet.rectTransform.sizeDelta = new Vector2(768f, 246f);
-            }
+            _confirmClose = close;
             Go(HostPage.CloseHosting);
+        }
+
+        void ClosePage()
+        {
+            Transform at = Sheet(HostPage.CloseHosting, "Keep hosting?", 768f, out Box sheet);
+            HostLook.Write(at, "Explanation", 32f, 84f, 704f, 66f, 18f, HostLook.Text,
+                "Keep ImagineVR open to continue hosting, or end hosting and quit. Ending disconnects any paired headset.");
+            _fixed[HostPage.CloseHosting] = new[]
+            {
+                HostButton.Make(at, "Keep hosting", 32f, 164f, 218f, 50f, 18f, Back, true),
+                HostButton.Make(at, "End and quit", 266f, 164f, 218f, 50f, 18f, () => _confirmClose?.Invoke()),
+                HostButton.Make(at, "Cancel", 500f, 164f, 218f, 50f, 18f, Back)
+            };
+            sheet.rectTransform.sizeDelta = new Vector2(768f, 246f);
         }
 
         /// <summary>What each of them leads to is at, in a few words.</summary>

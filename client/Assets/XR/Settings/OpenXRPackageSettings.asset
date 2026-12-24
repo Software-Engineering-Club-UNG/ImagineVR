@@ -932,7 +932,8 @@ MonoBehaviour:
   nameUi: ImagineVR Quest extras
   version: 1.0.0
   featureIdInternal: com.imaginevr.quest
-  openxrExtensionStrings: XR_FB_display_refresh_rate
+  openxrExtensionStrings: XR_FB_display_refresh_rate XR_EXT_future XR_EXT_spatial_entity
+    XR_EXT_spatial_marker_tracking
   company: ImagineVR
   priority: 0
   targetOpenXRApiVersion: 
