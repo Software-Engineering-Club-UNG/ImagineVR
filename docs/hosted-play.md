@@ -29,6 +29,7 @@ The service and the headset transport have been exercised on a Mac. The Mac and 
 | `i`, instance of a thing | 1 to 2³¹−1 | W; never used twice in a generation | no | yes |
 | `a`, action | 1, 2, 3 … | H, counted through one `participant`, over reconnects and generations | no | yes |
 | `request` | 16 hex | H, one for each thing said or typed, the same when it is sent again (as today, #272) | no | yes |
+| `id` of a save | 16 hex | whoever begins it: H what the wearer wants saved or brought, W one of its own, S the last one. One for each, never used again. Only H knows what it stands for | no | never |
 | builder session | 32 hex | as today (`X-Session-Id`). It may change at any time and says nothing about who is here | no | never |
 | `trace` | 16 hex | S, with `participant`: the diagnostic session. It lets nobody in | no | yes |
 | `code`, `proof` | 6 digits; 16 bytes | S, for one pairing | **yes** | never |
@@ -68,7 +69,7 @@ S keeps it. Every deadline is measured on S's clock, which goes on while the Mac
 | `recovering` | `active` | H has what W has (`applied`) | the same 60 s: they are not begun anew |
 | `active` | `recovering` | a new generation, or `resync` | 60 s |
 | any with the seat taken | `ending` | `leave`; the app ends it; the device is forgotten; the 60 s are over; the service stops; the wearer had entered, and W is gone for 5 s | |
-| `ending` | `waiting` | the last save has been handed over (later, #283), or there is none | 10 s |
+| `ending` | `waiting` | the last save has been handed over, or there is none ("Saves", "The end") | 10 s |
 
 - **Beats.** H sends one a second, whatever else is said or done. It is fresh if its `e` is the current one and its `n` is greater than the last. Any other is ignored and extends nothing. What counts is when S read it. S reads everything that has arrived before it looks at a deadline: when it was late itself, it reads for half a second first. After 5 s of silence S also closes the connection (`silent`); H does the same after 5 s without an answer to its beats, and connects again.
 - **Suspended** counts from the loss, and for a silence from the last fresh beat + 5 s, also when S notices later: after ten minutes of sleep the seat is free at once. **The Mac slept** if the clock that goes on in sleep has moved over 2 s further, since S last looked, than the one that stands still in it (`CLOCK_UPTIME_RAW`). Then a room that is `active` is `suspended`. If both have moved on alike S was only busy, and that is nobody's loss.
@@ -112,9 +113,9 @@ The door listens on one address of the Mac, never on all of them. There is nothi
 | `POST /v1/hosted/feedback/transcribe` | local-only Whisper dictation for a feedback note (`audio/wav`, never persisted, no cloud fallback, 503 `speech_not_ready` if local STT is unavailable) (#308) |
 | `POST /v1/speak` | the voice for a line that a rule speaks, as at a developer's server: `{"text":"…","voice":"warm"}`, answered with `{"audio":"…/v1/audio/<name>"}`, or null where nothing can speak. 409 `not_now` while the room is not `active`; 429 `too_often`; 400 `nothing_said`, 413 `wish_too_long` (over 4 KB), 500 `broke`: the words are there to read |
 | `GET /v1/audio/<name>`, `GET /v1/gen/<key>` | a voice or a picture that a statement names. 404: there is none. 202: the picture is still being made, ask again |
-| later | saves (#283) |
+| `POST /v1/hosted/save/<participant>/<id>` | a world that the wearer brings: "Saves". What is saved is fetched as a snapshot |
 
-Whatever is long goes by a request of its own, so that nothing on the WebSocket waits behind it. Without the right `pass` everything is a 401 with no body, before anything is read or looked up; a wrong path is a 404. **Of what is sent up, a wish or a line to speak, S reads nothing before it has looked at the `pass`**, and with a 401 it closes the connection: who is still sending may find it broken and never see the 401. H takes both for the same and sends again with the `pass` that it has by then. With the right `pass` S reads all of it, within 30 s, before it says anything, so that a refusal arrives too.
+Whatever is long goes by a request of its own, so that nothing on the WebSocket waits behind it. Without the right `pass` everything is a 401 with no body, before anything is read or looked up; a wrong path is a 404. **Of what is sent up, a wish, a world or a line to speak, S reads nothing before it has looked at the `pass`**, and with a 401 it closes the connection: who is still sending may find it broken and never see the 401. H takes both for the same and sends again with the `pass` that it has by then. With the right `pass` S reads all of it, within 30 s, before it says anything, so that a refusal arrives too.
 
 ### Why this carrier
 
@@ -193,6 +194,12 @@ Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose`
 | `turn`, `told` | S→H | ordered | how it is with a wish, and a line of the answer |
 | `ask` | H→S | ordered | `request`, `had` |
 | `stop` | H→S→W | ordered | `request`, or null for all |
+| `save` | H→S, S→W | ordered | `id`, `g`. For this and the next five see Saves |
+| `saving` | W→S, S→H | ordered | `id`, `g`, `rev`, `tick`, `snapshot`, `begun`; to H also `bytes`, `sha256` |
+| `saved` | H→S | ordered | `id`, `g`, `rev`, `sha256`, `code` |
+| `safe` | S→H, S→W | ordered | `id`, `code`, `message`, `g`, `rev` |
+| `load` | S→W | ordered | `id`, `bytes`, `sha256`, `request` |
+| `cannot` | W→S | ordered | `id`, `code` |
 | `watch` and what it is answered with | H→S→W | ordered | later: #286 #306 |
 | `research` | H→S | ordered | `enabled` boolean, an explicit choice by the current wearer |
 | `research_state` | S→H, S→W | ordered | `enabled`, `version` for the current seat |
@@ -226,6 +233,10 @@ They belong to version 1; none of them is negotiated.
 | new voices for the lines of rules | 20 in a minute for one participant | 429 `too_often`. The words are there to read |
 | turns of a story | 6 begun in a minute, and 4 s from one to the next | 429 to W, which drops it. Nobody is told |
 | a snapshot | 4 MB, 20 000 lines | 413 to W, `no` `too_big` to H, and it does not get in |
+| a save | the same | 413 to W, which says `cannot` `too_big` |
+| a world that is brought | the same; there within 30 s; one at a time | 413 `too_big`; 408; 409 `not_now` |
+| saves that are not over | 4 that H asked for, and one of W's own | `safe` `full` |
+| saves that S remembers | the last 64 of the participant | `unknown` |
 
 The queue and commit-history byte limits count UTF-8 payload bytes before numbering or framing. Presence goes ahead of waiting ordered messages, and each replaceable pose or motion keeps one slot. When the headset queue crosses its message or byte limit, `resync` requires a contiguous replay or a snapshot before play resumes. The world keeps action outcomes by ID so a release with a missing acknowledgment can be retried without applying it twice. If the remaining queue is still over the limit, the service closes with `too_fast`.
 
@@ -320,6 +331,7 @@ A new world: W sends `{"k":"world","g":4,"why":"load"}` (`load`, `reset`, `histo
 ### Snapshot
 
 W puts it to `PUT /control/world/snapshot/<id>`; S says `{"k":"snapshot","id":"…","g":3,"rev":43,"tick":90431,"bytes":81233,"sha256":"…"}` and H fetches it. H builds it aside, holds length and digest against that, and only then puts it in the place of what it shows. If it breaks off or is not whole, H fetches it again, three times at most, and what is shown stays.
+W speaks of each right after it is put, by `ready` or `saving`: of those that nobody has spoken of S keeps the last three, and none when the seat is free.
 
 It is NDJSON, all of one tick, in this order:
 
@@ -465,7 +477,7 @@ Once a world has said `hello` in this `instance`, nothing but this gets through 
 
 - While the room is `active` H gets a `turn` whenever `state` changes; `heard` is already the answer to the words. `done`, `stopped` and `failed` are ends: nothing that comes later changes them.
 - `by` is `wearer` or `world`. `asked` is how many requests a provider has taken for it, or may have: one that is asked again counts as another, and one that was certainly turned away does not count. **0: it has cost nothing. Else, if it did not end as `done`, H says that it may have cost something.**
-- `told` is a line for the wearer, as a statement of the language, counted by `i` for each request: 1, 2, 3 … S lets go of it when W has played up to it, so that nobody hears "There's your lighthouse" before it stands; only `transcript`, what S made out, goes at once. `ready` is told when W says `usable`, without its `text` if nothing more is to be built: the last words say as much. `error` is not among them, nor a `say` with a `kind`, which takes the place of an answer: that is `message`. `prefs` is H's to do, and `saves` too (#283).
+- `told` is a line for the wearer, as a statement of the language, counted by `i` for each request: 1, 2, 3 … S lets go of it when W has played up to it, so that nobody hears "There's your lighthouse" before it stands; only `transcript`, what S made out, goes at once. `ready` is told when W says `usable`, without its `text` if nothing more is to be built: the last words say as much. `error` is not among them, nor a `say` with a `kind`, which takes the place of an answer: that is `message`. `prefs` is H's to do, and `saves` too, by what "Saves" says.
 - What lands comes as commits and in no other way. Whose it is says `by` in `put`.
 - **`{"k":"ask","request":"…","had":4}`**: how is it with that one, and I have been told up to 4. S answers with the later `told`, as they were, 16 at most, and with `turn`, whatever state the room is in. If its `told` is more than H has then, H asks once more. An `i` that is missing in an answer is not kept any more. H asks after each wish of which it has had no end, once the room is `active` again and it has asked after its actions, and when an `i` is missing. What it had already it passes over.
 - Of an address in a statement H uses only the end, as today for pictures: `/v1/audio/<name>`, `/v1/gen/<key>`. It asks for that at its own door, with the pass, and for nothing else.
@@ -529,6 +541,149 @@ Without a key, without speech and at the limit of spending the game goes on: han
 ### On the headset
 
 Nothing of this has been tried on a Quest. The words and the sounds therefore go by `UnityWebRequest`, as recordings do today, with a `CertificateHandler` that compares `host`, as for the snapshot; and `turn` and `told` are ordinary messages, which the spare carries too. If the handler should fail there: the same request written by hand, `HTTP/1.1` and `Connection: close`, over an `SslStream` as the WebSocket has it. If a sound cannot be loaded, the words are there to read. The system may send a request twice by itself; S takes it once.
+
+## Saves
+
+The headset has every save, and nobody else has one. The Mac has the world in memory for as long as the seat is taken: neither S nor W writes anything of it to the Mac's disk, not aside either. What goes between them is a snapshot as above, the same lines by the same door. #283, #284, #300.
+
+```
+H ── save ──────────────▶ S ── save ────▶ W  goes on until the world can be taken as it is,
+                          S ◀─ saving ─── W  and puts a snapshot down
+H ◀── saving ──────────── S
+H ── GET the snapshot ──▶ S
+H    looks whether it is whole, writes it, reads it again, puts it in its place
+H ── saved ─────────────▶ S                  nobody else can say that
+H ◀── safe ────────────── S ── safe ────▶ W
+```
+
+```json
+{"k":"save","e":7,"n":61,"id":"5c1f…","g":3}
+{"k":"saving","e":7,"n":140,"id":"5c1f…","g":3,"rev":57,"tick":90431,"snapshot":"08aa…","begun":false,"bytes":81233,"sha256":"…"}
+{"k":"saved","e":7,"n":62,"id":"5c1f…","g":3,"rev":57,"sha256":"…","code":null}
+{"k":"safe","e":7,"n":141,"id":"5c1f…","code":null,"message":null,"g":3,"rev":57}
+```
+
+- **An `id` is one state of the world on its way to one place on the headset.** H writes down for itself which place that is, under what name, and whether something is to be replaced there. S and W get the `id`, never a name, nor that there are other saves. (What the wearer says aloud goes through S as the words of a wish, like all they say.)
+- **Only H says that something is safe**, and that is `saved` with `code` null: the file is written out, was read again, has that length and that digest, and is in its place. That all of it was sent says nothing.
+- **Who can.** H says so by `hosted-saves-v1` among the `caps` of its `hello`, W by `"saves":true` in its `hello`. Without either of them S begins nothing by itself and waits for nothing in `ending`, and `save` is answered with `safe` `lacks`. All else goes on as before.
+- `g` and `rev` in `safe` are the newest that is safe, whatever `id` it speaks of; null as long as there is none. `code` is null when it went as it was meant to go, else why not. S says every `safe` to both. H and W pass over one with an `id` that they do not know, but for `g` and `rev`.
+
+### A save, step by step
+
+1. **It is begun** by H with `save`, when the wearer wants one, while the room is `active`. By W, which goes on with 2 under an `id` of its own. Or by S in `ending`.
+2. **W takes the world between two ticks**, with no line of an answer half played. If a wish is in hand it waits for its end, and for 5 s at most: then it takes what stands, with `"begun":true`. While the world stands it waits for nothing. It says all commits up to there that S takes at that moment, puts the snapshot down (`PUT`, as in "Snapshot"), and says `saving`. If it cannot: `cannot` with `too_big` or `broke`.
+3. **S** compares `g`, `rev` and `tick` with the first line of what was put down, makes the digest and tells H.
+4. **H** fetches it with its `pass`, looks at length and digest, fetches again if it is not whole, three times at most, and writes. Then `saved`, with `g`, `rev` and `sha256` as they were in `saving`. If it does not, `saved` with a `code`: `no_space`, `not_whole`, `cannot_write`, or `old_world` for one that H throws away ("On the headset"). Then its files are as they were.
+5. **S** notes it and says `safe`. H lets go of the `id` with that, and with nothing else.
+
+What S does with `saved`, in every state in which somebody has the seat:
+
+| `saved` | S | `safe` says |
+|---|---|---|
+| for what it has announced, the first time | that save is over. It is the newest from now on if `g` is that of the world there is, `rev` is greater than that of the newest, and it was not `begun` | null |
+| the same once more | nothing, also not the time | null |
+| for an older `g`, or a `rev` that is not greater than that of the newest | that save is over. The newest stays what it was, with its time, and so does "unsaved" | null, with the newest, which is another |
+| with another `g`, `rev` or digest than was announced under this `id` | nothing. The save is as it was | `reused` |
+| with a `code` | that save is over, and the newest stays. After it was safe a `code` changes nothing | that `code`; or null |
+| with an `id` that this participant never had | nothing | `unknown` |
+
+`code` in `safe`, besides those of H:
+
+| `code` | | H |
+|---|---|---|
+| `not_now` | the room is not `active` | says `save` again when it is |
+| `old_world` | `save` was for another `g`, or another world came before W had put this one down | asks the wearer |
+| `full` | four are not over | waits for one |
+| `lacks` | the app at the other end cannot | |
+| `too_slow` | W put nothing down for 10 s, or had not loaded within 30 s; or H had `saving` for 60 s and said nothing | the wearer may try again, as another `id`. If H has it on its disk after all it says `saved` all the same, and that counts |
+| `too_big`, `broke` | W could not put it down | |
+| `cannot_load` | W could not make a world of what was brought | "This world can't be opened on the Mac." |
+| `reused`, `unknown` | above | a fault of ours; and whoever comes too late |
+
+### When W saves by itself
+
+When something has changed since the newest that is safe, nothing is half done and no wish is in hand: 30 s after the last one it put down at the earliest, as in playing alone. And just before the first line of a wish lands, at once, so that there is a whole world to go back to while it is built. It begins none while any save, whoever's, still waits for its `safe`; and after one of its own that failed none for a minute. After `lacks` it begins none until there is another participant.
+S takes it while H is connected and the room is `active` or `suspended`; else W hears `not_now`, and H nothing.
+
+**Something has changed** when there is a commit with `changes` after the newest `rev` that is safe. A `game` with nothing but `elapsed`, `down` and `hour` is a clock that goes on, and none. A new generation is unchanged after `load` (H has it) and `reset` (there is nothing in it), and changed after `history`. H, W and S all go by this, so that both screens say the same.
+
+### On the headset
+
+- **Before it joins**, H puts the wearer's own place away as when the app is left. If that cannot be written H joins nothing, says so and stays where it is. `_auto`, `_last` and all else of playing alone are not touched while it is with a Mac.
+- **A save by name** (the wearer asked, so H knows the `id`) goes under a new name, or over an old one after the wearer has said yes to that. Just before it is put in its place H looks whether what is there is still what the wearer said yes to. If not, it goes beside it under a name of its own, and the wearer is told. One that was `begun` never replaces a save: it goes beside, and is called unfinished.
+- **Any other** goes into one file for the way back, which has nothing to do with the saves by name. One that was `begun` goes beside that, not over it. One of another `g` than the world there is by the time it would be put in its place is thrown away: `saved` with `old_world`.
+- **The point to return to** is a record of which file has the newest: with `instance`, `participant`, `g`, `rev`, digest and the time. It is moved in one step, after the file is in its place, by the rule by which S calls something the newest: this `participant`, this `g`, a greater `rev`, not `begun`. Never by the `safe` for a save, and never back. After a `load` it is the save that was brought, with `rev` 0 and the `g` of its `safe` or of the answer that said `over`: in `connected` H knows no other. It takes the place of one with a smaller `g`.
+- One file is written after the other, beside the old one, which stays as the one before it. An `id` that is written already is not written again, however often `saving` comes: H says `saved` again.
+- H shows "Saved" with the time of that record, never one that S names.
+
+### Bringing a world
+
+The wearer chooses one save. H brings no second one before it knows what became of the first. H reads it as it does when they play alone, so that an old one is mended and a damaged one is found out before anything is sent, and writes it as a snapshot: a first line with `g`, `rev` 0, `tick` as it was saved or 0, `catalog` and `language` of this H, and in `lines` how many come after it; then the statements and the state. `scenery` and `now` come along if it was saved from a hosted game. Not in it: its name, when it was saved, what other saves there are, preferences.
+
+`POST /v1/hosted/save/<participant>/<id>`, in `connected` (before `enter`: that is how to begin in one's own world) or in `active`, with `X-Imagine-Pass`, `Content-Type: application/x-ndjson`, a `Content-Length`, `X-Imagine-Sha256` (64 hex, of the body), and `X-Imagine-Request`, if a wish brought it.
+
+| Answer | | H |
+|---|---|---|
+| 200 | `{"id","over","code","message","g","rev"}`: S has all of it. `over` false: W is at it, and `safe` will come. Else as `safe` said | |
+| 401, 408, 409 `not_now` | as for a wish. Nothing was kept. `not_now` also while another one is on its way | sends it again: with the new pass; at once; when the room is `active` or `connected` |
+| 400 `not_whole` | length, digest or `lines` do not fit, or a line cannot be read | reads its file again, and sends it once more |
+| 409 `wrong_catalog` | of another catalog or language than the Mac's | a fault of ours: H writes its own |
+| 409 `reused` | that `id` had another digest | a fault of ours |
+| 409 `unknown`, `lacks`, `world_not_ready`; 413 `too_big` | another participant; W cannot, or is not there; over the bounds | says so |
+
+Then S tells W `load`. W fetches it at its own port, looks at length and digest, reads every line as a save is read (what does not belong into a place is passed over), and looks at all of it, what refers to what included, **before** it takes anything down.
+
+- It can: `{"k":"world","g":4,"why":"load","id":"…","request":null}`, and from there on as for every new world. `request` is what `load` said. S calls `g` 4, `rev` 0 safe, since H has that on its disk, and says `safe` for the `id`. In `connected` that is all H hears; it says `enter` when the wearer does.
+- It cannot: `cannot` `cannot_load`. The world that was there has not been touched and goes on; nothing about what is safe has changed.
+- W gives new `i`. What was in a hand lies where it was. Delays and `elapsed` go on from what they were; nothing that is done once at a beginning (a stage's `do`, a reward) is done again.
+- Saves that S has already announced are of a finished world, and go on to their own places. Those that W has not put down yet are over: `old_world`.
+
+Load, undo and reset leave the seat, `participant` and `a` as they are. What is shown to those who watch, and what is only an event, is in no snapshot, no save and no undo.
+
+### When the line breaks
+
+A save for which H is told of nothing more is **interrupted**, and what was safe before stays so. It begins again from its start under the same `id`.
+
+| The line breaks | Back within the minute | Later, or S was started anew |
+|---|---|---|
+| before S has `save` | H says it again: S has never heard of it | H says it was not saved. The place is as it was |
+| before W has put it down | the same `save` again changes nothing. W goes on with it meanwhile, and `saving` comes when the room is `active` | the same |
+| when a part is on the headset | S says `saving` again, and H throws the part away and begins anew | the part goes, at the latest when H is started next. The place is as it was |
+| when it is on H's disk, and S does not know | H says `saved` again, writes nothing, and S notes it then | it is safe: H knows that by itself, and its point to return to is this one. It says nothing of it to anybody else |
+| before H has `safe` | the same | the same |
+| while a world is brought | H sends all of it again. If W has it meanwhile, the answer says `over`, and `room` has the new `g` | the save is where it always was |
+
+- When the room is `active` again, and it has asked after its actions and wishes, **H says again, once, whatever had no end**: each `save` that no `saving` came to, each `saved` that no `safe` came to, each world that it brought. S says each `saving` again that it has no `saved` for.
+- To another `participant` or `instance` H says none of it. An `id` belongs to one participant, and a service that was started again knows none.
+- When W's connection was away S says each `save` and `load` again that W has not answered, and W does each `id` once.
+- If W is gone for good, what it had put down still goes to H while the room is `ending`.
+
+### The end
+
+`ending` waits, with the seat still taken, if H is connected and either a save is on its way to it, or something has changed since the newest that is safe or on its way, and W is there. Then S says one last `save` to W, which waits for no wish. It waits for 10 s at most; for 2 s when the service is `stopping`, so an app that is about to quit says `room/end` first and lets `ending` pass; and not at all when the device was `forgotten`. Nothing else goes on meanwhile: no step, no action, no request to a provider.
+
+- H, on `room` `ending`: shows that it saves, goes on with its beats, fetches and says `saved` as ever. It may close the connection at any time, and that is the end too.
+- Another headset is told `occupied`. The same one, by another connection, is told why it is over (`left`, `ended`, `too_late` …), and then it is.
+- The `safe` for the last save comes just before `bye`, with the `e` of the game that is over.
+- `bye` with `left`, `ended`, `too_late`, `world_gone`, `stopping` or `forgotten` has besides `safe`: `{"g":3,"rev":57}` or null, the newest; `last`: `{"g":3,"rev":60}`, the last commit that S took; and `unsaved`: whether something has changed in between. They are left out if the wearer has never been in the world.
+- **H does not depend on that**, since mostly it is away when it is over. It has its point to return to, and the last `rev` that it has shown: "Saved at 14:32. What changed in the 40 seconds after that may be missing." It offers that world to play alone, the wearer's own place as it was, and pairing or connecting again. Never a reset as a way back.
+- What comes from a Mac whose room is over is of another `participant`, and nothing in it changes a file, a point to return to or what is shown. A service that was started again has no room, no pass and no world of before, and nobody gets into the old one by it.
+
+**Nothing stays on the Mac.** When the seat is free S lets go of every snapshot, `id` and digest. W finds by the `participant` in `room` that its wearer is gone, says `world` with `g` one more and `why` `reset`, and has an empty place from then on, no undo and no copy of what was there. S does not rely on that: until W has said it, `enter` of anybody else is answered with `no` `world_not_ready`. As nothing was ever written, a start after a crash finds nothing to clear away.
+
+### What the Mac shows of it
+
+`save` in `GET /control/room`:
+
+| `state` | |
+|---|---|
+| `none` | nothing has changed yet, or nobody is here |
+| `pending` | a save of this world is on its way |
+| `interrupted` | it was on its way when the headset was lost |
+| `unsaved` | something has changed since the newest that is safe |
+| `saved` | nothing has |
+
+`g`, `rev`, `ago_ms`: the newest that is safe, and how long ago H said so; null if there is none. `code`: why the last save of this world came to nothing, until one succeeds. `no_space`, `cannot_write` and `not_whole` speak of the **headset**, and the app says so. There is no name in it and no list, and the app has no way to ask for one.
 
 ## Pairing
 
@@ -669,12 +824,14 @@ All behind the app's own door (`docs/desktop-service.md`), on the loopback addre
 
 ```json
 {"state": "suspended", "why": "silent", "left_ms": 41200, "alias": "ImagineVR K7Q2", "address": "192.168.1.20", "port": 53792, "label": "M4T9",
- "addresses": [{"address": "192.168.1.20", "interface": "en0"}], "advertised": "on", "world": true, "trace": "…", "research": {"enabled": false, "version": 2}}
+ "addresses": [{"address": "192.168.1.20", "interface": "en0"}], "advertised": "on", "world": true, "trace": "…", "research": {"enabled": false, "version": 2},
+ "save": {"state": "unsaved", "g": 3, "rev": 57, "ago_ms": 42000, "code": null}}
 ```
 
-`advertised`: `off` until the system has said yes, `on`, `denied`, `failed`. `world`: W is there. `why` as in `room`: `silent`, `closed`, `not_ready`, `slept`, `world_lost`, `resync`, `new_world`; and for the last end `left`, `ended`, `forgotten`, `too_late`, `world_gone`, `stopping`.
+`advertised`: `off` until the system has said yes, `on`, `denied`, `failed`. `world`: W is there. `why` as in `room`: `silent`, `closed`, `not_ready`, `slept`, `world_lost`, `resync`, `new_world`; and for the last end `left`, `ended`, `forgotten`, `too_late`, `world_gone`, `stopping`. `save`: "What the Mac shows of it".
+`room/close` and `room/end` answer at once, and `state` may be `ending` then, for up to 10 s. The door of a room that is being closed shuts after that: ask until it says `closed`. `room/open` is `already_open` until then.
 
-**W** connects to `ws://127.0.0.1:<world>/control/world`, where `world` is the port in the `listening` line, with `X-App-Token` too, and sends `{"k":"hello","authority":"<16 hex>","g":1,"rev":0}`; S answers with `{"k":"hello","instance":"…","g":1,"rev":0}`, the last it has of this `authority` (0, 0 for none), and a `room`. `rev` from W is the last it made. `authority` is made with the world, in memory. One W at a time: another is told `busy`. That port has nothing else but `PUT /control/world/snapshot/<id>`, for the snapshot that W is about to announce: 204, or 413 if it is too big, or 422 if its first line is not that of a snapshot.
+**W** connects to `ws://127.0.0.1:<world>/control/world`, where `world` is the port in the `listening` line, with `X-App-Token` too, and sends `{"k":"hello","authority":"<16 hex>","g":1,"rev":0}`; S answers with `{"k":"hello","instance":"…","g":1,"rev":0}`, the last it has of this `authority` (0, 0 for none), and a `room`. `rev` from W is the last it made. `authority` is made with the world, in memory. One W at a time: another is told `busy`. That port has nothing else but `PUT /control/world/snapshot/<id>`, for the snapshot that W is about to announce: 204, or 413 if it is too big, or 422 if its first line is not that of a snapshot; and `GET /control/world/snapshot/<id>`, for the world that a `load` speaks of: 200, or 404 if nobody waits for that any more.
 If W's connection breaks while the wearer is in the world, the room is suspended. The same `authority` with the same `g` within 5 s goes on, if W still has every commit after the `rev` that S has: H is sent `resync`, and W sends them after `prepare`. Anything else is another world, and the room ends. A wearer in the lobby notices nothing of either.
 
 ### Pairing screens
@@ -704,6 +861,7 @@ On Quest, the beta app opens the lobby before creating a standalone world or mic
 | `too_long`, `too_many`, `too_fast`, `out_of_order`, `not_understood` | ends | a fault of ours: connect again, and log it |
 | `not_ready`, `not_tracked`, `world_not_ready`, `too_slow`, `too_big`, `not_now`, `not_saved` | goes on | try again when it has changed |
 | those of a wish | goes on | "Saying and building" has them |
+| those of a save | goes on | "Saves" has them |
 
 What H finds out by itself: another `host` ("This computer's identity has changed. Pair again to continue."), and an address from a QR that does not answer within 5 s ("The code worked. Your headset can't reach this Mac.").
 
@@ -752,12 +910,12 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `dispatched`, `first_token` | S | `call`: which request to a provider this is for this wish, 1, 2, 3 …; `who`: `director`, `talk`, `event`, `missing`, `craft`, `detail`, `play`, `repair`, `voice`, `picture` |
 | `turn_over` | S | `seconds`, `outcome`: how it ended, `code`, `calls`: how many there were |
 | `first_placed`, `first_shown`, `usable` | W, H, H | |
-| `saved` | H | `what`: `begun`, `durable`, `failed` |
+| `saved` | H, S | `what`: `begun`, `durable`, `failed`. From S, for which it has begun when H is told of it and is durable when H has said so, also the `code` of why not |
 | `sample` | all, once a second | of that second: `frames`, `slow_frames`, `poses` and `motions` (how many, never where), `commits`, `acts`; `waiting` in the queue to the other end and `waited_ms`, the longest that one did; `late_ms`, the latest that the process was itself. The service records `headset_queue` and `world_queue` with UTF-8 payload bytes and oldest queued age in ms for ordered, presence and motion traffic. Transport buffers are outside these counts. What a process does not know it leaves out |
 | `dropped` | all | `count`, `why`: `unknown_event`, `unknown_field`, `bad_value`, `busy` (the disk did not keep up; samples go first), `storage`, `full` |
 
 `code`, `do`, `outcome`, `state`, `way`, `what`, `who` and `why` are codes: 1 to 24 of `a-z 0-9 _`. `to` is 16 hex and all others are numbers. Anything else is left out and counted, also when the other end has sent it. `events` in `shared/hosted-trace.json` is this table.
-`asked` to `usable` have the `request_id`, and S's the `attempt` too: the one that began, and there is only ever one. So they are joined by the request alone, and H and W need not know the `attempt`. They come with the turns (#282), `saved` with the saves (#283). `revision` in `turn_over` is that of the last commit that came of it.
+`asked` to `usable` have the `request_id`, and S's the `attempt` too: the one that began, and there is only ever one. So they are joined by the request alone, and H and W need not know the `attempt`. They come with the turns (#282), `saved` with the saves (#283). Where H and S both tell of a save, H's lines count: only H knows when it was on its disk. `revision` in `turn_over` is that of the last commit that came of it.
 
 **Keeping them.** Writing waits for a thread of its own and never for the game. When S begins a trace it keeps the 19 games before it, or fewer if they have more than 200 MB, and deletes the older ones whole, W's files too. One file ends at 50 MB. H does the same with its own.
 
@@ -806,6 +964,7 @@ Played by `openrouter-api/tests` and by Unity's tests, both from the same files.
 | `hosted-pairing.json` | f1; the two `hello` and all 80 messages of the 20 rounds byte for byte; for each side a wrong bit in rounds 1 and 20, another certificate, a commitment and a nonce sent back; texts of QR codes, good and bad; version answers. What only S has to know (a code used twice and by two at once, waits, limits) is in the Python tests |
 | `hosted-wire.json` | `pose` and `motion` as hex and as fields; messages and what becomes of them: dropped, repeated, late, too long; commits with gaps; the ball example; actions again, reused, too old, missing |
 | `hosted-turns.json` | what becomes of a wish. `service`: step by step what H, W, a provider and the line do, and after each what S says to H and to W and how many requests a provider has had: every row of the table of broken lines, stop before, while and after, a new world, a forgotten builder, a story, a wish that hangs. `world`, for W alone: lines, a lease that comes and goes, statuses, and which `played` it sends. `headset`, for H alone: answers and none, `turn` and `told` with gaps and repeats, and what it shows |
+| `hosted-saves.json` | what becomes of a save and of a world that is brought. `service`: step by step what H, W, the app and the line do, and after each what S says to both, what it calls safe and what the Mac shows. `headset`, for H alone: what it is told, what its disk does, and what it says, which files it has and which is the point to return to. `world`, for W alone: when it puts a snapshot down, and what it does with one that is brought |
 | `hosted-trace.json` | three traces 90 s apart, one clock set anew, events twice and missing, a reload; and what they join to |
 
 One `motion` with a ball at (1.5, 0.25, −3), a quarter turn to the right, falling at 1.25 m/s and moving at 2.5 m/s along z, `e` 7, `g` 3, `n` 512, `tick` 90210, `rev` 41:

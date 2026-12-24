@@ -38,6 +38,7 @@ _FILE = re.compile(r"trace-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}\
 EVENTS = {
     "room": ("session", ("state", "why")), "link": ("session", ("what", "code")), "paired": ("session", ("way",)),
     "transcribed": ("turn", ("seconds", "outcome")), "dispatched": ("turn", ("call", "who")), "first_token": ("turn", ("call", "who")), "turn_over": ("turn", ("seconds", "outcome", "code", "calls")),
+    "saved": ("save", ("what", "code")),
     "sample": ("health", ("poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "headset_queue", "world_queue")), "dropped": ("health", ("count", "why")),
 }
 NUMBERS = ("seconds", "call", "calls", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "count")       # the others are codes

@@ -139,7 +139,7 @@ def test_when_a_part_has_landed(tmp_path, monkeypatch, later):
         await asyncio.sleep(0.05)
         assert it.site.app.world.rev == 1
         if later:
-            assert (await gone(it, A))[-1] == "unknown" and call.gone and it.site.app.world.rev == 1, "what landed stays, and nothing comes to it"
+            assert (await gone(it, A))[-1] == "unknown" and call.gone and (it.site.app.world.g, it.site.app.world.rev) == (2, 0), "whoever comes next finds nothing of it, and nothing more lands"
             return
         await it.player.back()
         await call.ends(SAID, DONE)

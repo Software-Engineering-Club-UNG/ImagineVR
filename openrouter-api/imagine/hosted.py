@@ -23,12 +23,13 @@ from typing import NamedTuple
 
 from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
-from . import prefs, spare, stt, wire
+from . import keeping, prefs, spare, stt, wire
 from .devices import Devices
 from .doors import Listener
 from .fix import name_of
 from .gate import Gate, Strangers, before
 from .identity import Identity
+from .keeping import Keeping, Snapshot
 from .markers import MarkerStore
 from .pairing import About, Pairing, Shown
 from .research import Grant, Research
@@ -41,7 +42,7 @@ from .wishes import ENDS, WORDS, Wishes, Words
 log = logging.getLogger("imagine.hosted")
 
 PATH, SNAPSHOTS = "/v1/hosted", "/v1/hosted/snapshot/"
-WISH = re.compile(r"/v1/hosted/wish/([0-9a-f]{16})/([0-9a-f]{16})")
+WISH, SAVE = (re.compile(rf"/v1/hosted/{each}/([0-9a-f]{{16}})/([0-9a-f]{{16}})") for each in ("wish", "save"))
 FEEDBACK, FEEDBACK_TRANSCRIBE = "/v1/hosted/feedback", "/v1/hosted/feedback/transcribe"
 SPEAK, MADE = "/v1/speak", re.compile(r"/v1/audio/[0-9a-f]{32}\.(?:mp3|wav)|/v1/gen/[0-9a-f]{24}")
 WORLD_PATH, WORLD_SNAPSHOTS = "/control/world", "/control/world/snapshot/"
@@ -55,7 +56,8 @@ MOST_SNAPSHOT, MOST_LINES = 4_194_304, 20_000
 MOST_SOUND, MOST_TYPED, MOST_FEEDBACK = 1_100_000, 4096, 8192
 LETTERS = 600               # of what was typed
 ARRIVES = 30.0              # so long what a headset sends up may take
-_ID = re.compile(r"[0-9a-f]{16}")
+PUT_DOWN = 3                # snapshots that were put down and not spoken of yet
+_ID, _SHA256 = re.compile(r"[0-9a-f]{16}"), re.compile(r"[0-9a-f]{64}")
 
 
 # ---------------------------------------------------------------------------- the doors
@@ -131,15 +133,6 @@ class End:
             self.door.cut(self.client)
 
 
-class Snapshot(NamedTuple):
-    id: str
-    g: int
-    rev: int
-    tick: int
-    data: bytes
-    sha256: str
-
-
 def _head(headers, name: bytes) -> bytes:
     return next((value for each, value in headers if each == name), b"")
 
@@ -172,13 +165,13 @@ async def _say(send, status: int, said: dict, close: bool = False) -> None:
     await _answer(send, status, json.dumps(said, separators=(",", ":"), ensure_ascii=False).encode(), b"application/json", close)
 
 
-async def _refuse(send, status: int, code: str) -> None:
-    await _say(send, status, {"code": code, "message": WORDS[code]}, close=status == 413)
+async def _refuse(send, status: int, code: str, words: dict = WORDS) -> None:
+    await _say(send, status, {"code": code, "message": words[code]}, close=status == 413)
 
 
-def _id(said: dict) -> str:
-    """Of which wish it speaks."""
-    if not isinstance(request := said.get("request"), str) or not _ID.fullmatch(request):
+def _id(said: dict, name: str = "request", form: re.Pattern = _ID) -> str:
+    """Of which wish it speaks; or of which save."""
+    if not isinstance(request := said.get(name), str) or not form.fullmatch(request):
         raise Fault("not_understood")
     return request
 
@@ -220,11 +213,14 @@ class Hosting:
         self.identity, self.strangers = identity, Strangers(self.clock)
         self.pairing = Pairing(self.room, self.clock, devices, identity.pin, about)
         self.wishes = Wishes(self.room, self.clock, self._left)
+        self.keeping = Keeping(self.room, self.clock)
+        self._about = about
         self.builder = None                     # in the loop that builds, once there is one: hosted_turn.py
         self.label: str | None = None           # of the headset that has the seat
         self.caps: tuple[str, ...] = ()         # and what it can play
         self.world: End | None = None
-        self.snapshot: Snapshot | None = None
+        self.snapshot: Snapshot | None = None   # by which the headset comes into step
+        self._put_down: dict[str, Snapshot] = {}
         self.instance = instance
         self.traces = Traces(data, instance, about.build, self.clock.now)
         self.research = Research(data, self.clock.now)
@@ -268,6 +264,7 @@ class Hosting:
 
     def flush(self) -> None:
         self.wishes.look()
+        self.keeping.look()
         if self._goes != (self.room.state == "active"):
             self._goes = not self._goes
             for tell in self._going.values():
@@ -277,7 +274,7 @@ class Hosting:
         past, self.room.past = self.room.past, []
         for each in past:
             self.traces.write(each.pop("trace"), "room", **each)
-        past, self.wishes.past = self.wishes.past, []
+        past, self.wishes.past, self.keeping.past = self.wishes.past + self.keeping.past, [], []
         for each in past:
             self.traces.write(each.pop("trace"), each.pop("event"), **each)
         said, self.room.out = self.room.out, []
@@ -291,6 +288,7 @@ class Hosting:
         self.pairing.look()
         if self.room.device is None:
             self.snapshot, self.label, self.caps = None, None, ()
+            self._put_down.clear()
         if self.research.follow(self.room.trace, self.room.e, self.room.state in ("connected", "recovering", "active")):
             self._tell_research()
         conn = self.room.conn
@@ -438,6 +436,8 @@ class Hosting:
         self.strangers.known(scope["client"])
         if scope["method"] == "POST" and (wish := WISH.fullmatch(scope["path"])):
             await self._wished(*wish.groups(), scope, receive, send)
+        elif scope["method"] == "POST" and (save := SAVE.fullmatch(scope["path"])):
+            await self._brought(*save.groups(), scope, receive, send)
         elif scope["method"] == "POST" and scope["path"] == FEEDBACK:
             await self._feedback(scope, receive, send)
         elif scope["method"] == "POST" and scope["path"] == FEEDBACK_TRANSCRIBE:
@@ -450,8 +450,43 @@ class Hosting:
                 await _answer(send, status, data if status == 200 else b"", kind)
         elif scope["method"] == "GET" and self.snapshot is not None and scope["path"] == SNAPSHOTS + self.snapshot.id:
             await _answer(send, 200, self.snapshot.data)
+        elif scope["method"] == "GET" and scope["path"].startswith(SNAPSHOTS) and (data := self.keeping.fetch(scope["path"].removeprefix(SNAPSHOTS))):
+            await _answer(send, 200, data)
         else:
             await _answer(send, 404)
+
+    async def _brought(self, participant: str, id: str, scope, receive, send) -> None:
+        """A world that the wearer brings. It is looked at beside the loop: four megabytes take longer than a lease may wait."""
+        try:
+            data = await _body(receive, MOST_SNAPSHOT)
+        except _NotTaken:
+            await _refuse(send, 413, "too_big", keeping.WORDS)
+            return
+        if data is None:
+            await _answer(send, 408, close=True)
+            return
+        given, request = (_head(scope["headers"], name).decode("latin-1") for name in (b"x-imagine-sha256", b"x-imagine-request"))
+
+        def looks() -> str | None:
+            if hashlib.sha256(data).hexdigest() != given:
+                return "not_whole"
+            return "too_big" if data.count(b"\n") > MOST_LINES else keeping.whole(data, self._about.catalog, self._about.language)
+
+        wrong = await asyncio.to_thread(looks)
+        if not self._passes(scope):
+            await _answer(send, 401)
+        elif participant != self.room.participant:
+            await _refuse(send, 409, "unknown", keeping.WORDS)
+        elif wrong:
+            await _refuse(send, {"not_whole": 400, "too_big": 413}.get(wrong, 409), wrong, keeping.WORDS)
+        else:
+            try:
+                said = self.keeping.bring(id, data, given, request if _ID.fullmatch(request) else None)
+            except Refused as exc:
+                await _refuse(send, 409, exc.code, keeping.WORDS)
+            else:
+                self.flush()
+                await _say(send, 200, said)
 
     async def _wished(self, participant: str, request: str, scope, receive, send) -> None:
         """What was said. All of it is read before anything is said of it, or whoever is still sending would not hear that."""
@@ -628,6 +663,7 @@ class Hosting:
         room = self.room
         room.admit(end, shown.device)
         self.label, self.caps, end.by = shown.label, shown.caps, None
+        self.keeping.can = keeping.CAPABILITY in shown.caps
         self.strangers.known(end.client)
         with self._written():
             self.pairing.devices.seen(shown.device)
@@ -696,6 +732,12 @@ class Hosting:
                 self.forget(room.device)
         elif kind == "ask":
             self.wishes.ask(_id(said), wire.whole(said, "had"))
+        elif kind == "save":
+            self.keeping.save(_id(said, "id"), wire.whole(said, "g"))
+        elif kind == "saved":
+            if not isinstance(said.get("code"), str | None):
+                raise Fault("not_understood")
+            self.keeping.saved(_id(said, "id"), wire.whole(said, "g"), wire.whole(said, "rev"), _id(said, "sha256", _SHA256), said.get("code"))
         elif kind == "stop":
             self.wishes.stop(_id(said) if said.get("request") is not None else None)
         elif kind == "research":
@@ -822,6 +864,8 @@ class Hosting:
                 await _answer(send, 401)
             elif scope["method"] == "PUT" and path.startswith(WORLD_SNAPSHOTS) and _ID.fullmatch(path.removeprefix(WORLD_SNAPSHOTS)):
                 await self._put(path.removeprefix(WORLD_SNAPSHOTS), receive, send)
+            elif scope["method"] == "GET" and path.startswith(WORLD_SNAPSHOTS) and (data := self.keeping.fetch_brought(path.removeprefix(WORLD_SNAPSHOTS))):
+                await _answer(send, 200, data)
             else:
                 await _answer(send, 404)
             return
@@ -847,9 +891,10 @@ class Hosting:
         if said["k"] != "hello" or not isinstance(authority, str) or not _ID.fullmatch(authority):
             raise Fault("not_understood")
         g, rev = self.room.world(authority, wire.whole(said, "g", 1), wire.whole(said, "rev"))
-        self.world, self.hosts = end, True
+        self.world, self.hosts, self.keeping.world_can = end, True, said.get("saves") is True
         end.line.plain({"k": "hello", "instance": self.instance, "g": g, "rev": rev})
         self.wishes.here()
+        self.keeping.here()
         self.flush()
         while (got := await receive())["type"] == "websocket.receive":
             if got.get("text") is None:
@@ -873,12 +918,17 @@ class Hosting:
             if given is not None:
                 end.line.newest("lease", json.dumps(given))
         elif kind == "world":           # also with an epoch that is over: whose world it is does not hang on who sees it
-            if room.new_world(wire.whole(said, "g", 1), str(said.get("why"))[:20], said["n"]):
+            if room.new_world(wire.whole(said, "g", 1), why := str(said.get("why"))[:20], said["n"]):
                 self.wishes.new_world(_id(said) if said.get("request") is not None else None)
+                self.keeping.new_world(why, _id(said, "id") if said.get("id") is not None else None)
         elif kind == "played":
             if said.get("over") not in (None, *ENDS) or type(said.get("usable")) is not bool:
                 raise Fault("not_understood")
             self.wishes.played(_id(said), *(wire.whole(said, each) for each in ("line", "landed")), said["usable"], said.get("over"), said.get("code"), *(wire.whole(said, each) for each in ("g", "rev")))
+        elif kind == "saving":          # and a world that was put down is that, whoever sees it
+            self.keeping.put_down(_id(said, "id"), said.get("e"), *(wire.whole(said, each) for each in ("g", "rev", "tick")), said.get("begun") is True, self._put_down.pop(_id(said, "snapshot"), None))
+        elif kind == "cannot":
+            self.keeping.cannot(_id(said, "id"), str(said.get("code")))
         elif said.get("e") != room.e:
             return
         elif kind == "commit":
@@ -898,15 +948,19 @@ class Hosting:
             room.no(WORLD, code, said["n"])
             return
         self._counts["commits"] += 1
+        self.keeping.commit(said)
         if room.state == "active" and room.conn is not None:
             room.conn.line.pass_on("commit", text, room.epoch)
 
     def _stands(self, said: dict) -> None:
-        room, snapshot = self.room, self.snapshot
+        room = self.room
         g, rev, tick = (wire.whole(said, name) for name in ("g", "rev", "tick"))
-        if room.wants_snapshot and (snapshot is None or (said.get("snapshot"), g, rev, tick) != snapshot[:4]):
-            room.no(WORLD, "not_understood", said["n"])
-            return
+        if room.wants_snapshot:
+            snapshot = self._put_down.pop(_id(said, "snapshot"), None)
+            if snapshot is None or (g, rev, tick) != (snapshot.g, snapshot.rev, snapshot.tick):
+                room.no(WORLD, "not_understood", said["n"])
+                return
+            self.snapshot = snapshot
         lacking = room.ready(g, rev, tick)
         if lacking is None or room.conn is None:
             return
@@ -941,7 +995,9 @@ class Hosting:
         except (ValueError, KeyError, TypeError, RecursionError, Fault):
             await _answer(send, 422)
             return
-        self.snapshot = Snapshot(name, g, rev, tick, bytes(data), hashlib.sha256(data).hexdigest())
+        while len(self._put_down) >= PUT_DOWN:
+            del self._put_down[next(iter(self._put_down))]
+        self._put_down[name] = Snapshot(name, g, rev, tick, bytes(data), hashlib.sha256(data).hexdigest())
         await _answer(send, 204)
 
     # ---- the doors
