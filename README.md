@@ -277,6 +277,14 @@ $UNITY -batchmode -quit -projectPath client -executeMethod ImagineVR.EditorTools
 A script is a file of ImagineScript lines, such as the examples in `prompt.md`. Each run
 dirties `Resources/Fonts/ImagineMono.asset`; restore it with `git checkout` before committing.
 
+### Comparing models and prompts
+
+`openrouter-api/scripts/compare.py` runs the requests in `openrouter-api/evals/cases.json` through two
+configurations (models, prompts, prices) and says, case by case and category by category, what got
+better and what got worse: what was asked for and came, changes nobody asked for, failures, time,
+requests and cost (unknown where no price is known). `--live --max-requests N` asks the real models,
+which costs money, and records what they answered; given two recordings it asks nobody.
+
 ### Continuous integration
 
 `.github/workflows/test-unity-client.yml` runs on changes to `client/`, `shared/` and `scripts/`:

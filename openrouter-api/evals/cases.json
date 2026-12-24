@@ -1,0 +1,25 @@
+{
+  "note": "Requests held out from the worked examples in shared/playbook, for scripts/compare.py. A need is met by what the turn does: 'any' something put there whose id, asset or name has one of the words; 'op' such a statement; 'changed' a thing called so is changed or replaced; 'gone' nothing called so is left. 'may' is what a follow-up may touch besides what it needs.",
+  "cases": [
+    {"id": "lighthouse_shore", "category": "creation", "turns": [
+      {"say": "a lighthouse on a rocky shore at dusk", "need": [{"any": ["lighthouse"]}, {"any": ["rock", "boulder"]}, {"op": "sky"}]}]},
+    {"id": "orchard_ducks", "category": "creation", "turns": [
+      {"say": "an orchard with a wooden cart and some ducks", "need": [{"any": ["tree"]}, {"any": ["cart", "wagon"]}, {"any": ["duck"]}]}]},
+    {"id": "statue_garden", "category": "creation", "turns": [
+      {"say": "a quiet garden of stone statues around a pond", "need": [{"any": ["statue"]}, {"any": ["pond", "water", "lake"]}, {"op": "terrain"}]}]},
+    {"id": "carried_things", "category": "items", "turns": [
+      {"say": "give me a telescope and a lantern to carry", "need": [{"any": ["telescope", "spyglass"]}, {"any": ["lantern"]}]}]},
+    {"id": "red_tent", "category": "edit", "turns": [
+      {"say": "a campsite with a tent and a campfire by some pines", "need": [{"any": ["tent"]}, {"any": ["campfire", "fire"]}, {"any": ["pine"]}]},
+      {"say": "make the tent red", "need": [{"changed": ["tent"]}]}]},
+    {"id": "clear_the_barrels", "category": "removal", "turns": [
+      {"say": "a wooden dock with a rowing boat and a stack of barrels", "need": [{"any": ["boat"]}, {"any": ["barrel"]}]},
+      {"say": "take the barrels away", "need": [{"gone": ["barrel"]}]}]},
+    {"id": "one_more_lamp", "category": "addition", "turns": [
+      {"say": "a small cabin in the snow", "need": [{"any": ["cabin", "house", "hut"]}]},
+      {"say": "put a lantern by the door", "need": [{"any": ["lantern", "lamp"]}]}]},
+    {"id": "rain_on_the_well", "category": "addition", "turns": [
+      {"say": "a meadow with an old stone well", "need": [{"any": ["well"]}]},
+      {"say": "make it rain", "need": [{"op": "weather"}], "may": ["sky", "ambience", "weather", "fog", "light"]}]}
+  ]
+}
