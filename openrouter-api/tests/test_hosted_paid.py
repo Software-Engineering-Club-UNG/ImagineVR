@@ -8,7 +8,8 @@ import json
 
 import pytest
 
-from building import BALL, CAPS, SAID, built
+from building import BALL, CAPS, SAID, Apart, built
+from headset import asks
 from hosting import settles
 from imagine import config, main, provider, tts
 from imagine.hosted_turn import HostedTurns
@@ -237,3 +238,38 @@ def test_a_turn_that_breaks_is_an_end_too(tmp_path, monkeypatch):
         wish = await asks(C, partway)
         assert wish.written and wish.lines == 1 and [each.get("body") for each in said[1:]] == [b"\n", json.dumps(BALL, separators=(",", ":")).encode() + b"\n", b""]
     built(tmp_path, monkeypatch, test)
+
+
+def test_all_of_it_with_what_hosts_in_its_own_thread(tmp_path, monkeypatch, at_once):
+    """The other tests have both in one, so that they can move the clock."""
+    monkeypatch.setattr(config, "TTS_MODE", "openrouter")
+    monkeypatch.setattr(tts, "_clips", {})
+    monkeypatch.setattr(tts, "_said", {})
+
+    async def test(it):
+        port = it.mac.hosting.headset_door.port
+        await it.player.says(A, recording())
+        call = await it.provider.call(1)
+        await it.player.says(B, "a box")
+        await it.lost()
+        await call.says(503, Retry_After="0")
+        await asyncio.sleep(0.2)
+        assert it.paid == 1
+        await it.player.back()
+        call = await it.provider.call(2)
+        await call.writes(BALL, SAID)
+        voice = await it.provider.call(3)
+        await voice.says(200, b"ID3")
+        await call.ends(DONE)
+        assert (await over(it, A))[-2:] == [SAID["text"], "done"]
+        there = next(each["s"]["audio"] for each in it.player.wearer.told if each["k"] == "told" and each["s"]["op"] == "say")
+        assert await asks(port, "GET", there[there.index("/v1/"):], it.player.wearer.passes) == (200, b"ID3")
+        call = await it.provider.call(4)
+        await call.writes(BALL)
+        await it.player.wearer.say("stop", request=B)
+        assert (await over(it, B))[-2:] == ["stopped", "may have cost something"]
+        await settles(lambda: call.gone)
+        assert it.paid == 4 and it.recogniser.asked == 1
+        await it.player.wearer.say("leave")
+        await settles(lambda: not tts._clips and main.state.sessions.find(it.site.session) is None)
+    built(tmp_path, monkeypatch, test, kind=Apart)

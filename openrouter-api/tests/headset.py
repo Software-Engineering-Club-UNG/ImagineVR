@@ -264,8 +264,8 @@ class Asked:
     def answered(self, turn: dict | None = None, status: int | None = None, code: str | None = None) -> None:
         """Neither: there was no answer."""
         request = self._to_send[0]
-        if turn is None and status in (None, 401) or code == "not_now":
-            self._when = {None: "second", 401: "pass"}.get(status, "room")
+        if turn is None and status in (None, 401, 408) or code == "not_now":
+            self._when = {None: "second", 408: "second", 401: "pass"}.get(status, "room")
             return
         self._to_send.pop(0)
         if turn is not None:

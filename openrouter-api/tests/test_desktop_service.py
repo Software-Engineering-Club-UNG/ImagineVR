@@ -21,7 +21,7 @@ import pytest
 
 import macworld
 from desktop import FILES, LAUNCHER, SECRET, SERVER, SIZE, WEIGHTS, App, Outside, alive, answers, cached, catalog, until, weighs, writes
-from headset import Knocks, Wearer, carrier, says, trusting
+from headset import Knocks, Wearer, asks, carrier, says, trusting
 from imagine import LANGUAGE_VERSION, config, offered, provider, room, service, stt, weights
 
 SAY = {"op": "say", "text": "Here you are."}
@@ -413,6 +413,18 @@ def test_a_headset_is_paired_and_plays_in_the_world_of_the_app(start):
         await world.send_commits()
         await world.say(outcome)
         assert (await wearer.hears("outcome"))["code"] == "done" and wearer.replica.things["7"]["held"] == "r"
+        turn = {"X-Session-Id": "s", "X-Request-Id": "a" * 16}
+        refused = await asyncio.to_thread(app.client.post, "/v1/turn", headers=turn, json={"text": "a ball"})
+        assert (refused.status_code, refused.json()["code"]) == (403, "unknown"), "nobody builds but by a wish now"
+        assert (await wearer.wishes(port, "a" * 16, "a marmalade ball"))[1]["state"] == "heard" and (await world.hears("wish"))["request"] == "a" * 16
+        reply = await asyncio.to_thread(app.client.post, "/v1/turn", headers=turn, json={"wish": True})
+        lines = [json.loads(line) for line in reply.text.splitlines() if line]
+        assert [line["op"] for line in lines] == ["status", "say", "done"] and "text" not in lines[1]
+        await world.say({"k": "played", "request": "a" * 16, "line": 3, "landed": 0, "usable": False, "over": "done", "g": 1, "rev": world.world.rev})
+        while (said := await wearer.hears("turn"))["state"] != "failed":
+            pass
+        assert (said["code"], said["asked"]) == ("no_key", 0) and said["message"]
+        assert await asks(port, "POST", "/v1/speak", wearer.passes, b'{"text":"Who goes there?"}') == (200, {"audio": None})
         await wearer.say("remember")
         await wearer.hears("remembered")
         (one,) = app.get("devices")
@@ -437,7 +449,7 @@ def test_a_headset_is_paired_and_plays_in_the_world_of_the_app(start):
     secrets_ = asyncio.run(plays())
     _nothing_left(app)
     kept = app.log() + "".join(path.read_text(errors="replace") for path in (app.data / "hosted").glob("*.json"))
-    assert not [each for each in secrets_ if each in kept]
+    assert not [each for each in (*secrets_, "marmalade") if each in kept]
 
 
 # ---------------------------------------------------------------------------- what can be chosen

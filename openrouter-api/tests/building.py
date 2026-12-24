@@ -13,7 +13,7 @@ import json
 import httpx
 
 from headset import Asked, Wearer
-from hosting import Mac, settles
+from hosting import CATALOG, LANGUAGE, SECRET, Mac, settles
 from imagine import config, doors, hosted, main, settings, turn
 from imagine.host import Host
 from imagine.hosted_turn import HostedTurns
@@ -169,7 +169,7 @@ class Player:
                 except (OSError, IndexError, asyncio.IncompleteReadError):
                     self.asked.answered()
                 else:
-                    self.asked.answered(said) if status == 200 else self.asked.answered(status=status, code=said["code"] if status != 401 else None)
+                    self.asked.answered(said) if status == 200 else self.asked.answered(status=status, code=said["code"] if said else None)
             else:
                 await self.wearer.say("ask", **{"request": what["ask"], "had": what["had"]})
 
@@ -239,6 +239,27 @@ class Play:
         return [each[1] for each in self.player.shows if each[0] == request]
 
 
+class Apart(Mac):
+    """What hosts is in a thread of its own and goes by the real clock, as in the service."""
+
+    def __init__(self, tmp_path):
+        self.host = Host(SECRET, "1" * 16, tmp_path, "1.0.0-test", CATALOG, LANGUAGE, addresses=list)
+        self.hosting, self.who, self.ends = self.host.hosting, self.host.hosting.identity, []
+        self.room, self.pairing, self.caps = self.hosting.room, self.hosting.pairing, tuple(CAPS.split(","))
+        self.pairing.meet = self._takes_their_word
+
+    async def open(self) -> Mac:
+        await asyncio.to_thread(self.host.start)
+        await self.host.ask(self.host.open("127.0.0.1", 0))
+        return self
+
+    async def close(self) -> None:
+        for line in self.ends:
+            with contextlib.suppress(Exception):
+                line.transport.abort()
+        await self.host.stop()
+
+
 async def builds(mac: Mac, monkeypatch, world: World | None = None, key: str = "sk-or-test", depth: int = 0) -> Play:
     """`depth` 0: a turn is one request to a provider, unless a voice or a picture is wanted too."""
     it = Play()
@@ -248,8 +269,11 @@ async def builds(mac: Mac, monkeypatch, world: World | None = None, key: str = "
     settings.forget()
     main.load_files(force=True)
     turn.reset_stt_slots()
-    it.host = Host.__new__(Host)                # what asks the loop that hosts, which here is this one
-    it.host.hosting, it.host._loop = mac.hosting, asyncio.get_running_loop()
+    if isinstance(mac, Apart):
+        it.host = mac.host
+    else:
+        it.host = Host.__new__(Host)            # what asks the loop that hosts, which here is this one
+        it.host.hosting, it.host._loop = mac.hosting, asyncio.get_running_loop()
     it.door = hosted.WorldDoor(doors.listen("127.0.0.1", 0), HostedTurns(main.app, it.host))
     await it.door.open()
     app, wearer = await mac.app(world), await mac.wearer()
@@ -267,10 +291,10 @@ async def ends(it: Play) -> None:
     it.door._listener.close()
 
 
-def built(tmp_path, monkeypatch, test, **how) -> None:
+def built(tmp_path, monkeypatch, test, kind: type[Mac] = Mac, **how) -> None:
     """Runs `test(it)`, and shuts everything whatever comes of it."""
     async def run():
-        mac = await Mac(tmp_path).open()
+        mac = await kind(tmp_path).open()
         it = None
         try:
             it = await builds(mac, monkeypatch, **how)

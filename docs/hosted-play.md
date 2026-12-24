@@ -407,6 +407,7 @@ What was said stays with S. H gets it back in words, the provider gets the words
 |---|---|---|
 | 200 | the fields of `turn`, below: how it is with this wish now | |
 | 401 | the pass is not that of the current epoch | sends it again with the new one |
+| 408 | not all of it came within 30 s. Nothing was kept | sends it again |
 | 409 `not_now` | the room is not `active`. Nothing was kept | sends it again when it is |
 | 409 `full` | eight are not over yet, those on their way counted | "Wait until something is built, or take one back." |
 | 409 `reused` | that `request` had other words, or was said to somebody else | a fault of ours |
@@ -729,7 +730,7 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `acted` | W | `do`, `code` |
 | `committed`, `applied` | W, H | `changes`, `bytes`. `committed` has the `action` too, if it was one |
 | `asked` | H | the wearer has said it all, or typed it |
-| `transcribed` | S | `seconds`, `outcome`: `heard`, `not_heard`, `failed` |
+| `transcribed` | S | `seconds`, `outcome`: `heard`, or `not_heard`; why it was not says the `code` of `turn_over` |
 | `dispatched`, `first_token` | S | `call`: which request to a provider this is for this wish, 1, 2, 3 …; `who`: `director`, `talk`, `event`, `missing`, `craft`, `detail`, `play`, `repair`, `voice`, `picture` |
 | `turn_over` | S | `seconds`, `outcome`: how it ended, `code`, `calls`: how many there were |
 | `first_placed`, `first_shown`, `usable` | W, H, H | |
@@ -738,7 +739,7 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `dropped` | all | `count`, `why`: `unknown_event`, `unknown_field`, `bad_value`, `busy` (the disk did not keep up; samples go first), `storage`, `full` |
 
 `code`, `do`, `outcome`, `state`, `way`, `what`, `who` and `why` are codes: 1 to 24 of `a-z 0-9 _`. `to` is 16 hex and all others are numbers. Anything else is left out and counted, also when the other end has sent it. `events` in `shared/hosted-trace.json` is this table.
-`asked` to `usable` have the `request_id`, and S's the `attempt` too: the one that began, and there is only ever one. So they are joined by the request alone. They come with the turns (#282), `saved` with the saves (#283). `revision` in `turn_over` is that of the last commit that came of it.
+`asked` to `usable` have the `request_id`, and S's the `attempt` too: the one that began, and there is only ever one. So they are joined by the request alone, and H and W need not know the `attempt`. They come with the turns (#282), `saved` with the saves (#283). `revision` in `turn_over` is that of the last commit that came of it.
 
 **Keeping them.** Writing waits for a thread of its own and never for the game. When S begins a trace it keeps the 19 games before it, or fewer if they have more than 200 MB, and deletes the older ones whole, W's files too. One file ends at 50 MB. H does the same with its own.
 
