@@ -77,3 +77,4 @@ jobs:
         run: |
           python -m pip install -r requirements-dev.txt
           python -m pytest -q
+          IMAGINE_TEST_SPARE=1 python -m pytest -q tests/test_hosted_*.py       # hosted play once more, by the way in for a headset that cannot have a WebSocket

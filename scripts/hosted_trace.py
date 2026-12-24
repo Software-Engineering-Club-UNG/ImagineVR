@@ -126,7 +126,7 @@ class Game:
         for e in (e for its in self.processes.values() for e in its):
             kind = e["event"]
             about = [("action", e.get("action"))] if kind in ("input", "acted", "confirmed", "committed") else []
-            about += [("request", e.get("request_id"), e.get("attempt"))] if kind in STAGES else []
+            about += [("request", e.get("request_id"))] if kind in STAGES else []
             about += [("revision", e.get("world_generation"), e.get("revision"))] if kind in ("committed", "applied") else []
             about += [("epoch", e.get("epoch"))] if kind == "paired" or kind == "link" and e["device_role"] == "headset" and e["details"].get("what") == "open" else []
             for what in about:
@@ -210,10 +210,15 @@ class Game:
             actions.append({"action": a, "do": _word(said.get("do")), "code": _word((seen or did or {"details": {}})["details"].get("code")), "input_to_confirmed_ms": self.here(sent, seen),
                             "input_to_acted_ms": self.across(sent, did), "committed_to_applied_ms": self.across(commit, applied)})
         requests = []
-        for request, attempt in dict.fromkeys((e["request_id"], e.get("attempt")) for e in order if isinstance(e.get("request_id"), str)):
-            at = {stage: first(stage, request_id=request, attempt=attempt) for stage in (*STAGES, "turn_over")}
-            seconds = ((at["transcribed"] or {}).get("details") or {}).get("seconds")
-            requests.append({"request": request if _ID.fullmatch(request) else "?", "attempt": attempt if type(attempt) is int else None, "outcome": _word(((at["turn_over"] or {}).get("details") or {}).get("outcome")),
+        for request in dict.fromkeys(e["request_id"] for e in order if isinstance(e.get("request_id"), str)):
+            at = {stage: first(stage, request_id=request) for stage in (*STAGES, "turn_over")}
+            said = {stage: e["details"] if e else {} for stage, e in at.items()}
+            if (call := said["first_token"].get("call")) is not None:       # one before it may have been turned away
+                at["dispatched"] = next((e for e in order if e["event"] == "dispatched" and e.get("request_id") == request and e["details"].get("call") == call), at["dispatched"])
+            attempt = next((e["attempt"] for e in reversed(order) if e.get("request_id") == request and e["device_role"] == "service" and type(e.get("attempt")) is int), None)
+            seconds, calls = said["transcribed"].get("seconds"), said["turn_over"].get("calls")
+            requests.append({"request": request if _ID.fullmatch(request) else "?", "attempt": attempt, "outcome": _word(said["turn_over"].get("outcome")), "code": _word(said["turn_over"].get("code")),
+                             "calls": calls if type(calls) is int else None,
                              "transcription_ms": round(seconds * 1000, 1) if _number(seconds) else None, "dispatched_to_first_token_ms": self.here(at["dispatched"], at["first_token"]),
                              "first_token_to_placed_ms": self.across(at["first_token"], at["first_placed"]), "placed_to_shown_ms": self.across(at["first_placed"], at["first_shown"]),
                              "asked_to_shown_ms": self.here(at["asked"], at["first_shown"]), "asked_to_usable_ms": self.here(at["asked"], at["usable"])})
@@ -291,7 +296,7 @@ def tell(joined: dict, texts, everything: bool = False) -> list[str]:
             out.append(f"  action {a['action']} ({a['do'] or '?'}, {a['code'] or 'outcome unknown'}): from the hand to its answer {_ms(a['input_to_confirmed_ms'])}, to the world {_ms(a['input_to_acted_ms'])}, "
                        f"from the world to the picture {_ms(a['committed_to_applied_ms'])}")
         for r in game["requests"]:
-            out.append(f"  request {r['request'][:6]} attempt {r['attempt'] or '?'} ({r['outcome'] or 'outcome unknown'}): transcription {_ms(r['transcription_ms'])}, first token {_ms(r['dispatched_to_first_token_ms'])}, "
+            out.append(f"  request {r['request'][:6]} attempt {r['attempt'] or '?'} ({r['outcome'] or 'outcome unknown'}{', ' + r['code'] if r['code'] else ''}), {'?' if r['calls'] is None else r['calls']} asked of a provider: transcription {_ms(r['transcription_ms'])}, first token {_ms(r['dispatched_to_first_token_ms'])}, "
                        f"then placed {_ms(r['first_token_to_placed_ms'])}, then shown {_ms(r['placed_to_shown_ms'])}; from the asking to the first thing shown {_ms(r['asked_to_shown_ms'])}, to when it could be used {_ms(r['asked_to_usable_ms'])}")
         for each in game["away"]:
             out.append(f"  away ({each['why'] or '?'}) for {_ms(each['ms'])}, then {each['until'] or 'unknown'}")

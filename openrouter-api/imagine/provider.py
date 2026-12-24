@@ -40,7 +40,7 @@ class Kind(NamedTuple):
     everywhere: bool = False        # it is about the key, the account or the line, and not about the one model
 
 
-KEY_REJECTED = Kind("key_rejected", "The AI provider doesn't accept the key this server has. Put in a working OpenRouter key, then ask again.",
+KEY_REJECTED = Kind("key_rejected", "The AI provider doesn't accept the OpenRouter key that is set here. Put in one that works, then ask again.",
                     helps=False, lasts=None, everywhere=True)
 OUT_OF_CREDIT = Kind("out_of_credit", "The AI account has no credit left, or its key has reached its limit. Add credit or raise the limit at openrouter.ai, then ask again.",
                      helps=False, lasts=None, everywhere=True)
@@ -48,10 +48,10 @@ MODEL_UNAVAILABLE = Kind("model_unavailable", "The AI model that is set here can
 REFUSED = Kind("refused", "The AI provider won't take this request. Ask for something else, or choose another model in the settings.", helps=False)
 BUSY = Kind("busy", "The AI is getting too many requests right now. Wait a minute, then ask again.", waits=True, lasts=60)
 PROVIDER_DOWN = Kind("provider_down", "The AI provider isn't working right now. Ask again in a few minutes.", pause=1.0, waits=True, lasts=60)
-NO_NETWORK = Kind("no_network", "The server can't reach the AI. Check its internet connection, then ask again.", pause=1.0, lasts=60, everywhere=True)
+NO_NETWORK = Kind("no_network", "I can't reach the AI. Check the internet connection of the computer that ImagineVR runs on, then ask again.", pause=1.0, lasts=60, everywhere=True)
 TOO_SLOW = Kind("too_slow", "The AI took too long to answer. Try again.")
 BROKE_OFF = Kind("broke_off", "I couldn't get an answer from the AI. Try again.")
-NO_KEY = Kind("no_key", "There's no AI key on this server any more, so I can't build anything. Put in an OpenRouter key, then ask again.",
+NO_KEY = Kind("no_key", "There's no AI key here any more, so I can't build anything. Put in an OpenRouter key, then ask again.",
               helps=False, lasts=None, everywhere=True)
 # not the provider's doing: it was not asked, because of the limit on what may be spent (spending.py)
 SPENDING_LIMIT = Kind("spending_limit", "That could cost more than the spending limit still allows, so I haven't asked the AI. Raise the limit in the settings, then ask again.", helps=False)

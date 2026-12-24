@@ -28,7 +28,7 @@ from typing import Callable
 
 import httpx
 
-from . import config, llm, private, provider, spending
+from . import config, leave, llm, private, provider, spending
 
 log = logging.getLogger("imagine.tts")
 
@@ -124,18 +124,23 @@ async def _openrouter(text: str, voice: str | None) -> bytes:
         body["instructions"] = chosen["instructions"]
 
     async def once() -> bytes:
-        if not config.OPENROUTER_API_KEY:       # it was taken away while this one waited
-            raise llm.LLMError("there is no key", provider.NO_KEY, taken=False)
-        headers = {"Authorization": f"Bearer {config.OPENROUTER_API_KEY}", "Content-Type": "application/json", "X-Title": "ImagineVR"}
+        response = None
         async with httpx.AsyncClient(timeout=_SPEAK_SECONDS) as client:
-            response = await client.post(config.OPENROUTER_BASE + "/audio/speech", headers=headers, json=body)
-            if response.status_code == 400 and "instructions" in body:
-                # a speech model that takes no direction still has the voice
-                body.pop("instructions")
-                response = await client.post(config.OPENROUTER_BASE + "/audio/speech", headers=headers, json=body)
-            if response.status_code != 200:
-                raise provider.turned_away(response.status_code, response.headers, response.text, f"speech API HTTP {response.status_code}: {llm.error_detail(response.text)}")
-            return response.content
+            while True:
+                try:
+                    async with leave.to_ask("voice") as asked:
+                        if not config.OPENROUTER_API_KEY:       # it was taken away while this one waited
+                            raise llm.LLMError("there is no key", provider.NO_KEY, taken=False)
+                        headers = {"Authorization": f"Bearer {config.OPENROUTER_API_KEY}", "Content-Type": "application/json", "X-Title": "ImagineVR"}
+                        response = await client.post(config.OPENROUTER_BASE + "/audio/speech", headers=headers, json=body)
+                        if response.status_code != 200:
+                            raise provider.turned_away(response.status_code, response.headers, response.text, f"speech API HTTP {response.status_code}: {llm.error_detail(response.text)}")
+                        asked.heard()
+                        return response.content
+                except llm.LLMError:
+                    if response is None or response.status_code != 400 or "instructions" not in body:
+                        raise
+                    body.pop("instructions")        # a speech model that takes no direction still has the voice
 
     return await spending.beside(once, config.TTS_MODEL, _SPEAK_SECONDS)
 
@@ -144,13 +149,14 @@ async def _elevenlabs(text: str, voice: str | None) -> bytes:
     custom = _voices().get(voice or "") if config.TTS_VOICES else None
     voice_id = custom["voice"] if custom and len(custom["voice"]) > 12 else config.TTS_VOICE
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}?output_format=mp3_44100_64"
-    async with httpx.AsyncClient(timeout=20.0) as client:
+    async with leave.to_ask("voice") as asked, httpx.AsyncClient(timeout=20.0) as client:
         response = await client.post(
             url,
             headers={"xi-api-key": config.ELEVENLABS_API_KEY, "Content-Type": "application/json"},
             json={"text": text, "model_id": "eleven_flash_v2_5"},
         )
         response.raise_for_status()
+        asked.heard()
         spending.purse.beside(None)
         return response.content
 
@@ -237,7 +243,7 @@ def _came_to_nothing(task: asyncio.Task) -> bool:
 
 def _over(task: asyncio.Task) -> None:
     """Says once why a line could not be spoken, whether or not anyone ever asks to hear it."""
-    if not task.cancelled() and task.exception() is not None and not isinstance(task.exception(), _NoLocalSpeech):
+    if not task.cancelled() and task.exception() is not None and not isinstance(task.exception(), (_NoLocalSpeech, leave.NotWanted)):
         log.error("speech synthesis failed: %s", private.failure(task.exception()))
 
 
@@ -253,6 +259,14 @@ async def fetch(clip_id: str) -> bytes | None:
     # shared by everyone waiting for this line: one of them hanging up leaves it be for the rest
     await asyncio.wait({task})
     return None if _came_to_nothing(task) else task.result()      # a failed clip is just silence
+
+
+def forget() -> None:
+    """All that was said. What is still being made is called off."""
+    for _made, task in _clips.values():
+        task.cancel()
+    _clips.clear()
+    _said.clear()
 
 
 def _sweep() -> None:

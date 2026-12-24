@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 
 import macworld
-from headset import Knocks, Wearer, carrier, says
+from headset import Knocks, SpareLine, Wearer, carrier, says
 from imagine import doors, hosted, identity, wire
 from imagine.devices import Devices
 from imagine.pairing import About, Shown
@@ -30,11 +31,17 @@ class Moved:
 
 
 CATALOG, LANGUAGE = "1.2.0badcafe", 3
+SPARE = bool(os.environ.get("IMAGINE_TEST_SPARE"))       # all that is tested by a WebSocket can be by the spare too
 SECRET = "the-secret-of-the-app-0123456789-marker"
 
 
 class Mac:
     """Both doors, and nobody behind them but what the test puts there."""
+
+    @property
+    def spare(self) -> bool:
+        """Whether a headset comes by that."""
+        return SPARE
 
     def __init__(self, tmp_path, pairs=False):
         """`pairs`: a headset has to show who it is. Else its word is taken for it."""
@@ -44,9 +51,10 @@ class Mac:
         if not pairs:
             self.pairing.meet = self._takes_their_word
         self.ends: list = []
+        self.caps = ("play-v1", "edits-v1", "structures-v2")
 
     async def _takes_their_word(self, end, receive):
-        return Shown(wire.read(await receive())["device"], "TEST", "device", {})
+        return Shown(wire.read(await receive())["device"], "TEST", "device", {}, self.caps)
 
     async def open(self) -> Mac:
         h = self.hosting
@@ -74,7 +82,8 @@ class Mac:
         return app
 
     async def line(self):
-        line = await carrier(self.hosting.headset_door.port, self.who.pin)
+        port = self.hosting.headset_door.port
+        line = SpareLine(port, self.who.pin) if self.spare else await carrier(port, self.who.pin)
         self.ends.append(line)
         return line
 

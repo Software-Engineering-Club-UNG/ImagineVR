@@ -78,6 +78,19 @@ def test_what_was_repeated_lost_or_left_out_is_counted():
     assert [one["missing"] for one in (first, again, world, service)] == [0, 0, 2, 0] and first["dropped"] == {"unknown_field": 3}
 
 
+def test_a_request_that_was_asked_again_is_one():
+    """What was turned away took no time of what came after it, and neither the headset nor the world knows of an attempt."""
+    asked = {"request_id": "a" * 16}
+    lines = [_e("service", 1, 0, "dispatched", **asked, attempt=1, details={"call": 1, "who": "director"}), _e("service", 2, 900, "dispatched", **asked, attempt=2, details={"call": 2, "who": "director"}),
+             _e("service", 3, 1000, "first_token", **asked, attempt=2, details={"call": 2, "who": "director"}), _e("headset", 1, 0, "asked", **asked), _e("headset", 2, 1500, "usable", **asked),
+             _e("service", 4, 1600, "turn_over", **asked, attempt=2, details={"outcome": "failed", "code": "busy", "calls": 2})]
+    joined = hosted_trace.join(["\n".join(lines)])
+    [one] = joined["games"][0]["requests"]
+    assert (one["attempt"], one["outcome"], one["code"], one["calls"]) == (2, "failed", "busy", 2)
+    assert (one["dispatched_to_first_token_ms"], one["asked_to_usable_ms"]) == (100, 1500)
+    assert "(failed, busy), 2 asked of a provider" in "\n".join(hosted_trace.tell(joined, lines))
+
+
 def test_a_clock_that_was_set_is_shown_and_changes_nothing_else():
     first, *others = report()["processes"]
     [moved] = first["clock_moved"]

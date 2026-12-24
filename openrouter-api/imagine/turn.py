@@ -30,7 +30,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import area, config, exact, feedback, gen, history, llm, locks, parts, prefs, preview, private, provider, quality, refine, rest, saves, settings, spending, structures, stt, style, tts, usable, v3, which
+from . import area, config, exact, feedback, gen, history, leave, llm, locks, parts, prefs, preview, private, provider, quality, refine, rest, saves, settings, spending, structures, stt, style, tts, usable, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -47,7 +47,7 @@ from .statements import Statements, Turn
 
 log = logging.getLogger("imagine.turn")
 
-NO_MODEL = "There's no AI model connected to this server, so I can't build anything yet."
+NO_MODEL = "There's no AI model connected yet, so I can't build anything."
 
 MAKE_MISSING = """You used these assets, but they are not in the CATALOG and you have not made them, so nothing appeared:
 {names}
@@ -196,23 +196,26 @@ async def _model_lines(ask: Ask, request: Request) -> AsyncIterator[dict]:
     """Statements from the model. It is asked once more if that may be done and may help (provider.py), and there is the time and the room for it."""
     model = ask.model or config.MODEL
     while True:
-        wrote, noted = False, provider.known        # what this key turns out to be good for
+        wrote = False
         try:
-            with request:
-                if config.OFFLINE:      # the key was taken away while this was on its way
-                    raise llm.LLMError("there is no key", provider.NO_KEY, taken=False)
-                llm.on_usage.set(request.told)
-                # closed by name, here and wherever a call's lines are passed on: whoever is dropped may be waiting to hand one
-                # over, and not for the model, which would then go on writing until somebody collected the garbage
-                async with aclosing(llm.stream_lines(ask.system, ask.content, model)) as lines:
-                    async for line in lines:
-                        request.heard(line)
-                        stmt = parse_line(line)
-                        if stmt is None:
-                            log.info("model line dropped (not a statement): %s", private.content(line.strip()))
-                            continue
-                        wrote = True
-                        yield stmt
+            async with leave.to_ask(request.who) as asked:
+                noted = provider.known          # what this key turns out to be good for
+                with request:
+                    if config.OFFLINE:      # the key was taken away while this was on its way
+                        raise llm.LLMError("there is no key", provider.NO_KEY, taken=False)
+                    llm.on_usage.set(request.told)
+                    # closed by name, here and wherever a call's lines are passed on: whoever is dropped may be waiting to hand one
+                    # over, and not for the model, which would then go on writing until somebody collected the garbage
+                    async with aclosing(llm.stream_lines(ask.system, ask.content, model)) as lines:
+                        async for line in lines:
+                            request.heard(line)
+                            asked.heard()
+                            stmt = parse_line(line)
+                            if stmt is None:
+                                log.info("model line dropped (not a statement): %s", private.content(line.strip()))
+                                continue
+                            wrote = True
+                            yield stmt
             if request.first is not None:
                 noted.worked(model)
             return
@@ -467,11 +470,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             late = isinstance(exc, asyncio.TimeoutError)
             log.warning("turn %.8s ran out of time before it was known what was said", session.id) if late else log.error("transcription failed: %s", private.failure(exc))
             yield {"op": "transcript", "text": ""}
-            yield _sorry("It took too long to make out what you said. Try again." if late else "I couldn't process the audio. Try again.")
+            yield {**_sorry("It took too long to make out what you said. Try again." if late else "I couldn't process the audio. Try again."), "kind": "not_made_out"}
             return
         yield {"op": "transcript", "text": text}
         if not text:
-            yield {"op": "say", "text": "I didn't catch that. Hold the button and say it again."}
+            yield {"op": "say", "text": "I didn't catch that. Hold the button and say it again.", "kind": "not_heard"}
             end["outcome"] = "not_understood"
             return
         ledger.mark("transcribed")
@@ -517,7 +520,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             end["outcome"] = "world_changed" if locking.ids else "answered"
             return
     if config.OFFLINE:
-        yield {"op": "say", "text": NO_MODEL}
+        yield {"op": "say", "text": NO_MODEL, "kind": provider.NO_KEY.name}
         return
 
     catalog = caps.library(catalog)
@@ -945,6 +948,8 @@ async def _ended_turn(session: Session, catalog: Catalog, system_prompt, deadlin
         async with aclosing(_run_turn(session, catalog, system_prompt, deadline, ledger, end, **kwargs)) as statements:
             async for stmt in statements:
                 yield stmt
+    except leave.NotWanted:         # whoever said so reads no further
+        pass
     except Exception as exc:  # noqa: BLE001 - never leave the stream without `done`
         log.error("turn failed: %s", private.failure(exc))
         end["outcome"] = "failed"
