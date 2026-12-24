@@ -228,8 +228,9 @@ def test_an_undo_and_a_load_make_it_theirs_and_an_emptied_one_is_nobodys(tmp_pat
         it.site.app.world.g, it.site.app.world.rev = 2, 0
         await it.site.app.say({"k": "world", "g": 2, "why": why})
         await settles(lambda: it.mac.room.g == 2)
-        if it.mac.room.state != "active":
-            await it.player.enters()
+        await settles(lambda: it.player.wearer.state == "recovering")       # it has been told that the world stands, and can come back into it
+        await it.player.enters()
+        await settles(lambda: it.mac.room.state == "active")
         assert it.mac.room.stands == ("nothing" if open_again else "theirs")
         status, said = await post(it, B)
         assert (status, said.get("code")) == ((200, None) if open_again else (409, "not_empty")), said
