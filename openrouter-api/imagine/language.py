@@ -15,7 +15,7 @@ from collections import deque
 
 from . import air, exact, feedback, joints, names, targets, v3
 from .catalog import Catalog
-from .fix import color, flag, name_of, num, own_name, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
+from .fix import color, flag, name_of, num, own_name, pick, points, read_json, shorten, shown, size3, text_of, vec  # noqa: F401  (re-exported)
 from .waiting import spoken_of
 
 STREAM_OPS = ("transcript", "status", "note", "think", "say", "error", "done")
@@ -37,6 +37,9 @@ FEATURES = ("river", "pond", "path", "terraces", "outcrops")
 WHERES = ("shore", "high", "low", "steep", "flat")
 ARRANGES = ("rows", "walls", "loose")
 SIDES = ("north", "east", "south", "west")
+KEEPS = ("sky", "terrain", "ambience", "weather")       # what a `clear` may leave
+DOOR_STATES = ("open", "close", "toggle")
+ANCHORS = ("top", "bottom")
 EVENTS = ("hit", "near", "grab", "use", "every", "start")
 ACTIONS = ("burst", "sound", "remove", "spawn", "tint", "scale", "say", "score", "explode", "launch", "respawn")
 BURSTS = ("confetti", "sparks", "smoke", "sparkles", "dust", "splash", "fire")
@@ -280,7 +283,7 @@ class WorldState:
     def next_id(self, base: str) -> str:
         while True:
             self._auto += 1
-            candidate = f"{base}{self._auto}"
+            candidate = shorten(f"{base}{self._auto}")      # (a longer one is read as another name when it is spoken of)
             if candidate not in self.things and candidate not in self.rules and not any(k.endswith(":" + candidate) for k in self.extras):
                 return candidate
 
@@ -651,7 +654,7 @@ class Checker(v3.V3):
     # ---- talk
 
     def _say(self, raw):
-        text = " ".join(str(raw.get("text", "")).split())[:320]
+        text = shown(" ".join(str(raw.get("text", "")).split()))[:320].rstrip()
         return {"text": text} if text else None
 
     _think = _say
@@ -720,7 +723,7 @@ class Checker(v3.V3):
         if flag(raw.get("everything")):
             return {"everything": True}
         keep = raw.get("keep") if isinstance(raw.get("keep"), list) else []
-        keep = [k for k in (pick(v, ("sky", "terrain", "ambience", "weather")) for v in keep) if k]
+        keep = [k for k in (pick(v, KEEPS) for v in keep) if k]
         return {"keep": keep or None}
 
     # ---- making things
@@ -747,7 +750,7 @@ class Checker(v3.V3):
         part["radius"] = num(raw.get("radius"), 0.002, 5)
         part["thickness"] = num(raw.get("thickness"), 0.002, 20)
         part["mirror"] = "x" if raw.get("mirror") in ("x", True, "X") else None
-        part["anchor"] = pick(raw.get("anchor"), ("top", "bottom"))
+        part["anchor"] = pick(raw.get("anchor"), ANCHORS)
         repeat = num(raw.get("repeat"), 2, 16)
         step = vec(raw.get("step"), 3, -40, 40)
         if repeat and step:
@@ -838,8 +841,7 @@ class Checker(v3.V3):
             close = difflib.get_close_matches(identity, ids, n=1, cutoff=0.0)
             wanted = name_of(raw.get("room"))
             identity = next((d["id"] for d in self.world.structure["doors"] if wanted and d["room"] == wanted), close[0] if close else ids[0])
-        states = ("open", "close", "toggle", "lock", "unlock") if self.play else ("open", "close", "toggle")
-        return {"id": identity, "state": pick(raw.get("state"), states, "toggle")}
+        return {"id": identity, "state": pick(raw.get("state"), v3.DOOR_STATES if self.play else DOOR_STATES, "toggle")}
 
     def _room(self, raw, identity: str = "") -> dict | None:
         """The room of the interior a statement puts its thing in, or None when it names none (or there is no interior)."""
@@ -973,12 +975,13 @@ class Checker(v3.V3):
 
     # ---- rules
 
-    def _action(self, raw) -> dict | None:
+    def _action(self, raw, act: str | None = None) -> dict | None:
+        """`act`: what it does, when whoever asks has read that already."""
         if isinstance(raw, str):
             raw = {"act": raw}
         if not isinstance(raw, dict):
             return None
-        act = pick(raw.get("act") or raw.get("action"), ACTIONS)
+        act = act or pick(raw.get("act") or raw.get("action"), ACTIONS)
         if act is None:
             return None
         out = {"act": act, "delay": num(raw.get("delay"), 0, 30)}
@@ -999,7 +1002,7 @@ class Checker(v3.V3):
         elif act == "scale":
             out["by"] = num(raw.get("by", raw.get("scale")), 0.1, 10, 1.5)
         elif act == "say":
-            out["text"] = " ".join(str(raw.get("text", "")).split())[:120] or None
+            out["text"] = shown(" ".join(str(raw.get("text", "")).split()))[:120].rstrip() or None
         elif act == "score":
             out["add"] = num(raw.get("add", raw.get("value")), -100, 100, 1)
         elif act in ("explode", "launch"):

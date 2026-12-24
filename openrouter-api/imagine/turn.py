@@ -30,13 +30,13 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import area, config, exact, feedback, gen, history, llm, locks, parts, prefs, preview, private, quality, refine, rest, saves, stt, style, tts, usable, v3, which
+from . import area, config, exact, feedback, gen, history, llm, locks, parts, prefs, preview, private, quality, refine, rest, saves, structures, stt, style, tts, usable, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
 from .deadline import Deadline
 from .focus import Look
-from .language import Checker, parse_line
+from .language import Checker, canonical, parse_line
 from .names import Names, Writer, in_world
 from .playable import TOKENS, Playable, ending
 from .playbook import Playbook, intent, only_asks
@@ -83,12 +83,14 @@ QUESTION = ("THIS IS A QUESTION. Answer it in one `say`, from the world and the 
 
 class Caps:
     """What the headset said it can play."""
+    KNOWN = (structures.CAPABILITY, structures.WIDE, v3.CAPABILITY, saves.CAPABILITY, exact.CAPABILITY, style.CAPABILITY, prefs.CAPABILITY,
+             usable.CAPABILITY, locks.CAPABILITY, v3.GENERATED)
 
     def __init__(self, header: str = ""):
-        from .structures import CAPABILITY, WIDE
         offered = {c.strip() for c in (header or "").split(",")}
-        self.wide = WIDE in offered
-        self.structures = self.wide or CAPABILITY in offered
+        self.names = tuple(name for name in self.KNOWN if name in offered)
+        self.wide = structures.WIDE in offered
+        self.structures = self.wide or structures.CAPABILITY in offered
         self.play = v3.CAPABILITY in offered
         self.gen = self.play and v3.GENERATED in offered
         self.shelf = self.play and saves.CAPABILITY in offered
@@ -98,12 +100,24 @@ class Caps:
         self.ready = self.play and usable.CAPABILITY in offered
         self.locks = self.play and locks.CAPABILITY in offered
 
+    def library(self, catalog: Catalog) -> Catalog:
+        """What it has recipes for, and nothing it has not."""
+        return catalog if self.play else catalog.before(3)
+
+    def plays(self, op: str) -> bool:
+        """Whether it does anything with a statement of this kind, by the name the language has for it (`language.canonical`)."""
+        only = {"structure": self.structures, "door": self.structures, "arrange": self.exactly, "style": self.style, "prefs": self.prefs}
+        return canonical(op, self.play) == op and only.get(op, True)
+
+    def checker(self, catalog: Catalog, world, frame: list | None = None, only: tuple[str, ...] | None = None) -> Checker:
+        """Whoever turns what is written for it into what it plays."""
+        return Checker(catalog, world, frame, structures=self.structures, wide=self.wide, play=self.play, gen=self.gen, shelf=self.shelf, exactly=self.exactly, only=only)
+
     def interiors(self) -> str:
-        from .structures import PROMPT, PROMPT_V1
         if self.wide:
-            return PROMPT
+            return structures.PROMPT
         if self.structures:
-            return PROMPT_V1
+            return structures.PROMPT_V1
         return ("\nThis client cannot build explorable interiors or interactive doors. Do not emit structure/door or room-local "
                 "placement. Do not claim a decorative building is an explorable interior.")
 
@@ -478,8 +492,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         yield {"op": "say", "text": NO_MODEL}
         return
 
-    if not caps.play:
-        catalog = catalog.before(3)     # what an older headset has recipes for, and nothing it has not
+    catalog = caps.library(catalog)
     kind = "user"
     if event:
         kind = "event"
@@ -488,8 +501,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     elif talking:
         kind = "talk"
     interiors = caps.interiors()
-    checker = Checker(catalog, session.world, frame, structures=caps.structures, wide=caps.wide, play=caps.play, gen=caps.gen, shelf=caps.shelf, exactly=caps.exactly,
-                      only=TALK_OPS if kind == "talk" else None)
+    checker = caps.checker(catalog, session.world, frame, TALK_OPS if kind == "talk" else None)
     heard, bound, only, missing = text, None, None, None
     if saves.ASKED in user_state:
         session.choice = None

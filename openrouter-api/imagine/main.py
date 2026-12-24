@@ -16,7 +16,7 @@ from typing import NamedTuple
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import LANGUAGE_VERSION, budget, config, feedback, gen, stt, tts, llm, v3, saves
+from . import LANGUAGE_VERSION, assets, budget, config, feedback, gen, guide, proposed, stt, tts, llm, v3, saves
 from .catalog import Catalog
 from .fix import name_of, pick, text_of
 from .language import to_frame
@@ -333,6 +333,59 @@ async def runtime_from_an_old_app(x_app_token: str | None = Header(default=None)
     """
     check_token(x_app_token)
     return {"ok": True}
+
+
+@app.get("/v1/agent/guide")
+async def agent_guide(x_app_token: str | None = Header(default=None), x_client_capabilities: str | None = Header(default=None), if_none_match: str | None = Header(default=None)):
+    """
+    What can be written for the player whose capabilities those are, or the whole language when none are sent (guide.py).
+    Its tag is another as soon as the language, the library or what this server can do is.
+    """
+    check_token(x_app_token)
+    catalog = (await current_files()).catalog
+    body, tag = guide.kept(catalog, x_client_capabilities) or await asyncio.get_running_loop().run_in_executor(guide.MAKER, guide.make, catalog, x_client_capabilities)
+    headers = {"ETag": tag, "Cache-Control": "private, no-cache", "Vary": "X-Client-Capabilities, X-App-Token"}
+    if if_none_match and tag in [each.strip().removeprefix("W/") for each in if_none_match.split(",")]:
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
+
+
+@app.get("/v1/agent/assets")
+async def agent_assets(q: str = "", category: str = "", limit: str = "", page: str = "", x_app_token: str | None = Header(default=None),
+                       x_client_capabilities: str | None = Header(default=None)):
+    """What the library has by that name, and what is like it, for the player whose capabilities those are (assets.py)."""
+    check_token(x_app_token)
+    try:
+        return assets.search((await current_files()).catalog, x_client_capabilities, q, category, limit, page)
+    except assets.Refused as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@app.get("/v1/agent/assets/{asset}")
+async def agent_asset(asset: str, x_app_token: str | None = Header(default=None), x_client_capabilities: str | None = Header(default=None)):
+    """The asset with that id and no other. 404 when that player's library has none, with why."""
+    check_token(x_app_token)
+    try:
+        found = assets.lookup((await current_files()).catalog, x_client_capabilities, asset)
+    except assets.Refused as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return found if found["exact"] else JSONResponse(status_code=404, content={"message": "no asset has that id", **found})
+
+
+@app.post("/v1/agent/check")
+async def agent_check(request: Request, x_app_token: str | None = Header(default=None), x_client_capabilities: str | None = Header(default=None)):
+    """What would become of each line of a script if it were sent to the player whose capabilities those are. Nobody is sent it (proposed.py)."""
+    check_token(x_app_token)
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > proposed.MOST_BYTES:
+            raise HTTPException(status_code=413, detail=f"a script and its scene have at most {proposed.MOST_BYTES} bytes")
+    try:
+        said = await proposed.answered((await current_files()).catalog, x_client_capabilities, bytes(body))
+    except proposed.Refused as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return Response(content=said, media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/v1/audio/{clip_id}")

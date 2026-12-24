@@ -15,9 +15,8 @@ ALIASES = {"excavate": "dig", "hole": "dig", "pit": "dig", "trench": "dig", "low
 NAMES = ("dig", "raise", "flatten", "smooth", "crater", "excavate", "terraform")
 
 
-def shape(raw: dict) -> dict:
-    """The mode, how wide and how deep, whatever words they were written in."""
-    said = str(raw.get("act") or raw.get("op") or "").strip().lower()
+def shape(raw: dict, said: str = "") -> dict:
+    """The mode, how wide and how deep, whatever words they were written in. `said`: what the statement or the action called itself."""
     mode = name_of(raw.get("mode") or raw.get("kind") or said)
     depth = raw.get("depth", raw.get("height", raw.get("amount")))
     if isinstance(depth, (int, float)) and not isinstance(depth, bool) and depth < 0 and mode not in MODES:
@@ -30,4 +29,4 @@ def shape(raw: dict) -> dict:
 
 def statement(raw: dict, limit: float) -> dict:
     at = ground(raw.get("at"), -limit, limit)
-    return {**shape(raw), "at": at if at is not None else [0.0, 0.0, 5.0]}
+    return {**shape(raw, str(raw.get("op") or "").strip().lower()), "at": at if at is not None else [0.0, 0.0, 5.0]}

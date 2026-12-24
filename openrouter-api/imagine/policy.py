@@ -24,6 +24,8 @@ FORBIDDEN = {
     # keep it, bring another back or delete one, or say what they prefer. What they tell a character is between the two of them
     "event": frozenset(("clear", "saves", "style", "prefs")),
     "talk": frozenset(("saves", "prefs")),
+    # somebody else's program, writing for the user: what they keep and what they prefer is theirs to say
+    "agent": frozenset(("saves", "prefs")),
 }
 # a modeller models, whatever else it has to say, and so does the director when asked for what it forgot to make
 ONLY = {"craft": frozenset(("make",)), "missing": frozenset(("make",)),

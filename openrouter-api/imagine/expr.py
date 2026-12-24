@@ -24,6 +24,8 @@ import math
 import random
 import re
 
+from .fix import COUNTER, short_name
+
 MAX_LENGTH = 240
 MAX_DEPTH = 24
 
@@ -236,9 +238,18 @@ def write(tree, outer: int = 0) -> str:
 
 
 def tidy(text) -> str | None:
-    """What the model wrote, as the headset will read it; None when it cannot be read."""
+    """What the model wrote, as the headset will read it, with each counter by the name it is kept under; None when it cannot be read."""
     tree = parse(text)
-    return write(tree) if tree is not None else None
+    return write(_kept(tree)) if tree is not None else None
+
+
+def _kept(tree, in_world_call=False):
+    kind = tree[0]
+    if kind == "var":
+        return tree if in_world_call or len(tree[1]) <= COUNTER else (kind, short_name(tree[1], COUNTER))
+    if kind == "call":
+        return (kind, tree[1], [_kept(arg, tree[1] in WORLD) for arg in tree[2]])
+    return tree if kind in ("num", "text") else (kind, *(_kept(child, in_world_call) for child in tree[1:]))
 
 
 def names(text) -> set[str]:

@@ -7,6 +7,10 @@ import os
 import subprocess
 import sys
 
+import httpx
+import pytest
+
+from imagine import gen, llm, stt, tts
 from workflow_paths import ROOT, WORKFLOW, filters, watched
 
 # only what is committed: a virtual environment or a cache may well lie inside the repository
@@ -26,3 +30,21 @@ def _opened(event: str, args: tuple) -> None:
 
 
 sys.addaudithook(_opened)
+
+
+@pytest.fixture
+def nothing_paid(monkeypatch):
+    """Whoever asks a model, or for a voice, a picture or a transcript, fails the test: also on a server that has the keys for all of them."""
+    asked = []
+
+    def refuse(what):
+        def ask(*_args, **_kwargs):
+            asked.append(what)
+            raise AssertionError(f"this costs nothing, and it asked for {what}")
+        return ask
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", refuse("something over the network"))
+    for module, name in ((llm, "client"), (llm, "stream_lines"), (gen, "start"), (gen, "concept"), (tts, "start"), (stt, "transcribe")):
+        monkeypatch.setattr(module, name, refuse(f"{module.__name__}.{name}"))
+    yield
+    assert asked == []      # nor may it be caught on the way
