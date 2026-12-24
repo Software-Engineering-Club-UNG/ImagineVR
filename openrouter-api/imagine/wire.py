@@ -28,6 +28,10 @@ _MOTION = struct.Struct("<BBH5IHH")
 _THING = struct.Struct("<I3f4h3hH")
 
 
+def _size(data: str | bytes) -> int:
+    return len(data.encode("utf-8", "surrogatepass")) if isinstance(data, str) else len(data)
+
+
 class Fault(Exception):
     """What came cannot go on like this: the connection ends with this code."""
 
@@ -54,7 +58,7 @@ def _deep(value, left: int) -> bool:
 
 def read(text: str, longest: int = LONGEST, deepest: int = DEEPEST) -> dict:
     """A message, or a Fault. Nothing of it is repeated in that."""
-    if len(text) > longest or len(text.encode("utf-8", "surrogatepass")) > longest:
+    if len(text) > longest or _size(text) > longest:
         raise Fault("too_long")
     try:
         said = json.loads(text, parse_float=_finite, parse_constant=_nothing)
@@ -164,6 +168,13 @@ class _Said(NamedTuple):
     e: int | None   # None: it is said as it is, with no number
     text: str       # as `body` makes it
     since: float
+    size: int
+
+
+class _Latest(NamedTuple):
+    data: str | bytes
+    since: float
+    size: int
 
 
 class Line:
@@ -181,7 +192,7 @@ class Line:
         self._waited = 0.0
         self._by_epoch = by_epoch               # to a headset the numbers begin anew with each epoch, to the world never
         self._e, self._n = 0, 0
-        self._newest: dict[str, str | bytes] = {}
+        self._newest: dict[str, _Latest] = {}
         self._last: str | None = None
 
     def say(self, said: dict, e: int) -> None:
@@ -196,12 +207,13 @@ class Line:
     def pass_on(self, kind: str, text: str, e: int | None) -> None:
         if self._last is not None:
             return
-        self.waiting.append(_Said(kind, e, text, time.monotonic()))
-        self.bytes += len(text)
+        size = _size(text)
+        self.waiting.append(_Said(kind, e, text, time.monotonic(), size))
+        self.bytes += size
         self.wake.set()
 
     def newest(self, kind: str, what: str | bytes) -> None:
-        self._newest[kind] = what
+        self._newest[kind] = _Latest(what, time.monotonic(), _size(what))
         self.wake.set()
 
     def drop(self, *kinds: str) -> None:
@@ -210,7 +222,7 @@ class Line:
 
     def drop_ordered(self, *kinds: str) -> None:
         self.waiting = deque(each for each in self.waiting if each.kind not in kinds)
-        self.bytes = sum(len(each.text) for each in self.waiting)
+        self.bytes = sum(each.size for each in self.waiting)
 
     def last(self, said: dict) -> None:
         """After this nothing is said any more. What was waiting before it still goes, but for what is only of use as long as it is new."""
@@ -224,6 +236,16 @@ class Line:
         longest, self._waited = self._waited, 0.0
         return max(longest, time.monotonic() - self.waiting[0].since) if self.waiting else longest
 
+    def pressure(self) -> dict[str, int | float]:
+        """Queued payload bytes and oldest age by traffic class, before framing or transport buffers."""
+        now = time.monotonic()
+        sample = {"ordered_bytes": self.bytes, "ordered_ms": round((now - self.waiting[0].since) * 1000, 1) if self.waiting else 0}
+        for category, kinds in (("presence", ("beat", "renew", "lease")), ("motion", ("pose", "motion"))):
+            waiting = [self._newest[kind] for kind in kinds if kind in self._newest]
+            sample[category + "_bytes"] = sum(each.size for each in waiting)
+            sample[category + "_ms"] = round((now - min(each.since for each in waiting)) * 1000, 1) if waiting else 0
+        return sample
+
     @property
     def ending(self) -> bool:
         return self._last is not None
@@ -231,10 +253,10 @@ class Line:
     def next(self) -> str | bytes | None:
         for kind in FIRST if self._last is None else ():
             if kind in self._newest:
-                return self._newest.pop(kind)
+                return self._newest.pop(kind).data
         if self.waiting:
             said = self.waiting.popleft()
-            self.bytes -= len(said.text)
+            self.bytes -= said.size
             self._waited = max(self._waited, time.monotonic() - said.since)
             if said.e is None:
                 return said.text
@@ -245,7 +267,7 @@ class Line:
             self.over = True
             return self._last
         for kind in self._newest:
-            return self._newest.pop(kind)
+            return self._newest.pop(kind).data
         self.wake.clear()
         return None
 
@@ -259,7 +281,7 @@ class History:
     AT_ONCE, AT_ONCE_BYTES = 128, 524_288       # with more than that a snapshot is there sooner
 
     def __init__(self):
-        self._kept: deque[tuple[int, str]] = deque()
+        self._kept: deque[tuple[int, str, int]] = deque()
         self._bytes = 0
 
     def clear(self) -> None:
@@ -267,10 +289,11 @@ class History:
         self._bytes = 0
 
     def add(self, rev: int, text: str) -> None:
-        self._kept.append((rev, text))
-        self._bytes += len(text)
+        size = _size(text)
+        self._kept.append((rev, text, size))
+        self._bytes += size
         while len(self._kept) > self.MOST or self._bytes > self.MOST_BYTES:
-            self._bytes -= len(self._kept.popleft()[1])
+            self._bytes -= self._kept.popleft()[2]
 
     def after(self, rev: int, last: int) -> list[str] | None:
         """All from the one after `rev` to `last`, or None: it is not all there any more, or too much."""
@@ -278,6 +301,8 @@ class History:
             return []
         if rev > last or not self._kept or self._kept[0][0] > rev + 1:
             return None
-        lacking = [text for each, text in self._kept if each > rev]
-        return lacking if len(lacking) <= self.AT_ONCE and sum(map(len, lacking)) <= self.AT_ONCE_BYTES else None
+        lacking = [(text, size) for each, text, size in self._kept if each > rev]
+        if len(lacking) > self.AT_ONCE or sum(size for _, size in lacking) > self.AT_ONCE_BYTES:
+            return None
+        return [text for text, _ in lacking]
 

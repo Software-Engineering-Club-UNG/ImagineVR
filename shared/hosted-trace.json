@@ -1,7 +1,7 @@
 {
  "_comment": [
   "Traces of a hosted game: docs/hosted-play.md, 'Traces'. Joined by openrouter-api/tests/test_hosted_trace.py, and `events` is meant for Unity's tests.",
-  "events: all that may be written, by whom, and the names in `details`. codes: those of the names whose value is a code, 1 to 24 of a-z 0-9 _. `to` is 16 hex, and the others are numbers. Each may be null.",
+  "events: all that may be written, by whom, and the names in `details` and `service_details`. codes: those whose value is a code, 1 to 24 of a-z 0-9 _. `to` is 16 hex, `objects` lists the allowed numeric fields for each object, and the others are numbers. Each event field may be null.",
   "logs: what three processes wrote by clocks that are 90 seconds apart. The headset's clock is set back by an hour and it is started twice, a world is replaced, some lines are there twice, two of the world's are lost, nobody wrote `first_shown`, one line is cut off, and there is another game.",
   "true_ms: when each of these really was. joined: what scripts/hosted_trace.py has to make of it."
  ],
@@ -194,6 +194,10 @@
     "waited_ms",
     "late_ms"
    ],
+   "service_details": [
+    "headset_queue",
+    "world_queue"
+   ],
    "category": "health"
   },
   "dropped": {
@@ -208,6 +212,10 @@
    ],
    "category": "health"
   }
+ },
+ "objects": {
+  "headset_queue": ["ordered_bytes", "ordered_ms", "presence_bytes", "presence_ms", "motion_bytes", "motion_ms"],
+  "world_queue": ["ordered_bytes", "ordered_ms", "presence_bytes", "presence_ms", "motion_bytes", "motion_ms"]
  },
  "codes": [
   "state",

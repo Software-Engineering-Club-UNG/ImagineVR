@@ -146,6 +146,31 @@ def test_a_number_is_only_given_to_what_goes():
     assert [json.loads(line.next()) for _ in range(2)] == [{"e": 1, "n": 1, "k": "room"}, {"e": 1, "n": 2, "k": "no"}] and line.bytes == 0
 
 
+def test_queue_pressure_counts_utf8_and_only_the_latest_sample(monkeypatch):
+    clock = type("Clock", (), {"at": 1.0, "monotonic": lambda self: self.at})()
+    monkeypatch.setattr(wire, "time", clock)
+    line = wire.Line(by_epoch=True)
+    text = '{"k":"commit","text":"深い海"}'
+    line.pass_on("commit", text, 1)
+    line.newest("motion", b"superseded")
+    clock.at = 1.25
+    line.newest("beat", '{"k":"beat"}')
+    line.newest("motion", b"new")
+    clock.at = 1.5
+    assert line.bytes == len(text.encode())
+    assert line.pressure() == {
+        "ordered_bytes": len(text.encode()), "ordered_ms": 500,
+        "presence_bytes": 12, "presence_ms": 250,
+        "motion_bytes": 3, "motion_ms": 250,
+    }
+    assert line.next() == '{"k":"beat"}'
+    line.drop_ordered("commit")
+    assert line.pressure() == {
+        "ordered_bytes": 0, "ordered_ms": 0, "presence_bytes": 0, "presence_ms": 0,
+        "motion_bytes": 3, "motion_ms": 250,
+    }
+
+
 def test_the_last_commits_are_kept_and_no_more_than_fit(monkeypatch):
     kept = wire.History()
     for rev in range(11, 11 + 2000):
@@ -159,7 +184,39 @@ def test_the_last_commits_are_kept_and_no_more_than_fit(monkeypatch):
     assert len(kept.after(2016, 2019)) == 3 and kept.after(2015, 2019) is None
 
 
+def test_history_byte_budgets_count_utf8(monkeypatch):
+    kept = wire.History()
+    monkeypatch.setattr(wire.History, "MOST_BYTES", 18)
+    monkeypatch.setattr(wire.History, "AT_ONCE_BYTES", 12)
+    for rev in range(1, 5):
+        kept.add(rev, "海海")
+    assert kept.after(1, 4) is None
+    assert kept.after(2, 4) == ["海海", "海海"]
+    monkeypatch.setattr(wire.History, "AT_ONCE_BYTES", 100)
+    assert kept.after(0, 4) is None
+    assert kept.after(1, 4) == ["海海", "海海", "海海"]
+
+
 # ---------------------------------------------------------------------------- all of it, over both doors
+
+def test_heartbeat_numbers_continue_on_the_same_carrier_after_reentry(tmp_path):
+    async def test(mac):
+        app, wearer = await in_the_world(mac)
+        first_epoch = wearer.e
+        for _ in range(5):
+            await wearer.beat()
+        await wearer.beat(ready=False)
+        assert (await wearer.hears("room"))["state"] == "suspended"
+        await asyncio.gather(app.stands(), wearer.enters())
+        assert wearer.e == first_epoch + 1
+        number = wearer._beats + 1
+        await wearer.beat()
+        while (said := await wearer.hears("beat", seconds=0.5))["e"] != wearer.e:
+            pass
+        assert said["n"] == number and number > 7
+
+    plays(tmp_path, test)
+
 
 def test_the_example_of_the_page_from_end_to_end(tmp_path):
     """The ball that is held, not its twin; an outcome lost with the connection; the goal once."""
@@ -337,23 +394,24 @@ def test_a_commit_that_is_missing_is_sent_again_or_everything_is(tmp_path):
     plays(tmp_path, test)
 
 
-def test_a_headset_that_falls_behind_begins_again_where_the_world_is(tmp_path):
+@pytest.mark.parametrize("commits, detail", [(259, ""), (64, "雪" * 6000)], ids=["message count", "UTF-8 payload bytes"])
+def test_a_headset_that_falls_behind_begins_again_where_the_world_is(tmp_path, commits, detail):
     """What it was not told is not dropped in silence."""
     async def test(mac):
         app, wearer = await in_the_world(mac)
         line = mac.room.conn.line
-        for rev in range(1, 260):
-            text = wire.body({"k": "commit", "g": 1, "prev": rev - 1, "rev": rev, "tick": rev, "changes": []})
+        for rev in range(1, commits + 1):
+            text = wire.body({"k": "commit", "g": 1, "prev": rev - 1, "rev": rev, "tick": rev, "changes": [{"c": "set", "i": 1, "detail": detail}]})
             assert mac.room.take(1, rev - 1, rev, rev, text) is None
             line.pass_on("commit", text, mac.room.epoch)
         mac.hosting.flush()
         assert [each.kind for each in line.waiting] == ["resync", "room"] and mac.room.state == "recovering"
-        app.world.rev = 259
-        app.has = 259
+        app.world.rev = commits
+        app.has = commits
         await wearer.hears("resync")
         await wearer.hears("room")
         await asyncio.gather(app.stands(), wearer.enters())
-        assert wearer.replica.rev == 259 and wearer.told[-2]["k"] == "snapshot"         # 259 one by one would be slower
+        assert wearer.replica.rev == commits and wearer.told[-2]["k"] == "snapshot"
     plays(tmp_path, test)
 
 

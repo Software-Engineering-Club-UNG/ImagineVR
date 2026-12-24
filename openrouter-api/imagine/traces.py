@@ -33,14 +33,17 @@ _FILE = re.compile(r"trace-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}\
 EVENTS = {
     "room": ("session", ("state", "why")), "link": ("session", ("what", "code")), "paired": ("session", ("way",)),
     "transcribed": ("turn", ("seconds", "outcome")), "dispatched": ("turn", ("call", "who")), "first_token": ("turn", ("call", "who")), "turn_over": ("turn", ("seconds", "outcome", "code", "calls")),
-    "sample": ("health", ("poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms")), "dropped": ("health", ("count", "why")),
+    "sample": ("health", ("poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "headset_queue", "world_queue")), "dropped": ("health", ("count", "why")),
 }
 NUMBERS = ("seconds", "call", "calls", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "count")       # the others are codes
+_PRESSURE = {f"{category}_{measure}" for category in ("ordered", "presence", "motion") for measure in ("bytes", "ms")}
 
 
 def _fits(name: str, value) -> bool:
     if value is None:
         return True
+    if name in ("headset_queue", "world_queue"):
+        return isinstance(value, dict) and value.keys() == _PRESSURE and all(type(number) in (int, float) and math.isfinite(number) and number >= 0 for number in value.values())
     if name in NUMBERS:
         return type(value) in (int, float) and math.isfinite(value)
     return isinstance(value, str) and _CODE.fullmatch(value) is not None
