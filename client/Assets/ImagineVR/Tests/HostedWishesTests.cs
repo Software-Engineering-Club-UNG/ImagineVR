@@ -40,7 +40,7 @@ namespace ImagineVR.Tests
                     while (wishes.Orders.Count > 0)
                     {
                         var order = wishes.Orders.Dequeue();
-                        actions.Add((order.Text("k"), order.Text("request"), order.Number("had")));
+                        actions.Add((order.Text("k"), order.Text("request"), order.Get("had") is object had ? Convert.ToDouble(had) : (double?)null));
                     }
                     if (wishes.Next(now) is HostedWishes.Upload upload)
                     {
