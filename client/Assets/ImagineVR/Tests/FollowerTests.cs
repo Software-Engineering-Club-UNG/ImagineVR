@@ -245,6 +245,7 @@ namespace ImagineVR.Tests
             Time.timeScale = 1f;
             var began = world.Props.All.Single().transform.position;
             Vector3 dog = Creature.All.Single(c => HostedState.Of(world, c)).transform.position;
+            Assert.IsFalse(Creature.All.Single(c => HostedState.Of(world, c)).enabled, "it has a mind of its own");
             for (float t = 0f; t < 1.5f; t += Time.deltaTime)
             {
                 yield return null;
