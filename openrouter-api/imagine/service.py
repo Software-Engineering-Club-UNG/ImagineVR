@@ -30,11 +30,11 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import NamedTuple
 
-import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from . import LANGUAGE_VERSION, account, config, llm, main as server, offered, private, provider, settings, spending, stt, weights
+from .doors import Listener, Problem, listen
 from .turn import reset_stt_slots
 
 log = logging.getLogger("imagine.service")
@@ -56,14 +56,6 @@ class Failed(Exception):
     def __init__(self, code: str, message: str, retry: bool = False, **more):
         super().__init__(code)
         self.told = {"event": "failed", "code": code, "message": message, "retry": retry, **more}
-
-
-class Problem(Exception):
-    """A request of the app that is not done."""
-
-    def __init__(self, status: int, code: str, message: str, **more):
-        super().__init__(code)
-        self.status, self.told = status, {"code": code, "message": message, **more}
 
 
 class Hello(NamedTuple):
@@ -205,41 +197,13 @@ def _let_go_of_output(folder: Path) -> None:
 
 # ---------------------------------------------------------------------------- the doors
 
-class _Uvicorn(uvicorn.Server):
-    """Two of them share one loop, and neither is the one to say what a signal means."""
-
-    def capture_signals(self):
-        return contextlib.nullcontext()
-
-
-class Door:
-    """A listener, and who may come in by it. What is behind it knows one token of its own that nobody is ever told."""
+class Door(Listener):
+    """Who may come in by it. What is behind it knows one token of its own that nobody is ever told."""
 
     def __init__(self, listener: socket.socket, secret: str, app, allowed=lambda method, path: True, **how):
-        self.port = listener.getsockname()[1]
+        super().__init__(listener, self, **how)
         self.seen: float | None = None          # when somebody who knows the secret last came
         self._secret, self._app, self._allowed = secret.encode(), app, allowed
-        self._listener = listener
-        self._server = _Uvicorn(uvicorn.Config(self, lifespan="off", log_config=None, access_log=False, server_header=False, timeout_graceful_shutdown=2, **how))
-        self._task: asyncio.Task | None = None
-
-    async def open(self) -> None:
-        self._task = asyncio.create_task(self._server.serve(sockets=[self._listener]))
-        while not self._server.started:
-            if self._task.done():
-                raise OSError("the listener ended")
-            await asyncio.sleep(0.01)
-
-    @property
-    def broken(self) -> bool:
-        return self._task is not None and self._task.done()
-
-    async def shut(self) -> None:
-        """What is under way has two seconds to be over."""
-        self._server.should_exit = True
-        if self._task is not None:
-            await asyncio.gather(self._task, return_exceptions=True)
-        self._listener.close()
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] == "websocket":
@@ -262,28 +226,6 @@ class Door:
 
 def _hosted(method: str, path: str) -> bool:
     return (method, path) in HOSTED or method == "GET" and path.startswith(("/v1/audio/", "/v1/gen/"))
-
-
-def _listen(address: str, port: int) -> socket.socket:
-    """
-    A listener, or an OSError. A port that has just been let go of can be had again at once, which on some systems means that one can
-    be had, too, that another program has on one address of several: so whether anybody answers there is asked first.
-    """
-    if port:
-        for host in {address if address != "0.0.0.0" else "127.0.0.1", "127.0.0.1"}:
-            with contextlib.suppress(OSError), socket.create_connection((host, port), timeout=0.5):
-                raise Problem(409, "port_in_use", f"Another program uses port {port}. Choose another port, or 0 for any that is free.")
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        if sys.platform != "win32":     # there it means something else
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind((address, port))
-        listener.listen(128)
-        listener.setblocking(False)
-        return listener
-    except OSError:
-        listener.close()
-        raise
 
 
 # ---------------------------------------------------------------------------- speech
@@ -457,7 +399,7 @@ class Service:
             if self.hosting is not None and not self.hosting.broken:
                 raise Problem(409, "already_open", "It is open already. Close it first.", port=self.hosting.port)
             try:
-                listener = await asyncio.to_thread(_listen, address, port)
+                listener = await asyncio.to_thread(listen, address, port)
             except OSError as exc:
                 log.warning("the headset's listener could not be opened: %s", type(exc).__name__)
                 raise Problem(409, "cannot_listen", "ImagineVR can't be reached by that address and port. Choose another port, or 0 for any that is free.") from exc
@@ -665,7 +607,7 @@ def _prepare(hello: Hello, folder: Folder) -> socket.socket:
     settings.keep_in(folder.path)
     offered.keep_in(folder.path)
     try:
-        return _listen("127.0.0.1", 0)
+        return listen("127.0.0.1", 0)
     except OSError as exc:
         raise Failed("cannot_listen", "ImagineVR can't open a connection on this computer.", retry=True, detail=type(exc).__name__) from exc
 
