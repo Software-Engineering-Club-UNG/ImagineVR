@@ -161,8 +161,8 @@ namespace ImagineVR
             }
         }
 
-        static UnityWebRequest Asks(Reach reach, string method, string path, DownloadHandler into, string body = null) =>
-            new UnityWebRequest("https://" + reach.Where + path, method, into, body != null ? new UploadHandlerRaw(Encoding.UTF8.GetBytes(body)) { contentType = "application/x-ndjson" } : null)
+        static UnityWebRequest Asks(Reach reach, string method, string path, DownloadHandler into, byte[] body = null, string type = "application/x-ndjson") =>
+            new UnityWebRequest("https://" + reach.Where + path, method, into, body != null ? new UploadHandlerRaw(body) { contentType = type } : null)
             { certificateHandler = new Holds(reach), redirectLimit = 0 };
 
         void Begin()
@@ -171,7 +171,7 @@ namespace ImagineVR
             _reach.Stage = Stage.Shaking;
             try
             {
-                _line = Asks(_reach, "POST", Path, new Lines(this), _reach.Hello);
+                _line = Asks(_reach, "POST", Path, new Lines(this), Encoding.UTF8.GetBytes(_reach.Hello));
                 _line.SendWebRequest().completed += _ =>
                 {
                     Used();
@@ -221,10 +221,11 @@ namespace ImagineVR
         {
             var body = new StringBuilder();
             foreach (object each in said) body.Append(each as string ?? "{\"b\":\"" + Convert.ToBase64String((byte[])each) + "\"}").Append('\n');
-            string lines = body.ToString(), part = (++_part).ToString();
+            byte[] lines = Encoding.UTF8.GetBytes(body.ToString());
+            string part = (++_part).ToString();
             for (int tried = 1; ; tried++)
             {
-                (long status, _) = await Ask("POST", Path + "/up", null, lines, "X-Imagine-Line", _name, "X-Imagine-Part", part).ConfigureAwait(false);
+                (long status, _) = await Ask("POST", Path + "/up", null, lines, null, 20, "X-Imagine-Line", _name, "X-Imagine-Part", part).ConfigureAwait(false);
                 if (status >= 200 && status < 300) return;
                 if (_closed || status != 0 || tried == Tries) throw new CarrierFailure("cut_off");
             }
@@ -233,12 +234,22 @@ namespace ImagineVR
         public async Task<byte[]> Fetch(string path, string pass, int most)
         {
             Whole into = null;          // Unity wants it made on its main thread too
-            (long status, bool whole) = await Ask("GET", path, () => into = new Whole(most), null, "X-Imagine-Pass", pass).ConfigureAwait(false);
+            (long status, bool whole) = await Ask("GET", path, () => into = new Whole(most), null, null, 20, "X-Imagine-Pass", pass).ConfigureAwait(false);
             return status == 200 && whole ? into.Data.ToArray() : null;
         }
 
+        public async Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish)
+        {
+            Whole into = null;
+            var headers = new List<string> { "X-Imagine-Pass", wish.Pass };
+            if (wish.To != null) { headers.Add("X-Talk-To"); headers.Add(wish.To); }
+            if (wish.Preferences != null) { headers.Add("X-Preferences"); headers.Add(wish.Preferences); }
+            (long status, bool whole) = await Ask("POST", wish.Path, () => into = new Whole(Wire.Longest), wish.Body, wish.ContentType, 35, headers.ToArray()).ConfigureAwait(false);
+            return ((int)status, whole ? into.Data.ToArray() : null);
+        }
+
         /// <summary>The status, or 0 if none came, and whether everything did.</summary>
-        Task<(long, bool)> Ask(string method, string path, Func<DownloadHandler> into, string body, params string[] headers)
+        Task<(long, bool)> Ask(string method, string path, Func<DownloadHandler> into, byte[] body, string type, int timeout, params string[] headers)
         {
             var done = new TaskCompletionSource<(long, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
             _main(() =>
@@ -247,14 +258,14 @@ namespace ImagineVR
                 try
                 {
                     if (_closed || !Taken.Only(_reach.Where, _reach.Shown)) { done.TrySetResult((0, false)); return; }
-                    request = Asks(_reach, method, path, into?.Invoke(), body);
-                    request.timeout = 20;
+                    request = Asks(_reach, method, path, into?.Invoke(), body, type ?? "application/x-ndjson");
+                    request.timeout = timeout;
                     for (int i = 0; i < headers.Length; i += 2) request.SetRequestHeader(headers[i], headers[i + 1]);
                     request.SendWebRequest().completed += _ =>
                     {
                         Used();
                         long status = request.responseCode;
-                        bool whole = request.result == UnityWebRequest.Result.Success;
+                        bool whole = request.result is UnityWebRequest.Result.Success or UnityWebRequest.Result.ProtocolError;
                         request.Dispose();
                         done.TrySetResult((status, whole));
                     };

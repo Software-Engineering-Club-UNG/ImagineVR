@@ -58,7 +58,11 @@ namespace ImagineVR
         public void Game(string trace) { lock (_gate) _trace = trace != null && Id.IsMatch(trace) ? trace : null; }
 
         /// <summary>`details` are name, value, name, value.</summary>
-        public void Write(string what, long epoch, long g, long? rev, long? action, params object[] details)
+        public void Write(string what, long epoch, long g, long? rev, long? action, params object[] details) =>
+            Write(what, epoch, g, rev, action, null, details);
+
+        /// <summary>Same as above, with an optional 16-hex logical request ID for turn events.</summary>
+        public void Write(string what, long epoch, long g, long? rev, long? action, string requestId, params object[] details)
         {
             lock (_gate)
             {
@@ -83,6 +87,11 @@ namespace ImagineVR
                 if (g > 0) line["world_generation"] = g;
                 if (g > 0 && rev.HasValue) line["revision"] = rev.Value;
                 if (action.HasValue) line["action"] = action.Value;
+                if (requestId != null)
+                {
+                    if (Id.IsMatch(requestId)) line["request_id"] = requestId;
+                    else Loses("bad_value", 1);
+                }
                 line["category"] = known.Category;
                 line["event"] = what;
                 line["severity"] = what == "dropped" || said.Text("code") != null || said.Text("why") != null ? "warning" : "info";

@@ -335,6 +335,19 @@ namespace ImagineVR.Tests
             Note("ClientWebSocket reaches the way in for the world, with its header");
         }
 
+        IEnumerator SendsOneWishAndStopsBeforeAnyProvider()
+        {
+            var notices = new List<WishNotice>();
+            _link.WishChanged += notices.Add;
+            string request = _link.Wish("A scripted test wish");
+            Assert.IsNotNull(request);
+            yield return Until(() => notices.Any(each => each.Request == request && each.State == "heard"), "the wish was not admitted");
+            _link.StopWishes();
+            yield return Until(() => notices.Any(each => each.Request == request && each.State == "stopped"), "the wish did not stop");
+            Assert.AreEqual(false, notices.Single(each => each.Request == request && each.State == "stopped").MayHaveCost);
+            _link.WishChanged -= notices.Add;
+        }
+
         FoundMac _mac;
 
         [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
@@ -379,6 +392,7 @@ namespace ImagineVR.Tests
             _link.Enter();
             yield return Until(LinkState.Playing);
             Assert.AreEqual((1, 5001), (_shown.Wholes, _shown.Lines));
+            yield return SendsOneWishAndStopsBeforeAnyProvider();
             Task commits = world.Commits();
             yield return Until(() => _shown.Rev == 1, "no commit came");
             HostedAct act = _link.Act("grab", new Dictionary<string, object> { ["hand"] = "r", ["i"] = 1007 });
@@ -470,6 +484,7 @@ namespace ImagineVR.Tests
             _link.Enter();
             yield return Until(LinkState.Playing);
             Assert.AreEqual((1, 5001), (_shown.Wholes, _shown.Lines));
+            yield return SendsOneWishAndStopsBeforeAnyProvider();
             HostedAct act = _link.Act("grab", new Dictionary<string, object> { ["hand"] = "r", ["i"] = 1007 });
             yield return Until(() => act.Code == "done" && _shown.Rev == act.Rev, "no outcome");
             int posed = _world.Poses;

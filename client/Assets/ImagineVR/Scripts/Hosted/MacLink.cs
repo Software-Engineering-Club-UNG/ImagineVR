@@ -308,6 +308,44 @@ namespace ImagineVR
             return act;
         }
 
+        /// <summary>Private progress and responses arrive on the same thread as the replica.</summary>
+        public event Action<WishNotice> WishChanged;
+
+        public string Wish(string text, string to = null, string preferences = null)
+        {
+            if (string.IsNullOrWhiteSpace(text) || text.Length > 600) return null;
+            byte[] json = System.Text.Encoding.UTF8.GetBytes(MiniJson.Serialize(new Dictionary<string, object> { ["text"] = text }));
+            if (json.Length > 4096) return null;
+            return Wish(json, "application/json", to, preferences);
+        }
+
+        public string Wish(byte[] wav, string to = null, string preferences = null)
+        {
+            if (wav == null || wav.Length < 44 || wav.Length > 960044) return null;
+            return Wish((byte[])wav.Clone(), "audio/wav", to, preferences);
+        }
+
+        string Wish(byte[] body, string type, string to, string preferences)
+        {
+            if (!HeaderText(to) || !HeaderText(preferences)) return null;
+            string request = Guid.NewGuid().ToString("N").Substring(0, 16);
+            lock (_gate)
+            {
+                if (_leavingSince != null || !_seat.Wishes.Add(request, body, type, to, preferences)) return null;
+                _seat.NoteRequest("asked", request);
+            }
+            _wake.Set();
+            return request;
+        }
+
+        static bool HeaderText(string text) => text == null || text.Length <= 4096 && text.All(c => c >= 32 && c <= 126);
+
+        public void StopWishes()
+        {
+            lock (_gate) if (_seat.Participant != null) _seat.Wishes.Stop();
+            _wake.Set();
+        }
+
         /// <summary>What a turn of the wearer's has come to: `asked`, `first_shown`, `usable`, `saved` and what they have to say, for the trace.</summary>
         public void Note(string what, params object[] details) { lock (_gate) _seat.Note(what, null, details); }
 
@@ -336,7 +374,9 @@ namespace ImagineVR
             while (_building == null)
             {
                 object told;
-                lock (_gate) told = _seat.Told.Count > 0 ? _seat.Told.Dequeue() : null;
+                lock (_gate)
+                    told = _seat.Told.Count > 0 ? _seat.Told.Dequeue()
+                        : _seat.Wishes.Notices.Count > 0 ? _seat.Wishes.Notices.Dequeue() : null;
                 if (told == null) break;
                 Hands(told);
                 if (_clock() - began > Frame) break;            // the rest in the next one. One is always done
@@ -357,6 +397,9 @@ namespace ImagineVR
                     break;
                 case HostedAct act:
                     _replica.Came(act);
+                    break;
+                case WishNotice wish:
+                    WishChanged?.Invoke(wish);
                     break;
                 case HostedSnapshot whole:
                     _building = whole;
@@ -531,6 +574,7 @@ namespace ImagineVR
                 Fetches(attempt, what, _seat.Pass);
             }
             Sends(attempt, now);
+            if (_leavingSince == null && _seat.Wishes.Next(now) is HostedWishes.Upload wish) SendsWish(attempt, wish);
         }
 
         void Keeps()
@@ -646,6 +690,21 @@ namespace ImagineVR
             }
             catch (Exception e) { SessionLog.Write("hosted", "what", "not_fetched", "type", Kinds(e)); }
             lock (_gate) { if (_now == attempt) _seat.Fetched(what, data, sha256, _clock()); }
+            _wake.Set();
+        }
+
+        async void SendsWish(Attempt attempt, HostedWishes.Upload wish)
+        {
+            int status = 0;
+            Dictionary<string, object> answer = null;
+            try
+            {
+                var response = await Task.Run(() => attempt.Carrier.Post(wish)).ConfigureAwait(false);
+                status = response.Status;
+                if (response.Body != null) answer = MiniJson.ParseObject(System.Text.Encoding.UTF8.GetString(response.Body));
+            }
+            catch (Exception e) { SessionLog.Write("hosted", "what", "wish_not_answered", "type", Kinds(e)); }
+            lock (_gate) { if (_now == attempt) _seat.Wishes.Answer(wish, status, answer); }
             _wake.Set();
         }
 
