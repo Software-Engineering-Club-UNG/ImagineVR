@@ -9,6 +9,7 @@
 #   scripts/check.sh server               server tests
 #   scripts/check.sh service              the Mac app starts the real service, hears that speech is ready, and ends it. By hand: it needs
 #                                         the speech weights in ~/.cache/huggingface (it reads them, and fetches nothing)
+#   scripts/check.sh app                  the Mac app with its service in it, as somebody opens it, tried out: client/Builds/mac
 #   scripts/check.sh apk [beta]           the headset build. Slow and large: only to put it on a headset.
 #                                         `beta` is an app of its own, which leaves the one that is installed alone
 #
@@ -26,7 +27,7 @@ VERSION=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion
 # Named every time: an APK build leaves the project set to Android, where the controller tests cannot run.
 MAC="-buildTarget StandaloneOSX"
 UNITY=${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}
-case "${1:-}" in play|look|build|catalog|server|service|apk) ;; *) sed -n '2,22p' "$0"; exit 2 ;; esac
+case "${1:-}" in play|look|build|catalog|server|service|app|apk) ;; *) sed -n '2,23p' "$0"; exit 2 ;; esac
 case "$1:${2:-}" in apk:|apk:beta) ;; apk:*) echo "there is no edition called $2: apk, or apk beta"; exit 2 ;; esac
 if [ -n "${CHECK_OUT:-}" ]; then
     OUT=$CHECK_OUT; mkdir -p "$OUT" || exit 2
@@ -135,6 +136,17 @@ catalog)
     ;;
 server)
     cd openrouter-api && uv run --no-project --python 3.13 --with-requirements requirements-dev.txt python -m pytest -q
+    ;;
+app)
+    app=client/Builds/ImagineVR-beta.app
+    of=$(python3 scripts/pack_app.py --ready) || exit 1
+    python3 scripts/pack_service.py --if-needed || exit 1
+    mkdir -p client/Builds; hold 8 client/Builds/check.lock
+    rm -rf "$app" "$OUT/app.log"
+    limited 3600 "$UNITY" -batchmode -quit -projectPath client $MAC -executeMethod ImagineVR.EditorTools.Builder.BuildMacApp -logFile "$OUT/app.log"
+    code=$?; errors "$OUT/app.log"; grep 'ImagineVR app build:' "$OUT/app.log"; [ $code = 0 ] || exit $code
+    [ -d "$app" ] || { echo "FAILED: no app was built: see $OUT/app.log"; exit 1; }
+    python3 scripts/pack_app.py "$app" --clean-at "$of"
     ;;
 apk)
     "$UNITY" -batchmode -projectPath client -buildTarget Android -executeMethod ImagineVR.EditorTools.Builder.BuildAndroid ${2:+-imagineEdition "$2"} -logFile "$OUT/apk.log"

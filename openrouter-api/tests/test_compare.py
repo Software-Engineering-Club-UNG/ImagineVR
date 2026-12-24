@@ -91,6 +91,12 @@ def test_what_is_left_out_and_what_is_meddled_with_are_each_found(tmp_path, case
     assert (config.MODEL, config.DEPTH) == before, "the server's settings are as they were"
 
 
+def test_a_moment_more_or_less_is_no_difference():
+    same = {"failed": 0, "coverage": 1.0, "unnecessary": 0, "cost": None}
+    for x, y, says in ((0.0, 0.05, []), (0.02, 0.1, []), (10.0, 10.4, []), (10.0, 11.0, ["seconds"]), (0.5, 0.7, ["seconds"])):
+        assert compare.verdict({**same, "seconds": x}, {**same, "seconds": y})["worse"] == says, (x, y)
+
+
 def test_a_recording_played_again_says_the_same(tmp_path, cases, capsys, no_provider):
     a, b = write(tmp_path, "omits", OMITS, repeats=3), write(tmp_path, "meddles", MEDDLES, repeats=3)
     first = report(capsys, a, b, cases)

@@ -54,6 +54,10 @@ class PackTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="pack-test-")).resolve()
         self.addCleanup(shutil.rmtree, self.root, True)
+        (self.root / "tmp").mkdir()         # so that no other run of these tests is taken for this one
+        own = mock.patch.object(tempfile, "tempdir", str(self.root / "tmp"))
+        own.start()
+        self.addCleanup(own.stop)
         self.app = self.make(self.root / f"{packing.NAME}.app")
 
     def make(self, app: Path, how: str = "", state: str = "degraded", speech: str = "missing") -> Path:
@@ -127,10 +131,9 @@ class PackTest(unittest.TestCase):
     # ---- running it
 
     def test_one_that_does_as_it_should_is_run_and_leaves_nothing(self):
-        there = set(Path(tempfile.gettempdir()).glob("imaginevr-pack-*"))
         facts = packing.rehearse(self.app)
         self.assertEqual((facts["state"], facts["speech"]), ("degraded", "missing"))
-        self.assertEqual(set(Path(tempfile.gettempdir()).glob("imaginevr-pack-*")), there)
+        self.assertEqual(list((self.root / "tmp").iterdir()), [])
 
     def test_every_way_of_not_doing_so_is_found(self):
         for how, says in (("silent", "did not come up"), ("reads the source", "damaged_installation"), ("needs the network", "no_network Operation not permitted"), ("writes", "wrote into the app: Contents/MacOS"),
@@ -143,7 +146,7 @@ class PackTest(unittest.TestCase):
             packing.rehearse(self.make(self.root / "ready.app", "", "ready", "ready"))
         with self.subTest("and is not with them"), self.assertRaisesRegex(packing.Failed, "it is degraded"):
             packing.rehearse(self.app, weights=packing.SHARED / "playbook")
-        self.assertEqual(subprocess.run(["pgrep", "-f", "imaginevr-pack-"], capture_output=True, text=True).stdout, "")
+        self.assertEqual(subprocess.run(["pgrep", "-f", f"{self.root.name}/tmp/.+/Contents/"], capture_output=True, text=True).stdout, "")
 
     # ---- putting it in place
 
@@ -158,7 +161,7 @@ class PackTest(unittest.TestCase):
             if command[0] == "venv":
                 (command[-1] / "lib" / "python3.13" / "site-packages").mkdir(parents=True)
 
-        with contextlib.redirect_stdout(io.StringIO()), mock.patch.multiple(packing, uv=uv, said=packs, source=lambda: {"revision": "a" * 40, "changed": False}, tried=mock.Mock(**found)):
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.multiple(packing, uv=uv, said=packs, source=lambda: {"revision": "a" * 40, "number": 7, "changed": False, "folders": {"shared": "b"}}, tried=mock.Mock(**found)):
             return packing.pack(place, "0.1.0", "x.y")
 
     def test_a_good_one_takes_the_place_of_the_last_and_a_bad_one_does_not(self):
