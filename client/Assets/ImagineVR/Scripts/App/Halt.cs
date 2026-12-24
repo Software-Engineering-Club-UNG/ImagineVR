@@ -81,7 +81,7 @@ namespace ImagineVR
             }
             if (_undoing) _heldSince = -1f;     // one is enough
             if (_heldSince < 0f) return;
-            if (_rig.HaltHeld && _rig.AltPressed)
+            if (_rig.RedoHeld)
             {
                 _heldSince = -1f;
                 _terminal.SetOverride(null);

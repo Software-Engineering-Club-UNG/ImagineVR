@@ -72,7 +72,8 @@ namespace ImagineVR
         public bool TalkHeld => !Blocked && _talk.IsPressed();
         public bool TalkPressed => !Blocked && _talk.WasPressedThisFrame();
         public bool TalkReleased => _talk.WasReleasedThisFrame();
-        public bool AltPressed => !Blocked && _alt.WasPressedThisFrame();
+        /// <summary>B, for whatever it does where they are. While menu is held it is to redo, and does nothing else.</summary>
+        public bool AltPressed => !Blocked && !HaltHeld && _alt.WasPressedThisFrame();
         public bool MenuPressed => !Blocked && _menu.WasPressedThisFrame();
         public bool MenuHeld => !Blocked && _menu.IsPressed();
         public bool FoldPressed => !Blocked && _fold.WasPressedThisFrame();
@@ -80,8 +81,10 @@ namespace ImagineVR
         public bool HaltPressed => !Blocked && _halt.WasPressedThisFrame();
         public bool HaltHeld => !Blocked && _halt.IsPressed();
         public bool UndoPressed => !Blocked && _undo.WasPressedThisFrame();
-        /// <summary>A key at a desktop. In a headset it is the other button while menu is held, which Halt knows.</summary>
+        /// <summary>A key at a desktop.</summary>
         public bool RedoPressed => !Blocked && _redo.WasPressedThisFrame();
+        /// <summary>And in a headset B, while menu is held (see Halt).</summary>
+        public bool RedoHeld => HaltHeld && _alt.WasPressedThisFrame();
         public bool LatestPressed => !Blocked && _latest.WasPressedThisFrame();
         /// <summary>Which way to turn the pages of the terminal: 1 to earlier lines, -1 to later ones. A stick pushed aside turns the user, and no page.</summary>
         public int Paging
@@ -471,7 +474,7 @@ namespace ImagineVR
             if (_held != null && !trig) EndUse(_held);
             _triggerDown = trig;
 
-            if (_held != null && _held.Def.Behavior == "paint" && _rig.AltPressed && !_rig.HaltHeld && _right)
+            if (_held != null && _held.Def.Behavior == "paint" && _rig.AltPressed && _right)
             {
                 _paintIndex++;
                 _held.SetTint(PropSystem.PaintColor(_paintIndex));
