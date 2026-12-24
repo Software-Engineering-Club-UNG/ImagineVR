@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import socket
@@ -21,20 +22,22 @@ SERVER = Path(__file__).resolve().parent.parent
 LAUNCHER = SERVER / "desktop_service.py"
 STAND_IN = SERVER / "tests" / "desktop_stand_in.py"
 SECRET = "the-secret-of-the-app-0123456789-marker"
-FILES = {"config.json": 2, "model.bin": 9, "tokenizer.json": 2}       # weights small enough to make up
+WEIGHTS = {"config.json": b"{}", "tokenizer.json": b"[1]", "model.bin": bytes(range(256)) * 1600}       # small enough to make up
+FILES = {name: [len(data), hashlib.sha256(data).hexdigest()] for name, data in WEIGHTS.items()}
+SIZE = sum(map(len, WEIGHTS.values()))
 
 
 def catalog() -> str:
     return main.load_files().catalog.version
 
 
-def cached(home: Path, files=FILES, start=b"goo") -> Path:
+def cached(home: Path, files=WEIGHTS) -> Path:
     """Weights as another program has left them on this machine."""
     from imagine import weights
     folder = home / "hub" / ("models--" + weights.REPOSITORY.replace("/", "--")) / "snapshots" / weights.REVISION
     folder.mkdir(parents=True)
-    for name, size in files.items():
-        (folder / name).write_bytes((start * size)[:size])
+    for name, data in files.items():
+        (folder / name).write_bytes(data)
     return folder
 
 
@@ -130,6 +133,37 @@ class App:
         self.process.stderr.close()
 
 
+def weighs(first: int | None = None, files=WEIGHTS, ranges: bool = True, then: str = "cut", go: threading.Event | None = None):
+    """
+    A publisher of weights, for `Outside.routes` under each file. `first`: of the first answer about the model only so many bytes come, and `then`
+    the line is `cut`, or nothing more comes until `go` is set (`wait`). `ranges`: whether it goes on from where it is asked to.
+    """
+    answered = []
+
+    def answer(handler):
+        name = handler.path.split("?")[0].rsplit("/", 1)[-1]
+        data = files[name]
+        begin = int(handler.headers["Range"].removeprefix("bytes=").removesuffix("-")) if ranges and handler.headers.get("Range") else 0
+        handler.send_response(206 if begin else 200)
+        handler.send_header("Content-Length", str(len(data) - begin))
+        if begin:
+            handler.send_header("Content-Range", f"bytes {begin}-{len(data) - 1}/{len(data)}")
+        handler.end_headers()
+        some = first is not None and name == "model.bin" and not answered
+        with contextlib.suppress(OSError):
+            handler.wfile.write(data[begin:begin + first] if some else data[begin:])
+            handler.wfile.flush()
+            if some:
+                answered.append(name)
+                if then == "wait":
+                    go.wait(20)
+                    handler.wfile.write(data[begin + first:])
+                else:
+                    handler.close_connection = True
+
+    return {"/weights/" + name: answer for name in files}
+
+
 class Outside:
     """Everything that the service may ask for by the network. `routes`: path -> what is answered, as a function of the handler or (status, headers, body)."""
 
@@ -172,6 +206,7 @@ class Outside:
         return [one for one in list(self.asked) if one[1].split("?")[0] == path]
 
     def close(self) -> None:
+        """It may be called twice."""
         self.server.shutdown()
         self.server.server_close()
 

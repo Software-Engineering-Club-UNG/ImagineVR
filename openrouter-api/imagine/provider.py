@@ -237,18 +237,25 @@ class Known:
 known = Known()
 
 
+def anew() -> None:
+    """Another key, or none. Whoever asked with the last one took hold of `known` before that, and what they still find out is noted where nobody looks."""
+    global known
+    known = Known()
+
+
 async def asked(once: Callable[[], Awaitable[T]], model: str, seconds: float) -> T:
     """What is asked beside the calls of a turn, a picture or a voice: once, and once more by the same rule if that can be done in `seconds`."""
     until = time.monotonic() + seconds
     again = False
     while True:
+        noted = known       # with this key
         try:
             answer = await once()
-            known.worked(model)
+            noted.worked(model)
             return answer
         except (httpx.HTTPError, LLMError) as exc:
             failure = exc if isinstance(exc, LLMError) else unanswered(exc, f"network error: {type(exc).__name__}")
-            known.failed(model, failure.kind)
+            noted.failed(model, failure.kind)
             wait = None if again else again_in(failure)
             if wait is None or time.monotonic() + wait >= until:
                 raise failure from (exc if failure is not exc else None)

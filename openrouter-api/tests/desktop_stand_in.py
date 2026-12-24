@@ -14,18 +14,19 @@ from pathlib import Path
 
 
 def library(how: str):
-    """faster_whisper, as far as stt.py uses it: `ready`, `slow` (it never gets there), `broken`, or a number of seconds that it takes."""
+    """faster_whisper, as far as stt.py uses it: `ready`, `slow` (it never gets there), `broken`, `deaf`, or a number of seconds that it takes."""
+    known = Path(__file__).resolve().parent.parent / "imagine" / "known.pcm"
+
     class WhisperModel:
         def __init__(self, folder, **_):
             if how == "broken":
                 raise RuntimeError("cannot open the marker-of-what-was-said file")
-            time.sleep(600 if how == "slow" else 0 if how == "ready" else float(how))
-            self.folder = Path(folder)
-            if (self.folder / "model.bin").read_bytes()[:4] == b"bad!":
-                raise RuntimeError("this is no model")
+            time.sleep(600 if how == "slow" else 0 if how in ("ready", "deaf") else float(how))
+            (Path(folder) / "model.bin").read_bytes()
 
-        def transcribe(self, _samples, **_):
-            return iter([types.SimpleNamespace(text=" put a red ball in front of me", no_speech_prob=0.0)]), None
+        def transcribe(self, samples, **_):
+            said = "Ask not what your country can do for you." if len(samples) * 2 == known.stat().st_size and how != "deaf" else "put a red ball in front of me"
+            return iter([types.SimpleNamespace(text=" " + said, no_speech_prob=0.0)]), None
 
     module = types.ModuleType("faster_whisper")
     module.WhisperModel = WhisperModel
@@ -38,13 +39,16 @@ def main() -> None:
     sys.dont_write_bytecode = True
     os.environ["PYTHON_DOTENV_DISABLED"] = "1"
     sys.path.insert(0, str(launcher.parent))
-    sys.modules["faster_whisper"] = library(how.get("speech", "ready"))
+    sys.modules["faster_whisper"] = None if how.get("speech") == "gone" else library(how.get("speech", "ready"))      # None: it cannot be imported
     from imagine import config, weights
 
     base = how.get("provider", "http://127.0.0.1:9")      # where nobody answers
     config.OPENROUTER_URL, config.OPENROUTER_BASE = base + "/chat/completions", base
     config.use_key(how.get("key", ""))
-    weights.FILES = {name: tuple(entry) if isinstance(entry, list) else entry for name, entry in how["files"].items()} if "files" in how else weights.FILES
+    weights.SOURCE, weights.PAUSES = base + "/weights/", (0.05, 0.05)
+    weights.FILES = {name: tuple(entry) for name, entry in how["files"].items()} if "files" in how else weights.FILES
+    if "free" in how:
+        weights.free = lambda _folder: how["free"]
     sys.argv = [str(launcher)]
     runpy.run_path(str(launcher), run_name="__main__")
 
