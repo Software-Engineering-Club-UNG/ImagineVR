@@ -4,15 +4,18 @@ takes nobody's world, and leaves nothing that could be taken for their work.
 """
 
 import asyncio
+import dataclasses
 import json
 import socket
 
 import pytest
 
+import building
+import macworld
 from building import BALL, built
 from headset import asks
 from hosting import settles
-from imagine import config, gen, main, tts, wishes, workshop
+from imagine import budget, gen, main, settings, tts, wishes, workshop
 
 A, B, C = "a" * 16, "b" * 16, "c" * 16
 WORKSHOP = {"workshop": True}
@@ -69,12 +72,12 @@ async def their_own(it, request: str, *said: dict) -> None:
     await settles(lambda: it.wishes._all[request].over)
 
 
-@pytest.mark.parametrize("key, limit", [("sk-or-test", None), ("", None), ("sk-or-test", 0.000001)], ids=["with a key", "with no key", "at the spending limit"])
-def test_nothing_is_asked_of_anybody(tmp_path, monkeypatch, nothing_else, key, limit):
-    if limit is not None:
-        monkeypatch.setattr(config, "COST_CEILING", limit, raising=False)
-
+@pytest.mark.parametrize("key, limit, why_not", [("sk-or-test", 0.0, None), ("", 0.0, "no_key"), ("sk-or-test", 0.000001, "spending_limit")], ids=["with a key", "with no key", "at the spending limit"])
+def test_nothing_is_asked_of_anybody(tmp_path, monkeypatch, nothing_else, key, limit, why_not):
     async def test(it):
+        monkeypatch.setitem(budget.PRICES, settings.now().model, budget.Price(1, 5, 0.1, 1.25))       # a price that is not known has its own refusal
+        really = settings.now
+        monkeypatch.setattr(settings, "now", lambda: dataclasses.replace(really(), ceiling=limit))
         turn = await plays(it)
         assert (turn["state"], turn["asked"], turn["workshop"]) == ("done", 0, True), turn
         assert it.paid == 0 and it.recogniser.asked == 0 and it.wishes._all[A].calls == 0 and not it.wishes._out
@@ -83,6 +86,10 @@ def test_nothing_is_asked_of_anybody(tmp_path, monkeypatch, nothing_else, key, l
         assert sent[0] == {"op": "clear", "everything": True} and sent[-1] == {"op": "done", "outcome": "world_changed"}
         assert not any("audio" in stmt or "frame" in stmt for stmt in sent), "around the middle, where clearing has put them"
         await settles(lambda: any(said["k"] == "told" and said["s"].get("text", "").startswith("Welcome to the workshop") for said in it.player.wearer.told))
+        if why_not:             # and that it could not have been: a wish of words gets nowhere here
+            await it.player.says(B, "a ball")
+            await settles(lambda: B in it.wishes._all and it.wishes._all[B].over)
+            assert (it.wishes._all[B].code, it.paid) == (why_not, 0)
     built(tmp_path, monkeypatch, test, key=key)
     assert nothing_else == []
 
@@ -232,7 +239,7 @@ def test_an_undo_and_a_load_make_it_theirs_and_an_emptied_one_is_nobodys(tmp_pat
 def test_a_world_that_was_not_seen_being_made_is_not_taken_for_empty(tmp_path, monkeypatch):
     async def test(it):
         await refused(it)
-    built(tmp_path, monkeypatch, test, world=__import__("macworld").World(rev=3))
+    built(tmp_path, monkeypatch, test, world=macworld.World(rev=3))
 
 
 def test_what_was_brought_after_it_was_asked_for_is_not_cleared(tmp_path, monkeypatch):
@@ -261,7 +268,6 @@ def test_a_headset_that_cannot_play_it_is_told(tmp_path, monkeypatch):
 
 def test_a_world_that_cannot_play_it_gets_words_and_no_script(tmp_path, monkeypatch):
     async def test(it):
-        import building
         monkeypatch.setattr(building, "CAPS", "structures-v2")
         turn = await plays(it)
         assert (turn["state"], turn["code"]) == ("failed", "lacks") and it.paid == 0
