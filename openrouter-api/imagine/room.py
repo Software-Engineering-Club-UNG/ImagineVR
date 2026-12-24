@@ -100,6 +100,7 @@ class Room:
         self.authority: str | None = None               # whose world it is. It is kept a while when they are away
         self.here = False                               # and whether they are here
         self.g, self.rev, self.tick = 0, 0, 0           # of the last commit that was taken
+        self._whose: str | None = None                  # the participant whose world it is, also after they have gone. None: there is nothing of anybody's in it
         self.history = History()
         self._world_until: float | None = None
         self._panel_until: float | None = None
@@ -317,7 +318,7 @@ class Room:
             return self.no(conn, "not_ready", n)
         if self._tracked_at is None or self._clock.now() - self._tracked_at >= TRACKED:
             return self.no(conn, "not_tracked", n)
-        if not self.here:
+        if not self.here or self._whose not in (None, self.participant):        # nobody is let into what somebody else has left there
             return self.no(conn, "world_not_ready", n)
         if self.state == "suspended":       # the connection held, so nobody was admitted anew
             self._anew()
@@ -328,7 +329,7 @@ class Room:
         self._prepare(g != self.g or self.history.after(rev, self.rev) is None)
 
     def _prepare(self, snapshot: bool) -> None:
-        self._step, self.wants_snapshot = "world", snapshot
+        self._step, self.wants_snapshot, self._whose = "world", snapshot, self.participant
         self._say(WORLD, {"k": "prepare", "e": self.epoch, "holding": self._holding, "snapshot": snapshot})
 
     def ready(self, g: int, rev: int, tick: int) -> list[str] | None:
@@ -378,7 +379,7 @@ class Room:
                 self.end("world_gone")
             if self.state == "ending":          # what the one before has put down goes over first
                 raise Refused("busy")
-            self.authority, self.g, self.rev, self.tick = authority, g, rev, 0
+            self.authority, self.g, self.rev, self.tick, self._whose = authority, g, rev, 0, None
             self.history.clear()
         self.here, self._world_until = True, None
         if same and self.entered and self.conn is not None and self.state != "ending":
@@ -404,6 +405,7 @@ class Room:
             self.no(WORLD, "out_of_order", n)
             return False
         self.g, self.rev, self.tick, self._step = g, 0, 0, None
+        self._whose = None if why == "reset" else self.participant or self._whose
         self.history.clear()
         if self.state in ("active", "recovering") or self._entering is not None:
             self._say(self.conn, {"k": "world", "e": self.epoch, "g": g, "why": why})

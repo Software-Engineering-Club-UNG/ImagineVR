@@ -67,7 +67,11 @@ class Played:
     def back(self):
         """All the way in."""
         if self.conn is None:
+            before = self.room.participant
             self.lets_in()
+            if self.room.participant != before:         # the Mac's app has emptied its world of who was here
+                self.room.new_world(self.room.g + 1, "reset")
+                self.keeping.new_world("reset", None)
         self.worn = True
         self.heard()
         self.room.enter(self.conn, 0, 0, {})

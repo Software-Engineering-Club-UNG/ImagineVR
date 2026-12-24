@@ -126,9 +126,8 @@ def test_a_castle_is_taken_home_and_brought_back(tmp_path):
         await it.wearer.say("leave")
         assert (await it.disk.hears("bye")).items() >= {"code": "left", "safe": {"g": 1, "rev": 6}, "last": {"g": 1, "rev": 6}, "unsaved": False}.items()
 
-        await it.app.hears("room")
-        it.app.world = World(2)
-        await it.app.say({"k": "world", "g": 2, "why": "reset"})
+        while it.app.world.g == 1:
+            await it.app.hears("room")                      # it empties its world by that
         await settles(lambda: it.mac.room.g == 2)
         del it.wearer
         await it.sits()                                     # another day, and before they are in any world

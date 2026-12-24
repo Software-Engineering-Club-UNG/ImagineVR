@@ -711,8 +711,15 @@ class Wearer:
         await self.beat()
         await self.pose()
         await self.say("enter", g=self.replica.g, rev=self.replica.rev, holding=self.held)
+        asked = 1
         while self.state != "active":
-            said = await self.hears("room", "snapshot", "ready")
+            said = await self.hears("room", "snapshot", "ready", "no")
+            if said["k"] == "no":
+                assert said["code"] == "world_not_ready" and asked < 50, said       # the world is still being emptied of who was here before
+                asked += 1
+                await asyncio.sleep(0.05)
+                await self.say("enter", g=self.replica.g, rev=self.replica.rev, holding=self.held)
+                continue
             if said["k"] == "snapshot":
                 self.replica = Replica(said["g"], said["rev"])
             if said["k"] != "room":

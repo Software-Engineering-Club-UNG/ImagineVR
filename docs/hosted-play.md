@@ -669,7 +669,7 @@ A save for which H is told of nothing more is **interrupted**, and what was safe
 - **H does not depend on that**, since mostly it is away when it is over. It has its point to return to, and the last `rev` that it has shown: "Saved at 14:32. What changed in the 40 seconds after that may be missing." It offers that world to play alone, the wearer's own place as it was, and pairing or connecting again. Never a reset as a way back.
 - What comes from a Mac whose room is over is of another `participant`, and nothing in it changes a file, a point to return to or what is shown. A service that was started again has no room, no pass and no world of before, and nobody gets into the old one by it.
 
-**Nothing stays on the Mac.** When the seat is free S lets go of every snapshot, `id` and digest. W finds by the `participant` in `room` that its wearer is gone, says `world` with `g` one more and `why` `reset`, and has an empty place from then on, no undo and no copy of what was there. As nothing was ever written, a start after a crash finds nothing to clear away.
+**Nothing stays on the Mac.** When the seat is free S lets go of every snapshot, `id` and digest. W finds by the `participant` in `room` that its wearer is gone, says `world` with `g` one more and `why` `reset`, and has an empty place from then on, no undo and no copy of what was there. S does not rely on that: until W has said it, `enter` of anybody else is answered with `no` `world_not_ready`. As nothing was ever written, a start after a crash finds nothing to clear away.
 
 ### What the Mac shows of it
 

@@ -363,6 +363,7 @@ class App:
         self.told: list[dict] = []
         self._n = self._renewals = self._moves = self._snapshots = 0
         self.saves = True
+        self.participant: str | None = None
 
     async def open(self) -> App:
         self.line = await connect(f"ws://127.0.0.1:{self.port}/control/world", additional_headers={"X-App-Token": self.secret}, compression=None, ping_interval=None, proxy=None, max_size=None, close_timeout=2)
@@ -404,6 +405,10 @@ class App:
             self.told.append(said)
             if said["k"] == "room":
                 self.e, self.state = said["e"], said["state"]
+                left, self.participant = self.participant, said["participant"]
+                if left is not None and self.participant != left:
+                    self.world, self.has = World(self.world.g + 1), 0           # nothing is left of it for whoever comes next
+                    await self.say({"k": "world", "g": self.world.g, "why": "reset"})
             if said["k"] in ("room", "lease"):
                 self.has = said["rev"]
                 self.world.commits = [one for one in self.world.commits if one["rev"] > self.has]
