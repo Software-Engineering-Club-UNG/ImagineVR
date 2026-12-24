@@ -122,6 +122,7 @@ class Host:
         await self._shut("stopping")
         await door.shut()
         await asyncio.to_thread(self.hosting.traces.close)
+        await asyncio.to_thread(self.hosting.research.close)
 
     async def _look(self) -> None:
         while True:
@@ -250,12 +251,16 @@ class Host:
         room, door = self._room, self.hosting.headset_door
         return {"state": room.state, "why": room.why, "left_ms": room.left_ms(), "alias": self._alias(), "address": self._address, "port": door.port if door else None,
                 "label": self.hosting.label, "addresses": [{"address": address, "interface": name} for address, name in self._addresses()],
-                "advertised": self._nearby.state, "world": room.here, "trace": room.trace if room.device else None}
+                "advertised": self._nearby.state, "world": room.here, "trace": room.trace if room.device else None, "research": self.hosting.research.state}
 
     async def end(self) -> dict:
         self._room.end("ended")
         self.hosting.flush()
         return self.room()
+
+    async def delete_research(self) -> dict:
+        pending = self.hosting.delete_research()
+        return {"ok": await pending if pending is not None else False}
 
     async def call(self, alias) -> dict:
         if not isinstance(alias, str):

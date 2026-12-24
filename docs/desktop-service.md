@@ -87,6 +87,7 @@ An error is `{"code": "…", "message": "…"}`, with a sentence that can be sho
 | `GET /control/room`, `POST /control/room/open`, `POST /control/room/close`, `POST /control/room/end`, `POST /control/room/alias` | a headset that plays here: `docs/hosted-play.md`, for these and the next two |
 | `GET /control/pairing`, `POST /control/pairing/open`, `POST /control/pairing/close` | the code on the screen |
 | `GET /control/devices`, `POST /control/devices/forget` | the headsets that this Mac knows |
+| `POST /control/research/delete` | turns off research and removes service research for the current session. No arguments. `{"ok":true}` when removed or absent, `{"ok":false}` without a session or on failure |
 
 ### How it is
 
@@ -213,7 +214,7 @@ say in a sum what is in it.** `unresolved_at_most` is how much more the estimate
 ## The headset's door
 
 Another door altogether, on a port of its own and by TLS, and shut until the app opens it with `POST /control/room/open`. By it one headset, which has shown who it is, plays in the world of the app: `docs/hosted-play.md`
-is the contract between the headset, the service and the app's world. "What the app asks" there has the routes under `/control/room`, `/control/pairing` and `/control/devices` one by one, with their answers and errors.
+is the contract between the headset, the service and the app's world. "What the app asks" there has the routes under `/control/room`, `/control/pairing`, `/control/devices` and `/control/research` one by one, with their answers and errors.
 
 - Nothing of the door that this page is about can be reached by it, with whatever secret.
 - `world` in the `listening` line is a third port, on the loopback address, for the WebSocket of the app's world.

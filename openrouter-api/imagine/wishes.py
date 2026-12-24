@@ -16,6 +16,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 from . import config, prefs
+from .research import Grant
 from .room import WORLD, Clock, Refused, Room
 
 OPEN = 8                    # that are not over yet, those on their way counted
@@ -56,8 +57,9 @@ class Words(NamedTuple):
 
 
 class Wish:
-    def __init__(self, request: str, by: str, words: Words | None = None):
+    def __init__(self, request: str, by: str, words: Words | None = None, grant: Grant | None = None):
         self.request, self.by = request, by
+        self.grant = grant
         self.words, self.digest = words, words.digest if words else None
         self.to = words.to if words else ""
         self.state, self.code, self.message = "heard", None, None
@@ -210,14 +212,14 @@ class Wishes:
         else:
             self._coming[request] -= 1
 
-    def claim(self, request: str, words: Words) -> dict:
+    def claim(self, request: str, words: Words, grant: Grant | None = None) -> dict:
         """The words are all there. How it is with this wish now, the first time and every other."""
         self.look()
         if self.room.state != "active":
             raise Refused("not_now")
         wish = self._all.get(request)
         if wish is None:
-            wish = self._all[request] = Wish(request, "wearer", words)
+            wish = self._all[request] = Wish(request, "wearer", words, None if grant and prefs.asks(words.text) else grant)
             self._to_world("wish", wish)
         elif wish.digest is None and wish.over:         # it was taken back before it was here
             wish.digest = words.digest
@@ -227,7 +229,7 @@ class Wishes:
 
     # ---- the turn, asked for by the world
 
-    def begins(self, request: str, cut: Callable[[], None], event: bool = False) -> Words | None:
+    def begins(self, request: str, cut: Callable[[], None], event: bool = False, grant: Grant | None = None) -> Words | None:
         """The words, or None for what the world asks by itself. Refused: it does not begin."""
         self.look()
         wish = self._all.get(request)
@@ -236,7 +238,7 @@ class Wishes:
         if self.room.state != "active":
             raise Refused("not_now")
         if event and wish is None and len(self._all) < MOST:
-            wish = self._all[request] = Wish(request, "world")
+            wish = self._all[request] = Wish(request, "world", grant=grant)
         if wish is None or wish.over or wish.stopping or event != (wish.by == "world"):
             raise Refused("unknown")
         if wish.in_hand:
@@ -252,6 +254,10 @@ class Wishes:
         wish.trying, wish.cut, wish.begun_at = True, cut, now
         wish.tries += 1
         return wish.words
+
+    def research(self, request: str) -> tuple[Grant | None, int]:
+        wish = self._all.get(request)
+        return (wish.grant, wish.tries) if wish else (None, 0)
 
     def goes(self, request: str) -> bool:
         """Its answer begins. False: it is not wanted any more."""
@@ -296,7 +302,10 @@ class Wishes:
         if op in FOR_THE_WEARER:
             bare = {"op": op}
         private = op == "prefs" and stmt.get("act") != "applied" or op == "transcript" and prefs.asks(stmt["text"]) or wish.lines == 1 and wish.words is not None and prefs.asks(wish.words.text)
-        return {**bare, "private": True} if private else bare
+        if private:
+            wish.grant = None
+            return {**bare, "private": True}
+        return bare
 
     def written(self, request: str) -> None:
         """Nothing more of it is to come."""

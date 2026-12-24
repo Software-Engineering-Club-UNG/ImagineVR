@@ -172,11 +172,11 @@ class _Plain(logging.Formatter):
     """An error in the log is what went wrong and where. What was being said when it did is not in it, and no key is."""
 
     def formatException(self, ei) -> str:
-        return private.failure(ei[1])
+        return private.failure(ei[1], include_content=False)
 
     def format(self, record: logging.LogRecord) -> str:
         record.exc_text = None
-        return private.without_keys(super().format(record))
+        return private.redacted(super().format(record))
 
 
 def _log_to(folder: Path) -> None:
@@ -589,6 +589,12 @@ async def call_room(request: Request):
     return await host.ask(host.call(said.get("alias")))
 
 
+@control.post("/control/research/delete")
+async def delete_research(request: Request):
+    host = _host(request)
+    return await host.ask(host.delete_research())
+
+
 @control.get("/control/pairing")
 async def read_pairing(request: Request):
     host = _host(request)
@@ -679,6 +685,7 @@ def _end(folder: Folder | None, code: int) -> None:
 
 
 def main() -> None:
+    config.LOG_CONTENT = False           # detailed research requires the current hosted wearer's grant
     parent, instance = Parent(), secrets.token_hex(8)
     parent.watch()
     code, folder = 0, None

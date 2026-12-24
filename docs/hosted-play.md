@@ -192,6 +192,10 @@ Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose`
 | `ask` | H→S | ordered | `request`, `had` |
 | `stop` | H→S→W | ordered | `request`, or null for all |
 | `watch` and what it is answered with | H→S→W | ordered | later: #286 #306 |
+| `research` | H→S | ordered | `enabled` boolean, an explicit choice by the current wearer |
+| `research_state` | S→H, S→W | ordered | `enabled`, `version` for the current seat |
+| `research_delete` | H→S | ordered | no fields. Deletes service research for the current seat only |
+| `research_deleted` | S→H | ordered | `ok` boolean. Also sent to the current headset after deletion from the Mac |
 
 `ready` in a beat: the headset is worn and the app is in front. `focus` is false while the system's menu is over it: then nothing the hands do counts, and the room goes on. `t` and `at` are the sender's own clock in ms, from its start: not from when the machine was switched on, which after 50 days is more than 2³².
 
@@ -657,10 +661,11 @@ All behind the app's own door (`docs/desktop-service.md`), on the loopback addre
 | `GET /control/pairing` | `{"code": "042137", "qr": ["1111111011…", …37 rows], "left_ms": 211000, "asking": ["M4T9"]}`, or 409 `not_pairing`. **Both are secrets**: never in a window's title, a log, an event or a picture for a report |
 | `GET /control/devices` | `[{"device", "label", "paired", "seen", "here"}]` |
 | `POST /control/devices/forget` | `{"device": "…"}`. Answers as `GET /control/devices`, also if there was no such. 500 `not_saved`: it is forgotten until the next start only, and the user has to know that |
+| `POST /control/research/delete` | No body. Revokes research and removes the service's file for the current seat. `{"ok":true}` when that file is absent after the request, `{"ok":false}` when there is no seat or deletion fails |
 
 ```json
 {"state": "suspended", "why": "silent", "left_ms": 41200, "alias": "ImagineVR K7Q2", "address": "192.168.1.20", "port": 53792, "label": "M4T9",
- "addresses": [{"address": "192.168.1.20", "interface": "en0"}], "advertised": "on", "world": true, "trace": "…"}
+ "addresses": [{"address": "192.168.1.20", "interface": "en0"}], "advertised": "on", "world": true, "trace": "…", "research": {"enabled": false, "version": 2}}
 ```
 
 `advertised`: `off` until the system has said yes, `on`, `denied`, `failed`. `world`: W is there. `why` as in `room`: `silent`, `closed`, `not_ready`, `slept`, `world_lost`, `resync`, `new_world`; and for the last end `left`, `ended`, `forgotten`, `too_late`, `world_gone`, `stopping`.
@@ -754,7 +759,15 @@ Beside the session log that there is, each of the three writes a trace of its ow
 - What is said about two devices is therefore a range: "the Mac did it 18 ms later, ± 6". It is cut off at 0 where one caused the other. With no `clock` for that process it is unknown.
 - `timestamp_utc` less `monotonic_ms` stays the same in one process. Where it moves by over 1 s the clock was set or the device slept, and that is shown.
 
-**Never written**, by any of the three: sound, words that were said or written, prompts; names of saves and places; where a head or a hand is; everything marked "never" under Names of things; `Ca`, `Cb`, `Na`, `Nb`; addresses, paths, headers; the text of an exception. What has no field above is left out and counted. A trace may be read by whoever helps the tester, and lets nobody in anywhere.
+**Never written in ordinary traces**, by any of the three: sound, words that were said or written, prompts; names of saves and places; where a head or a hand is; everything marked "never" under Names of things; `Ca`, `Cb`, `Na`, `Nb`; addresses, paths, headers; the text of an exception. What has no field above is left out and counted. A trace may be read by whoever helps the tester, and lets nobody in anywhere.
+
+### Research consent (#306)
+
+Research starts off on every seat. The wearer can turn it on from the lobby or during play. The Mac reads the service's `research` state from `/control/room` and can delete the service's records for the current seat. A wearer waits for `research_state` before treating an enrollment as accepted. Older peers can ignore these optional message kinds and continue playing. This choice only controls research recording. Watching, feedback and diagnostic transfer each require their own permission.
+
+`version` begins at zero for a new seat and increases on a grant or revocation. Suspension, a new connection epoch or loss of the seat revokes consent. A world replacement or resync on the same epoch keeps the grant, with recording paused while the room is inactive. The service assigns each turn its grant when it accepts the wish or starts a story turn. On revocation it clears old queued records, and an old turn cannot add research under a newer grant. A file that already contains approved records remains available for deletion or retention. The service scopes deletion to the trace of the seat when it receives the command. It does not take a filename, another seat's trace or a destination from the requester.
+
+The service records bounded typed requests, recognized speech and user-facing `say` and `note` text in `research/research-<trace>.ndjson`. The record includes the grant version and logical request ID for joining to routine traces. It omits preference changes, raw audio, headers and arbitrary structured payloads. Key, invitation and path patterns are redacted before anything enters the writer queue. The diagnostic log of the managed service does not enable the standalone developer server's content logging. Headset recording, cross-device deletion and archive selection are separate verification work.
 
 ## What stays as it is
 
