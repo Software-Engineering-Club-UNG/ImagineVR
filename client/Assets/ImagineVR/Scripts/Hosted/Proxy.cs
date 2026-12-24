@@ -120,7 +120,7 @@ namespace ImagineVR
         /// <summary>Once in each frame, whether the world goes on or stands: they go on from where they were to where the newest pose has them, in the time that the headset took for it.</summary>
         protected override void Update()
         {
-            float dt = Time.unscaledDeltaTime;
+            float dt = Time.captureDeltaTime > 0f ? Time.captureDeltaTime : Time.unscaledDeltaTime;      // (frames that are made to last so long do so for them as well)
             _age += dt;
             _since += dt;
             _putAge += dt;

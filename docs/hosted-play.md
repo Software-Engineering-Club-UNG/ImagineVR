@@ -248,8 +248,10 @@ Metres, seconds, degrees where a field says yaw. Unity's axes: left-handed, y up
 - **H owns the rig on foot.** Walking, climbing and snap turns are done in the headset at once, and W learns of them by the poses. W never answers with a correction of where the wearer is.
 - **In or on something**, the rig is measured in *that* thing: `in` is its `i`. W moves the thing, H draws itself on the thing as it draws it, so a delay never makes the wearer slide on their seat. On foot `in` is 0, the world.
 - **W moves the wearer** only by the change `player` (a rule's teleport, getting up again, the middle of a new place) or `ride`. H does it at the next frame, with its fade.
-- **`jump`** counts every place where the poses do not go on from the one before: a snap turn, recentring, a teleport, getting on or off, tracking that was lost. Nobody interpolates or takes a speed across a change of it. After `player` W counts no pose with the old `jump`.
+- **`jump`** counts every place where the poses do not go on from the one before: a snap turn, recentring, a teleport, getting on or off, tracking that was lost. Nobody interpolates or takes a speed across a change of it. After `player` W has them there at once, and counts no pose with the old `jump`; nor, for a second, one with another that is over 2 m from there: that is a turn they made on the spot before they heard of it.
 - **Recentring** by the system moves head and hands in the rig all at once. H either moves the rig against it, so that the wearer stays where they were in the world, or counts `jump`.
+- **Here** is the wearer for W only while the newest pose has a tracked head and is not older than 1 s. Else nobody is in the world: nothing is entered or left, and nobody is chased or hurt.
+- **Between two poses** W takes the hands from the one to the next in the time that lay between them on H's clock, 0.1 s at most.
 - A hand or head that is not tracked has no pose: W takes no target from it, not the last one, not the rig, and not 0,0,0. A tracked player at 0,0,0 is one.
 
 ### `pose`, 128 bytes, little-endian
@@ -342,7 +344,7 @@ It is NDJSON, all of one tick, in this order:
 
 1. `{"op":"snapshot","v":1,"g":3,"rev":43,"tick":90431,"catalog":"…","language":3,"lines":214}`
 2. the statements, as `Ledger.Lines()` writes them, with `seed`;
-3. what the statements do not say, as state lines: `{"op":"state","k":"thing","id":…,"src":{…}}` with the statement that made it for each thing or group that is in no line of 2 (a rule's, a stage's); then one each of `game` (the fields of the change, and `spent`, `off` and `fired` of a save, with which H does nothing), `joints` with `holds`, `doors` with `open` and `locked`, and `ground` with `edits`;
+3. what the statements do not say, as state lines: `{"op":"state","k":"thing","id":…,"src":{…}}` with the statement that made it for each thing or group that is in no line of 2 (a rule's, a stage's); then one each of `game` (the fields of the change, and `spent`, `off` and `fired` of a save, with which H does nothing), `player` with `at` and `yaw` as in the change, where the wearer stands (H goes there if it has not been in this room's world yet, as after its app was closed; or with `put` true, when W has put them there and they have not come: else it stays where it is), `joints` with `holds`, `doors` with `open` and `locked`, and `ground` with `edits`;
 4. `{"op":"state","k":"scenery",…}` with the fields of the change for what stands, `{"op":"state","k":"hurt","list":[[i,left,most],…]}` for what of that is hurt, and `{"op":"state","k":"now","list":[…]}` with every thing as in `made`, where it is **now**. Where these and the lines of 3 say something different about a thing, these hold.
 
 Two worlds are the same when they have the same `i`, and for each the same `asset`, `held` and `flags`, `hp` to a thousandth, places within 1 cm, turns within 1°, and the same doors, joints, ground and `game` (`elapsed`, and what else runs by itself, within three ticks of what it is at the same `tick`).

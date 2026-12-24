@@ -97,7 +97,7 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator SomebodyIsHereOnlyWhileTheirHeadsetKnowsWhereTheirHeadIs()
         {
-            yield return Lines("{'op':'terrain','type':'flat','t':0.1}", "{'op':'var','name':'come','value':0}", "{'op':'zone','id':'middle','at':[0,0,0],'size':[2,3,2]}",
+            yield return Lines("{'op':'terrain','type':'flat','t':0.1}", "{'op':'var','name':'come','value':0}", "{'op':'zone','id':'middle','at':[0,0,0],'size':[2,4,2]}",
                 "{'op':'when','id':'comes','event':'enter','target':'player','zone':'middle','do':[{'act':'add','var':'come'}]}");
             yield return Frames(20);
             Assert.IsFalse(World.Player.Here, "nobody has come");
@@ -133,14 +133,16 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator WhereTheWorldHasPutThemNoOlderPoseTakesThemBack()
         {
-            yield return Lines("{'op':'terrain','type':'flat','t':0.1}", "{'op':'var','name':'gone','value':0}", "{'op':'zone','id':'gate','at':[0,0,0],'size':[2,3,2]}",
-                "{'op':'when','id':'through','event':'enter','target':'player','zone':'gate','do':[{'act':'add','var':'gone'},{'act':'teleport','at':[0,0,20],'face':90}]}");
+            yield return Lines("{'op':'terrain','type':'flat','t':0.1}", "{'op':'var','name':'gone','value':0}", "{'op':'zone','id':'gate','at':[0,0,0],'size':[2,4,2]}",
+                "{'op':'when','id':'through','event':'enter','target':'player','zone':'gate','do':[{'act':'add','var':'gone'},{'act':'teleport','to':[0,0,20],'face':90}]}");
             _wearer.Rig = new Vector3(0f, 0f, -3f);
+            _wearer.Jump++;
             Says();
             yield return Frames(5);
             _wearer.Rig = Vector3.zero;
             _wearer.Jump++;
-            for (int i = 0; i < 12 && _mac.Changes("player").Count < 2; i++) { Says(); yield return Frames(2); }
+            int puts = _mac.Changes("player").Count;
+            for (int i = 0; i < 12 && _mac.Changes("player").Count == puts; i++) { Says(); yield return Frames(2); }
             Dictionary<string, object> put = _mac.Changes("player").Last();
             Assert.AreEqual(20.0, Statement.Wrap(put).Vec("at", Vector3.zero).z, 0.001);
             Assert.Less((Wearer.Feet - new Vector3(0f, 0f, 20f)).magnitude, 0.01f, "at once");
