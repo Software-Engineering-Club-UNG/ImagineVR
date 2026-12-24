@@ -4,6 +4,9 @@ using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.XR;
+#if UNITY_ANDROID && !UNITY_EDITOR
+using UnityEngine.Android;
+#endif
 
 namespace ImagineVR
 {
@@ -12,6 +15,7 @@ namespace ImagineVR
     {
         const int Rows = 8, MacsPerPage = 4;
         const float Width = 900f, Height = 720f;
+        const float ScanSeconds = 25f;
 
         enum Page { Home, Nearby, Known, Scan, Connecting }
 
@@ -28,6 +32,9 @@ namespace ImagineVR
         Trouble _trouble;
         int _selected, _listPage, _digit;
         bool _stickHeld, _placed, _placedInXr, _paused, _switching, _leaving, _focused = true;
+        bool _scanning, _askedPermission, _permissionPending, _startAfterPermission;
+        string _scanNotice;
+        double _scanEnds;
 
         // The hosted simulation will provide the renderer when it is wired to this entry point.
         sealed class NoReplica : IReplica
@@ -71,7 +78,9 @@ namespace ImagineVR
             Vector3 forward = Vector3.ProjectOnPlane(_rig.Head.forward, Vector3.up);
             if (forward.sqrMagnitude < 0.1f) return;
             forward.Normalize();
-            _panel.SetPositionAndRotation(_rig.Head.position + forward * 1.75f, Quaternion.LookRotation(forward));
+            _panel.localScale = Vector3.one * (_scanning ? 0.00085f : 0.0013f);
+            Vector3 offset = _scanning ? Vector3.down * 0.50f : Vector3.zero;
+            _panel.SetPositionAndRotation(_rig.Head.position + forward * 1.75f + offset, Quaternion.LookRotation(forward));
             _placed = true;
             _placedInXr = _rig.XrActive;
         }
@@ -81,6 +90,7 @@ namespace ImagineVR
             if (_switching) return;
             if ((!_placed || _placedInXr != _rig.XrActive) && _rig.Tracked) Place();
             _link.Tick(Wearing());
+            if (_page == Page.Scan && !_paused && _focused) ReadScan();
             LinkState state = _link.State;
             if (_last != state)
             {
@@ -146,7 +156,11 @@ namespace ImagineVR
                     break;
                 case Page.Scan:
                     title = "Scan desktop QR";
-                    text = "QR scanning is unavailable in this build. You can still pair through Nearby computers.";
+                    text = _scanNotice ?? (_scanning
+                        ? "Look at the QR code above this panel. Hold still so the headset can read it."
+                        : "Point the headset at the QR code shown on your Mac. Scanning needs access to spatial data.");
+                    if (_scanning) Option("Cancel scan", () => StopScan("The scan stopped."));
+                    else if (!_permissionPending && (!_askedPermission || SpatialAllowed())) Option("Start scan", StartScan);
                     Option("Nearby computers", () => Go(Page.Nearby));
                     Option("Back", () => Go(Page.Home));
                     break;
@@ -281,10 +295,93 @@ namespace ImagineVR
 
         void Go(Page page)
         {
+            if (_page == Page.Scan && page != Page.Scan)
+            {
+                StopScan(null);
+                _startAfterPermission = false;
+            }
             _page = page;
             _link.Nearby.Search(this, page == Page.Nearby && !_paused);
             _selected = _listPage = 0;
             _leaving = false;
+        }
+
+        static bool SpatialAllowed()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return Permission.HasUserAuthorizedPermission(QuestQrTracker.Permission);
+#else
+            return false;
+#endif
+        }
+
+        void StartScan()
+        {
+            if (QuestFeature.Qr == null || !QuestFeature.Passthrough)
+            {
+                _scanNotice = "QR tracking is unavailable on this headset. You can still pair through Nearby computers.";
+                return;
+            }
+            if (!SpatialAllowed())
+            {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if (_askedPermission) return;
+                _askedPermission = _permissionPending = true;
+                _scanNotice = "Allow spatial data access to scan the code.";
+                var callbacks = new PermissionCallbacks();
+                callbacks.PermissionGranted += _ =>
+                {
+                    if (this == null) return;
+                    _permissionPending = false;
+                    _startAfterPermission = _page == Page.Scan;
+                };
+                callbacks.PermissionDenied += _ =>
+                {
+                    if (this == null) return;
+                    _permissionPending = false;
+                    _scanNotice = "Spatial data permission is off. You can still pair through Nearby computers.";
+                };
+                Permission.RequestUserPermission(QuestQrTracker.Permission, callbacks);
+#endif
+                return;
+            }
+
+            if (!QuestFeature.Qr.Start(out _scanNotice)) return;
+            _scanning = true;
+            _scanEnds = Time.realtimeSinceStartupAsDouble + ScanSeconds;
+            _rig.Cam.backgroundColor = Color.clear;
+            Place();
+        }
+
+        void ReadScan()
+        {
+            if (_startAfterPermission)
+            {
+                _startAfterPermission = false;
+                StartScan();
+            }
+            if (!_scanning) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (QuestFeature.Qr == null || now >= _scanEnds)
+            {
+                StopScan("No pairing code was found. Enlarge the code on the Mac and try again.");
+                return;
+            }
+            string text = QuestFeature.Qr.Read(now, out string failure);
+            if (failure != null) StopScan(failure);
+            if (text != null && _link.Scan(text)) Go(Page.Connecting);
+        }
+
+        void StopScan(string reason)
+        {
+            if (_scanning)
+            {
+                _scanning = false;
+                QuestFeature.Qr?.Stop();
+                _rig.Cam.backgroundColor = Pal.Hex("#101624");
+                Place();
+            }
+            _scanNotice = reason;
         }
 
         void Connect(Action connect)
@@ -335,7 +432,7 @@ namespace ImagineVR
             _focused = focused;
             if (!focused && _link != null)
             {
-
+                if (_scanning) StopScan("The scan was paused. Choose Start scan when you're ready.");
                 _link.Tick(Wearing());
             }
         }
@@ -347,11 +444,15 @@ namespace ImagineVR
             _link.Nearby.Search(this, _page == Page.Nearby && !paused);
             if (paused)
             {
-
+                if (_scanning) StopScan("The scan was paused. Choose Start scan when you're ready.");
                 _link.Tick(Wearing());
             }
         }
 
-        void OnDestroy() => _link?.Dispose();
+        void OnDestroy()
+        {
+            if (_scanning) QuestFeature.Qr?.Stop();
+            _link?.Dispose();
+        }
     }
 }

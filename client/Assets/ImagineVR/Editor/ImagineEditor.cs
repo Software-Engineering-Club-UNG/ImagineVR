@@ -619,6 +619,11 @@ namespace ImagineVR.EditorTools
                         ElementPath = new List<string> { "manifest", "uses-feature" },
                         Attributes = new Dictionary<string, string> { { "name", "com.oculus.feature.PASSTHROUGH" }, { "required", "false" } },
                     },
+                    new Unity.XR.Management.AndroidManifest.Editor.ManifestElement
+                    {
+                        ElementPath = new List<string> { "manifest", "uses-permission" },
+                        Attributes = new Dictionary<string, string> { { "name", QuestFeature.SpatialPermission } },
+                    },
                 },
             };
         }

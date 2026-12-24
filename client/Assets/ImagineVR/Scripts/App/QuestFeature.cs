@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using UnityEngine;
+using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.Features;
 using UnityEngine.XR.OpenXR.NativeTypes;
 #if UNITY_EDITOR
@@ -29,7 +30,8 @@ namespace ImagineVR
     public sealed class QuestFeature : OpenXRFeature
     {
         public const string Id = "com.imaginevr.quest";
-        public const string Extensions = "XR_FB_display_refresh_rate";
+        public const string Extensions = "XR_FB_display_refresh_rate " + QuestQrTracker.Extensions;
+        public const string SpatialPermission = QuestQrTracker.Permission;
 
         [Tooltip("Asked of the headset when a session begins. 0 leaves it alone.")]
         public float refreshRate = 90f;
@@ -38,6 +40,7 @@ namespace ImagineVR
 
         /// <summary>True once the headset has agreed to blend the app over the real room.</summary>
         public static bool Passthrough { get; private set; }
+        internal static QuestQrTracker Qr { get; private set; }
 
         const int PrimaryStereo = 2;   // XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO
 
@@ -64,6 +67,10 @@ namespace ImagineVR
 
         protected override void OnSessionBegin(ulong xrSession)
         {
+            if (OpenXRRuntime.IsExtensionEnabled("XR_EXT_future") &&
+                OpenXRRuntime.IsExtensionEnabled("XR_EXT_spatial_entity") &&
+                OpenXRRuntime.IsExtensionEnabled("XR_EXT_spatial_marker_tracking"))
+                Qr = new QuestQrTracker(_instance, _system, xrSession);
             try
             {
                 if (refreshRate > 0f) AskRefreshRate(xrSession);
@@ -77,6 +84,8 @@ namespace ImagineVR
 
         protected override void OnSessionEnd(ulong xrSession)
         {
+            Qr?.Stop();
+            Qr = null;
             Passthrough = false;
         }
 
