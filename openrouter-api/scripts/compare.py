@@ -318,11 +318,11 @@ MEASURES = (("failed", False), ("coverage", True), ("unnecessary", False), ("sec
 
 
 def verdict(a: dict, b: dict) -> dict:
-    """What got better and what got worse from `a` to `b`. Unknown is neither."""
+    """What got better and what got worse from `a` to `b`. Unknown is neither, and a tenth of a second or a twentieth of the time is none."""
     out = {"better": [], "worse": []}
     for key, more in MEASURES:
         x, y = a[key], b[key]
-        if x is None or y is None or abs(x - y) <= (0.05 * max(x, y) if key == "seconds" else 1e-9):
+        if x is None or y is None or abs(x - y) <= (max(0.1, 0.05 * max(x, y)) if key == "seconds" else 1e-9):
             continue
         out["better" if (y > x) == more else "worse"].append(key)
     return out
