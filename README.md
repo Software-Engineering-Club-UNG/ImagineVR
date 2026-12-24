@@ -38,7 +38,7 @@ client/           Unity 6000.3.26f1 project (Quest 3S, plus a desktop mode for w
 openrouter-api/   FastAPI server: speech to text, the model call, the language, streaming
 shared/           catalog.json: exported from Unity, read by the server. Do not edit by hand.
 .github/          The workflow that tests the server. Nothing is deployed.
-scripts/          headset_log.py (pull and read session logs), unity.ps1 (Windows wrapper)
+scripts/          headset_log.py (pull and read session logs), hosted_trace.py (join the traces of a hosted game), unity.ps1 (Windows wrapper)
 ```
 
 ## The language
@@ -383,6 +383,10 @@ that felt slow can be followed on both sides. With the server's log in a file,
 each request its attempts, when the first of the reply came, the first thing appeared, what was
 asked for could be used and all of it was up, and on the server when it was heard, the model's first
 word and the end. The two clocks are never compared, and nothing that was said is printed.
+
+When a headset plays in the Mac's world, the headset, that world and the service each write a trace, `trace-*.ndjson`, with no words
+in it. `python3 scripts/hosted_trace.py FILE_OR_FOLDER...` joins those of one game into one timeline: how long each step
+took, how sure that is between two devices, and what nobody wrote down, which is `unknown` and never 0.
 
 ### Code map
 

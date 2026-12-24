@@ -1,0 +1,542 @@
+{
+  "_comment": [
+    "How a headset shows who it is: docs/hosted-play.md, 'Pairing'. Played by openrouter-api/tests/test_hosted_pairing.py, and meant for Unity's tests. Hashes, nonces and what is made of them are hex; `proof` is as in the QR code.",
+    "f1: `is` = f1(u, v, x, z). rounds: the two `hello` as they go over the wire, `v` in place of the hash of a certificate, the nonces of each side, and the 80 messages in turn: Ca, Cb, Na, Nb of round 1, and so on. The headset says the first of them.",
+    "wrong: the same 80 with some replaced by their number, counted from 0. `against` is the side that is tested and gets what the other one says; `ends_at` is the message at which it stops, and `code` what the Mac says then. The headset says nothing, and closes.",
+    "qr: a text, and what is in it; `address` null means that it is none of ours. versions: a `hello`, and what has to be in the answer of a Mac that is `mac`."
+  ],
+  "f1": [
+    {
+      "why": "the sample of the Bluetooth Core Specification, whose U and V are of 24 bytes (written down from memory: see the page)",
+      "u": "15207009984421a6586f9fc3fe7e4329d2809ea51125f8ed",
+      "v": "356b31938421fbbf2fb331c89fd588a69367e9a833f56812",
+      "x": "d5cb8454d177733effffb2ec712baeab",
+      "z": "00",
+      "is": "1bdc955a9d542ffc9f9e670cdf665010"
+    },
+    {
+      "why": "the page, round 1: Ca",
+      "u": "f7f09ee47b32c34a35569a717dffbe73698246100fcfd86591f23da42865b41e",
+      "v": "328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1",
+      "x": "9b6332920f7435018c0db5a9c7c4b3a7",
+      "z": "81",
+      "is": "103dc01afe6823e80e6ae5d5a6fe2e14"
+    },
+    {
+      "why": "the page, round 1: Cb",
+      "u": "328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1",
+      "v": "f7f09ee47b32c34a35569a717dffbe73698246100fcfd86591f23da42865b41e",
+      "x": "b229031ff6d2a549a452bcd22b0db180",
+      "z": "81",
+      "is": "7f5447408a71b449d50e6f689695587a"
+    },
+    {
+      "why": "the page, round 2: Ca",
+      "u": "f7f09ee47b32c34a35569a717dffbe73698246100fcfd86591f23da42865b41e",
+      "v": "328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1",
+      "x": "a3860d63e09ae08b96d90226d2a26e19",
+      "z": "80",
+      "is": "2e6780d227ca2b70d97bb66a7760c4c3"
+    },
+    {
+      "why": "the page, round 2: Cb",
+      "u": "328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1",
+      "v": "f7f09ee47b32c34a35569a717dffbe73698246100fcfd86591f23da42865b41e",
+      "x": "071b7c816af398a54b0164bac83f4b41",
+      "z": "80",
+      "is": "df0e969dd48fc7c4be46ff45ba84c69f"
+    }
+  ],
+  "rounds": {
+    "code": "042137",
+    "hello": [
+      "{\"k\":\"hello\",\"v\":[1,1],\"build\":\"1.0.0-70f2c0e\",\"catalog\":\"1.416.1f600467\",\"language\":3,\"caps\":[\"play-v1\",\"edits-v1\",\"structures-v2\"],\"label\":\"M4T9\",\"random\":\"Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g\"}",
+      "{\"k\":\"hello\",\"v\":1,\"build\":\"1.0.0-70f2c0e\",\"alias\":\"ImagineVR K7Q2\",\"random\":\"O2Uu2RFdqfXZKV6Ic_tu17pNANeHIafy_K2gh4qiRwg\"}"
+    ],
+    "u": "574d37e752837ac73c7d3ff2e274e33121f871bd4b03b7a0445a7a2d9b93f374",
+    "v": "328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1",
+    "na": [
+      "9b6332920f7435018c0db5a9c7c4b3a7",
+      "a3860d63e09ae08b96d90226d2a26e19",
+      "9424b9676197a13a245ff5046024f687",
+      "23ca42b11383f5b1db81cfa4c16e3bee",
+      "97f4dcecf3a7564e2dc369d72c37ae49",
+      "719bd46c3df7f11969c85bd2b52f6732",
+      "fd780ad1960a22b6656ceab4b832906c",
+      "ac44ca8844e8c24da74de45db4852fc7",
+      "3d25808f4a532aa853c1b4a230beae6e",
+      "9e0a38374ef3504ab73a4a6a869146f5",
+      "4f21ab93f913265451e7690591f61c1f",
+      "e8291da0b345c709d86bcc653310c0b6",
+      "c3bcc9504e401a6f9c445a31fe01a3f5",
+      "06114b98f01afb390c1faf79c6c3637a",
+      "5a7ff01d3bc7e968b6716f6bcd89d43c",
+      "afe8a56ef54d3b9874c9d11ae7b49ba3",
+      "5cccc352b87071c07ee82e3b0403f268",
+      "328b5d1c32722762ab2f3d2f3234fb67",
+      "a9cd0d421f05e31ba873e98d0cc60663",
+      "1ddda9eb639d600a4cb8bb4366dcd872"
+    ],
+    "nb": [
+      "b229031ff6d2a549a452bcd22b0db180",
+      "071b7c816af398a54b0164bac83f4b41",
+      "415505082d979a85f6cd1011e9b30d21",
+      "bebd8c1668f531a9cff294a0f29952d7",
+      "8bc9ebd4b2a2a4c832297c03cbc0cc4c",
+      "9a5968d484b57db6d7f830ffec320a5b",
+      "a9eac5f3c9bde0bd381342ab0558d600",
+      "7a39b8e7ba60fcb879b7208024e0856e",
+      "0dcbbbe9a6ae4523812794a8d90017fc",
+      "721c49147a3608306e8c969523329786",
+      "afed27a396780645da8c06cb717598bb",
+      "0d923d55fcb42cf4a023dd87e0ed3a3d",
+      "a636441af50a768a85739afda15ce7de",
+      "7004ed33509d4f3a3f29ca5001d62658",
+      "0dad1194cc5e0a1a140a5e74a3c79344",
+      "9cdfcc7fff07104c5e1ec0c8d03a6266",
+      "31f95f125bd88a5a34830a15141ef390",
+      "d50bba6c3a6e2231422318202a72abf8",
+      "881df749ee49e0420be0257fdc4736b6",
+      "d2cbe73ff809664be07d9241af0b6b89"
+    ],
+    "messages": [
+      "{\"k\":\"pass\",\"i\":1,\"c\":\"5edd8252b4216a5ee5f1a0d9283f2977\"}",
+      "{\"k\":\"pass\",\"i\":1,\"c\":\"5508328fc8dde8d3e4f32a8d4c50cdda\"}",
+      "{\"k\":\"pass\",\"i\":1,\"x\":\"9b6332920f7435018c0db5a9c7c4b3a7\"}",
+      "{\"k\":\"pass\",\"i\":1,\"x\":\"b229031ff6d2a549a452bcd22b0db180\"}",
+      "{\"k\":\"pass\",\"i\":2,\"c\":\"67b998faee85277de6a16cb55be1ed05\"}",
+      "{\"k\":\"pass\",\"i\":2,\"c\":\"d2cd1df0bbaccaad99a0378654be0794\"}",
+      "{\"k\":\"pass\",\"i\":2,\"x\":\"a3860d63e09ae08b96d90226d2a26e19\"}",
+      "{\"k\":\"pass\",\"i\":2,\"x\":\"071b7c816af398a54b0164bac83f4b41\"}",
+      "{\"k\":\"pass\",\"i\":3,\"c\":\"24b6f501f3b91c81e0a725cf75e7a9cd\"}",
+      "{\"k\":\"pass\",\"i\":3,\"c\":\"4e99ccb98f16b43ca030109a36671916\"}",
+      "{\"k\":\"pass\",\"i\":3,\"x\":\"9424b9676197a13a245ff5046024f687\"}",
+      "{\"k\":\"pass\",\"i\":3,\"x\":\"415505082d979a85f6cd1011e9b30d21\"}",
+      "{\"k\":\"pass\",\"i\":4,\"c\":\"a9479a26e0ebad1e4567339c828e6db5\"}",
+      "{\"k\":\"pass\",\"i\":4,\"c\":\"5c46b1431d1c89433b4b9f314c254d3b\"}",
+      "{\"k\":\"pass\",\"i\":4,\"x\":\"23ca42b11383f5b1db81cfa4c16e3bee\"}",
+      "{\"k\":\"pass\",\"i\":4,\"x\":\"bebd8c1668f531a9cff294a0f29952d7\"}",
+      "{\"k\":\"pass\",\"i\":5,\"c\":\"4d026a81b435cea8614163e111d2ec4d\"}",
+      "{\"k\":\"pass\",\"i\":5,\"c\":\"b952d1672eabf2b738294921a0bd1a42\"}",
+      "{\"k\":\"pass\",\"i\":5,\"x\":\"97f4dcecf3a7564e2dc369d72c37ae49\"}",
+      "{\"k\":\"pass\",\"i\":5,\"x\":\"8bc9ebd4b2a2a4c832297c03cbc0cc4c\"}",
+      "{\"k\":\"pass\",\"i\":6,\"c\":\"5d9b563b00fe148be27c81d38a7ab103\"}",
+      "{\"k\":\"pass\",\"i\":6,\"c\":\"b3d4d76d9e4522a9204e2c26ef4b8302\"}",
+      "{\"k\":\"pass\",\"i\":6,\"x\":\"719bd46c3df7f11969c85bd2b52f6732\"}",
+      "{\"k\":\"pass\",\"i\":6,\"x\":\"9a5968d484b57db6d7f830ffec320a5b\"}",
+      "{\"k\":\"pass\",\"i\":7,\"c\":\"cf8330df96ae38b75c1bdc1ae78a736f\"}",
+      "{\"k\":\"pass\",\"i\":7,\"c\":\"12762f0fad4c09404bb3334c18f3e4e4\"}",
+      "{\"k\":\"pass\",\"i\":7,\"x\":\"fd780ad1960a22b6656ceab4b832906c\"}",
+      "{\"k\":\"pass\",\"i\":7,\"x\":\"a9eac5f3c9bde0bd381342ab0558d600\"}",
+      "{\"k\":\"pass\",\"i\":8,\"c\":\"c5656d7850adcf20e78232d6dd85968e\"}",
+      "{\"k\":\"pass\",\"i\":8,\"c\":\"761d02842969b2b9e24007a3e2f84205\"}",
+      "{\"k\":\"pass\",\"i\":8,\"x\":\"ac44ca8844e8c24da74de45db4852fc7\"}",
+      "{\"k\":\"pass\",\"i\":8,\"x\":\"7a39b8e7ba60fcb879b7208024e0856e\"}",
+      "{\"k\":\"pass\",\"i\":9,\"c\":\"80d3d349c94cb578ab06c3824d83418f\"}",
+      "{\"k\":\"pass\",\"i\":9,\"c\":\"bcf5d370d3c4467c6befcc6c8cce9ddf\"}",
+      "{\"k\":\"pass\",\"i\":9,\"x\":\"3d25808f4a532aa853c1b4a230beae6e\"}",
+      "{\"k\":\"pass\",\"i\":9,\"x\":\"0dcbbbe9a6ae4523812794a8d90017fc\"}",
+      "{\"k\":\"pass\",\"i\":10,\"c\":\"1241ad5f041647527c4c2a0c11572e1b\"}",
+      "{\"k\":\"pass\",\"i\":10,\"c\":\"faa3593433edc7bfb5b7d5cae6207984\"}",
+      "{\"k\":\"pass\",\"i\":10,\"x\":\"9e0a38374ef3504ab73a4a6a869146f5\"}",
+      "{\"k\":\"pass\",\"i\":10,\"x\":\"721c49147a3608306e8c969523329786\"}",
+      "{\"k\":\"pass\",\"i\":11,\"c\":\"889984ec23b508e8ebafc18cb280cd3d\"}",
+      "{\"k\":\"pass\",\"i\":11,\"c\":\"d689836d9f0e4401410afeaa719b3718\"}",
+      "{\"k\":\"pass\",\"i\":11,\"x\":\"4f21ab93f913265451e7690591f61c1f\"}",
+      "{\"k\":\"pass\",\"i\":11,\"x\":\"afed27a396780645da8c06cb717598bb\"}",
+      "{\"k\":\"pass\",\"i\":12,\"c\":\"d60caba6a50cad586b31c5e65ce57cd7\"}",
+      "{\"k\":\"pass\",\"i\":12,\"c\":\"f44bbf625ea7eec8b63b4b17d457c3b8\"}",
+      "{\"k\":\"pass\",\"i\":12,\"x\":\"e8291da0b345c709d86bcc653310c0b6\"}",
+      "{\"k\":\"pass\",\"i\":12,\"x\":\"0d923d55fcb42cf4a023dd87e0ed3a3d\"}",
+      "{\"k\":\"pass\",\"i\":13,\"c\":\"d8c09b0f58ea78d9a00cc2600c6b4a6d\"}",
+      "{\"k\":\"pass\",\"i\":13,\"c\":\"47da8c2b042986e3240716d0e2dc22b7\"}",
+      "{\"k\":\"pass\",\"i\":13,\"x\":\"c3bcc9504e401a6f9c445a31fe01a3f5\"}",
+      "{\"k\":\"pass\",\"i\":13,\"x\":\"a636441af50a768a85739afda15ce7de\"}",
+      "{\"k\":\"pass\",\"i\":14,\"c\":\"9800b542c473a6b4f7ea9f5e662284b2\"}",
+      "{\"k\":\"pass\",\"i\":14,\"c\":\"f4a82be4876308abca1af8d685032839\"}",
+      "{\"k\":\"pass\",\"i\":14,\"x\":\"06114b98f01afb390c1faf79c6c3637a\"}",
+      "{\"k\":\"pass\",\"i\":14,\"x\":\"7004ed33509d4f3a3f29ca5001d62658\"}",
+      "{\"k\":\"pass\",\"i\":15,\"c\":\"350aae61e0c01b1074356f2c7f3c4731\"}",
+      "{\"k\":\"pass\",\"i\":15,\"c\":\"a18649c2c01067ea9fb36fe1dc0d5bd0\"}",
+      "{\"k\":\"pass\",\"i\":15,\"x\":\"5a7ff01d3bc7e968b6716f6bcd89d43c\"}",
+      "{\"k\":\"pass\",\"i\":15,\"x\":\"0dad1194cc5e0a1a140a5e74a3c79344\"}",
+      "{\"k\":\"pass\",\"i\":16,\"c\":\"1bd6e9b447a56659965dc67abf9d769e\"}",
+      "{\"k\":\"pass\",\"i\":16,\"c\":\"553e3c3756be57792bd0af1cd1119237\"}",
+      "{\"k\":\"pass\",\"i\":16,\"x\":\"afe8a56ef54d3b9874c9d11ae7b49ba3\"}",
+      "{\"k\":\"pass\",\"i\":16,\"x\":\"9cdfcc7fff07104c5e1ec0c8d03a6266\"}",
+      "{\"k\":\"pass\",\"i\":17,\"c\":\"8877ad9468bc056aa566951c1b9ad078\"}",
+      "{\"k\":\"pass\",\"i\":17,\"c\":\"141196dbb22f31728dd96ee2383ae4b3\"}",
+      "{\"k\":\"pass\",\"i\":17,\"x\":\"5cccc352b87071c07ee82e3b0403f268\"}",
+      "{\"k\":\"pass\",\"i\":17,\"x\":\"31f95f125bd88a5a34830a15141ef390\"}",
+      "{\"k\":\"pass\",\"i\":18,\"c\":\"8d1e348b9a798b869dfa7c4e1479aa21\"}",
+      "{\"k\":\"pass\",\"i\":18,\"c\":\"faa09ede0c570c561a04bf0da432d1c1\"}",
+      "{\"k\":\"pass\",\"i\":18,\"x\":\"328b5d1c32722762ab2f3d2f3234fb67\"}",
+      "{\"k\":\"pass\",\"i\":18,\"x\":\"d50bba6c3a6e2231422318202a72abf8\"}",
+      "{\"k\":\"pass\",\"i\":19,\"c\":\"e7cf3226e0223dde70b3f76ffd71f94a\"}",
+      "{\"k\":\"pass\",\"i\":19,\"c\":\"b2a9bd20f048ea56f8c8a0c124c9c4c0\"}",
+      "{\"k\":\"pass\",\"i\":19,\"x\":\"a9cd0d421f05e31ba873e98d0cc60663\"}",
+      "{\"k\":\"pass\",\"i\":19,\"x\":\"881df749ee49e0420be0257fdc4736b6\"}",
+      "{\"k\":\"pass\",\"i\":20,\"c\":\"8c364030f6c80616b7f804537ce490a5\"}",
+      "{\"k\":\"pass\",\"i\":20,\"c\":\"229106da9d9779a7507edb0946fd7842\"}",
+      "{\"k\":\"pass\",\"i\":20,\"x\":\"1ddda9eb639d600a4cb8bb4366dcd872\"}",
+      "{\"k\":\"pass\",\"i\":20,\"x\":\"d2cbe73ff809664be07d9241af0b6b89\"}"
+    ]
+  },
+  "wrong": [
+    {
+      "why": "the first bit is wrong: the Mac says so when the nonce shows it, and keeps its own nonce to itself",
+      "against": "mac",
+      "replace": {"0": "{\"k\":\"pass\",\"i\":1,\"c\":\"f33aa1e6227dc17373a6c5f5faf84bdf\"}"},
+      "ends_at": 2,
+      "code": "wrong_code"
+    },
+    {"why": "the last bit is wrong", "against": "mac", "replace": {"76": "{\"k\":\"pass\",\"i\":20,\"c\":\"756c488a2d03b68e7317dcca0c8e6e6d\"}"}, "ends_at": 78, "code": "wrong_code"},
+    {
+      "why": "the headset was shown another certificate, so somebody is in the middle",
+      "against": "mac",
+      "replace": {"0": "{\"k\":\"pass\",\"i\":1,\"c\":\"054c31935e1d99090d823ce7e7334cb5\"}"},
+      "ends_at": 2,
+      "code": "wrong_code"
+    },
+    {
+      "why": "the Mac's own commitment of round 1 comes back as that of round 2",
+      "against": "mac",
+      "replace": {"4": "{\"k\":\"pass\",\"i\":2,\"c\":\"5508328fc8dde8d3e4f32a8d4c50cdda\"}"},
+      "ends_at": 4,
+      "code": "wrong_code"
+    },
+    {
+      "why": "the Mac's own nonce of round 1 comes back in round 2",
+      "against": "mac",
+      "replace": {"6": "{\"k\":\"pass\",\"i\":2,\"x\":\"b229031ff6d2a549a452bcd22b0db180\"}"},
+      "ends_at": 6,
+      "code": "wrong_code"
+    },
+    {"why": "a round is left out", "against": "mac", "replace": {"4": "{\"k\":\"pass\",\"i\":3,\"c\":\"24b6f501f3b91c81e0a725cf75e7a9cd\"}"}, "ends_at": 4, "code": "not_understood"},
+    {"why": "the nonce comes before its commitment", "against": "mac", "replace": {"0": "{\"k\":\"pass\",\"i\":1,\"x\":\"9b6332920f7435018c0db5a9c7c4b3a7\"}"}, "ends_at": 0, "code": "not_understood"},
+    {"why": "a commitment that is too short", "against": "mac", "replace": {"0": "{\"k\":\"pass\",\"i\":1,\"c\":\"9b6332920f7435018c0db5a9c7c4b3\"}"}, "ends_at": 0, "code": "not_understood"},
+    {
+      "why": "the Mac does not know the first bit: the headset says nothing more",
+      "against": "headset",
+      "replace": {"1": "{\"k\":\"pass\",\"i\":1,\"c\":\"c9018ac4a9c337c3f45e20f9e4e6b9fa\"}"},
+      "ends_at": 3
+    },
+    {
+      "why": "the Mac does not know the last bit. It gets the seat only from the real one",
+      "against": "headset",
+      "replace": {"77": "{\"k\":\"pass\",\"i\":20,\"c\":\"0c1859fe941546fbd2c5d81133e15bb3\"}"},
+      "ends_at": 79
+    },
+    {
+      "why": "the Mac's certificate is another one than the headset was shown",
+      "against": "headset",
+      "replace": {"1": "{\"k\":\"pass\",\"i\":1,\"c\":\"405b7f1d51b58a3db205432b1b0d6fc9\"}"},
+      "ends_at": 3
+    },
+    {"why": "the headset's own commitment comes back", "against": "headset", "replace": {"1": "{\"k\":\"pass\",\"i\":1,\"c\":\"5edd8252b4216a5ee5f1a0d9283f2977\"}"}, "ends_at": 1},
+    {"why": "the headset's own nonce comes back", "against": "headset", "replace": {"3": "{\"k\":\"pass\",\"i\":1,\"x\":\"9b6332920f7435018c0db5a9c7c4b3a7\"}"}, "ends_at": 3},
+    {"why": "it is let in before the rounds are over", "against": "headset", "replace": {"79": "{\"k\":\"admitted\",\"e\":7}"}, "ends_at": 79}
+  ],
+  "qr": [
+    {
+      "why": "a network at home",
+      "text": "IVR1:192.168.1.20:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4",
+      "address": "192.168.1.20",
+      "port": 53792,
+      "host": "328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1",
+      "proof": "IVNDH3VET643H3Y6I7Q4GESLM4"
+    },
+    {
+      "why": "the longest there is, 106 characters",
+      "text": "IVR1:192.168.100.200:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4",
+      "address": "192.168.100.200",
+      "port": 53792,
+      "host": "328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1",
+      "proof": "IVNDH3VET643H3Y6I7Q4GESLM4"
+    },
+    {
+      "why": "another private network",
+      "text": "IVR1:10.0.0.2:8443:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4",
+      "address": "10.0.0.2",
+      "port": 8443,
+      "host": "328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1",
+      "proof": "IVNDH3VET643H3Y6I7Q4GESLM4"
+    },
+    {
+      "why": "the third of them",
+      "text": "IVR1:172.31.255.254:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4",
+      "address": "172.31.255.254",
+      "port": 53792,
+      "host": "328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1",
+      "proof": "IVNDH3VET643H3Y6I7Q4GESLM4"
+    },
+    {
+      "why": "a network without a router",
+      "text": "IVR1:169.254.7.9:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4",
+      "address": "169.254.7.9",
+      "port": 53792,
+      "host": "328353bb6dafd637ddff094ef4ad819f74f61f9eec89482cba78e65059b314b1",
+      "proof": "IVNDH3VET643H3Y6I7Q4GESLM4"
+    },
+    {"why": "an address of the internet", "text": "IVR1:8.8.8.8:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "beside the private ones", "text": "IVR1:172.32.0.1:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "no address", "text": "IVR1:192.168.1.300:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "no address either", "text": "IVR1:192.168.1:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "a zero in front, which some read as octal", "text": "IVR1:192.168.1.020:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "a name", "text": "IVR1:evil.local:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "no port", "text": "IVR1:192.168.1.20:99999:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "a port of too few digits", "text": "IVR1:192.168.1.20:443:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "another version", "text": "IVR2:192.168.1.20:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "small letters", "text": "ivr1:192.168.1.20:53792:gkbvho3nv7ldpxp7bfhpjlmbt52pmh465seuqlf2pdtfawntcsyq:ivndh3vet643h3y6i7q4geslm4", "address": null},
+    {"why": "a hash that is too short", "text": "IVR1:192.168.1.20:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSY:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "a digit that base32 has not", "text": "IVR1:192.168.1.20:53792:1KBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "a proof that is too long", "text": "IVR1:192.168.1.20:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4A", "address": null},
+    {"why": "something after it", "text": "IVR1:192.168.1.20:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4\n", "address": null},
+    {"why": "something before it", "text": " IVR1:192.168.1.20:53792:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "digits of another script", "text": "IVR1:192.168.1.20:5379٢:GKBVHO3NV7LDPXP7BFHPJLMBT52PMH465SEUQLF2PDTFAWNTCSYQ:IVNDH3VET643H3Y6I7Q4GESLM4", "address": null},
+    {"why": "a web address", "text": "https://192.168.1.20:53792/", "address": null},
+    {"why": "nothing", "text": "", "address": null}
+  ],
+  "mac": {"build": "1.0.0-70f2c0e", "catalog": "1.416.1f600467", "language": 3},
+  "versions": [
+    {
+      "why": "the same",
+      "hello": {
+        "k": "hello",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "hello", "v": 1}
+    },
+    {
+      "why": "a later headset that still speaks this one",
+      "hello": {
+        "k": "hello",
+        "v": [1, 4],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "hello", "v": 1}
+    },
+    {
+      "why": "more that it can do, and fields that nobody knows yet",
+      "hello": {
+        "k": "hello",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["structures-v2", "x-v9", "edits-v1", "play-v1"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g",
+        "colour": "red"
+      },
+      "answer": {"k": "hello", "v": 1}
+    },
+    {
+      "why": "a later headset that does not",
+      "hello": {
+        "k": "hello",
+        "v": [2, 4],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "wrong_version", "build": "1.0.0-70f2c0e", "update": "mac"}
+    },
+    {
+      "why": "one from before",
+      "hello": {
+        "k": "hello",
+        "v": [0, 0],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "wrong_version", "build": "1.0.0-70f2c0e", "update": "headset"}
+    },
+    {
+      "why": "a later one whose hello has other fields besides",
+      "hello": {
+        "k": "hello",
+        "v": [2, 2],
+        "build": "1.0.0-70f2c0e",
+        "catalog": {"new": 1},
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": null,
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "wrong_version", "build": "1.0.0-70f2c0e", "update": "mac"}
+    },
+    {
+      "why": "another catalog: which is newer cannot be told",
+      "hello": {
+        "k": "hello",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.415.0badcafe",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "wrong_catalog", "build": "1.0.0-70f2c0e", "update": null}
+    },
+    {
+      "why": "an older language",
+      "hello": {
+        "k": "hello",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 2,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "wrong_catalog", "build": "1.0.0-70f2c0e", "update": "headset"}
+    },
+    {
+      "why": "a newer language",
+      "hello": {
+        "k": "hello",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 4,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "wrong_catalog", "build": "1.0.0-70f2c0e", "update": "mac"}
+    },
+    {
+      "why": "it cannot do all",
+      "hello": {
+        "k": "hello",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "lacks", "build": "1.0.0-70f2c0e", "update": "headset"}
+    },
+    {
+      "why": "no list of versions",
+      "hello": {
+        "k": "hello",
+        "v": 1,
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "not_understood"}
+    },
+    {
+      "why": "a version that is none",
+      "hello": {
+        "k": "hello",
+        "v": [1, true],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "not_understood"}
+    },
+    {
+      "why": "a label with a letter that looks like a digit",
+      "hello": {
+        "k": "hello",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4TO",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "not_understood"}
+    },
+    {
+      "why": "a label with more in it",
+      "hello": {
+        "k": "hello",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9 is great",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "not_understood"}
+    },
+    {
+      "why": "too little chance",
+      "hello": {
+        "k": "hello",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "_bvCCGc1KrE2KLzB1G2UVg"
+      },
+      "answer": {"k": "bye", "code": "not_understood"}
+    },
+    {
+      "why": "no chance",
+      "hello": {
+        "k": "hello",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!"
+      },
+      "answer": {"k": "bye", "code": "not_understood"}
+    },
+    {
+      "why": "another kind",
+      "hello": {
+        "k": "pair",
+        "v": [1, 1],
+        "build": "1.0.0-70f2c0e",
+        "catalog": "1.416.1f600467",
+        "language": 3,
+        "caps": ["play-v1", "edits-v1", "structures-v2"],
+        "label": "M4T9",
+        "random": "Osn8jQ-gVgEAaSp2nJtodkTfpEBC6xJFohZ-U6TEJ2g"
+      },
+      "answer": {"k": "bye", "code": "not_understood"}
+    }
+  ]
+}

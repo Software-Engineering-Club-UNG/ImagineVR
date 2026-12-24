@@ -1,6 +1,6 @@
 # The desktop app and its service
 
-The contract between the desktop app (Unity) and the ImagineVR service (`openrouter-api/desktop_service.py`), version **1**. The app starts the
+The contract between the desktop app (Unity) and the ImagineVR service (`openrouter-api/desktop_service.py`), version **2**. The app starts the
 service as a child process, asks it for everything by HTTP on this computer, and takes it along when it goes. `openrouter-api/tests/desktop.py` is a
 small app in Python that knows this page and nothing else, and `test_desktop_service.py` runs the real process with it.
 
@@ -14,7 +14,7 @@ A developer's server (`uvicorn`, `.env`, the root README) has nothing to do with
 3. Write one line of JSON in UTF-8, ending in a newline, to its input. **Keep the input open** for as long as the service is to live.
 
 ```json
-{"contract": 1, "secret": "…", "data": "/Users/ana/Library/Application Support/ImagineVR/service", "catalog": "1.416.1f600467", "language": 3}
+{"contract": 2, "secret": "…", "data": "/Users/ana/Library/Application Support/ImagineVR/service", "catalog": "1.416.1f600467", "language": 3, "build": "1.0.0-70f2c0e"}
 ```
 
 | Field | |
@@ -22,11 +22,12 @@ A developer's server (`uvicorn`, `.env`, the root README) has nothing to do with
 | `data` | an absolute path to a folder of this user's. It is made if it is missing. Everything the service writes is in it |
 | `catalog` | what `Resources/CatalogVersion.txt` of the app says |
 | `language` | the app's language version (`LANGUAGE_VERSION` in `imagine/version.py` is the service's) |
+| `build` | which build of the app this is: 1 to 64 of `0-9 A-Z a-z . + _ -`. A headset is told it, and shows it when the two do not fit |
 
 4. Read **one line** from its output. Allow 60 seconds for it: the first start after an installation is slow. Until it comes the state to show is *starting*.
 
 ```json
-{"event": "listening", "contract": 1, "port": 53789, "pid": 89715, "instance": "1567546f20ed65b6"}
+{"event": "listening", "contract": 2, "port": 53789, "world": 53790, "pid": 89715, "instance": "1567546f20ed65b6"}
 {"event": "failed", "code": "wrong_catalog", "message": "The app and its service are not of the same version. Install ImagineVR again.", "retry": false}
 ```
 
@@ -83,18 +84,20 @@ An error is `{"code": "…", "message": "…"}`, with a sentence that can be sho
 | `GET /control/models` | the last list of models that was fetched. Asks nobody |
 | `POST /control/models/refresh` | fetches it (free, without the key) and answers with it. `catalogue.state` is `stale` if that did not work |
 | `GET /control/spending` | what was spent since this start |
-| `POST /control/hosting/open` | opens the headset's door |
-| `POST /control/hosting/close` | shuts it: `{"state": "closed"}`, also if it was shut |
+| `GET /control/room`, `POST /control/room/open`, `POST /control/room/close`, `POST /control/room/end`, `POST /control/room/alias` | a headset that plays here: `docs/hosted-play.md`, for these and the next two |
+| `GET /control/pairing`, `POST /control/pairing/open`, `POST /control/pairing/close` | the code on the screen |
+| `GET /control/devices`, `POST /control/devices/forget` | the headsets that this Mac knows |
 
 ### How it is
 
 ```json
-{"contract": 1, "instance": "1567546f20ed65b6", "pid": 89715, "state": "ready", "catalog": "1.416.1f600467", "language": 3,
+{"contract": 2, "instance": "1567546f20ed65b6", "pid": 89715, "state": "ready", "catalog": "1.416.1f600467", "language": 3,
  "speech": {"state": "ready", "code": null, "message": null, "model": "base.en", "copy": "app",
             "download": {"state": "none", "code": null, "message": null, "from": "huggingface.co", "licence": "MIT", "size": 147769510, "done": 0, "lacking": 0}},
  "generation": {"key": "set", "model": "anthropic/claude-haiku-5.5", "preset": "balanced", "revision": 0,
                 "state": "unknown", "why": "not_asked", "message": "Nothing has been asked of the AI yet.", "seconds": null},
- "hosting": {"state": "open", "port": 53792, "headset_seen": 0.4}}
+ "room": {"state": "active", "why": null, "left_ms": null, "alias": "ImagineVR K7Q2", "address": "192.168.1.20", "port": 53792, "label": "M4T9",
+          "addresses": [{"address": "192.168.1.20", "interface": "en0"}], "advertised": "on", "world": true, "trace": "5c0f…"}}
 ```
 
 Four things are ready or not, each by itself. **Never make one light of them.**
@@ -104,7 +107,7 @@ Four things are ready or not, each by itself. **Never make one light of them.**
 | the service | `state` | `loading_speech` (it can be typed to already), `ready`, `degraded` (it works, and nothing that is said is heard), `stopping`. *Starting* and *failed* are before and instead of the `listening` line |
 | speech | `speech.state` | `loading`, `ready` (it has made out a test recording since it was opened), `missing`, `failed`: below |
 | building | `generation.state` | `ready`: the last request was built. `not_ready`: it will not be, and `why` and `message` say what to do. `unknown`: nobody can say yet |
-| the headset | `hosting` | `closed` or `open`; `headset_seen` is how many seconds ago one with the right token last asked something, or `null` |
+| the headset | `room` | as `GET /control/room`: `closed` until its door is opened, `waiting`, `pairing`, then `connected`, `active`, `suspended`, `recovering` |
 
 - `state: "ready"` says that the service runs. It says **nothing** about building.
 - Say "Ready to build" only when `generation.state` is `ready`. With a key and `unknown`, show `message`. The most that may be said before the
@@ -209,24 +212,17 @@ say in a sum what is in it.** `unresolved_at_most` is how much more the estimate
 
 ## The headset's door
 
-Shut until it is opened, on a port of its own, with a token of its own.
+Another door altogether, on a port of its own and by TLS, and shut until the app opens it with `POST /control/room/open`. By it one headset, which has shown who it is, plays in the world of the app: `docs/hosted-play.md`
+is the contract between the headset, the service and the app's world. "What the app asks" there has the routes under `/control/room`, `/control/pairing` and `/control/devices` one by one, with their answers and errors.
 
-`POST /control/hosting/open` with `{"address": "192.168.1.20", "port": 0}`; both may be left out (all addresses, any free port). Prefer the address of the network that was chosen. It answers
-
-```json
-{"state": "open", "port": 53792, "token": "…"}
-```
-
-- The token is said here once, and `status` does not repeat it. Hand it to the headset by pairing, and forget it when the door is shut. Every opening has another, and none outlives the service.
-- The headset sends it as `X-App-Token`. Through this door it reaches `GET /v1/health`, `POST /v1/turn`, `/v1/speak`, `/v1/session/reset` and `/v1/session/restore`, `GET /v1/audio/…` and `/v1/gen/…`, and nothing else.
-- `already_open` (409, with `port`): shut it first. `port_in_use` (409): another program has that port; offer another, and leave the program alone. `cannot_listen` (409): that is no address of this computer. `bad_address` (422).
-- Shut it when hosting ends. Minimizing the app or losing its focus is no reason to.
-- It is plain HTTP: on a network that others are on, they can read the token and what is said. Only a private network will do until pairing brings an encrypted way in (#278).
+- Nothing of the door that this page is about can be reached by it, with whatever secret.
+- `world` in the `listening` line is a third port, on the loopback address, for the WebSocket of the app's world.
+- Contract 1 had `/control/hosting/open`, plain HTTP with a token. It is gone.
 
 ## What the app must never do
 
 - Put a secret on a command line, in an environment variable, a file, a log, an event or a screenshot.
-- Send the app's secret, or the address of the app's door, to the headset.
+- Send the app's secret, or the address of the app's door, to the headset. Show the code and the QR anywhere but on the panel for pairing.
 - Attach to a service that it did not start, or end a process that it did not start.
 - Show "Ready to build" because a port answers, because there is a key, or because `state` is `ready`.
 - Send a turn again by itself after an error, a crash or a restart.
@@ -234,15 +230,15 @@ Shut until it is opened, on a port of its own, with a token of its own.
 ## What it writes
 
 In `data`: `settings.json` (what was chosen), `models.json` (the list), `service.lock` and `service.json` (which process has the folder; the lock is given back by the system however the process ends),
-`logs/service.log` (at most 3 MB, two old ones included) and `logs/crash.log` (since the last start), and `speech/` (the weights, 148 MB, and one unfinished download). The logs quote nothing that was said or written, and have no key and no secret.
-The file `settings.json` has no key either. Everything here may be put into a report by the user, but leave out `speech/`.
+`logs/service.log` (at most 3 MB, two old ones included) and `logs/crash.log` (since the last start), `speech/` (the weights, 148 MB, and one unfinished download), `trace/` (what became of the last 20 games with a headset, 250 MB at most: `docs/hosted-play.md`, "Traces"; the app writes its own there too), and `hosted/`, which only this user may read: `host.pem` (the key of the headset's door), `devices.json` (the remembered headsets) and `name.json`. The logs quote nothing that was said or written, and have no key and no secret.
+The file `settings.json` has no key either. Everything here may be put into a report by the user, but leave out `speech/`, and **never put in anything from `hosted/`**: with `host.pem` somebody can pass for this Mac.
 
 ## Packing it (for whoever does that)
 
 Found out from the running process; nothing has been packed yet.
 
 - **Python 3.13** and what `openrouter-api/requirements.txt` brings, resolved and pinned. These have native code: `ctranslate2`, `onnxruntime` (83 MB, the largest), `av` with the FFmpeg libraries in `av/.dylibs`, `numpy`,
-  `tokenizers`, `pydantic_core`, `PIL`, and small ones like `ujson`, `yaml`, `hf_xet` and `google.protobuf` that came along; a packing tool that follows imports misses `faster_whisper`, which is only imported when speech is loaded.
+  `tokenizers`, `pydantic_core`, `PIL`, `cryptography` (4 MB, one library with its own OpenSSL, imported only to make the key at the first start), and small ones like `ujson`, `yaml`, `hf_xet`, `google.protobuf` and `websockets.speedups` that came along; a packing tool that follows imports misses `faster_whisper`, which is only imported when speech is loaded.
 - **Data files that are not Python**: `faster_whisper/assets/silero_vad_v6.onnx` (without it speech loads, and fails at the first recording), `certifi/cacert.pem`, `tzdata` if the system has none.
 - **Ours**: `desktop_service.py`, `imagine/` with `prompt.md`, `prompts/*.md` and `known.pcm` (the test recording: 4.7 seconds of President Kennedy's inaugural address of 1961, a work of the US government; without it speech is never `ready`), and beside `imagine/` a folder `shared/` with `catalog.json` and `playbook/*.ndjson`. (`config.py` looks for `shared/` next to `imagine/` first.)
   Not `tests/`, `evals/`, `scripts/` or any `.env`.

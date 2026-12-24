@@ -22,9 +22,11 @@ on:
       - 'client/Assets/ImagineVR/Scripts/World/TerrainSystem.cs'
       - 'client/Assets/ImagineVR/Scripts/World/World.cs'
       - 'docs/desktop-service.md'
+      - 'docs/hosted-play.md'
       - 'scripts/catalog.py'
       - 'scripts/catalog_additions.json'
       - 'scripts/headset_log.py'
+      - 'scripts/hosted_trace.py'
       - 'scripts/library_v3.py'
       - '.github/workflows/test-openrouter-api.yml'
   pull_request:
@@ -47,9 +49,11 @@ on:
       - 'client/Assets/ImagineVR/Scripts/World/TerrainSystem.cs'
       - 'client/Assets/ImagineVR/Scripts/World/World.cs'
       - 'docs/desktop-service.md'
+      - 'docs/hosted-play.md'
       - 'scripts/catalog.py'
       - 'scripts/catalog_additions.json'
       - 'scripts/headset_log.py'
+      - 'scripts/hosted_trace.py'
       - 'scripts/library_v3.py'
       - '.github/workflows/test-openrouter-api.yml'
   workflow_dispatch:

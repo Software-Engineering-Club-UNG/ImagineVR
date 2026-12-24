@@ -1,0 +1,284 @@
+{
+  "_comment": [
+    "What becomes of a hosted room, second by second: docs/hosted-play.md, 'The room', 'The lease' and 'Coming into step'. Played by openrouter-api/tests/test_hosted_room.py with the service's own state machine, and meant for whoever writes the two Unity sides: to_h and to_w are what they are told.",
+    "A step happens `at` a second on the clock that goes on in sleep. In between the service looks ten times a second. `do` is what comes: from the app (open, show, hide, end, close), a headset (admit, lost, beat, pose, enter, applied, leave), the world (world, world_lost, ready, commit, new_world), or the clock (sleep and busy: the time jumps, asleep or awake, and nobody looks meanwhile). `wears` true: from then on headset `by` (A by itself) sends a beat with ready and a pose with a tracked head every second, false: no more. A step without `do` only looks.",
+    "`by` is a device; every admission is a new connection, and `old` true speaks on the one before. `refused` is the code of a refusal. Of the rest only what is written is compared: `state`, `why`, `left_ms`, `lease` (whether one is given then), `rev`, `epoch`, and `seat`: `same` or `new`, the participant against the one of the last step that has it. `to_h` and `to_w` are all that was said since the step before, in order, of each only the fields that are written.",
+    "A case goes on where `after` ends. `leases` is the world's side of it, on its own clock in ms: when a renewal was sent, when its answer came, and at which times a step may begin."
+  ],
+  "starts": {
+    "waiting": [
+      {"at": 0, "do": "world", "authority": "w1", "g": 1, "rev": 40, "want": {"state": "closed"}},
+      {"at": 0, "do": "open", "want": {"state": "waiting", "lease": false, "to_w": [{"k": "room", "state": "waiting", "e": 0, "participant": null}]}}
+    ],
+    "lobby": [
+      {"at": 0, "do": "world", "authority": "w1", "g": 1, "rev": 40},
+      {"at": 0, "do": "open"},
+      {"at": 0, "do": "admit", "by": "A"},
+      {"at": 0, "do": "wears", "on": true, "want": {"state": "connected", "epoch": 1, "seat": "new"}}
+    ],
+    "active": [
+      {"at": 0, "do": "world", "authority": "w1", "g": 1, "rev": 40},
+      {"at": 0, "do": "open"},
+      {"at": 0, "do": "admit", "by": "A"},
+      {"at": 0, "do": "wears", "on": true},
+      {"at": 1, "do": "enter", "g": 0, "rev": 0, "want": {"state": "connected", "lease": false, "to_h": [], "to_w": [{"k": "prepare", "e": 1, "snapshot": true, "holding": {"l": null, "r": null}}]}},
+      {"at": 1, "do": "ready", "g": 1, "rev": 40, "tick": 900, "want": {"state": "connected", "lease": false}},
+      {"at": 2, "do": "applied", "g": 1, "rev": 40, "want": {"state": "active", "why": null, "lease": true, "epoch": 1, "seat": "new", "to_h": [{"k": "room", "state": "active", "g": 1, "rev": 40, "tick": 900}], "to_w": [{"k": "room", "state": "active", "tick": 900}]}}
+    ]
+  },
+  "cases": [
+    {"why": "a paired headset is in the lobby for as long as it likes, and the world stands: nothing but entering changes that",
+     "after": "lobby", "steps": [
+      {"at": 300, "want": {"state": "connected", "lease": false, "seat": "same", "to_h": [], "to_w": []}}]},
+
+    {"why": "nobody has the seat, so nothing goes on however long the Mac waits",
+     "after": "waiting", "steps": [{"at": 4000, "want": {"state": "waiting", "lease": false, "to_w": []}}]},
+
+    {"why": "what a wearer needs before they enter: the headset on, a head that is tracked, a world. A desktop that says it is a headset and has no head does not get in",
+     "after": "waiting", "steps": [
+      {"at": 1, "do": "admit", "by": "A"},
+      {"at": 1, "do": "enter", "g": 0, "rev": 0, "want": {"state": "connected", "to_h": [{"k": "no", "code": "not_ready"}]}},
+      {"at": 1.5, "do": "beat", "n": 1, "ready": true},
+      {"at": 1.5, "do": "enter", "g": 0, "rev": 0, "want": {"state": "connected", "to_h": [{"k": "no", "code": "not_tracked"}]}},
+      {"at": 1.6, "do": "pose", "tracked": false},
+      {"at": 1.6, "do": "enter", "g": 0, "rev": 0, "want": {"to_h": [{"k": "no", "code": "not_tracked"}]}},
+      {"at": 1.7, "do": "pose", "tracked": true},
+      {"at": 2.7, "do": "enter", "g": 0, "rev": 0, "want": {"to_h": [{"k": "no", "code": "not_tracked"}]}},
+      {"at": 2.8, "do": "pose", "tracked": true},
+      {"at": 2.8, "do": "world_lost"},
+      {"at": 2.9, "do": "enter", "g": 0, "rev": 0, "want": {"state": "connected", "to_h": [{"k": "no", "code": "world_not_ready"}]}},
+      {"at": 3, "do": "world", "authority": "w2", "g": 1, "rev": 3, "want": {"state": "connected", "to_w": [{"k": "room", "state": "connected", "rev": 3}]}},
+      {"at": 3.1, "do": "enter", "g": 0, "rev": 0, "want": {"state": "connected", "to_h": [], "to_w": [{"k": "prepare"}]}}]},
+
+    {"why": "a world that does not come within 30 s: the wearer stays in the lobby, is told, and may try again",
+     "after": "lobby", "steps": [
+      {"at": 10, "do": "enter", "g": 0, "rev": 0},
+      {"at": 39.9, "want": {"state": "connected", "to_h": []}},
+      {"at": 40, "want": {"state": "connected", "to_h": [{"k": "no", "code": "too_slow"}]}},
+      {"at": 40.1, "do": "ready", "g": 1, "rev": 40, "tick": 1, "want": {"state": "connected", "ignored": true}},
+      {"at": 41, "do": "applied", "g": 1, "rev": 40, "want": {"state": "connected", "lease": false}},
+      {"at": 42, "do": "enter", "g": 0, "rev": 0},
+      {"at": 42, "do": "ready", "g": 1, "rev": 40, "tick": 1},
+      {"at": 43, "do": "applied", "g": 1, "rev": 40, "want": {"state": "active", "lease": true}}]},
+
+    {"why": "half an hour and more without a word, with beats: nobody has left",
+     "after": "active", "steps": [{"at": 1862, "want": {"state": "active", "lease": true, "seat": "same", "to_h": [], "to_w": []}}]},
+
+    {"why": "a beat after 4.9 s is in time, at 5.0 s it is too late, and the seat is kept from the 5th second on",
+     "after": "active", "steps": [
+      {"at": 3, "do": "wears", "on": false},
+      {"at": 3, "do": "beat", "n": 100, "ready": true},
+      {"at": 7.9, "do": "beat", "n": 101, "ready": true, "want": {"state": "active", "lease": true}},
+      {"at": 12.8, "want": {"state": "active", "lease": true}},
+      {"at": 12.9, "do": "beat", "n": 102, "ready": true, "want": {"state": "suspended", "why": "silent", "left_ms": 60000, "lease": false, "ignored": true,
+        "to_h": [{"k": "bye", "code": "silent"}], "to_w": [{"k": "room", "state": "suspended", "why": "silent", "left_ms": 60000, "e": 1}]}},
+      {"at": 72.8, "want": {"state": "suspended", "left_ms": 100, "seat": "same"}},
+      {"at": 72.9, "want": {"state": "waiting", "why": "too_late", "to_w": [{"k": "room", "state": "ending", "why": "too_late"}, {"k": "room", "state": "waiting", "e": 0, "participant": null, "trace": null}]}}]},
+
+    {"why": "beats that are old or repeated extend nothing, and neither do those of a connection that is gone",
+     "after": "active", "steps": [
+      {"at": 3, "do": "wears", "on": false},
+      {"at": 3, "do": "beat", "n": 100, "ready": true},
+      {"at": 5, "do": "beat", "n": 100, "ready": true, "want": {"ignored": true}},
+      {"at": 6, "do": "beat", "n": 99, "ready": true, "want": {"ignored": true}},
+      {"at": 8, "want": {"state": "suspended", "why": "silent"}},
+      {"at": 20, "do": "beat", "n": 101, "ready": true, "want": {"state": "suspended", "left_ms": 48000, "ignored": true}},
+      {"at": 30, "do": "admit", "by": "A", "want": {"state": "recovering", "epoch": 2, "seat": "same", "left_ms": 38000}},
+      {"at": 31, "do": "beat", "n": 500, "ready": true, "old": true, "want": {"ignored": true}},
+      {"at": 35, "want": {"state": "suspended", "why": "silent", "left_ms": 33000}}]},
+
+    {"why": "the example of the page: 2 s were left on a door's timer, and they are left when the wearer is back at 37 s, since the world took no step",
+     "after": "active", "steps": [
+      {"at": 2, "do": "commit", "g": 1, "prev": 40, "rev": 41, "tick": 960, "want": {"rev": 41}},
+      {"at": 10, "do": "wears", "on": false},
+      {"at": 14.9, "want": {"state": "active", "lease": true}},
+      {"at": 15, "want": {"state": "suspended", "why": "silent", "lease": false}},
+      {"at": 45, "do": "admit", "by": "A", "want": {"state": "recovering", "why": null, "left_ms": 30000, "lease": false, "epoch": 2, "seat": "same", "to_w": [{"k": "room", "state": "recovering", "e": 2}]}},
+      {"at": 45, "do": "wears", "on": true},
+      {"at": 46, "do": "enter", "g": 1, "rev": 41, "holding": {"l": null, "r": 1007}, "want": {"to_w": [{"k": "prepare", "e": 2, "snapshot": false, "holding": {"l": null, "r": 1007}}]}},
+      {"at": 46, "do": "ready", "g": 1, "rev": 41, "tick": 960, "want": {"state": "recovering", "lease": false}},
+      {"at": 47, "do": "applied", "g": 1, "rev": 41, "want": {"state": "active", "left_ms": null, "lease": true, "to_h": [{"k": "room", "state": "active", "tick": 960}]}}]},
+
+    {"why": "back within the 60 s, but not in step by then: it is over, and coming back did not begin them anew",
+     "after": "active", "steps": [
+      {"at": 3, "do": "lost", "want": {"state": "suspended", "why": "closed", "left_ms": 60000, "lease": false}},
+      {"at": 62.8, "do": "admit", "by": "A", "want": {"state": "recovering", "left_ms": 200, "seat": "same"}},
+      {"at": 62.9, "want": {"state": "recovering"}},
+      {"at": 63, "want": {"state": "waiting", "why": "too_late", "to_h": [{"k": "room", "state": "ending"}, {"k": "bye", "code": "too_late"}]}}]},
+
+    {"why": "at 60.0 s the seat is free: whoever comes then has another, and is in the lobby",
+     "after": "active", "steps": [
+      {"at": 3, "do": "lost"},
+      {"at": 63, "do": "admit", "by": "A", "want": {"state": "connected", "epoch": 2, "seat": "new", "lease": false}}]},
+
+    {"why": "lost again on the way back: the 60 s still count from the first time",
+     "after": "active", "steps": [
+      {"at": 3, "do": "lost"},
+      {"at": 40, "do": "admit", "by": "A", "want": {"state": "recovering", "left_ms": 23000}},
+      {"at": 41, "do": "lost", "want": {"state": "suspended", "left_ms": 22000}},
+      {"at": 50, "do": "admit", "by": "A", "want": {"state": "recovering", "epoch": 3, "left_ms": 13000}},
+      {"at": 63, "want": {"state": "waiting", "why": "too_late"}}]},
+
+    {"why": "the same headset connects again while it plays: one seat, a new epoch, the old connection is told, and it is a loss and a return",
+     "after": "active", "steps": [
+      {"at": 5, "do": "admit", "by": "A", "want": {"state": "recovering", "epoch": 2, "seat": "same", "lease": false, "left_ms": 60000,
+        "to_h": [{"k": "room", "state": "suspended", "e": 1}, {"k": "bye", "code": "replaced"}], "to_w": [{"k": "room", "state": "suspended", "e": 1}, {"k": "room", "state": "recovering", "e": 2}]}},
+      {"at": 5.1, "do": "lost", "old": true, "want": {"state": "recovering", "to_w": []}},
+      {"at": 5.2, "do": "leave", "old": true, "want": {"state": "recovering"}}]},
+
+    {"why": "twice in the lobby is one seat too",
+     "after": "lobby", "steps": [{"at": 2, "do": "admit", "by": "A", "want": {"state": "connected", "epoch": 2, "seat": "same", "to_h": [{"k": "bye", "code": "replaced"}]}}]},
+
+    {"why": "another headset gets no seat: not while somebody plays, nor while the seat is kept, and it changes nothing",
+     "after": "active", "steps": [
+      {"at": 4, "do": "admit", "by": "B", "want": {"refused": "occupied", "state": "active", "lease": true, "epoch": 1, "to_h": [], "to_w": []}},
+      {"at": 5, "do": "lost"},
+      {"at": 64.9, "do": "admit", "by": "B", "want": {"refused": "occupied", "state": "suspended"}},
+      {"at": 65, "do": "admit", "by": "B", "want": {"state": "connected", "seat": "new"}},
+      {"at": 65, "do": "admit", "by": "A", "want": {"refused": "occupied"}}]},
+
+    {"why": "a headset that is taken off: the connection holds, the world stands, and `enter` on the same connection is a new epoch with a new pass",
+     "after": "active", "steps": [
+      {"at": 3, "do": "wears", "on": false},
+      {"at": 3, "do": "beat", "n": 100, "ready": false, "want": {"state": "suspended", "why": "not_ready", "left_ms": 60000, "lease": false, "to_h": [{"k": "room", "state": "suspended", "why": "not_ready", "e": 1}]}},
+      {"at": 4, "do": "beat", "n": 101, "ready": false, "want": {"state": "suspended", "left_ms": 59000, "to_h": []}},
+      {"at": 5, "do": "enter", "g": 1, "rev": 40, "want": {"state": "suspended", "to_h": [{"k": "no", "code": "not_ready", "e": 1}]}},
+      {"at": 6, "do": "beat", "n": 102, "ready": true, "want": {"state": "suspended"}},
+      {"at": 6, "do": "enter", "g": 1, "rev": 40, "want": {"state": "suspended", "to_h": [{"k": "no", "code": "not_tracked"}]}},
+      {"at": 6, "do": "wears", "on": true},
+      {"at": 6, "do": "enter", "g": 1, "rev": 40, "want": {"state": "recovering", "epoch": 2, "left_ms": 57000, "to_h": [{"k": "room", "state": "recovering", "e": 2, "pass": "new"}], "to_w": [{"k": "room", "state": "recovering", "e": 2}, {"k": "prepare", "e": 2, "snapshot": false}]}},
+      {"at": 6, "do": "ready", "g": 1, "rev": 40, "tick": 900},
+      {"at": 7, "do": "applied", "g": 1, "rev": 40, "want": {"state": "active", "lease": true, "seat": "same"}}]},
+
+    {"why": "taken off and not put on again: after a minute the room ends, though the beats go on",
+     "after": "active", "steps": [
+      {"at": 3, "do": "wears", "on": false},
+      {"at": 3, "do": "beat", "n": 100, "ready": false},
+      {"at": 7, "do": "beat", "n": 101, "ready": false},
+      {"at": 11, "do": "beat", "n": 102, "ready": false},
+      {"at": 15.9, "want": {"state": "suspended", "why": "not_ready", "to_h": []}},
+      {"at": 16, "want": {"state": "suspended", "why": "not_ready", "to_h": [{"k": "bye", "code": "silent"}]}},
+      {"at": 63, "want": {"state": "waiting", "why": "too_late"}}]},
+
+    {"why": "leaving is at once",
+     "after": "active", "steps": [
+      {"at": 3, "do": "leave", "want": {"state": "waiting", "why": "left", "lease": false, "to_h": [{"k": "room", "state": "ending", "why": "left"}, {"k": "bye", "code": "left"}], "to_w": [{"k": "room", "state": "ending"}, {"k": "room", "state": "waiting"}]}},
+      {"at": 3.1, "do": "beat", "n": 200, "ready": true, "want": {"ignored": true, "state": "waiting"}},
+      {"at": 3.2, "do": "enter", "g": 1, "rev": 40, "want": {"state": "waiting", "to_h": [], "to_w": []}}]},
+
+    {"why": "the app ends it, and shuts the door",
+     "after": "active", "steps": [
+      {"at": 3, "do": "end", "want": {"state": "waiting", "why": "ended", "to_h": [{"k": "room", "state": "ending"}, {"k": "bye", "code": "ended"}]}},
+      {"at": 4, "do": "admit", "by": "A", "want": {"state": "connected", "seat": "new", "epoch": 2}},
+      {"at": 5, "do": "close", "want": {"state": "closed", "lease": false, "to_h": [{"k": "room", "state": "ending"}, {"k": "bye", "code": "ended"}]}},
+      {"at": 6, "do": "admit", "by": "A", "want": {"refused": "stopping", "state": "closed"}}]},
+
+    {"why": "the panel closes by itself after 30 minutes, when somebody has come, and not while the seat is taken",
+     "after": "waiting", "steps": [
+      {"at": 1, "do": "show", "want": {"state": "pairing"}},
+      {"at": 1800.9, "want": {"state": "pairing"}},
+      {"at": 1801, "want": {"state": "waiting"}},
+      {"at": 1802, "do": "show", "want": {"state": "pairing"}},
+      {"at": 1803, "do": "admit", "by": "A", "want": {"state": "connected"}},
+      {"at": 1804, "do": "show", "want": {"refused": "occupied", "state": "connected"}}]},
+
+    {"why": "the Mac slept for 3 s: the room is suspended, though no beat is late yet. The connection held",
+     "after": "active", "steps": [
+      {"at": 5, "do": "beat", "n": 100, "ready": true},
+      {"at": 8, "do": "sleep", "want": {"state": "suspended", "why": "slept", "left_ms": 60000, "lease": false}},
+      {"at": 8, "do": "enter", "g": 1, "rev": 40, "want": {"state": "suspended", "to_h": [{"k": "no", "code": "not_tracked"}]}},
+      {"at": 9.1, "do": "enter", "g": 1, "rev": 40, "want": {"state": "recovering", "epoch": 2}}]},
+
+    {"why": "the Mac slept for ten minutes: the seat is free at once",
+     "after": "active", "steps": [
+      {"at": 5, "do": "beat", "n": 100, "ready": true},
+      {"at": 605, "do": "sleep", "want": {"state": "waiting", "why": "too_late", "lease": false, "to_h": [{"k": "room", "state": "suspended", "why": "slept"}, {"k": "room", "state": "ending"}, {"k": "bye", "code": "too_late"}]}}]},
+
+    {"why": "the service was only busy for 3 s: both clocks went on, and that is nobody's loss",
+     "after": "active", "steps": [
+      {"at": 5, "do": "beat", "n": 100, "ready": true},
+      {"at": 8, "do": "busy", "want": {"state": "active", "why": null, "lease": true, "to_h": [], "to_w": []}}]},
+
+    {"why": "busy for 6 s with beats lying unread: they are read first, and nobody is silent. If there are none it is said half a second later, and the seat is kept from the 5th second all the same",
+     "after": "active", "steps": [
+      {"at": 5, "do": "wears", "on": false},
+      {"at": 5, "do": "beat", "n": 100, "ready": true},
+      {"at": 11, "do": "busy", "want": {"state": "active"}},
+      {"at": 11.1, "do": "beat", "n": 106, "ready": true, "want": {"state": "active", "lease": true}},
+      {"at": 12, "want": {"state": "active"}},
+      {"at": 19, "do": "busy", "want": {"state": "active"}},
+      {"at": 19.4, "want": {"state": "active"}},
+      {"at": 19.5, "want": {"state": "suspended", "why": "silent", "left_ms": 56600}}]},
+
+    {"why": "the world goes away and is back within 5 s with nothing lost: the headset is brought into step again on the connection it has",
+     "after": "active", "steps": [
+      {"at": 3, "do": "world_lost", "want": {"state": "suspended", "why": "world_lost", "lease": false, "to_h": [{"k": "room", "state": "suspended", "why": "world_lost"}], "to_w": []}},
+      {"at": 7.9, "do": "world", "authority": "w1", "g": 1, "rev": 42, "want": {"state": "suspended", "rev": 40, "has": [1, 40], "to_h": [{"k": "resync", "why": "world_lost"}], "to_w": [{"k": "room", "state": "suspended", "rev": 40}]}},
+      {"at": 8, "do": "enter", "g": 1, "rev": 40, "want": {"state": "recovering", "epoch": 2, "seat": "same"}},
+      {"at": 8, "do": "commit", "g": 1, "prev": 40, "rev": 41, "tick": 950, "want": {"rev": 41}},
+      {"at": 8, "do": "commit", "g": 1, "prev": 41, "rev": 42, "tick": 960, "want": {"rev": 42}},
+      {"at": 8, "do": "ready", "g": 1, "rev": 42, "tick": 960},
+      {"at": 9, "do": "applied", "g": 1, "rev": 42, "want": {"state": "active", "lease": true}}]},
+
+    {"why": "gone for 5 s, the world does not come back",
+     "after": "active", "steps": [
+      {"at": 3, "do": "world_lost"},
+      {"at": 7.9, "want": {"state": "suspended"}},
+      {"at": 8, "want": {"state": "waiting", "why": "world_gone", "to_h": [{"k": "room", "state": "ending"}, {"k": "bye", "code": "world_gone"}]}}]},
+
+    {"why": "another world is not the one the wearer was in",
+     "after": "active", "steps": [
+      {"at": 3, "do": "world_lost"},
+      {"at": 4, "do": "world", "authority": "w2", "g": 1, "rev": 40, "want": {"state": "waiting", "why": "world_gone", "has": [0, 0]}}]},
+
+    {"why": "and one that has forgotten what we took of it is another too",
+     "after": "active", "steps": [
+      {"at": 2, "do": "commit", "g": 1, "prev": 40, "rev": 41, "tick": 960},
+      {"at": 3, "do": "world_lost"},
+      {"at": 4, "do": "world", "authority": "w1", "g": 1, "rev": 40, "want": {"state": "waiting", "why": "world_gone", "has": [0, 0]}}]},
+
+    {"why": "two worlds at once: the second is turned away and the first goes on",
+     "after": "active", "steps": [{"at": 3, "do": "world", "authority": "w2", "g": 1, "rev": 0, "want": {"refused": "busy", "state": "active", "lease": true}}]},
+
+    {"why": "a load: the generation counts on, the headset is told and enters again, and nobody has left",
+     "after": "active", "steps": [
+      {"at": 3, "do": "new_world", "g": 2, "for": "load", "want": {"state": "recovering", "why": "new_world", "left_ms": 60000, "lease": false, "rev": 0, "seat": "same", "epoch": 1,
+        "to_h": [{"k": "world", "g": 2, "why": "load"}, {"k": "room", "state": "recovering", "g": 2, "rev": 0}]}},
+      {"at": 3, "do": "commit", "g": 1, "prev": 40, "rev": 41, "tick": 960, "want": {"no": "not_now", "rev": 0}},
+      {"at": 4, "do": "enter", "g": 1, "rev": 40, "want": {"to_w": [{"k": "prepare", "snapshot": true}]}},
+      {"at": 4, "do": "commit", "g": 1, "prev": 40, "rev": 41, "tick": 960, "want": {"no": "out_of_order", "rev": 0}},
+      {"at": 4, "do": "commit", "g": 2, "prev": 0, "rev": 1, "tick": 5, "want": {"rev": 1}},
+      {"at": 4, "do": "ready", "g": 2, "rev": 1, "tick": 5},
+      {"at": 5, "do": "applied", "g": 1, "rev": 40, "want": {"state": "recovering"}},
+      {"at": 5, "do": "applied", "g": 2, "rev": 1, "want": {"state": "active", "lease": true, "seat": "same"}},
+      {"at": 6, "do": "new_world", "g": 2, "for": "reset", "want": {"state": "active", "to_w": [{"k": "no", "code": "out_of_order"}]}}]},
+
+    {"why": "a step was under way when the lease ended: its commit is not taken then, and is the first when the wearer is back",
+     "after": "active", "steps": [
+      {"at": 3, "do": "lost", "want": {"lease": false}},
+      {"at": 3, "do": "commit", "g": 1, "prev": 40, "rev": 41, "tick": 991, "want": {"no": "not_now", "rev": 40}},
+      {"at": 10, "do": "admit", "by": "A"},
+      {"at": 10, "do": "wears", "on": true},
+      {"at": 10, "do": "commit", "g": 1, "prev": 40, "rev": 41, "tick": 991, "want": {"no": "not_now", "rev": 40}},
+      {"at": 11, "do": "enter", "g": 1, "rev": 40},
+      {"at": 11, "do": "commit", "g": 1, "prev": 40, "rev": 41, "tick": 991, "want": {"rev": 41}},
+      {"at": 11, "do": "ready", "g": 1, "rev": 41, "tick": 991},
+      {"at": 11, "do": "commit", "g": 1, "prev": 41, "rev": 42, "tick": 992, "want": {"no": "not_now", "rev": 41}},
+      {"at": 12, "do": "applied", "g": 1, "rev": 41, "want": {"state": "active", "to_h": [{"k": "room", "state": "active", "rev": 41, "tick": 991}]}}]}
+  ],
+  "leases": [
+    {"why": "it counts from when the renewal was sent, not from when the answer came",
+     "renewals": [{"n": 1, "sent": 1000, "came": 1400, "for_ms": 1000}], "may": [1400, 1999], "may_not": [900, 1399, 2000, 2001]},
+    {"why": "each answer carries it on",
+     "renewals": [{"n": 1, "sent": 1000, "came": 1010, "for_ms": 1000}, {"n": 2, "sent": 1250, "came": 1260, "for_ms": 1000}], "may": [1010, 2100, 2249], "may_not": [1009, 2250]},
+    {"why": "an answer that was overtaken by a later one changes nothing",
+     "renewals": [{"n": 2, "sent": 1250, "came": 1300, "for_ms": 500}, {"n": 1, "sent": 1000, "came": 1310, "for_ms": 1000}], "may": [1749], "may_not": [1750, 1999]},
+    {"why": "an answer that comes when it is over already gives nothing",
+     "renewals": [{"n": 1, "sent": 1000, "came": 2000, "for_ms": 1000}], "may": [], "may_not": [2000, 2500]},
+    {"why": "a room that is not active ends it at once, and only an answer to a renewal of afterwards begins another",
+     "renewals": [{"n": 1, "sent": 1000, "came": 1010, "for_ms": 1000}, {"n": 2, "sent": 1250, "came": 1400, "for_ms": 1000}, {"n": 3, "sent": 1500, "came": 1510, "for_ms": 1000}],
+     "stands": [1300], "may": [1299, 1510, 2499], "may_not": [1300, 1400, 1509, 2500]},
+    {"why": "the time of day moved on by 1.2 s more than the world's own clock: the Mac slept, and it is over",
+     "renewals": [{"n": 1, "sent": 1000, "came": 1010, "for_ms": 1000}], "slept": [{"at": 1200, "day_moved_more_by": 1200}], "may": [1199], "may_not": [1200, 1300]}
+  ]
+}

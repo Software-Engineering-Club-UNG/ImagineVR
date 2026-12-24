@@ -19,8 +19,10 @@ import wave
 import httpx
 import pytest
 
-from desktop import FILES, LAUNCHER, SECRET, SERVER, SIZE, WEIGHTS, App, Outside, alive, answers, cached, until, weighs, writes
-from imagine import LANGUAGE_VERSION, config, offered, provider, service, stt, weights
+import macworld
+from desktop import FILES, LAUNCHER, SECRET, SERVER, SIZE, WEIGHTS, App, Outside, alive, answers, cached, catalog, until, weighs, writes
+from headset import Knocks, Wearer, carrier, says, trusting
+from imagine import LANGUAGE_VERSION, config, offered, provider, room, service, stt, weights
 
 SAY = {"op": "say", "text": "Here you are."}
 unix = pytest.mark.skipif(sys.platform == "win32", reason="signals and process groups of Unix")
@@ -86,7 +88,7 @@ def test_it_runs_from_a_folder_it_may_not_write_to_and_takes_nothing_from_the_en
         for path in [installed, *files]:
             path.chmod(0o755 if path.is_dir() else 0o644)
     assert sorted(installed.rglob("*")) == files, "nothing was written there"
-    assert {path.relative_to(data).as_posix() for path in data.rglob("*") if path.is_file()} == {"service.lock", "settings.json", "logs/service.log", "logs/crash.log"}
+    assert {path.relative_to(data).as_posix() for path in data.rglob("*") if path.is_file()} == {"service.lock", "settings.json", "logs/service.log", "hosted/host.pem", "hosted/name.json", "logs/crash.log"}
     assert list(home.iterdir()) == [], "nor anywhere else"
     assert "marker" not in "".join(path.read_text() for path in data.rglob("*") if path.is_file())
 
@@ -110,7 +112,7 @@ def test_an_installation_with_something_missing_says_so(tmp_path, home, gone, de
 @pytest.mark.parametrize("hello,code,retry", [
     (b"\n", "bad_hello", False), (b"hello\n", "bad_hello", False), (b"[1]\n", "bad_hello", False), ({"secret": "short"}, "bad_hello", False), ({"secret": "x" * 40 + "\n"}, "bad_hello", False),
     ({"data": "a/folder"}, "bad_hello", False), ({"data": 5}, "bad_hello", False), ({"language": "3"}, "bad_hello", False), ({"catalog": None}, "bad_hello", False),
-    ({"contract": 2}, "wrong_contract", False), ({"catalog": "0.0.0"}, "wrong_catalog", False), ({"language": LANGUAGE_VERSION + 1}, "wrong_language", False), ({"data": "/dev/null/x"}, "data_folder", True),
+    ({"contract": 1}, "wrong_contract", False), ({"build": "a build of <mine>"}, "bad_hello", False), ({"build": None}, "bad_hello", False), ({"catalog": "0.0.0"}, "wrong_catalog", False), ({"language": LANGUAGE_VERSION + 1}, "wrong_language", False), ({"data": "/dev/null/x"}, "data_folder", True),
 ])
 def test_what_it_cannot_start_with(start, hello, code, retry):
     app = start(hello=hello)
@@ -128,7 +130,7 @@ def test_an_app_that_goes_before_it_has_said_anything_leaves_nothing(start):
 
 def test_it_can_be_typed_to_while_speech_loads_and_says_which_is_which(start):
     app = start(speech="1.5")
-    assert app.line["contract"] == 1 and app.line["pid"] == app.process.pid
+    assert app.line["contract"] == 2 and app.line["pid"] == app.process.pid
     now = app.get("status")
     assert (now["state"], now["speech"]["state"], now["instance"]) == ("loading_speech", "loading", app.line["instance"])
     assert app.client.post("/v1/turn", headers={"X-Session-Id": "s"}, json={"text": "a ball"}).status_code == 200
@@ -162,7 +164,7 @@ def _heard(app) -> str:
 def test_only_the_app_is_answered(start):
     app = start()
     for headers in ({}, {"X-App-Token": ""}, {"X-App-Token": "dev-token"}, {"X-App-Token": SECRET + "x"}, {"Authorization": f"Bearer {SECRET}"}):
-        for method, path in (("GET", "/control/status"), ("POST", "/control/stop"), ("POST", "/control/hosting/open"), ("GET", "/v1/health"), ("POST", "/v1/turn"), ("GET", "/control/nothing"), ("GET", "/")):
+        for method, path in (("GET", "/control/status"), ("POST", "/control/stop"), ("POST", "/control/room/open"), ("GET", "/control/pairing"), ("GET", "/control/devices"), ("GET", "/v1/health"), ("POST", "/v1/turn"), ("GET", "/control/nothing"), ("GET", "/")):
             response = httpx.request(method, f"http://127.0.0.1:{app.line['port']}{path}", headers=headers, trust_env=False)
             assert response.status_code == 401 and SECRET not in response.text, (headers, path)
     for path in ("/", "/docs", "/openapi.json", "/control/docs", "/control/openapi.json", "/health"):
@@ -208,13 +210,13 @@ def test_one_that_crashed_is_in_nobodys_way(start):
     assert again.line["event"] == "listening" and again.line["instance"] != first.line["instance"]
 
 
-def _turn(app, door=None, who="s"):
+def _turn(app, who="s"):
     """A turn that goes on until the service lets go of it."""
     said = []
 
     def ask():
         try:
-            with (app.headset(door) if door else app.client).stream("POST", "/v1/turn", headers={"X-Session-Id": who}, json={"text": "a red ball"}) as response:
+            with app.client.stream("POST", "/v1/turn", headers={"X-Session-Id": who}, json={"text": "a red ball"}) as response:
                 for line in response.iter_lines():
                     said.append(line)
         except httpx.HTTPError:
@@ -240,14 +242,14 @@ def test_one_that_is_on_its_way_out_is_waited_for(start, outside):
 
 def _nothing_left(app):
     assert app.left() == 0
-    assert not answers(app.line["port"]) and not (app.data / "service.json").exists()
+    assert not answers(app.line["port"]) and not answers(app.line["world"]) and not (app.data / "service.json").exists()
 
 
 @pytest.mark.parametrize("speech", ["ready", "slow"])
 @pytest.mark.parametrize("how", ["input", "asked", pytest.param("signal", marks=unix)])
 def test_it_goes_when_it_is_told_to_also_while_speech_loads(start, speech, how):
     app = start(speech=speech)
-    opened = app.post("hosting/open")
+    opened = app.post("room/open", {"address": "127.0.0.1"})
     app.reaches("ready" if speech == "ready" else "loading_speech")
     began = time.monotonic()
     if how == "input":
@@ -277,8 +279,7 @@ def test_it_goes_when_the_app_is_killed_though_somebody_else_holds_its_input(tmp
     app = subprocess.Popen([sys.executable, "-c", parent], stdin=subprocess.PIPE, env={"PATH": os.environ["PATH"], "HOME": str(home), "HF_HOME": str(home)})
     found = []
     try:
-        from desktop import catalog
-        app.stdin.write(json.dumps({"contract": 1, "secret": SECRET, "data": str(tmp_path / "data"), "catalog": catalog(), "language": LANGUAGE_VERSION}).encode() + b"\n")
+        app.stdin.write(json.dumps({"contract": 2, "secret": SECRET, "data": str(tmp_path / "data"), "catalog": catalog(), "language": LANGUAGE_VERSION, "build": "1.0.0"}).encode() + b"\n")
         app.stdin.flush()
         found = until(lambda: pids.exists() and pids.read_text() and json.loads(pids.read_text()), 30)
         assert answers(found[2])
@@ -299,8 +300,7 @@ def test_a_turn_under_way_is_let_go_of_and_not_taken_up_again(start, outside):
     outside.routes["/chat/completions"] = lambda _handler: time.sleep(6)
     how = {"provider": outside.url, "key": "sk-or-v1-scripted"}
     app = start(stand_in=how)
-    door = app.post("hosting/open")
-    turns = [_turn(app), _turn(app, door, "another")]
+    turns = [_turn(app), _turn(app, "another")]
     until(lambda: len(outside.asked) == 2)
     began = time.monotonic()
     app.post("stop")
@@ -314,12 +314,11 @@ def test_a_turn_under_way_is_let_go_of_and_not_taken_up_again(start, outside):
     assert len(outside.asked) == 2, "and nobody is asked for anything by itself"
 
 
-def test_a_turn_is_built_through_the_headsets_door(start, outside):
+def test_a_turn_is_built(start, outside):
     outside.routes["/chat/completions"] = writes({"op": "spawn", "id": "ball", "asset": "beach_ball", "at": [0, 1, 2]}, SAY, cost=0.0025)
     app = start(stand_in={"provider": outside.url, "key": "sk-or-v1-scripted"})
-    door = app.post("hosting/open")
     assert app.get("status")["generation"]["state"] == "unknown", "there is a key, and that shows nothing"
-    thread, said = _turn(app, door)
+    thread, said = _turn(app)
     thread.join(20)
     assert [json.loads(line)["op"] for line in said if line][-1] == "done" and "beach_ball" in "".join(said)
     assert app.get("status")["generation"]["state"] == "ready" and app.get("spending")["session"]["confirmed"] >= 0.0025
@@ -328,30 +327,49 @@ def test_a_turn_is_built_through_the_headsets_door(start, outside):
 
 # ---------------------------------------------------------------------------- the headset's door
 
-def test_the_headsets_door_is_shut_until_it_is_opened_and_has_only_what_a_headset_needs(start):
+def test_the_search_for_garbage_leaves_out_what_was_there_at_the_start(start):
+    """It stops every thread, and a lease waits meanwhile."""
     app = start()
-    assert app.get("status")["hosting"] == {"state": "closed", "port": None, "headset_seen": None}
-    opened = app.post("hosting/open")
-    assert set(opened) == {"state", "port", "token"} and opened["token"] not in json.dumps(app.get("status"))
-    with app.headset(opened) as headset:
-        assert app.get("status")["hosting"] == {"state": "open", "port": opened["port"], "headset_seen": None}
-        assert headset.get("/v1/health").json()["ok"] and headset.post("/v1/session/reset").status_code == 204
-        assert '"op":"done"' in headset.post("/v1/turn", json={"text": "a ball"}).text
-        assert app.get("status")["hosting"]["headset_seen"] < 5
-        for method, path in (("GET", "/control/status"), ("POST", "/control/stop"), ("GET", "/v1/agent/guide"), ("POST", "/v1/agent/check"), ("GET", "/docs"), ("GET", "/"), ("GET", "/v1/turn"), ("GET", "/v1/../control/status")):
-            assert headset.request(method, path).status_code == 404, path
-        for wrong in ({}, {"X-App-Token": SECRET}, {"X-App-Token": "dev-token"}):
-            assert httpx.get(f"http://127.0.0.1:{opened['port']}/v1/health", headers=wrong, trust_env=False).status_code == 401
-        assert httpx.get(f"http://127.0.0.1:{opened['port']}/v1/audio/none.mp3", trust_env=False).status_code == 404, "Unity asks for a sound with no header"
-        assert app.client.get("/v1/health", headers={"X-App-Token": opened["token"]}).status_code == 401, "and the headset's is not the app's"
-        assert app.post("hosting/open", status=409)["code"] == "already_open"
-    assert app.post("hosting/close") == {"state": "closed"} == app.post("hosting/close")
+    app.reaches("ready")
+    first, then = until(lambda: len(found := re.findall(r"(\d+) objects are here to stay", app.log())) == 2 and found)
+    assert 50_000 < int(first) < int(then)
+
+
+def test_when_hosting_ends_by_a_fault_the_service_does_too(start):
+    """Half a service would look like a whole one. The app starts it again."""
+    app = start(stand_in={"hosting": 1.0})
+    assert app.left() == 2 and not answers(app.line["port"])
+    assert "hosting broke" in app.log() and "marker" not in app.log()
+
+
+CLOSED = {"state": "closed", "why": None, "left_ms": None, "address": None, "port": None, "label": None, "advertised": "off", "world": False, "trace": None}
+
+
+def _headset(port):
+    """httpx, by TLS that takes any certificate."""
+    return httpx.Client(base_url=f"https://127.0.0.1:{port}", verify=trusting(), timeout=20, trust_env=False)
+
+
+def test_the_headsets_door_is_shut_until_it_is_opened_and_nothing_of_the_app_is_behind_it(start):
+    app = start()
+    before = app.get("status")["room"]
+    assert before.items() >= CLOSED.items() and re.fullmatch(r"ImagineVR [2-9A-Z]{4}", before["alias"]) and app.get("room") == before
+    assert {"127.0.0.1"}.isdisjoint(each["address"] for each in before["addresses"])
+    opened = app.post("room/open", {"address": "127.0.0.1"})
+    assert opened == {**before, "state": "waiting", "address": "127.0.0.1", "port": opened["port"]} and app.get("status")["room"] == opened, "and nobody is told of the loopback address"
+    with _headset(opened["port"]) as headset:
+        for token in ({}, {"X-App-Token": SECRET}, {"X-Imagine-Pass": SECRET}, {"X-Imagine-Pass": ""}):
+            for method, path in (("GET", "/control/status"), ("POST", "/control/stop"), ("GET", "/v1/health"), ("POST", "/v1/turn"), ("GET", "/v1/audio/x.mp3"), ("GET", "/v1/agent/guide"), ("GET", "/"), ("GET", "/v1/hosted"), ("GET", "/control/world")):
+                answer = headset.request(method, path, headers=token)
+                assert (answer.status_code, answer.content) == (401, b""), path
+    with pytest.raises(httpx.HTTPError):
+        httpx.get(f"http://127.0.0.1:{opened['port']}/v1/health", trust_env=False)
+    for path in ("/control/status", "/v1/health", "/control/room"):
+        assert httpx.get(f"http://127.0.0.1:{app.line['world']}{path}", headers={"X-App-Token": SECRET}, trust_env=False).status_code == 404, "the world's door has nothing else either"
+    assert app.post("room/open", {"address": "127.0.0.1"}, 409) == {"code": "already_open", "message": "It is open already. Close it first.", "port": opened["port"]}
+    assert app.post("room/close") == before == app.post("room/close")
     assert not answers(opened["port"])
-    again = app.post("hosting/open", {"port": opened["port"]})
-    assert again["port"] == opened["port"] and again["token"] != opened["token"]
-    with app.headset({**again, "token": opened["token"]}) as before:
-        assert before.get("/v1/health").status_code == 401, "who was let in before is not let in now"
-    assert opened["token"] not in app.log() and SECRET not in app.log()
+    assert app.post("room/open", {"address": "127.0.0.1", "port": opened["port"]})["port"] == opened["port"]
 
 
 def test_a_port_that_somebody_has_is_left_to_them(start):
@@ -360,12 +378,66 @@ def test_a_port_that_somebody_has_is_left_to_them(start):
         other.bind(("127.0.0.1", 0))
         other.listen()
         port = other.getsockname()[1]
-        assert app.post("hosting/open", {"port": port}, 409)["code"] == "port_in_use"
-        assert answers(port) and app.get("status")["hosting"]["state"] == "closed"
-    assert app.post("hosting/open", {"address": "192.0.2.7"}, 409)["code"] == "cannot_listen"
-    for wrong in ({"port": 80}, {"port": "8080"}, {"port": True}, {"port": 70000}, {"address": "localhost"}, {"address": 5}, {"address": "::"}):
-        assert app.post("hosting/open", wrong, 422)["code"] == "bad_address"
-    assert app.post("hosting/open")["state"] == "open"
+        assert app.post("room/open", {"address": "127.0.0.1", "port": port}, 409)["code"] == "port_in_use"
+        assert answers(port) and app.get("status")["room"]["state"] == "closed"
+    assert app.post("room/open", {"address": "10.255.255.254"}, 409)["code"] == "cannot_listen", "one of another computer"
+    for wrong in ({"port": 80}, {"port": "8080"}, {"port": True}, {"port": 70000}, {"address": "localhost"}, {"address": 5}, {"address": "::"}, {"address": "0.0.0.0"}, {"address": "192.0.2.7"}, {"address": "8.8.8.8"}):
+        assert app.post("room/open", wrong, 422)["code"] == "bad_address"
+    assert app.post("room/open", {"address": "127.0.0.1"})["state"] == "waiting"
+
+
+def test_a_headset_is_paired_and_plays_in_the_world_of_the_app(start):
+    """The real process, with the app, its world and the headset on the outside of it."""
+    app = start()
+    assert app.post("pairing/open", status=409)["code"] == "closed" and app.get("devices") == []
+    port = app.post("room/open", {"address": "127.0.0.1"})["port"]
+    assert app.client.get("/control/pairing").status_code == 409
+    shown = app.post("pairing/open")
+    assert re.fullmatch(r"\d{6}", shown["code"]) and len(shown["qr"]) == 37 and 299_000 < shown["left_ms"] <= 300_000 and shown["asking"] == []
+
+    async def plays():
+        world = await macworld.App(macworld.World(1, 0, {7: {"at": [1.5, 1, -3]}}), app.line["world"], SECRET).open()
+        about = {"catalog": catalog(), "language": LANGUAGE_VERSION}
+        at_the_door = Knocks(await carrier(port))
+        hello = await at_the_door.hello(**about)
+        assert hello["build"] == "1.0.0-test" and hello["alias"] == app.get("room")["alias"] and app.get("pairing")["asking"] == ["M4T9"]
+        wearer = Wearer(at_the_door.line, await at_the_door.by_code(shown["code"]))
+        assert app.client.get("/control/pairing").status_code == 409 and app.post("pairing/open", status=409)["code"] == "occupied"
+        await asyncio.gather(world.stands(), wearer.enters())
+        now = app.get("room")
+        assert (now["state"], now["label"], now["world"], now["trace"]) == ("active", "M4T9", True, wearer.admitted["trace"])
+        while world.state != "active":
+            await world.hears("room")
+        await wearer.act("grab", i=7, hand="r", at=[1.5, 1.1, -3, 0, 0, 0, 1])
+        outcome = world.world.act(await world.hears("act"))
+        await world.send_commits()
+        await world.say(outcome)
+        assert (await wearer.hears("outcome"))["code"] == "done" and wearer.replica.things["7"]["held"] == "r"
+        await wearer.say("remember")
+        await wearer.hears("remembered")
+        (one,) = app.get("devices")
+        assert one["here"] and one["label"] == "M4T9" and one["device"] == wearer.admitted["device"] and set(one) == {"device", "label", "paired", "seen", "here"}
+
+        assert app.post("room/end")["state"] == "waiting" and (await wearer.hears("bye"))["code"] == "ended"
+        back = Knocks(await carrier(port))
+        await back.hello(**about)
+        known = {each: wearer.admitted[each] for each in ("device", "secret")}
+        back = Wearer(back.line, await back.asks("device", **known))
+        assert app.post("devices/forget", {"device": known["device"]}) == [] and (await back.hears("bye"))["code"] == "forgotten"
+        assert app.post("devices/forget", {"device": known["device"]}) == app.post("devices/forget", {"device": 5}) == []
+        again = Knocks(await carrier(port))
+        await again.hello(**about)
+        assert (await again.asks("device", **known))["code"] == "unknown_device"
+
+        waits = Knocks(await carrier(port))
+        await waits.hello(**about)
+        app.post("stop")
+        assert (await says(waits.line))["code"] == "stopping"
+        return [shown["code"], wearer.admitted["secret"], wearer.admitted["pass"]]
+    secrets_ = asyncio.run(plays())
+    _nothing_left(app)
+    kept = app.log() + "".join(path.read_text(errors="replace") for path in (app.data / "hosted").glob("*.json"))
+    assert not [each for each in secrets_ if each in kept]
 
 
 # ---------------------------------------------------------------------------- what can be chosen
@@ -702,7 +774,8 @@ def test_no_key_and_no_secret_is_anywhere_but_on_its_way_to_the_provider(start, 
     outside.routes.update({"/key": (200, {}, echo), "/models": (500, {"X-Key": KEY}, echo), "/chat/completions": (401, {}, echo)} | {"/weights/" + name: (403, {"X-Key": KEY}, echo) for name in WEIGHTS})
     app = start(weights=False, stand_in={"provider": outside.url})
     app.reaches("degraded")
-    answers_, door = [], app.post("hosting/open")
+    answers_, port = [], app.post("room/open", {"address": "127.0.0.1"})["port"]
+    app.post("pairing/open")
 
     def ask(method, path, client=app.client, **how):
         answer = client.request(method, path, **how)
@@ -714,14 +787,14 @@ def test_no_key_and_no_secret_is_anywhere_but_on_its_way_to_the_provider(start, 
     ask("POST", "/control/key", content=f'{{"key": "{KEY}'.encode())
     ask("POST", "/control/settings", json={"preset": KEY, KEY: 1, "models": {KEY: KEY, "builder": KEY}})
     ask("POST", f"/control/{KEY}")
-    routes = sorted((method, route.path) for route in service.control.routes for method in route.methods - {"HEAD"} if route.path not in ("/control/stop", "/control/key", "/control/key/forget", "/control/hosting/open", "/control/hosting/close"))
+    routes = sorted((method, route.path) for route in service.control.routes for method in route.methods - {"HEAD"} if route.path not in ("/control/stop", "/control/key", "/control/key/forget", "/control/room/open", "/control/room/close", "/control/pairing", "/control/pairing/open"))
     assert len(routes) >= 10
-    with app.headset(door) as headset:
+    with _headset(port) as headset:
         for text in ("a red ball", f"write {KEY} on the wall"):
             ask("POST", "/v1/turn", json={"text": text}, headers={"X-Session-Id": "s"})
             ask("POST", "/v1/turn", headset, json={"text": text}, headers={"X-Session-Id": "s", "X-Request-Id": "abc123"})
         outside.routes["/chat/completions"] = 200, {"Content-Type": "text/event-stream"}, f'data: {json.dumps({"choices": [], **echo})}\n\n'.encode()
-        ask("POST", "/v1/turn", headset, json={"text": "a boat"}, headers={"X-Session-Id": "t"})
+        ask("POST", "/v1/turn", json={"text": "a boat"}, headers={"X-Session-Id": "t"})
         for method, path in [*routes, ("GET", "/v1/health"), ("GET", "/v1/agent/guide")]:
             ask(method, path)
         ask("GET", "/v1/health", headset)
@@ -738,8 +811,8 @@ def test_no_key_and_no_secret_is_anywhere_but_on_its_way_to_the_provider(start, 
     assert "Fatal Python error" in crash
     kept = {str(path): path.read_bytes().decode("utf-8", "replace") for folder in (app.data, home) for path in folder.rglob("*") if path.is_file()}
     assert any(name.endswith("service.log") and "the key was looked at: accepted" in text for name, text in kept.items())
-    kept |= {"answers": "\n".join(answers_).replace(door["token"], "", 1), "output": app.process.stdout.read().decode() + app.process.stderr.read().decode(), "arguments and environment": shown}
-    for secret in (KEY, KEY[9:], OTHER, SECRET, door["token"]):
+    kept |= {"answers": "\n".join(answers_), "output": app.process.stdout.read().decode() + app.process.stderr.read().decode(), "arguments and environment": shown}
+    for secret in (KEY, KEY[9:], OTHER, SECRET):
         assert not [f"{name}: {text[max(text.find(secret) - 150, 0):][:200]}" for name, text in kept.items() if secret in text], secret
 
 
@@ -807,5 +880,8 @@ def test_the_contract_says_all_that_there_is():
             assert f"`{method} {route.path}`" in page, route.path
     codes = set(re.findall(r'(?:Failed\(|Problem\(\d+, |"code": )"(\w+)"', source)) | {"wrong_catalog", "wrong_language"}
     assert len(codes) > 15 and not [code for code in codes if f"`{code}`" not in page]
+    hosting = (SERVER.parent / "docs" / "hosted-play.md").read_text(encoding="utf-8")
+    codes = set(re.findall(r'(?:_problem|Problem)\(\d+, "(\w+)"', "".join((SERVER / "imagine" / name).read_text(encoding="utf-8") for name in ("host.py", "doors.py")))) | set(room.WORDS)
+    assert len(codes) > 30 and not [code for code in codes if f"`{code}`" not in hosting]
     kinds = {kind.name for kind in provider.KINDS} | set(offered.WHY) | set(service.Speech.WORDS) | {"speech_not_ready"}
     assert not [name for name in kinds if f"`{name}`" not in page]
