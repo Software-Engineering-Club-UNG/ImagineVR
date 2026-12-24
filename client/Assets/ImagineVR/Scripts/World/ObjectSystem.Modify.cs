@@ -176,7 +176,7 @@ namespace ImagineVR
             if (source.Fields.TryGetValue("scale", out object old) && old is List<object> range && range.Count == 2 && source.TryRange("scale", out a, out b))
                 source.Fields["scale"] = new List<object> { (double)(a * k), (double)(b * k) };
             else if (source.Op == "scatter" && !source.Has("scale") && !source.Has("room") && source.Str("arrange") != "rows")
-                source.Fields["scale"] = new List<object> { (double)(to * 0.8f), (double)(to * 1.2f) };
+                source.Fields["scale"] = new List<object> { (double)(to * 0.8f), (double)(to * 1.25f) };     // as Populate draws them
             else source.Fields["scale"] = (double)to;
             return Vector3.one * k;
         }

@@ -135,5 +135,5 @@ def resized(thing: dict, to):
         k = to / max(sum(was) / 2, 0.001)           # a scatter keeps its spread of sizes, about the new one
         return [round(v * k, 3) for v in was]
     if was is None and thing.get("op") == "scatter" and not thing.get("room") and thing.get("arrange") != "rows":
-        return [round(to * 0.8, 3), round(to * 1.2, 3)]
+        return [round(to * 0.8, 3), round(to * 1.25, 3)]        # the sizes a scatter is given when none is said (ObjectSystem.cs)
     return to
