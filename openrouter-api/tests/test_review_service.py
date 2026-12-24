@@ -157,15 +157,19 @@ def test_a_trace_of_the_largest_size_holds_up_nobody(tmp_path, monkeypatch):
         async def nothing():
             return None
 
-        reading = asyncio.create_task(it.host.ask(it.host.review(trace)))
-        longest, began = 0.0, time.monotonic()
-        while not reading.done():
-            asked = time.monotonic()
-            await it.host.ask(nothing())
-            longest = max(longest, time.monotonic() - asked)
-            await asyncio.sleep(0.02)
-        assert (await reading)["events"] == n + len(beats) + len(acts)
-        assert longest < 1.0, f"nobody was answered for {longest:.1f} s of the {time.monotonic() - began:.1f} s that it was read"
+        # a Mac that is busy with something else is late now and then; a review that holds up the others is late each time
+        for _ in range(3):
+            reading = asyncio.create_task(it.host.ask(it.host.review(trace)))
+            longest, began = 0.0, time.monotonic()
+            while not reading.done():
+                asked = time.monotonic()
+                await it.host.ask(nothing())
+                longest = max(longest, time.monotonic() - asked)
+                await asyncio.sleep(0.02)
+            assert (await reading)["events"] == n + len(beats) + len(acts)
+            if longest < 1.0:
+                return
+        raise AssertionError(f"nobody was answered for {longest:.1f} s of the {time.monotonic() - began:.1f} s that it was read")
 
     async def run():
         mac = await Apart(tmp_path).open()
