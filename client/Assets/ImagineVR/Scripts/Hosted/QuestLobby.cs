@@ -10,7 +10,7 @@ using UnityEngine.Android;
 
 namespace ImagineVR
 {
-    /// <summary>The beta headset starts here, before any local world, save owner or voice client is made.</summary>
+    /// <summary>The beta headset starts here, before any world of its own or save owner is made: from here into the world of a Mac, or to play alone.</summary>
     public sealed class QuestLobby : MonoBehaviour
     {
         const int Rows = 8, MacsPerPage = 4;

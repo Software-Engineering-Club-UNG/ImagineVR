@@ -11,7 +11,7 @@ The contract between the three processes of a hosted game, protocol version **1*
 H talks to S only, over the local network, always inside TLS. W talks to S only, on the loopback address. H and W never talk to each other: S passes on what this page says it passes on.
 What each may never do is in `docs/beta/hosted-simulation.md`; the numbers here are the ones that hold.
 
-The service and the headset transport have been exercised on a Mac. The Mac and Quest lobbies open, pair and close the room. The authoritative world and Quest replica are separate work under #280 and #281. The Quest app, tracking and LAN pairing still need verification on hardware. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
+The service and the headset transport have been exercised on a Mac. The Mac and Quest lobbies open, pair and close the room. The Mac app runs the world and the Quest app shows it (#280); what the wearer does in it with their hands and feet is separate work under #281. The Quest app, tracking and LAN pairing still need verification on hardware. "Later" marks what an issue still has to add to version 1 before the first build is handed over.
 
 ## Names of things
 
@@ -333,7 +333,7 @@ It is NDJSON, all of one tick, in this order:
 3. what the statements do not say, as state lines: `{"op":"state","k":"thing","id":…,"src":{…}}` with the statement that made it for each thing or group that is in no line of 2 (a rule's, a stage's); then one each of `game` (the fields of the change, and `spent`, `off` and `fired` of a save, with which H does nothing), `joints` with `holds`, `doors` with `open` and `locked`, and `ground` with `edits`;
 4. `{"op":"state","k":"scenery",…}` with the fields of the change for what stands, `{"op":"state","k":"hurt","list":[[i,left,most],…]}` for what of that is hurt, and `{"op":"state","k":"now","list":[…]}` with every thing as in `made`, where it is **now**. Where these and the lines of 3 say something different about a thing, these hold.
 
-Two worlds are the same when they have the same `i`, and for each the same `asset`, `held`, `hp` and `flags`, places within 1 cm, turns within 1°, and the same doors, joints, ground and `game` (`elapsed`, and what else runs by itself, within three ticks of what it is at the same `tick`).
+Two worlds are the same when they have the same `i`, and for each the same `asset`, `held` and `flags`, `hp` to a thousandth, places within 1 cm, turns within 1°, and the same doors, joints, ground and `game` (`elapsed`, and what else runs by itself, within three ticks of what it is at the same `tick`).
 
 ### What the code has, and what it lacks
 
@@ -687,6 +687,12 @@ If W's connection breaks while the wearer is in the world, the room is suspended
 On the Mac, **Pair a headset** displays the current invitation, nearby discovery status and any pending headset label. **New code** replaces the invitation. Leaving the pairing screen closes it. A headset must choose **Remember this Mac** to be saved. The Mac can revoke access under **Remembered headsets**.
 
 On Quest, the beta app opens the lobby before creating a standalone world or microphone client. The six-digit route uses the controller. The scanner uses Unity's OpenXR marker tracking support, requests spatial data access when scanning starts and reads only decoded QR text. It cancels the pending tracker work on success, back, timeout or suspension. Nearby computers remains available after permission denial. For the native contract, see [OpenXR marker tracking](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#XR_EXT_spatial_marker_tracking).
+
+### The world in the two apps
+
+The Mac app has a world (`HostWorld`) as long as the service runs and the room is not `closed`. It stands until somebody is in it. When their seat is given up it makes another, with another `authority`, for whoever comes next; also when the service was started again.
+
+On Quest the world takes the lobby's place once it stands (`HostedPlay`), with the terminal in front of the wearer. Holding A sends what is said as a wish; at a desk, so does the text box. The left menu button stops all that is asked for, Y folds the terminal, and X opens and closes the lobby's panel, where one can disconnect. While the panel is there, or the room is not `active`, the buttons are the panel's. `told` lines are printed as they come. What is said aloud (`audio`) is not fetched yet, and the grip and trigger do nothing until #281.
 
 ## Codes
 

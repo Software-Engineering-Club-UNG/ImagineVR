@@ -570,7 +570,12 @@ namespace ImagineVR
                 if (rows.Count > 0 || g.Extras.Count > 0) Line("scenery", Run(g, first, rows));
             }
             var hurt = new List<object>();
-            foreach (var each in _hurt) hurt.Add(HostedState.Numbers(each.Key, each.Value.Hp, each.Value.Max));
+            foreach (var each in _hurt)
+            {
+                List<object> one = HostedState.Numbers(0f, each.Value.Hp, each.Value.Max);
+                one[0] = (double)each.Key;      // (as a float it might be another one)
+                hurt.Add(one);
+            }
             if (hurt.Count > 0) Line("hurt", new Dictionary<string, object> { ["list"] = hurt });
             for (int from = 0; from < _now.Count; from += Many) Line("now", new Dictionary<string, object> { ["list"] = _now.GetRange(from, Math.Min(Many, _now.Count - from)).ConvertAll(thing => (object)thing.Row()) });
             lines.Insert(0, MiniJson.Serialize(new Dictionary<string, object>

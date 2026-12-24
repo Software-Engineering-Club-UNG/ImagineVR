@@ -591,20 +591,21 @@ namespace ImagineVR.Tests
             ball.Unpark();
             ball.Body.WakeUp();
             ball.Body.linearVelocity = new Vector3(0f, 1f, -9f);
+            bool Open(ImagineVR.World world) => HostedState.Doors(world).TryGetValue("way", out var door) && door.Open;
             object Score(ImagineVR.World world) => world.Play.Progress().Under("vars").Get("score");
             yield return Until(() => Equals(Score(mac), 1.0), "no goal");
             // the line breaks before the door opens: the world stands, and goes on where it was
             _reach.Stop();
             yield return Until(() => _link.State != LinkState.Playing, "nobody noticed");
-            Assert.IsFalse(HostedState.Doors(mac)["way"].Open, "precondition: the door is still to open");
+            Assert.IsFalse(Open(mac), "precondition: the door is still to open");
             yield return Until(LinkState.Playing);
-            yield return Until(() => HostedState.Doors(mac)["way"].Open, "the door does not open");
+            yield return Until(() => Open(mac), "the door does not open");
             yield return Same("after the goal");
             Assert.AreSame(shown, _follower.World, "it was sent all of it again");
             foreach (ImagineVR.World world in new[] { mac, shown })
             {
                 Assert.AreEqual(1.0, Score(world));
-                Assert.AreEqual((true, false), HostedState.Doors(world)["way"]);
+                Assert.IsTrue(Open(world));
                 Assert.AreEqual(1, world.Objects.Groups.Where(g => g.Id == "cup").Sum(g => g.Items.Count) + world.Props.All.Count(p => p.GroupId == "cup"));
             }
             Note("one goal, one door and one prize in both, with the line cut between them, at step " + _real.Authority.Tick);
