@@ -294,6 +294,9 @@ them: `name_t8_y0.png`, or `name-folder_...` where two scripts have one file nam
 where two times or yaws would read the same. Each script starts in a fresh app, and saved worlds, photos and session logs go to `profile/` under
 the output folder, never to your own; your own address and token are not read. `python3 scripts/test_check.py` tests the wrapper without Unity.
 
+For a Mac app that needs no Python, `python3 scripts/pack_service.py` packs the server into an app of its own and tries it out
+([`docs/desktop-service.md`](docs/desktop-service.md), "Packing it"); `python3 scripts/test_pack.py` tests that, and packs nothing.
+
 A picture can be fine and the lighthouse in it behind a wall. A script with `name.see.json` beside it
 is also asked whether what that names can be seen:
 `[{"id":"lighthouse"}, {"id":"trees","instance":1,"min":0.6,"yaw":90}]`. `id` is a thing or a group,
