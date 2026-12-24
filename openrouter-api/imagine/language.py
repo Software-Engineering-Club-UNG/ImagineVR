@@ -15,7 +15,7 @@ from collections import deque
 
 from . import air, exact, feedback, joints, names, targets, v3
 from .catalog import Catalog
-from .fix import color, flag, name_of, num, own_name, pick, points, read_json, size3, text_of, vec  # noqa: F401  (re-exported)
+from .fix import color, flag, name_of, num, own_name, pick, points, read_json, shorten, size3, text_of, vec  # noqa: F401  (re-exported)
 from .waiting import spoken_of
 
 STREAM_OPS = ("transcript", "status", "note", "think", "say", "error", "done")
@@ -283,7 +283,7 @@ class WorldState:
     def next_id(self, base: str) -> str:
         while True:
             self._auto += 1
-            candidate = f"{base}{self._auto}"
+            candidate = shorten(f"{base}{self._auto}")      # (a longer one is read as another name when it is spoken of)
             if candidate not in self.things and candidate not in self.rules and not any(k.endswith(":" + candidate) for k in self.extras):
                 return candidate
 
@@ -654,7 +654,7 @@ class Checker(v3.V3):
     # ---- talk
 
     def _say(self, raw):
-        text = " ".join(str(raw.get("text", "")).split())[:320]
+        text = " ".join(str(raw.get("text", "")).split())[:320].rstrip()
         return {"text": text} if text else None
 
     _think = _say
@@ -1002,7 +1002,7 @@ class Checker(v3.V3):
         elif act == "scale":
             out["by"] = num(raw.get("by", raw.get("scale")), 0.1, 10, 1.5)
         elif act == "say":
-            out["text"] = " ".join(str(raw.get("text", "")).split())[:120] or None
+            out["text"] = " ".join(str(raw.get("text", "")).split())[:120].rstrip() or None
         elif act == "score":
             out["add"] = num(raw.get("add", raw.get("value")), -100, 100, 1)
         elif act in ("explode", "launch"):

@@ -16,7 +16,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
-from . import LANGUAGE_VERSION, config, described, gen, policy, structures, tts, v3
+from . import LANGUAGE_VERSION, config, described, gen, policy, proposed, structures, tts, v3
 from .catalog import Catalog
 from .fields import SAID, Fields
 from .turn import Caps
@@ -144,6 +144,7 @@ def build(catalog: Catalog, header: str | None) -> dict:
         "schema": SCHEMA,
         "limits": {**catalog.data.get("limits", {}), **({"reach_m": v3.REACH} if caps.play else {})},
         "assets": {"count": len(caps.library(catalog).ids("asset")), "search": "/v1/agent/assets"},
+        "check": {"url": "/v1/agent/check", "most_lines": proposed.MOST_LINES, "most_letters": proposed.MOST_LETTERS, "longest_line": proposed.LONGEST},
         "operations": operations,
         "actions": actions,
         "events": _less(events, rule),

@@ -173,6 +173,13 @@ picture or voice, and touch nobody's session.
   player can do with it; what the catalog does not tell is null. Without `q` it is the whole library, and `category` narrows either.
   `limit` is 1 to 50 (usually 20); `next` is the `page` to ask for then, refused with 409 when the library has changed since.
   `GET /v1/agent/assets/{id}` is the asset with that id to the letter, or 404.
+- `POST /v1/agent/check` with `{"script": "...", "scene": "..."}`, each one statement a line, tells what would become of the script,
+  and does nothing: it goes through the checker, the policy, the locks and the game check of a turn, in a place of its own, which is empty
+  or made of the statements in `scene` (as a player keeps them). `script` comes back as the player would be sent it, and checked again it
+  comes to itself; an asset that nobody has keeps the name it was given. Each of `lines` has the number of the line as it was written, a
+  `status` (`accepted`, `adjusted`, `skipped`, `unresolved`), the lines it `becomes`, the `changes` field by field, and `problems` with a
+  `code` and what it is about: `unknown_asset` is not `impossible`. `about` says what those mean. `added` are lines the check wrote to put
+  a game right. Nothing is modelled, pictured or said aloud. A script has at most 400 lines, 200000 letters and 20000 in a line (413).
 
 There is no hosted server: run it on a machine the headset can reach and point the headset at it.
 Sessions live in memory: a restart, or half an hour without a turn, and the server has forgotten the

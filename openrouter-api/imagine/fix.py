@@ -35,6 +35,11 @@ def shorten(name: str, most: int = 40) -> str:
     return name if len(name) <= most else f"{name[:most - 6].rstrip('_')}_{zlib.crc32(name.encode()) & 0xFFFFF:05x}"
 
 
+def short_name(value, most: int) -> str:
+    """A name with room for fewer letters. It ends in one, so that whoever reads it again reads the same."""
+    return name_of(value)[:most].rstrip("_")
+
+
 def name_of(value, fallback: str = "") -> str:
     text = _ID.sub("_", str(value or "").strip().lower()).strip("_")
     return shorten(text) or fallback
@@ -109,8 +114,7 @@ def text_of(value, most: int) -> str | None:
     """One line of plain words, trimmed to length; None when there are none."""
     if not isinstance(value, (str, int, float)) or isinstance(value, bool):
         return None
-    line = " ".join(str(value).split())[:most]
-    return line or None
+    return " ".join(str(value).split())[:most].rstrip() or None
 
 
 def ground(value, lo: float, hi: float) -> list[float] | None:

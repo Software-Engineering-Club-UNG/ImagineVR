@@ -163,10 +163,10 @@ def client(monkeypatch, nothing_paid):
     monkeypatch.setattr(config, "APP_TOKEN", "the-token")
     monkeypatch.setattr(main.state, "files", main.Files(CATALOG, *main._read()[1:]), raising=False)
     monkeypatch.setattr(main.state, "seen", main._fingerprint())
-    before = dict(vars(main.state.sessions))
+    before = dict(main.state.sessions._sessions)
     data = json.dumps(CATALOG.data)
     yield TestClient(app)
-    assert vars(main.state.sessions) == before and json.dumps(CATALOG.data) == data
+    assert main.state.sessions._sessions == before and json.dumps(CATALOG.data) == data
 
 
 def get(client, path="", capabilities=ALL, **asked):

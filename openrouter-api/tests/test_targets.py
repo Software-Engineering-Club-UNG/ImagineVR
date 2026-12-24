@@ -21,6 +21,13 @@ def test_the_asset_a_name_stands_for(name, want):
     assert targets.library_of(CATALOG).meant(name) == want
 
 
+def test_what_a_name_was_found_to_be_is_not_remembered_past_what_has_been_made():
+    library = targets.Library(CATALOG)
+    for _ in range(2):
+        assert library.find("glorbnax", {"big_glorbnax": {}}) == "big_glorbnax" and library.find("glorbnax") is None
+        assert library.find("quilted street lamp") == library.find("quilted street lamp", {"big_glorbnax": {}}) == "street_lamp"
+
+
 @pytest.mark.parametrize("case", TABLE["cases"], ids=lambda case: case["why"])
 def test_a_modify_changes_what_the_headset_changes(case):
     world = WorldState(CATALOG)

@@ -16,7 +16,7 @@ from typing import NamedTuple
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import LANGUAGE_VERSION, assets, budget, config, feedback, gen, guide, stt, tts, llm, v3, saves
+from . import LANGUAGE_VERSION, assets, budget, config, feedback, gen, guide, proposed, stt, tts, llm, v3, saves
 from .catalog import Catalog
 from .fix import name_of, pick, text_of
 from .language import to_frame
@@ -370,6 +370,22 @@ async def agent_asset(asset: str, x_app_token: str | None = Header(default=None)
     except assets.Refused as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     return found if found["exact"] else JSONResponse(status_code=404, content={"message": "no asset has that id", **found})
+
+
+@app.post("/v1/agent/check")
+async def agent_check(request: Request, x_app_token: str | None = Header(default=None), x_client_capabilities: str | None = Header(default=None)):
+    """What would become of each line of a script if it were sent to the player whose capabilities those are. Nobody is sent it (proposed.py)."""
+    check_token(x_app_token)
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > proposed.MOST_BYTES:
+            raise HTTPException(status_code=413, detail=f"a script and its scene have at most {proposed.MOST_BYTES} bytes")
+    try:
+        said = await proposed.answered((await current_files()).catalog, x_client_capabilities, bytes(body))
+    except proposed.Refused as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return Response(content=said, media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/v1/audio/{clip_id}")

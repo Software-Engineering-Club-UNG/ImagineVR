@@ -15,6 +15,7 @@ from functools import lru_cache
 # the globes (`BodyRecipe`): any of them answers to "planet", and a plain `planet` labelled Mars is the red one
 _BODIES = frozenset(("planet", "earth", "rocky_planet", "cloudy_planet", "red_planet", "gas_giant", "ice_planet", "moon", "sun", "ringed_planet"))
 _APART = re.compile(r"[ _\-':,.]+")
+_MOST_LISTED = 4096
 
 
 def _stem(word: str) -> str:
@@ -43,6 +44,7 @@ class Library:
         self.ids = {name for name, _, _ in shapes + listed}
         self.rows = [self._row(*entry) for entry in shapes + listed]
         self.bodies = [(name, aliases) for name, aliases, _ in listed if name in _BODIES and name != "planet"]
+        self._listed: dict[str, tuple] = {}     # what a name that is no id was found to be: it is asked again for every thing there is
 
     @staticmethod
     def _row(name: str, aliases=(), tags=()):
@@ -53,9 +55,18 @@ class Library:
         raw = str(name).strip().lower().replace(" ", "_").replace("-", "_")
         if raw in self.ids or raw in made:
             return raw
+        listed = self._listed.get(raw)
+        if listed is None:
+            if len(self._listed) >= _MOST_LISTED:
+                self._listed.clear()
+            listed = self._listed[raw] = self._likest(raw, self.rows, None, 0.0)
+        return self._likest(raw, [self._row(m) for m in made if m not in self.ids], *listed)[0]
+
+    @staticmethod
+    def _likest(raw: str, rows: list, best: str | None, best_score: float) -> tuple:
+        """The one of these that is more like it than `best`, or that, and how like it is."""
         query = {_stem(w) for w in raw.split("_") if w}
-        best, best_score = None, 0.0
-        for asset, own, spelled, other in self.rows + [self._row(m) for m in made if m not in self.ids]:
+        for asset, own, spelled, other in rows:
             score = 100.0
             if raw not in spelled:
                 hits = sum(w in query for w in own)
@@ -64,7 +75,7 @@ class Library:
                     score -= 0.1 * (len(own) - hits)
             if score > best_score:
                 best, best_score = asset, score
-        return best
+        return best, best_score
 
     def body(self, name: str | None) -> str | None:
         """`BodyNamed`: the whole name, else its last word that is one: "The Sun", "planet_mars", "Earth's moon"."""

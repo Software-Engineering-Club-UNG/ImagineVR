@@ -278,12 +278,12 @@ def test_no_word_of_a_player_is_not_a_player_that_can_do_nothing(client):
 
 
 def test_it_is_made_once_and_asks_and_changes_nothing(client, monkeypatch):
-    before = dict(vars(main.state.sessions))
+    before = dict(main.state.sessions._sessions)
     first = get(client, OLDEST)
     monkeypatch.setattr(guide, "build", None)
     again = get(client, "made-up-v1")
     assert (again.status_code, again.content, again.headers["etag"]) == (200, first.content, first.headers["etag"])
-    assert vars(main.state.sessions) == before
+    assert main.state.sessions._sessions == before
 
 
 def test_who_has_it_already_is_not_sent_it_again_until_something_in_it_is_new(client, monkeypatch):

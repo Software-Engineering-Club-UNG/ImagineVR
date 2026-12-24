@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 
 from . import air, expr, joints, prefs, saves, sculpt, style, turret
-from .fix import color, flag, ground, name_of, num, pick, points, text_of, vec
+from .fix import color, flag, ground, name_of, num, pick, points, short_name, text_of, vec
 
 CAPABILITY = "play-v1"
 GENERATED = "gen-v1"        # the headset can fetch a generated picture, panorama or voice by URL
@@ -134,7 +134,7 @@ class V3:
     def _common_v3(self, raw: dict, out: dict) -> None:
         out["behavior"] = pick(raw.get("behavior"), BEHAVIORS)
         out["health"] = num(raw.get("health", raw.get("hp")), 1, 100000)
-        out["team"] = name_of(raw.get("team"))[:16] or None
+        out["team"] = short_name(raw.get("team"), 16) or None
         out["damage"] = num(raw.get("damage"), 0, 1000)
         out["sight"] = num(raw.get("sight"), 1, 200)
         if out.get("behavior") and not out.get("path"):
@@ -265,7 +265,7 @@ class V3:
 
     def _player_v3(self, raw: dict) -> dict | None:
         out = {"scale": num(raw.get("scale"), 0.05, 20), "health": num(raw.get("health"), 0, 100000),
-               "speed": num(raw.get("speed"), 0.3, 4), "team": name_of(raw.get("team"))[:16] or None,
+               "speed": num(raw.get("speed"), 0.3, 4), "team": short_name(raw.get("team"), 16) or None,
                "at": vec(raw.get("at"), 3, -self.limit, self.limit), "face": num(raw.get("face", raw.get("rot_y")), -360, 360)}
         for key in ("jump", "fly", "climb"):
             if key in raw:
@@ -311,7 +311,7 @@ class V3:
         for key, lo, hi in (("health", 1, 100000), ("speed", slowest, fastest), ("damage", 0, 1000), ("sight", 1, 200), ("bounce", 0, 1),
                             ("friction", 0, 2), ("mass", 0.01, 5000), ("grip", 0, 1), ("accel", 0.2, 3)):
             out[key] = num(raw.get(key), lo, hi)
-        out["team"] = name_of(raw.get("team"))[:16] or None
+        out["team"] = short_name(raw.get("team"), 16) or None
         out["label"] = text_of(raw.get("label"), 40)
         out["name"] = text_of(raw.get("name"), 30)
         out["persona"] = text_of(raw.get("persona"), 240)
@@ -422,7 +422,7 @@ class V3:
         return out
 
     def _var(self, raw: dict) -> dict | None:
-        name = name_of(raw.get("name") or raw.get("var") or raw.get("id"))[:24]
+        name = short_name(raw.get("name") or raw.get("var") or raw.get("id"), 24)
         if not name:
             return None
         out = {"name": name, "value": num(raw.get("value", raw.get("start")), -1e9, 1e9), "text": text_of(raw.get("text"), 60),
@@ -439,7 +439,7 @@ class V3:
         if isinstance(show, str) and show.strip().lower() not in ("true", "false", "yes", "no"):
             out["label"] = text_of(show, 20)
         elif flag(show):
-            out["label"] = name.replace("_", " ").title()[:20]
+            out["label"] = name.replace("_", " ").title()[:20].rstrip()
         return out
 
     def _hud(self, raw: dict) -> dict | None:
@@ -450,7 +450,7 @@ class V3:
         show = raw.get("show")
         if isinstance(show, (list, tuple, str)):
             listed = [show] if isinstance(show, str) else show
-            out["show"] = [n for n in (name_of(v)[:24] for v in listed[:8]) if n] or None
+            out["show"] = [n for n in (short_name(v, 24) for v in listed[:8]) if n] or None
         if flag(raw.get("hide")) or raw.get("objective") == "":
             out["hide"] = True
         board = raw.get("board") if isinstance(raw.get("board"), dict) else raw if op == "scoreboard" else None
@@ -459,7 +459,7 @@ class V3:
             out["board"] = {k: v for k, v in {
                 "id": name_of(board.get("id")) or "board", "at": vec(board.get("at"), 3, -self.limit, self.limit) or [0.0, 2.5, 8.0],
                 "rot_y": num(board.get("rot_y"), -360, 360), "size": num(board.get("size"), 0.3, 12, 1.5),
-                "title": text_of(board.get("title"), 30), "show": [n for n in (name_of(v)[:24] for v in listed[:8]) if n] or None,
+                "title": text_of(board.get("title"), 30), "show": [n for n in (short_name(v, 24) for v in listed[:8]) if n] or None,
             }.items() if v is not None}
         out = {k: v for k, v in out.items() if v is not None}
         return out if any(k in out for k in ("objective", "banner", "show", "hide", "board")) else None
@@ -495,7 +495,7 @@ class V3:
         return out
 
     def _sfx(self, raw: dict) -> dict | None:
-        name = name_of(raw.get("name") or raw.get("id"))[:24]
+        name = short_name(raw.get("name") or raw.get("id"), 24)
         layers = raw.get("layers", raw.get("synth"))
         if not name or not isinstance(layers, list):
             return None
@@ -590,7 +590,7 @@ class V3:
                 out.update({k: v for k, v in {
                     "behavior": pick(raw.get("behavior"), BEHAVIORS), "at": self._where(raw.get("at")),
                     "near": "player" if str(raw.get("near", "")).strip().lower() in ("player", "user", "me") else None,
-                    "health": num(raw.get("health"), 1, 100000), "team": name_of(raw.get("team"))[:16] or None,
+                    "health": num(raw.get("health"), 1, 100000), "team": short_name(raw.get("team"), 16) or None,
                     "speed": num(raw.get("speed"), 0.1, 6), "damage": num(raw.get("damage"), 0, 1000),
                     "max": num(raw.get("max"), 1, 40), "id": name_of(raw.get("id")) or None,
                     "radius": num(raw.get("radius"), 0, 60),
@@ -603,7 +603,7 @@ class V3:
         else:
             out = {"act": act, "delay": num(raw.get("delay"), 0, 120)}
             if act in ("set", "add"):
-                name = name_of(raw.get("var") or raw.get("name"))[:24]
+                name = short_name(raw.get("var") or raw.get("name"), 24)
                 if not name:
                     return None
                 out["var"] = name
