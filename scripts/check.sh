@@ -139,13 +139,14 @@ server)
     ;;
 app)
     app=client/Builds/ImagineVR-beta.app
+    of=$(python3 scripts/pack_app.py --ready) || exit 1
     python3 scripts/pack_service.py --if-needed || exit 1
     mkdir -p client/Builds; hold 8 client/Builds/check.lock
     rm -rf "$app" "$OUT/app.log"
     limited 3600 "$UNITY" -batchmode -quit -projectPath client $MAC -executeMethod ImagineVR.EditorTools.Builder.BuildMacApp -logFile "$OUT/app.log"
     code=$?; errors "$OUT/app.log"; grep 'ImagineVR app build:' "$OUT/app.log"; [ $code = 0 ] || exit $code
     [ -d "$app" ] || { echo "FAILED: no app was built: see $OUT/app.log"; exit 1; }
-    python3 scripts/pack_app.py "$app"
+    python3 scripts/pack_app.py "$app" --clean-at "$of"
     ;;
 apk)
     "$UNITY" -batchmode -projectPath client -buildTarget Android -executeMethod ImagineVR.EditorTools.Builder.BuildAndroid ${2:+-imagineEdition "$2"} -logFile "$OUT/apk.log"

@@ -21,17 +21,20 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from pack_service import BUILDS, MINIMUM, NAME, NEVER, ROOT, SHARED, Failed, _version, about, digest, is_of, native_faults, replace, said, source  # noqa: E402
+from pack_service import BUILDS, MINIMUM, NAME, NEVER, ROOT, SHARED, Failed, _version, about, digest, is_of, native_faults, natives, replace, said, source  # noqa: E402
 from pack_service import walls  # noqa: E402
 
 FOLDERS = ("openrouter-api", "shared", "client/Assets", "client/Packages", "client/ProjectSettings")
 FINDS = "ImagineVR finds your headset on your network, and lets it in when you pair it. Nothing goes further than that network."
 HELPER = Path("Contents") / "Helpers" / f"{NAME}.app"
 SIZES = (16, 32, 128, 256, 512)
+SYMBOLS = re.compile(rb"(RSDS.{20})(/[^\0]*/([^/\0]+\.pdb))(?=\0)", re.S)       # in the debug directory of an assembly
+LINGERS = 15            # seconds that the service may take to go after the app
 
 
 def program(app: Path) -> Path:
@@ -52,8 +55,27 @@ def icon(into: Path, work: Path) -> None:
     said("iconutil", "--convert", "icns", "--output", into, pictures)
 
 
+def tidy(app: Path) -> None:
+    """
+    What Unity leaves in a player that is only true where it was built: code for Intel as well, and the folders in which its compilers
+    worked. In a library that is the name it calls itself by, in a .NET assembly where its debug symbols were (they are not in the app).
+    """
+    for path in natives(app):
+        if said("lipo", "-archs", path).split() != ["arm64"]:
+            said("lipo", path, "-thin", "arm64", "-output", path)
+        if (own := said("otool", "-D", path).splitlines()[1:]) and own[0].startswith("/"):
+            said("install_name_tool", "-id", f"@rpath/{path.name}", path)
+        sign(path)
+    for path in app.rglob("*.dll"):
+        was = path.read_bytes()
+        now = SYMBOLS.sub(lambda found: found[1] + found[3].ljust(len(found[2]), b"\0"), was)
+        if now != was:
+            path.write_bytes(now)
+
+
 def assemble(built: Path, service: Path, app: Path, work: Path, number: int) -> None:
     said("cp", "-cR", built, app)
+    tidy(app)
     (app / HELPER).parent.mkdir(exist_ok=True)
     said("cp", "-cR", service, app / HELPER)
     facts = about(app)
@@ -97,9 +119,9 @@ def look(app: Path) -> None:
 # ---------------------------------------------------------------------------- opening it
 
 def _of(app: Path) -> dict[int, str]:
-    """What runs out of this app, by its number."""
-    listed = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
-    return {int(line.split(None, 1)[0]): line.split(None, 1)[1] for line in listed.splitlines() if str(app) in line and "sandbox-exec" not in line}
+    """What runs out of this app, by its number. The system may write an accent in two ways, and Unity tells its service the other."""
+    listed = unicodedata.normalize("NFC", subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout)
+    return {int(line.split(None, 1)[0]): line.split(None, 1)[1] for line in listed.splitlines() if unicodedata.normalize("NFC", str(app)) in line and "sandbox-exec" not in line}
 
 
 def rehearse(app: Path, seconds: float = 60, steady: float = 5) -> dict:
@@ -148,12 +170,14 @@ def rehearse(app: Path, seconds: float = 60, steady: float = 5) -> dict:
             raise Failed("the app's log has " + " / ".join(faults[:5]))
         if after := [name for name, what in _tree(there).items() if what != before.get(name)]:
             raise Failed("it wrote into the app: " + ", ".join(sorted(after)[:5]))
-        os.killpg(process.pid, signal.SIGKILL) if process.poll() is not None else [os.kill(each, signal.SIGKILL) for each, command in _of(there).items() if str(HELPER) not in command]
+        for each, command in _of(there).items():        # the app falls over, and has no time to tell its service
+            if str(HELPER) not in command:
+                os.kill(each, signal.SIGKILL)
         ended = time.monotonic()
-        while _of(there) and time.monotonic() - ended < 15:
+        while _of(there) and time.monotonic() - ended < LINGERS:
             time.sleep(0.1)
         if left := _of(there):
-            raise Failed(f"{len(left)} of its processes were still there 15 s after the app was gone")
+            raise Failed(f"{len(left)} of its processes were still there {LINGERS} s after the app was gone")
         return facts | {"gone_s": round(time.monotonic() - ended, 1)}
     finally:
         for each in _of(there):
@@ -173,10 +197,11 @@ def _tree(app: Path) -> dict:
     return {str(each.relative_to(app)): (each.lstat().st_mtime_ns, each.lstat().st_size) for each in app.rglob("*")}
 
 
-def pack(built: Path, services: Path, place: Path, trial: bool) -> dict:
+def pack(built: Path, services: Path, place: Path, trial: bool, clean: str | None = None) -> dict:
+    """`clean`: the revision at which nothing was changed before Unity built it. What is changed since then was Unity, which writes into some of its own files as it builds."""
     of = source(*FOLDERS)
     if not trial:
-        if of["changed"]:
+        if of["changed"] and of["revision"] != clean:
             raise Failed("there are changes that are not committed, so nobody could say what it is made of. (--trial packs it all the same, and says so)")
         if not is_of(services, source()):
             raise Failed(f"the service in {services} is not of this source: python3 scripts/pack_service.py")
@@ -190,8 +215,8 @@ def pack(built: Path, services: Path, place: Path, trial: bool) -> dict:
         look(app)
         facts = rehearse(app)
         what = about(app)
-        manifest = {**of, "trial": trial, "name": what["CFBundleName"], "identifier": what["CFBundleIdentifier"], "version": what["CFBundleShortVersionString"], "minimum_macos": what["LSMinimumSystemVersion"],
-                    "architecture": "arm64", "unity": what.get("CFBundleGetInfoString", "").split(" ")[-1] or None, "megabytes": round(sum(each.lstat().st_size for each in app.rglob("*") if not each.is_dir()) / 1e6),
+        manifest = {**of, "changed": trial and of["changed"], "trial": trial, "name": what["CFBundleName"], "identifier": what["CFBundleIdentifier"], "version": what["CFBundleShortVersionString"], "minimum_macos": what["LSMinimumSystemVersion"],
+                    "architecture": "arm64", "unity": (re.search(r"version (\S+)", what.get("CFBundleGetInfoString", "")) or [None, None])[1], "megabytes": round(sum(each.lstat().st_size for each in app.rglob("*") if not each.is_dir()) / 1e6),
                     "sha256": digest(app), "signed": "ad hoc", "service": json.loads((services / "service.json").read_text(encoding="utf-8")), "rehearsed": facts, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
         (work / "new" / "app.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
         replace(work / "new", place)
@@ -202,13 +227,22 @@ def pack(built: Path, services: Path, place: Path, trial: bool) -> dict:
 
 def main() -> int:
     asks = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    asks.add_argument("built", type=Path, help="what Unity has built")
+    asks.add_argument("built", type=Path, nargs="?", help="what Unity has built")
+    asks.add_argument("--ready", action="store_true", help="before a build: says the revision, or fails if anything is not committed")
+    asks.add_argument("--clean-at", metavar="REVISION", help="what --ready said")
     asks.add_argument("--service", type=Path, default=BUILDS / "service")
     asks.add_argument("--out", type=Path, default=BUILDS / "mac")
     asks.add_argument("--trial", action="store_true", help="also with changes that are not committed")
     given = asks.parse_args()
     try:
-        made = pack(given.built.resolve(), given.service.resolve(), given.out.resolve(), given.trial)
+        if given.ready:
+            if (of := source(*FOLDERS))["changed"]:
+                raise Failed("commit what is changed first, so that it can be said what the app is made of")
+            print(of["revision"])
+            return 0
+        if given.built is None:
+            asks.error("what has Unity built?")
+        made = pack(given.built.resolve(), given.service.resolve(), given.out.resolve(), given.trial, given.clean_at)
     except Failed as exc:
         print(f"NOT PACKED: {exc}", file=sys.stderr)
         return 1

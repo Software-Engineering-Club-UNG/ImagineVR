@@ -248,6 +248,10 @@ What comes out takes the last one's place only after it has been
 
 - **Where it goes**: `Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service` in the app's bundle (`ServiceProgram.Packed` in the app). It is an app within the app, so it is signed by itself, and what it needs lies in its own
   bundle. The app starts that file with no arguments, or the one that a developer names after `-imagineService`, and looks for it nowhere else.
+- **The whole Mac app**: `scripts/check.sh app` has Unity build it (the beta, with an identifier of its own), packs the service if the one that is there is of another source, and puts the two together
+  (`scripts/pack_app.py`): `client/Builds/mac/ImagineVR Beta.app`, 227 MB, and `app.json` with what it is made of. Code for Intel and the folders of this Mac are taken out, the icon (`scripts/icons`) and what
+  the system asks about the network are put in. Then a copy is opened, with no window, under another identifier so that no preferences of the user's are touched, and behind the same walls: the service has to
+  come up out of the app, listen on this Mac alone, stay, and be gone when the app is killed. It refuses what is not committed.
 - After a change to `requirements.txt`: `--lock`, and look at what else changed with it. `scripts/test_pack.py` fails until then.
 - **PyAV is left out** (`packing/left-out.txt`). `faster_whisper` imports it to open files of sound, and we only give it samples. With it came 45 MB of FFmpeg and two encoders under the GPL.
 - `onnxruntime` counts its use for Microsoft by default, also on macOS. The service sets `ORT_DISABLE_TELEMETRY=1` before it is loaded, and with that it writes and sends nothing. Leave that in, and look
