@@ -184,7 +184,7 @@ namespace ImagineVR.Tests
 
             stands = null;
             int hidden = 0;
-            _two.Headset.Whole(All(lines), good => stands = good);
+            _two.Headset.Whole(All(_two.Mac.Authority.Snapshot()), good => stands = good);       // as it is by now: the crates have settled since
             yield return Until(() =>
             {
                 if (stands != null) return true;
