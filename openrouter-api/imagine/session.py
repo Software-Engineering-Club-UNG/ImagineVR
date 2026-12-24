@@ -10,6 +10,7 @@ from . import config
 from .brief import Fact
 from .delivered import Wanted
 from .language import WorldState
+from .preview import Proposal
 from .which import Choice
 
 
@@ -21,6 +22,7 @@ class Session:
         self.asked: tuple[Fact, ...] = ()   # what they said outright of this place that is still so (brief.py)
         self.wanted = Wanted()              # what they asked for that is not known to be there yet (delivered.py)
         self.choice: Choice | None = None   # what they have been asked and have not answered yet (which.py)
+        self.proposal: Proposal | None = None       # what they were shown before it is made, and may say yes to (preview.py)
         self.lock = asyncio.Lock()  # one turn at a time
         self.last_active = time.monotonic()
         self.heard = 0      # the last request whose account of what became of things was taken (feedback.py), by the headset's count
@@ -68,7 +70,7 @@ class Session:
         self.history.clear()
         self.asked = ()
         self.wanted = Wanted()
-        self.choice = None
+        self.choice = self.proposal = None
 
 
 class SessionStore:

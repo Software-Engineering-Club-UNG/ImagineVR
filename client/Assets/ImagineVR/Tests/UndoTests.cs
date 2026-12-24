@@ -345,6 +345,24 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator APreviewIsNoChangeAndWhatIsBuiltOfItIsOne()
+        {
+            yield return Ground();
+            yield return Turned("a barrel", "{\"op\":\"spawn\",\"id\":\"keg\",\"asset\":\"barrel\",\"at\":[0,0,6]}");
+            string Place() => string.Join("\n", _saves.Ledger.Lines());
+            string there = Place(), history = _saves.History();
+            // as the server sends them (imagine/preview.py)
+            yield return Turned("preview a beach", "{\"op\":\"note\",\"text\":\"a preview: nothing is changed until you say so\"}", "{\"op\":\"status\",\"state\":\"thinking\"}",
+                "{\"op\":\"note\",\"text\":\"CLEARS THE PLACE: everything here goes, keg\"}", "{\"op\":\"say\",\"text\":\"Nothing is changed yet.\"}", "{\"op\":\"done\",\"outcome\":\"answered\"}");
+            Assert.AreEqual(there, Place());
+            Assert.AreEqual(history, _saves.History());
+            yield return Turned("apply it", "{\"op\":\"clear\"}", "{\"op\":\"sky\",\"preset\":\"dusk\",\"t\":0.2}", "{\"op\":\"spawn\",\"id\":\"boat\",\"asset\":\"barrel\",\"at\":[0,0,6]}", Done.Trim());
+            Assert.AreNotEqual(there, Place());
+            yield return Undone();
+            Assert.AreEqual(there, Place());
+        }
+
+        [UnityTest]
         public IEnumerator OnlyWhatChangesThePlaceCountsAndAStoppedTurnCountsOnce()
         {
             _server.Auto = r => { if (r.Path != "/v1/turn") r.Answer(204); };

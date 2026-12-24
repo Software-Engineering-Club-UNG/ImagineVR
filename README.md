@@ -92,6 +92,12 @@ and starting over do as ever. The lock is a field of the thing's statement (`"lo
 server or headset passes over it; the headset holds to it even when the server does not. "Lock the door", or a chest or a gate, is the
 game's: "lock the gate as it is" is this.
 
+**A preview** (`imagine/preview.py`; any headset): "preview turning the village into a harbour", "clear everything and build a moon base, but
+show me first". The whole request is worked out on a copy of the session, and the player is told what it would take away, add, change
+and set, a clear and another ground first. "Apply it" plays those very statements, with no model call; "cancel", ten minutes, or any
+change to the place since end it, and they are told which. Until it is applied the place, its history and the conversation know nothing
+of it. It is applied once. Saved places, preferences, undoing and what the story does are not previewed.
+
 **What a player prefers** (headsets that send `prefs-v1`; `imagine/prefs.py`, `prompts/prefs.md`, `Preferences.cs`): the headset has
 the list and sends those that are on with each request, as `X-Preferences`: `{"soft":["short explanations"],"firm":["no combat"]}`. Every
 writer of that turn is told of them, and the server keeps none. A `prefs` statement changes the list, only in answer to the
