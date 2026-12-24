@@ -625,7 +625,7 @@ namespace ImagineVR.Tests
             // they leave, and nothing of it is shown any more. Another one comes with another headset, gets in, and there is nothing of theirs
             _link.Leave();
             yield return Until(LinkState.Idle);
-            Assert.IsTrue(_follower.World == null);
+            yield return Until(() => _follower.World == null, "it is still shown");      // (told in the frame after)
             _follower.Dispose();
             _follower = new Follower(Make);
             Opens(Path.Combine(_folder, "another"), null, spare, _follower);
