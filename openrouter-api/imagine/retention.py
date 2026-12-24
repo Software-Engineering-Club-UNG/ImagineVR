@@ -28,7 +28,37 @@ def _open_dir(folder: Path) -> int | None:
         return None
 
 
-def _session_files(data: Path) -> list[tuple[str, str, str, float, int]]:
+def read_regular(folder: Path, name: str, most: int = MOST_OF_ONE, tail: int = 0) -> bytes | None:
+    """A plain file of that folder and of no other, or None: there is none, it is something else, or it is longer than `most`.
+    `tail`: only so much of its beginning and of its end, whatever its length."""
+    dir_fd = _open_dir(folder)
+    if dir_fd is None:
+        return None
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+        try:
+            about = os.fstat(fd)
+            if not stat.S_ISREG(about.st_mode) or about.st_nlink != 1:
+                return None
+            if tail:
+                return os.pread(fd, tail, 0) + b"\n" + os.pread(fd, tail, max(about.st_size - tail, 0))
+            chunks, read = [], 0
+            while read <= most:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    return b"".join(chunks)
+                chunks.append(chunk)
+                read += len(chunk)
+            return None
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    finally:
+        os.close(dir_fd)
+
+
+def session_files(data: Path) -> list[tuple[str, str, str, float, int]]:
     """(folder_name, file_name, session_id, mtime, size) for regular diagnostic files only."""
     found: list[tuple[str, str, str, float, int]] = []
     for folder_name, pattern in _DIAGNOSTICS:
@@ -57,13 +87,13 @@ def _session_files(data: Path) -> list[tuple[str, str, str, float, int]]:
 
 def total_bytes(data: Path) -> int:
     """Bytes currently held across all diagnostic session files."""
-    return sum(item[4] for item in _session_files(data))
+    return sum(item[4] for item in session_files(data))
 
 
 def prune(data: Path, *, keep: str | None = None, most_sessions: int = MOST_SESSIONS, most_bytes: int = MOST_BYTES, reserve: int = 0) -> list[str]:
     """Remove oldest diagnostic sessions whole across trace, research and feedback windows."""
     games: dict[str, list[tuple[str, str, float, int]]] = {}
-    for folder_name, name, session_id, mtime, size in _session_files(data):
+    for folder_name, name, session_id, mtime, size in session_files(data):
         games.setdefault(session_id, []).append((folder_name, name, mtime, size))
     kept_bytes = sum(item[3] for item in games.pop(keep, ())) if keep is not None else 0
     old = sorted(games.items(), key=lambda pair: max(item[2] for item in pair[1]))

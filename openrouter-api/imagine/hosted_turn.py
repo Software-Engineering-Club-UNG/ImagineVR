@@ -54,6 +54,10 @@ class _Going(leave.Leave):
     def turned_away(self) -> None:
         self._host.tell(self._host.hosting.wishes.turned_away, self._request)
 
+    def spent(self, cost: dict) -> None:
+        if self._request is not None:
+            self._host.tell(self._host.hosting.spent, self._request, cost)
+
     def stood(self) -> float:
         return self._stood + (self._loop.time() - self._since if self._since is not None else 0.0)
 

@@ -925,8 +925,12 @@ async def run_turn(session: Session, catalog: Catalog, system_prompt, outcomes: 
                 yield stmt
     finally:
         log.info("turn of %.8s used %s", session.id, json.dumps({**ledger.summary(), "settings": chosen.revision}, separators=(",", ":")))
+        money = ledger.money().told()
         if ledger.requests:
-            spending.purse.last = {**ledger.money().told(), "by": dict(Counter(request.who for request in ledger.requests)), **ledger.asked}
+            spending.purse.last = {**money, "by": dict(Counter(request.who for request in ledger.requests)), **ledger.asked}
+        if (who := leave.of.get()) is not None:     # the one who hosts writes it down beside the wish
+            beside = ledger.asked["pictures"] + (ledger.asked["voices"] if tts.paid() else 0)
+            who.spent({**{name: money[name] for name in ("requests", "confirmed", "calculated", "estimated", "unpriced")}, "beside": beside})
 
 
 async def _ended_turn(session: Session, catalog: Catalog, system_prompt, deadline: Deadline, ledger: Ledger,

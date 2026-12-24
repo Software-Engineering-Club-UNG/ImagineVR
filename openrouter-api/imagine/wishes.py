@@ -18,6 +18,7 @@ from typing import NamedTuple
 from . import config, prefs
 from .research import Grant
 from .room import WORLD, Clock, Refused, Room
+from .traces import SPENT
 
 OPEN = 8                    # that are not over yet, those on their way counted
 MOST = 10_000               # of one participant, all in all
@@ -25,6 +26,7 @@ HANGS = 30.0                # so long the world may say nothing about a wish tha
 TOLD, TOLD_BYTES, TOLD_OF = 128, 65_536, 32         # of the last 32 wishes the last lines
 AT_ONCE = 16                # lines in answer to one question: eight wishes asked after together must not be more than a headset can be told
 ENDS = ("done", "stopped", "failed")
+FREE = dict.fromkeys(SPENT, 0)
 FOR_THE_WEARER = ("transcript", "think", "note", "say", "error", "prefs", "saves")       # the world gets no more than their name
 NOT_THE_WORLD = (*FOR_THE_WEARER, "ready", "status", "done")
 
@@ -77,6 +79,8 @@ class Wish:
         self.asked = self.calls = 0             # requests that a provider has taken or may have, and all that were sent
         self.quiet = 0.0                        # so long nothing has come from the world, when something should
         self.begun_at = 0.0
+        self.spent: dict | None = None          # what its turns cost, as far as they have said
+        self.summed = self.costed = False       # its end has been written down, and that with what it cost
 
     @property
     def over(self) -> bool:
@@ -96,6 +100,7 @@ class Wishes:
         self.room, self._clock, self._left = room, clock, left
         self.past: list[dict] = []
         self._looked = clock.now()
+        self._out: dict[str, tuple[Wish, str, int]] = {}            # turns that have not said what they cost, also of who has gone
         self._anew()
 
     def _anew(self) -> None:
@@ -176,7 +181,20 @@ class Wishes:
         self.past.append({"trace": self._trace, "event": event, "epoch": self._epoch, "g": wish.g or self.room.g, "rev": wish.rev, "request": wish.request, "attempt": max(wish.tries, 1), **details})
 
     def _sum(self, wish: Wish, outcome: str, code: str | None) -> dict:
-        return {"seconds": round(self._clock.now() - wish.begun_at, 3) if wish.begun else None, "outcome": outcome, "code": code, "calls": wish.calls}
+        """With what it cost, if that is known: nothing was asked for it, or its turn is over. Else `spent` tells it."""
+        cost = FREE if not wish.calls else None if wish.request in self._out else wish.spent
+        wish.summed, wish.costed = True, cost is not None
+        return {"seconds": round(self._clock.now() - wish.begun_at, 3) if wish.begun else None, "outcome": outcome, "code": code, "calls": wish.calls, **(cost or {})}
+
+    def spent(self, request: str, cost: dict) -> None:
+        """A turn is over, and this is what it cost."""
+        if (out := self._out.pop(request, None)) is None:
+            return
+        wish, trace, epoch = out
+        wish.spent = {name: round((wish.spent or FREE)[name] + cost[name], 6) for name in SPENT}
+        if wish.summed and not wish.costed:         # it was stopped, or whoever it was for has gone, while the turn was still out
+            wish.costed = True
+            self.past.append({"trace": trace, "event": "spent", "epoch": epoch, "g": wish.g or 0, "rev": wish.rev, "request": request, "attempt": max(wish.tries, 1), **wish.spent})
 
     def _over(self, wish: Wish, state: str, code: str | None = None, message: str | None = None, theirs: bool = False) -> None:
         """`theirs`: the world has said so itself. Else it is told."""
@@ -253,6 +271,7 @@ class Wishes:
             self._begun.append(now)
         wish.trying, wish.cut, wish.begun_at = True, cut, now
         wish.tries += 1
+        self._out[request] = wish, self._trace, self._epoch
         return wish.words
 
     def research(self, request: str) -> tuple[Grant | None, int]:
@@ -270,6 +289,7 @@ class Wishes:
 
     def turned_down(self, request: str, status: int) -> None:
         """The builder did not take it. Nothing was asked of anybody."""
+        self._out.pop(request, None)
         wish = self._all.get(request)
         if wish is None or wish.over:
             return

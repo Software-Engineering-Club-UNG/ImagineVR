@@ -908,7 +908,8 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `asked` | H | the wearer has said it all, or typed it |
 | `transcribed` | S | `seconds`, `outcome`: `heard`, or `not_heard`; why it was not says the `code` of `turn_over` |
 | `dispatched`, `first_token` | S | `call`: which request to a provider this is for this wish, 1, 2, 3 …; `who`: `director`, `talk`, `event`, `missing`, `craft`, `detail`, `play`, `repair`, `voice`, `picture` |
-| `turn_over` | S | `seconds`, `outcome`: how it ended, `code`, `calls`: how many there were |
+| `turn_over` | S | `seconds`, `outcome`: how it ended, `code`, `calls`: how many there were; and what they cost: `requests`, `confirmed`, `calculated`, `estimated`, `unpriced`, `beside` |
+| `spent` | S | `requests`, `confirmed`, `calculated`, `estimated`, `unpriced`, `beside`: what a turn cost that was not over when its `turn_over` was written |
 | `first_placed`, `first_shown`, `usable` | W, H, H | |
 | `saved` | H, S | `what`: `begun`, `durable`, `failed`. From S, for which it has begun when H is told of it and is durable when H has said so, also the `code` of why not |
 | `sample` | all, once a second | of that second: `frames`, `slow_frames`, `poses` and `motions` (how many, never where), `commits`, `acts`; `waiting` in the queue to the other end and `waited_ms`, the longest that one did; `late_ms`, the latest that the process was itself. The service records `headset_queue` and `world_queue` with UTF-8 payload bytes and oldest queued age in ms for ordered, presence and motion traffic. Transport buffers are outside these counts. What a process does not know it leaves out |
@@ -916,6 +917,8 @@ Beside the session log that there is, each of the three writes a trace of its ow
 
 `code`, `do`, `outcome`, `state`, `way`, `what`, `who` and `why` are codes: 1 to 24 of `a-z 0-9 _`. `to` is 16 hex and all others are numbers. Anything else is left out and counted, also when the other end has sent it. `events` in `shared/hosted-trace.json` is this table.
 `asked` to `usable` have the `request_id`, and S's the `attempt` too: the one that began, and there is only ever one. So they are joined by the request alone, and H and W need not know the `attempt`. They come with the turns (#282), `saved` with the saves (#283). Where H and S both tell of a save, H's lines count: only H knows when it was on its disk. `revision` in `turn_over` is that of the last commit that came of it.
+
+**What a wish cost.** From the turn's own record, numbers only. `requests` is how many a provider took or may have; `confirmed` is what the provider said they cost, `calculated` what follows from its count of tokens and its prices, `estimated` what was worked out because nobody counted, all in US dollars; `unpriced` is how many of the `requests` have no known price. `beside` is how many pictures and voices the turn had made, of which no cost is written (speech is made out on this Mac). A wish for which nothing was asked has all six at 0. Where the turn is still out when the wish ends (it was stopped, or whoever it was for has gone), `turn_over` has none of them, and S writes `spent` when the turn is over. A wish with neither, as in an older trace, cost an unknown sum, not nothing.
 
 **Keeping them.** Writing waits for a thread of its own and never for the game. When S begins a trace it keeps the 19 games before it, or fewer if they have more than 200 MB, and deletes the older ones whole, W's files too. One file ends at 50 MB. H does the same with its own.
 

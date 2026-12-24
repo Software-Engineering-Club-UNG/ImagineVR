@@ -90,6 +90,9 @@ An error is `{"code": "…", "message": "…"}`, with a sentence that can be sho
 | `POST /control/research/delete` | turns off research and removes service research for the current session. No arguments. `{"ok":true}` when removed or absent, `{"ok":false}` without a session or on failure |
 | `GET /control/feedback`, `POST /control/feedback` | lists or records feedback markers and optional notes for the current session with zero provider or world changes (#308) |
 | `GET /control/export/preview`, `POST /control/export`, `POST /control/export/delete` | previews, atomically builds (redacted by default) and deletes local diagnostic ZIP archives under `exports/` (#309) |
+| `GET /control/reviews` | the sessions that there are, newest first: "Reviewing a session" (#310) |
+| `GET /control/review` | the figures of one of them |
+| `GET /control/review/events` | what happened in it, in pages |
 
 ### How it is
 
@@ -213,6 +216,50 @@ wrong nothing is changed and the answer is a 422 `refused` with `problems`, one 
 
 `confirmed` is what OpenRouter said, `calculated` is its tokens at its prices, `estimated` is a guess for requests that broke off, and `unpriced` is how many requests nobody has a price for. **Show them apart, or
 say in a sum what is in it.** `unresolved_at_most` is how much more the estimated ones may have cost. It begins at nothing with every start: call it "since ImagineVR was opened".
+
+## Reviewing a session
+
+Made of what is on the disk of this Mac: the traces (`docs/hosted-play.md`, "Traces"), the markers and what was said with them. A review reads: it changes no file and asks nobody, and it works for a session that is over, also after the service was started anew. `session` is the `trace` of the room; without it, the one that goes on now. Reading a long session takes some seconds: ask when somebody wants to see it, not every second. Errors: `bad_session`, `bad_show`, `bad_request`, `bad_after` (422), `no_such` (404: nothing of that session, or of that marker), `not_now` (409: no `session` and none is going on).
+
+**`GET /control/reviews`** answers `{"sessions": [{"session_id", "began_utc_ms", "ms", "sources": {"headset", "host", "service"}, "markers", "now"}], "more"}`. `ms` is how long the Mac's service wrote of it (else the world, else the headset), `sources` how many processes of each wrote a file, `now` whether it is the session going on. 100 at most; `more` says how many are not listed. `began_utc_ms` is for showing only.
+
+**`GET /control/review?session=`** answers with the figures. What is counted is `{"n", "of", "unavailable"}`: `n` had it, out of `of`, and of `unavailable` it is not known. `n` is null where those who would have written it wrote nothing at all. What is measured is `{"n", "of", "unavailable", "why", "median_ms", "worst_ms"}`: `n` of the `of` have a value; `why` counts the others by `not_written` (one of the two lines is not there), `not_comparable` (both are, and no clock says how long it was) and `no_event` (nobody writes that moment). `median_ms` and `worst_ms` are `[at least, at most]`, the same twice where one process saw both ends, and null without any value. A time is never taken from two clocks but as such a range.
+
+| Field | |
+|---|---|
+| `session_id`, `began_utc_ms`, `ms`, `sources`, `events` | as above; how many lines the traces have |
+| `setup` | `paired` (how often a headset was let in at the door), `ways` (by how), `entered_ms` (from that to being in the world) |
+| `pairing` | `ms`, of every `paired` that was not a remembered headset: all unavailable, as nobody writes when the code was shown |
+| `wishes` | `attempted`: all that anything was written of. `accepted`: it ended `done`, or something of it was placed, shown or usable. `usable`: the headset wrote that it could be used. `unverified`: accepted, and nobody wrote that. `outcomes`: `done`, `stopped`, `failed`, `unknown`. They are four counts and not one rate, and a wish that was tried again is one |
+| `generation` | per wish: `asked_to_first_token_ms`, `dispatched_to_first_token_ms`, `asked_to_placed_ms`, `asked_to_shown_ms`, `asked_to_usable_ms`, `turn_ms` |
+| `corrections` | `after_undo`: the wishes said next after something was taken back. Nothing that is written says more of one wish putting another right |
+| `retries` | `asked_again`: the world asked for its turn once more. `provider_again`: a provider was asked for the same job more than once |
+| `first_use` | `first_action_ms`, `first_usable_ms`: from first standing in the world |
+| `stops`, `failures` | counts of wishes, with `by_code`; `no_code` is one that has none (the wearer's own stop) |
+| `actions`, `refused_actions` | `total` and `by_do`, so that `undo`, `redo` and `reset` are each under their own name; those that were not done, `by_code` |
+| `saves` | `n`, `durable`, `failed`, `unknown`, `durable_ms` |
+| `breaks` | `n`, `recovered`, `ended`, `open`, `why`, `recovery_ms` |
+| `feedback` | `markers`, `by_category`, `by_source`, `rated`, `ratings` (how many gave which number: only the wearer's own), `notes` (how many have one, not what it says), `partial` (markers around which not all is there) |
+| `costs` | `wishes` (of how many the cost is written), `requests`, `confirmed`, `calculated`, `estimated`, `unpriced_requests`, `beside`, and `by_outcome` with the same for those that ended each way. The sums are of the wishes whose cost is written and are null where there is none. What the three words mean, and `beside`: "Traces" |
+| `missing` | `sources` (who wrote nothing), `lost` (lines that are not there, by role), `dropped` (left out, by why), `unreadable_lines`, `unknown_versions` (lines of a newer build, by its `schema_version`), `unread_files` (too long, or not a plain file), `clock_unknown` |
+
+Nothing of this is a judgement. An undo, a stop or leaving early is counted as what was seen; only a number that the wearer gave is a rating.
+
+**`GET /control/review/events?session=&show=&marker=&request=&after=`** answers `{"session_id", "show", "total", "items", "next"}` with 200 items at most, in the order in which they were, as far as that is known. `after` is the `next` of the page before; `next` is null on the last one. An item with `"kind": "event"` is a line of a trace: `id`, `ms` (`[at least, at most]` since the session began, or null), `role`, `process`, `event`, `epoch`, `world_generation`, `revision`, `action`, `attempt`, `request`, `details`, `error`, `slow`. One with `"kind": "feedback"` is a marker: `id`, `ms` (when the Mac had it), `marker_id`, `source`, `category`, `rating`, `request`, `revision`, `partial`, `why`.
+
+| `show` | |
+|---|---|
+| nothing | all there is |
+| `errors` | a wish that `failed` or was `not_heard`; an action that was not `done`; a save that `failed`; a link that broke without a `bye`; a room that was `suspended`; lines that were `dropped` |
+| `slow` | the line with which something long ended: an action confirmed after over 250 ms; a first word over 5 s after a provider was asked; a first thing shown over 10 s, or usable over 30 s, after the asking; a turn of over 30 s; a save that took over 2 s; a second in which a process was 100 ms late, something waited 250 ms, or 8 pictures or more were slow |
+| `feedback` | the markers alone |
+| `world` | `committed`, `applied`, `first_placed`, `first_shown`, `usable` |
+
+`marker` is what is around one: from 60 s before it to 15 s after, by the clock of the Mac's service, and the lines of the wish that it names. The answer then has `window`: `marker_id`, `before_ms`, `after_ms`, `partial`, `why` (`cut_short`: the game ended before the 15 s were over, or they are not over yet; `dropped`: lines were left out; `not_kept`: no window was written down; `no_clock`: it cannot be said when it was) and `unplaced` (lines of which no clock says whether they are in it). `request` is one wish from end to end: its own lines, the commits in which it was put down and seen, and its markers.
+
+**Words.** No answer has any, unless it is asked for them: `include_research=1` adds `words`, by request, of the wishes in that page, from what was recorded with the wearer's consent; `include_notes=1` puts its `note` on a marker.
+
+The archive's `summary.txt` has the same figures, one line `figures.<field>: <JSON>` for each but `session_id`, from the same function.
 
 ## The headset's door
 

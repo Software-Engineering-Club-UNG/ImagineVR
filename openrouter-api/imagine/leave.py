@@ -32,6 +32,9 @@ class Leave(Protocol):
     def stood(self) -> float:
         """For how many seconds nothing could go on, up to now."""
 
+    def spent(self, cost: dict) -> None:
+        """A turn is over, and its requests came to this: spending.Money.told, and how many pictures and voices were made beside them."""
+
 
 of: ContextVar[Leave | None] = ContextVar("leave", default=None)       # whoever begins a job hands it on to that
 

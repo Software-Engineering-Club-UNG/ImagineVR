@@ -143,7 +143,27 @@
     "seconds",
     "outcome",
     "code",
-    "calls"
+    "calls",
+    "requests",
+    "confirmed",
+    "calculated",
+    "estimated",
+    "unpriced",
+    "beside"
+   ],
+   "category": "turn"
+  },
+  "spent": {
+   "by": [
+    "service"
+   ],
+   "details": [
+    "requests",
+    "confirmed",
+    "calculated",
+    "estimated",
+    "unpriced",
+    "beside"
    ],
    "category": "turn"
   },
