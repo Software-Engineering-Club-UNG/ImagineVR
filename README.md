@@ -227,7 +227,8 @@ down while on foot (hold it to go on turning). The lines stay where they are whi
 
 A place is saved, loaded, renamed and deleted by saying so ("save this as my castle", "call it ice castle instead",
 "delete my castle", "bring back the deleted castle"); the last 10 deleted are kept. Where you were is kept by itself while
-you play, and offered after a restart: "bring back my last world".
+you play, and offered after a restart: "bring back my last world". If you left in the middle of a build that is the place from
+before it, and what had been built by then is "the unfinished world".
 
 Say what you prefer in every place, and it is kept on the headset, in a file of its own: "remember that I prefer short
 explanations", "never build me any combat". What rules something out holds whatever you ask for; anything else gives way to the

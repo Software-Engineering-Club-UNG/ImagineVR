@@ -450,7 +450,8 @@ namespace ImagineVR
     ///
     /// The place as it stands is also written after every turn, while it is played in (see
     /// Saves.Progress.cs) and when the app is left. After a restart it is offered ("last"), never
-    /// loaded by itself.
+    /// loaded by itself. If the app was left in the middle of a build, that is the place as it was before it, and
+    /// what there was of the build is offered as "the unfinished world".
     ///
     /// After the statements come `state` lines: what has happened since (see Saves.State.cs). The
     /// file is written off the main thread, beside the old one and then put in its place.
@@ -460,7 +461,7 @@ namespace ImagineVR
         public const int Version = 1;
         public const int MaxSaves = 30;
         public const int MaxBytes = 512 * 1024;
-        const string Extension = ".ndjson", Prefix = "w-", AutoFile = "_auto", LastFile = "_last", Part = "_part";
+        const string Extension = ".ndjson", Prefix = "w-", AutoFile = "_auto", LastFile = "_last", Part = "_part", Begun = "_begun";
         static readonly Encoding Utf8 = new UTF8Encoding(false);
 
         public readonly Ledger Ledger = new Ledger();
@@ -494,6 +495,11 @@ namespace ImagineVR
             {
                 if (There(PathOf(AutoFile)) && SetAside(PathOf(AutoFile), PathOf(LastFile))) Erase(PathOf(LastFile + Part));
                 if (There(PathOf(AutoFile + Part))) SetAside(PathOf(AutoFile + Part), PathOf(LastFile + Part));
+                string begun = PathOf(LastFile + Begun);
+                if (There(PathOf(AutoFile + Begun))) SetAside(PathOf(AutoFile + Begun), begun);
+                // of no use once something whole has been kept that is newer
+                DateTime? since = There(begun) ? SavedIn(begun) : null;
+                if (There(begun) && (SavedIn(PathOf(LastFile)) > since || SavedIn(PathOf(LastFile + Part)) > since)) Erase(begun);
             });
             Look();
             LookInBin();
@@ -519,19 +525,28 @@ namespace ImagineVR
         // everything is still there: what is in the world is taken down only after everyone has been told of this
         void OnApplicationQuit() { Leave(); }
 
-        /// <summary>The app is being left, perhaps for good: the place is written down as it is now, and is on the disk when this returns.</summary>
+        /// <summary>
+        /// The app is being left, perhaps for good: the place is on the disk when this returns, as it is now, or, if it is
+        /// being changed, as it was before that. Said again with nothing done since, it writes nothing.
+        /// </summary>
         void Leave()
         {
-            _dirty = true;      // what was done by hand since the last turn is worth keeping too
-            Autosave();
+            Flush();
+            Words here = !_changing && _folder != null && Ledger.HasPlace ? InWords(Current ?? "last") : null;
+            if (here == null) KeepWhole(true);
+            // (what was done by hand since the last turn is worth keeping too, and what the clocks of a game say)
+            else if (_dirty || Differs(here, _kept) || here.Clocks != _kept.Clocks) KeepAuto(here);
+            if (_changing && !Loading) KeepBegun();     // of a place that was being loaded there is the save
             Flush();
         }
 
         /// <summary>Said once at the start: what can be brought back.</summary>
         public void Offer()
         {
-            if (There(PathOf(LastFile + Part))) _world.Note("part of where you were last time is kept, as it was too big to keep whole: say \"bring back my last world\"");
-            else if (There(PathOf(LastFile))) _world.Note("where you were last time is kept: say \"bring back my last world\"");
+            bool part = There(PathOf(LastFile + Part)), any = part || There(PathOf(LastFile));
+            if (part) _world.Note("part of where you were last time is kept, as it was too big to keep whole: say \"bring back my last world\"");
+            else if (any) _world.Note("where you were last time is kept: say \"bring back my last world\"");
+            if (AnyBegun) _world.Note("what was being built when you left is kept as far as it had come: say \"bring back " + (any ? "the unfinished world" : "my last world") + "\"");
             List<string> names = Names();
             if (names.Count > 0) _world.Note("saved: " + string.Join(", ", names));
         }
@@ -563,7 +578,7 @@ namespace ImagineVR
 
         public void TurnEnded()
         {
-            _turning = false;
+            _turning = _changing = false;
             Confirm();
             Ledger.EndTurn();
             Autosave();
@@ -638,7 +653,10 @@ namespace ImagineVR
             bool last = said ? which != ByName : whole || LastWords.Contains(key);
             string path = null, found = null;
             var like = new List<string>();
-            if (!last) path = Find(name, true, out found, out like);        // a save called "world" is not what "last world" means
+            // (what it is called by, unless something is saved under that very name)
+            bool begun = !last && AnyBegun && UnfinishedWords.Contains(key) && !All().Exists(save => Key(save.Value) == key);
+            if (begun) path = PathOf(LastFile + Begun);
+            else if (!last) path = Find(name, true, out found, out like);        // a save called "world" is not what "last world" means
             else if (!said)
             {
                 KeyValuePair<string, string> save = All().Find(each => (whole ? WholeWords : LastWords).Contains(Key(each.Value)));
@@ -664,7 +682,8 @@ namespace ImagineVR
                     : "nothing is saved as \"" + name + "\"" + (InBin(name, true, out _) != null && key.Length > 0 ? ". One of that name was deleted: say \"bring back the deleted " + name + "\"" : ""));
                 return false;
             }
-            string label = last ? "where you were" : "\"" + found + "\"";
+            begun = path == PathOf(LastFile + Begun);
+            string label = begun ? "what was being built" : last ? "where you were" : "\"" + found + "\"";
             bool sure = _refused == path;
             _refused = null;
             Words here = Ledger.HasPlace ? InWords(Current ?? "last") : null;
@@ -679,6 +698,8 @@ namespace ImagineVR
             if (read.Omitted > 0)
                 _world.Note("that place was too big to keep whole, and " + read.Omitted + " of its parts are missing" +
                     (last && AnyWhole ? ". The one before it that is whole is \"my last whole world\"" : ""));
+            if (begun) _world.Note("it was not finished when you left: this is as far as it had come");
+            else if (last && AnyBegun) _world.Note("this is the place as it was before what was being built when you left. That is \"the unfinished world\"");
             Loading = true;
             _loading = StartCoroutine(Replay(read.Statements, label, last ? null : found, here, sure ? null : path));
             return true;
@@ -711,6 +732,7 @@ namespace ImagineVR
         /// <summary>Takes down what is here and puts up what the statements build, as the state lines among them say it was left.</summary>
         IEnumerator PutUp(List<Statement> statements, string name)
         {
+            if (!_changing) Hold(InWordsSoon());
             Left(name);
             var left = statements.FindAll(s => s.Op == StateOp);
             statements.RemoveAll(s => s.Op == StateOp);
@@ -747,7 +769,7 @@ namespace ImagineVR
             Loading = false;
             _loading = null;
             _replaying = null;
-            _turning = false;       // a turn stopped while this went on has not said that it ended
+            _turning = _changing = false;       // a turn stopped while this went on has not said that it ended
             _dirty = true;
             Autosave();
         }
@@ -760,7 +782,7 @@ namespace ImagineVR
             _loading = null;
             _replaying = null;
             _inHand = null;
-            Loading = false;
+            Loading = _changing = false;
             _world.Restoring = false;
             Left(null);
             Ledger.Clear();
@@ -769,17 +791,21 @@ namespace ImagineVR
 
         void Autosave()
         {
-            if (!_dirty || Loading || _folder == null || !Ledger.HasPlace) return;
+            if (!_dirty || Unsettled || _folder == null || !Ledger.HasPlace) return;
             KeepAuto(InWords(Current ?? "last"));
         }
 
-        void KeepAuto(Words words)
+        /// <summary>These words are the headset's own copy from now on. They are of the place as it is, or of how it was `before` what is being done to it.</summary>
+        void KeepAuto(Words words, bool before = false)
         {
             _keeping = Keep(AutoFile, words);
-            _kept = new Words { Mark = words.Mark, At = words.At };      // and not all that is in it
-            _dirty = false;
+            _kept = new Words { Mark = words.Mark, At = words.At, Clocks = words.Clocks };      // and not all that is in it
             _since = 0f;
-            _looking = null;        // what was being looked over is older than this
+            if (!before)
+            {
+                _dirty = false;
+                _looking = _before = null;      // older than this, both of them
+            }
             if (words.TooBig != null && !_toldTooBig)
                 _world.Note("this place is too big to keep whole: " + words.TooBig + ". After a restart only part of it would come back. Take something away to keep all of it");
             _toldTooBig = words.TooBig != null;     // once, until it fits again
@@ -868,22 +894,36 @@ namespace ImagineVR
             });
         }
 
+        /// <summary>What a file says of itself in its first line, or null.</summary>
+        static Dictionary<string, object> HeaderIn(string file)
+        {
+            try
+            {
+                if (!File.Exists(file)) return null;
+                var buffer = new char[512];
+                int length;
+                using (var reader = new StreamReader(file, Utf8)) length = reader.ReadBlock(buffer, 0, buffer.Length);
+                string head = new string(buffer, 0, length);
+                int end = head.IndexOf('\n');
+                return end > 0 ? MiniJson.ParseObject(head.Substring(0, end)) : null;
+            }
+            catch (Exception e) { SessionLog.Write("saves", "what", "header", "error", e.Message); }
+            return null;
+        }
+
+        /// <summary>When the newest of a save's files was written, by its own word.</summary>
+        static DateTime? SavedIn(string path)
+        {
+            Dictionary<string, object> header = HeaderIn(path);
+            return header != null && DateTime.TryParse(Statement.Wrap(header).Str("saved"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime saved) ? saved : (DateTime?)null;
+        }
+
         static string NameIn(string path, string slug = null)
         {
             foreach (string file in new[] { path, path + Before })
             {
-                try
-                {
-                    if (!File.Exists(file)) continue;
-                    var buffer = new char[512];
-                    int length;
-                    using (var reader = new StreamReader(file, Utf8)) length = reader.ReadBlock(buffer, 0, buffer.Length);
-                    string head = new string(buffer, 0, length);
-                    int end = head.IndexOf('\n');
-                    var header = end > 0 ? MiniJson.ParseObject(head.Substring(0, end)) : null;
-                    if (header != null && header.TryGetValue("name", out object name) && name is string s && Key(s).Length > 0) return s;
-                }
-                catch (Exception e) { SessionLog.Write("saves", "what", "header", "error", e.Message); }
+                Dictionary<string, object> header = HeaderIn(file);
+                if (header != null && header.TryGetValue("name", out object name) && name is string s && Key(s).Length > 0) return s;
             }
             slug = slug ?? Path.GetFileNameWithoutExtension(path);
             return slug.Substring(Math.Min(Prefix.Length, slug.Length)).Replace('-', ' ');
@@ -949,6 +989,7 @@ namespace ImagineVR
             {
                 if (Plain(save.Value) && plain.Count < 12) plain.Add(save.Value);
             }
+            if (AnyBegun) plain.Add("unfinished world");
             var deleted = new List<string>();
             foreach (Binned one in _bin) if (Plain(one.Name) && deleted.Count < MostListed) deleted.Add(one.Name);
             Summary = plain.Count > 0 ? "saved worlds: " + string.Join(", ", plain) : null;

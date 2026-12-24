@@ -25,6 +25,7 @@ namespace ImagineVR
         /// <summary>What a load asks for when it is not a save by its name: where they were last, or the last of that which is whole.</summary>
         public const string Last = "last", LastWhole = "whole", ByName = "named";
         static readonly HashSet<string> LastWords = new HashSet<string> { "last", "last world", "last place", "autosave" };
+        static readonly HashSet<string> UnfinishedWords = new HashSet<string> { "unfinished", "unfinished world", "unfinished place", "unfinished build", "unfinished one" };
         static readonly HashSet<string> WholeWords = new HashSet<string> { "last whole", "last whole world", "last whole place" };
 
         sealed class Binned

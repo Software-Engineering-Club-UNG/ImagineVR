@@ -14,6 +14,11 @@ namespace ImagineVR
     /// It must not be seen. What has happened is only collected here, as for an undo; putting it into words
     /// and finding out whether they say anything new goes on beside the game. And there is one copy on its
     /// way to the disk at most, however slow the disk is.
+    ///
+    /// While a place is being changed by a turn, or taken down for another, it is not one to come back to. How it was
+    /// just before that is, and stays so until the change is over: it is written down as soon as the change begins, if
+    /// the disk does not have it yet, for a headset that is taken off may never let the app do anything again. How far
+    /// a build had come by then is kept too, in a file of its own beside the whole place (`_begun`), and never over it.
     /// </summary>
     public sealed partial class Saves
     {
@@ -26,9 +31,64 @@ namespace ImagineVR
         SaveWrite _keeping;     // and what became of it
         Task<Words> _looking;   // the place as it was a moment ago, being put into words
         int _lookedAt;          // which place that is
+        bool _changing;         // the place is being changed by a turn, or another is being put up in its place
+        Task<Words> _before;    // how it was before that, for as long as the disk is not known to have it
+        bool _owed;             // it is not there, whatever was last written says of what it is
+        Words _begun;           // how far the build had come when that was last written
+        SaveWrite _beginning;   // and what became of it
+
+        /// <summary>The place as it is at this moment, being put into words beside the game.</summary>
+        Task<Words> InWordsSoon()
+        {
+            string name = Current ?? "last";
+            Ledger ledger = Ledger.Copy();
+            List<Dictionary<string, object>> state = Lines(out bool hurt);
+            return Task.Run(() => InWords(name, ledger, state, hurt));
+        }
+
+        /// <summary>The place is about to be changed. As it is `now` it is what is kept until that is over.</summary>
+        void Hold(Task<Words> now)
+        {
+            if (_changing) return;
+            _changing = true;
+            _looking = null;        // older than this
+            _begun = null;
+            if (_folder == null || !Ledger.HasPlace) return;        // what was whole before that may still be on its way
+            _before = now;
+            _owed = _dirty;
+            _since = KeepEvery;     // at once
+        }
+
+        /// <summary>Has the whole place from before the change written down, unless the disk has it. When the app is being `left`, whatever there is to wait for is waited for.</summary>
+        void KeepWhole(bool left = false)
+        {
+            if (_before == null) return;
+            if (left) { try { _before.Wait(); } catch (AggregateException) { } }
+            else if (!_before.IsCompleted || _since < KeepEvery || _keeping != null && !_keeping.Settled) return;
+            if (_before.IsFaulted) SessionLog.Write("saves", "what", "whole", "error", _before.Exception.GetBaseException().Message);
+            else if (_owed || Differs(_before.Result, _kept))
+            {
+                _owed = false;
+                KeepAuto(_before.Result, true);
+                return;     // and once that is known to have worked it is let go
+            }
+            _before = null;
+        }
+
+        /// <summary>What there is of a place that is still being built goes beside the whole one.</summary>
+        void KeepBegun()
+        {
+            if (_folder == null || !Ledger.HasPlace) return;
+            Words words = InWords(Current ?? "last");
+            if (_beginning != null && _beginning.Error == null && !Differs(words, _begun)) return;
+            _begun = new Words { Mark = words.Mark, At = words.At };
+            _beginning = Write(PathOf(AutoFile + Begun), words, false);
+        }
 
         void KeepProgress()
         {
+            _since += Time.deltaTime;
+            KeepWhole();
             if (_looking != null)
             {
                 if (!_looking.IsCompleted) return;
@@ -39,19 +99,15 @@ namespace ImagineVR
                 if (_lookedAt == _place && !Unsettled && (_dirty || Differs(looked.Result, _kept))) KeepAuto(looked.Result);
                 return;
             }
-            _since += Time.deltaTime;
             if (_since < KeepEvery || Unsettled || _folder == null || !Ledger.HasPlace) return;
             if (_keeping != null && !_keeping.Settled) return;
             _since = 0f;
-            string name = Current ?? "last";
-            Ledger ledger = Ledger.Copy();
-            List<Dictionary<string, object>> state = Lines(out bool hurt);
             _lookedAt = _place;
-            _looking = Task.Run(() => InWords(name, ledger, state, hurt));
+            _looking = InWordsSoon();
         }
 
         /// <summary>The place is being put up or changed, and is not one to come back to until that is over. The whole copy there is stays.</summary>
-        bool Unsettled => Loading || _resetting || _turning && _marked;
+        bool Unsettled => Loading || _resetting || _changing;
 
         // ------------------------------------------------------------------ has anything happened?
 
@@ -65,12 +121,13 @@ namespace ImagineVR
 
         /// <summary>
         /// A number for what these say, but for where the user is. It is the same as long as nothing has happened: a
-        /// clock that goes on, and a thing that trembles where it lies, are nothing.
+        /// clock that goes on, and a thing that trembles where it lies, are nothing. What the clocks say has a number of its own.
         /// </summary>
-        static ulong MarkOf(List<string> lines, List<Dictionary<string, object>> state, out Vector3 at)
+        static ulong MarkOf(List<string> lines, List<Dictionary<string, object>> state, out Vector3 at, out ulong clocks)
         {
             at = Vector3.zero;
             ulong mark = 14695981039346656037;
+            clocks = mark;
             foreach (string line in lines) Mix(ref mark, line);
             foreach (Dictionary<string, object> line in state)
             {
@@ -84,12 +141,12 @@ namespace ImagineVR
                     said.Remove("at");
                     said.Remove("alt");
                 }
-                Mix(ref mark, said, kind is "game" ? 1000.0 : 10.0);     // the points are what they are; places are in metres
+                Mix(ref mark, said, kind is "game" ? 1000.0 : 10.0, ref clocks);     // the points are what they are; places are in metres
             }
             return mark;
         }
 
-        static void Mix(ref ulong mark, object value, double fine)
+        static void Mix(ref ulong mark, object value, double fine, ref ulong clocks)
         {
             switch (value)
             {
@@ -99,14 +156,14 @@ namespace ImagineVR
                 case IDictionary<string, object> fields:
                     foreach (KeyValuePair<string, object> pair in fields)
                     {
-                        if (Clocks.Contains(pair.Key)) continue;
+                        if (Clocks.Contains(pair.Key)) { Mix(ref clocks, pair.Value, 10.0, ref clocks); continue; }
                         Mix(ref mark, pair.Key);
-                        Mix(ref mark, pair.Value, fine);
+                        Mix(ref mark, pair.Value, fine, ref clocks);
                     }
                     Mix(ref mark, "}");
                     break;
                 case System.Collections.IEnumerable list:
-                    foreach (object one in list) Mix(ref mark, one, fine);
+                    foreach (object one in list) Mix(ref mark, one, fine, ref clocks);
                     Mix(ref mark, "]");
                     break;
                 case IConvertible number:
