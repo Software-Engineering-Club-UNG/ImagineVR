@@ -664,6 +664,8 @@ All behind the app's own door (`docs/desktop-service.md`), on the loopback addre
 | `GET /control/devices` | `[{"device", "label", "paired", "seen", "here"}]` |
 | `POST /control/devices/forget` | `{"device": "…"}`. Answers as `GET /control/devices`, also if there was no such. 500 `not_saved`: it is forgotten until the next start only, and the user has to know that |
 | `POST /control/research/delete` | No body. Revokes research and removes the service's file for the current seat. `{"ok":true}` when that file is absent after the request, `{"ok":false}` when there is no seat or deletion fails |
+| `GET /control/feedback`, `POST /control/feedback` | Lists or records feedback markers and optional notes for the current seat (optional `?session_id=`), with zero provider or world changes (#308) |
+| `GET /control/export/preview`, `POST /control/export`, `POST /control/export/delete` | Previews, atomically builds (redacted by default) and deletes local diagnostic ZIP archives under `exports/`; returns 507 `no_space` when disk space is insufficient (#309) |
 
 ```json
 {"state": "suspended", "why": "silent", "left_ms": 41200, "alias": "ImagineVR K7Q2", "address": "192.168.1.20", "port": 53792, "label": "M4T9",
