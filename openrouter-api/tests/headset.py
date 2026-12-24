@@ -693,6 +693,8 @@ class Wearer:
                 if "motion" in kinds:
                     return said
                 continue
+            if said["k"] not in ("room", "beat", "bye") and said.get("e", self.e) != self.e:
+                continue                                                # said in another epoch: dropped unread
             if said["k"] != "beat":
                 self.told.append(said)
             if said["k"] == "room":

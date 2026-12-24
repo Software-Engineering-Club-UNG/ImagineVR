@@ -399,6 +399,8 @@ class App:
                     return said
                 continue
             said = json.loads(said)
+            if said["k"] not in ("room", "bye") and said.get("e", self.e) != self.e:
+                continue                        # said in another epoch: dropped unread
             self.told.append(said)
             if said["k"] == "room":
                 self.e, self.state = said["e"], said["state"]

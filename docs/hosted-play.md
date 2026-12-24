@@ -663,6 +663,7 @@ A save for which H is told of nothing more is **interrupted**, and what was safe
 
 - H, on `room` `ending`: shows that it saves, goes on with its beats, fetches and says `saved` as ever. It may close the connection at any time, and that is the end too.
 - Another headset is told `occupied`. The same one, by another connection, is told why it is over (`left`, `ended`, `too_late` …), and then it is.
+- The `safe` for the last save comes just before `bye`, with the `e` of the game that is over.
 - `bye` with `left`, `ended`, `too_late`, `world_gone`, `stopping` or `forgotten` has besides `safe`: `{"g":3,"rev":57}` or null, the newest; `last`: `{"g":3,"rev":60}`, the last commit that S took; and `unsaved`: whether something has changed in between. They are left out if the wearer has never been in the world.
 - **H does not depend on that**, since mostly it is away when it is over. It has its point to return to, and the last `rev` that it has shown: "Saved at 14:32. What changed in the 40 seconds after that may be missing." It offers that world to play alone, the wearer's own place as it was, and pairing or connecting again. Never a reset as a way back.
 - What comes from a Mac whose room is over is of another `participant`, and nothing in it changes a file, a point to return to or what is shown. A service that was started again has no room, no pass and no world of before, and nobody gets into the old one by it.

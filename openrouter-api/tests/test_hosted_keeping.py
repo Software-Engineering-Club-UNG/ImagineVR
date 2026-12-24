@@ -122,7 +122,7 @@ def test_a_castle_is_taken_home_and_brought_back(tmp_path):
         assert set(it.disk.said[A]) == {"k", "e", "n", "id", "g", "rev", "tick", "snapshot", "begun", "bytes", "sha256"}
         assert (await it.app.hears("safe")).items() >= {"id": A, "code": None, "g": 1, "rev": 6}.items()
         assert it.status == {"state": "saved", "g": 1, "rev": 6, "ago_ms": 0, "code": None}
-        assert (await asks(it.port, "GET", f"/v1/hosted/snapshot/{it.disk.said[A]['snapshot']}", it.wearer.passes))[0] == 404       # it is let go of
+        assert (await asks(it.port, "GET", f"/v1/hosted/snapshot/{it.disk.said[A]['snapshot']}", it.wearer.passes))[0] == 404 and it.mac.hosting.keeping._all[A].snapshot is None       # it is let go of
         await it.wearer.say("leave")
         assert (await it.disk.hears("bye")).items() >= {"code": "left", "safe": {"g": 1, "rev": 6}, "last": {"g": 1, "rev": 6}, "unsaved": False}.items()
 
@@ -140,6 +140,23 @@ def test_a_castle_is_taken_home_and_brought_back(tmp_path):
         assert it.status["state"] == "saved" and it.disk.shelf.point.items() >= {"file": "castle", "g": 3, "rev": 0}.items()
         await it.enters()
         assert it.wearer.replica.g == 3 and what(await it.saves("again", C)) == what(down) and it.disk.read("castle") == down
+    saved(tmp_path, test)
+
+
+def test_the_world_saves_by_itself(tmp_path):
+    """And what is only begun is kept beside it."""
+    async def test(it):
+        await it.begins()
+        await it.moves(1007, 4, 0, 4)
+        whole = await it.app.puts_down(C)
+        await it.disk.hears("safe")
+        assert it.disk.shelf.files.keys() == {"back"} and it.disk.read("back") == whole and it.disk.shelf.shows == [] and it.status.items() >= {"state": "saved", "rev": 6}.items()
+        assert (await it.app.hears("safe")).items() >= {"id": C, "code": None}.items()
+        await it.moves(1007, 5, 0, 5)
+        half = await it.app.puts_down(D, begun=True)
+        await it.disk.hears("safe")
+        assert it.disk.read("back") == whole and it.disk.read("back (unfinished)") == half and it.disk.shelf.point.items() >= {"file": "back", "rev": 6}.items()
+        assert it.status.items() >= {"state": "unsaved", "rev": 6}.items()
     saved(tmp_path, test)
 
 
@@ -520,6 +537,7 @@ def test_the_seat_is_free_when_the_last_of_it_is_on_the_disk(tmp_path, why):
         id, last = await it.puts()
         bye = await it.disk.hears("bye")
         assert bye.items() >= {"code": why, "safe": {"g": 1, "rev": 6}, "last": {"g": 1, "rev": 6}, "unsaved": False}.items()
+        assert it.disk.told[-1].items() >= {"id": id, "code": None, "g": 1, "rev": 6}.items() and (await it.app.hears("safe"))["id"] == id        # the last word of that epoch, and not of the next
         assert it.disk.read("back") == last and it.disk.written == [id] and it.disk.shelf.point.items() >= {"file": "back", "rev": 6}.items()
         assert it.mac.room.state == "waiting" and it.mac.hosting.keeping._all == {} and it.mac.hosting._put_down == {} and it.mac.hosting.snapshot is None
     saved(tmp_path, test, {"house": HOUSE})
@@ -562,9 +580,11 @@ def test_two_wearers_and_one_mac(tmp_path, caplog):
         await it.moves(1007, 4, 0, 4)
         castle = await it.saves("my secret castle", A)
         never.update((it.disk.said[A]["sha256"], it.disk.said[A]["snapshot"], A))
+        assert await asyncio.to_thread(it.app.put, "7" * 16, it.app.world.snapshot()) == 204         # and never speaks of it
         await it.wearer.say("leave")
         await it.disk.hears("bye")
-        left = [it.app, it.app.told]
+        assert it.mac.hosting._put_down == {} and it.mac.hosting.snapshot is None and it.mac.hosting.keeping._all == {}
+        left = it.app.told
         await it.app.line.close()
         await settles(lambda: not it.mac.room.here)
 
@@ -579,7 +599,7 @@ def test_two_wearers_and_one_mac(tmp_path, caplog):
         await hers.saves("her secret house", B, over=True)
         never.update((hers.disk.said[B]["sha256"], B))
         assert it.disk.shelf.files.keys() == {"my secret castle"} and it.disk.read("my secret castle") == castle and hers.disk.shelf.files.keys() == {"her secret house"}
-        heard = json.dumps([left[1], hers.app.told, hers.wearer.told, it.wearer.told])
+        heard = json.dumps([left, hers.app.told, hers.wearer.told, it.wearer.told])
         assert "secret" not in heard and "library" not in heard
     saved(tmp_path, test)
     kept = [each for each in tmp_path.rglob("*") if each.is_file()]

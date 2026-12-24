@@ -164,8 +164,8 @@ class Keeping:
         return {"code": code, "message": WORDS[code] if code else None, "g": self.newest.g if self.newest else None, "rev": self.newest.rev if self.newest else None}
 
     def _say(self, id: str, code: str | None) -> None:
-        """How it is with this one, and what is safe."""
-        said = {"k": "safe", "id": id, **self._said(code)}
+        """How it is with this one, and what is safe. It belongs to this epoch, also if the seat is free by the time it goes: what is of another is dropped unread."""
+        said = {"k": "safe", "e": self.room.e, "id": id, **self._said(code)}
         if self.room.conn is not None:
             self.room.out.append((self.room.conn, said))
         self._to_world(said)
