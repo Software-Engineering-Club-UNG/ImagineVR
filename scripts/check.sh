@@ -14,6 +14,8 @@
 #                                         and comes back, and once more by the spare. By hand: macOS may ask whether the service may be found there
 #   scripts/check.sh apk [beta]           the headset build. Slow and large: only to put it on a headset.
 #                                         `beta` is an app of its own, which leaves the one that is installed alone
+#   scripts/check.sh pair                  what `app` and `apk beta` have made, checked and put together: client/Builds/pairs
+#                                         Builds nothing and starts no Unity
 #
 # Compile errors show up in `play`; no build is needed to find them. Results go to $CHECK_OUT
 # (default: a new folder under $TMPDIR for each run, whose path is printed). A second run is refused
@@ -29,7 +31,7 @@ VERSION=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion
 # Named every time: an APK build leaves the project set to Android, where the controller tests cannot run.
 MAC="-buildTarget StandaloneOSX"
 UNITY=${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}
-case "${1:-}" in play|look|build|catalog|server|service|hosted|app|apk) ;; *) sed -n '2,25p' "$0"; exit 2 ;; esac
+case "${1:-}" in play|look|build|catalog|server|service|hosted|app|apk|pair) ;; *) sed -n '2,27p' "$0"; exit 2 ;; esac
 case "$1:${2:-}" in apk:|apk:beta) ;; apk:*) echo "there is no edition called $2: apk, or apk beta"; exit 2 ;; esac
 if [ -n "${CHECK_OUT:-}" ]; then
     OUT=$CHECK_OUT; mkdir -p "$OUT" || exit 2
@@ -152,6 +154,10 @@ app)
     code=$?; errors "$OUT/app.log"; grep 'ImagineVR app build:' "$OUT/app.log"; [ $code = 0 ] || exit $code
     [ -d "$app" ] || { echo "FAILED: no app was built: see $OUT/app.log"; exit 1; }
     python3 scripts/pack_app.py "$app" --clean-at "$of"
+    ;;
+pair)
+    mkdir -p client/Builds; hold 8 client/Builds/check.lock     # no build takes away what is being read
+    python3 scripts/pair.py
     ;;
 apk)
     "$UNITY" -batchmode -projectPath client -buildTarget Android -executeMethod ImagineVR.EditorTools.Builder.BuildAndroid ${2:+-imagineEdition "$2"} -logFile "$OUT/apk.log"

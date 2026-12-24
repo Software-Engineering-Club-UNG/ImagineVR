@@ -44,7 +44,7 @@ jobs:
       - name: Test the check script
         run: python3 scripts/test_check.py -v
       - name: What is packed is what is tested
-        run: python3 scripts/test_pack.py -v && python3 scripts/test_pack_app.py -v
+        run: python3 scripts/test_pack.py -v && python3 scripts/test_pack_app.py -v && python3 scripts/test_pair.py -v
       - name: Catalog is written as Unity writes it
         run: python3 scripts/catalog.py check
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import io
 import json
 import os
 import plistlib
@@ -27,6 +28,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,6 +41,8 @@ TOOLS = {"pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "macholib", "se
 SYSTEM = ("/usr/lib/", "/System/Library/")
 NEVER = re.compile(r"(^|/)(\.env[^/]*|tests|evals|test_[^/]*\.py|\.git|\.DS_Store)(/|$)")
 MACHO = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
+LINGERS = 5             # seconds that what the service has started may take to go after it
+HEARD = "country can do for you"      # of what known.pcm says
 
 
 class Failed(Exception):
@@ -189,6 +193,7 @@ def rehearse(app: Path, weights: Path | None = None, seconds: float = 90) -> dic
         wanted = ("ready", "ready") if weights else ("degraded", "missing")
         if (status["state"], status["speech"]["state"]) != wanted:
             raise Failed(f"it is {status['state']}, and speech is {json.dumps(status['speech'])}")
+        facts |= _used(heard["port"], secret, there if weights else None)
         process.stdin.close()
         try:
             code = process.wait(15)
@@ -196,7 +201,10 @@ def rehearse(app: Path, weights: Path | None = None, seconds: float = 90) -> dic
             raise Failed("it did not go when its input was closed") from None
         if code:
             raise Failed(f"it ended with {code}")
-        if left := subprocess.run(["pgrep", "-f", str(there)], capture_output=True, text=True).stdout.split():
+        gone = time.monotonic()         # Python's own helper for locks ends by itself, a moment after who started it
+        while (left := subprocess.run(["pgrep", "-f", str(there)], capture_output=True, text=True).stdout.split()) and time.monotonic() - gone < LINGERS:
+            time.sleep(0.1)
+        if left:
             raise Failed(f"{len(left)} of its processes were still there when it had gone")
         if (after := _tree(there)) != before:
             raise Failed("it wrote into the app: " + ", ".join(sorted(name for name in after if after[name] != before.get(name))[:5]))
@@ -223,10 +231,43 @@ def _alarm(process: subprocess.Popen, seconds: float) -> threading.Timer:
     return late
 
 
-def _asked(port: int, secret: str) -> dict:
-    request = urllib.request.Request(f"http://127.0.0.1:{port}/control/status", headers={"X-App-Token": secret})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as answer:
-        return json.loads(answer.read())
+def _asked(port: int, secret: str, path: str = "/control/status", body: bytes | None = None, kind: str = "application/json") -> dict:
+    return json.loads(_answer(port, secret, path, body, kind))
+
+
+def _answer(port: int, secret: str, path: str, body: bytes | None, kind: str) -> bytes:
+    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", body, {"X-App-Token": secret, "Content-Type": kind, "X-Session-Id": "rehearsal"})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=60) as answer:
+        return answer.read()
+
+
+def _used(port: int, secret: str, app: Path | None) -> dict:
+    """
+    What is imported or read only when it is asked for, asked for: the diagnostics, and with `app`, which has speech, a request spoken to it.
+    No model is there to answer that, so it ends by saying so.
+    """
+    path = ""
+    try:
+        for path, body in (("/control/feedback", None), ("/control/research/delete", b"{}"), ("/control/export/preview?session_id=" + "0" * 16, None)):
+            _asked(port, secret, path, body)
+        path = "/control/export"
+        made = _asked(port, secret, path, json.dumps({"session_id": "0" * 16}).encode())
+        path = "/control/export/delete"
+        if _asked(port, secret, path, json.dumps({"filename": made.get("filename")}).encode()).get("ok") is not True:
+            raise Failed("it could not remove the diagnostics that it had packed")
+        if app is None:
+            return {"diagnostics": "packed"}
+        path, sound = "/v1/turn", io.BytesIO()
+        with wave.open(sound, "wb") as file:
+            file.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            file.writeframes((app / "Contents" / "Resources" / "imagine" / "known.pcm").read_bytes())
+        said = [json.loads(line) for line in _answer(port, secret, path, sound.getvalue(), "audio/wav").splitlines() if line.strip()]
+    except (OSError, ValueError) as exc:
+        raise Failed(f"it does not do what the app asks of it: {path}: {exc}") from None
+    heard = next((each.get("text", "") for each in said if each.get("op") == "transcript"), "")
+    if HEARD not in heard.lower() or said[-1].get("op") != "done":
+        raise Failed(f"a request spoken to it was not heard and answered: {json.dumps(said)[:500]}")
+    return {"diagnostics": "packed", "spoken_request": "heard and answered, without a model"}
 
 
 def weights_here() -> Path | None:

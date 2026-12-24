@@ -35,15 +35,23 @@ my $door = IO::Socket::INET->new(LocalAddr => '127.0.0.1', Listen => 5) or die;
 printf "{\"event\":\"listening\",\"port\":%%d,\"pid\":%%d}\n", $door->sockport, $$;
 my $child = fork; 
 if (!$child) {
+  close STDIN;
   while (my $one = $door->accept) {
-    while (my $line = <$one>) { last if $line =~ /^\r?\n$/ }
+    my $asked = <$one>; my $length = 0;
+    while (my $line = <$one>) { $length = $1 if $line =~ /^content-length:\s*(\d+)/i; last if $line =~ /^\r?\n$/ }
+    read($one, my $sent, $length) if $length;
     my $said = '{"state":"%s","speech":{"state":"%s"}}';
+    $said = '{"ok":true,"filename":"a.zip"}' if $asked =~ m{/control/(export|research|feedback)};
+    $said = '' if $how eq 'cannot pack diagnostics' and $asked =~ m{/control/export };
+    $said = qq({"op":"transcript","text":"Ask not what your country can do for you."}\n{"op":"done"}\n) if $asked =~ m{/v1/turn};
+    $said = qq({"op":"transcript","text":""}\n{"op":"done"}\n) if $asked =~ m{/v1/turn} and $how eq 'deaf';
     print $one "HTTP/1.0 200 OK\r\nContent-Length: " . length($said) . "\r\n\r\n$said"; close $one;
   }
   exit;
 }
 1 while <STDIN>;
 sleep 60 if $how eq 'stays';
+if ($how eq 'lingers') { if (!fork) { sleep 1; exit } }
 kill 'KILL', $child if $how ne 'leaves one behind';
 exit($how eq 'ends badly' ? 4 : 0);
 """
@@ -134,6 +142,20 @@ class PackTest(unittest.TestCase):
         facts = packing.rehearse(self.app)
         self.assertEqual((facts["state"], facts["speech"]), ("degraded", "missing"))
         self.assertEqual(list((self.root / "tmp").iterdir()), [])
+
+    def test_what_the_app_asks_of_it_is_asked_and_with_speech_a_request_is_spoken(self):
+        facts = packing.rehearse(self.make(self.root / "spoken.app", "", "ready", "ready"), weights=packing.SHARED / "playbook")
+        self.assertEqual((facts["diagnostics"], facts["spoken_request"]), ("packed", "heard and answered, without a model"))
+        with self.assertRaisesRegex(packing.Failed, "not heard and answered"):
+            packing.rehearse(self.make(self.root / "deaf.app", "deaf", "ready", "ready"), weights=packing.SHARED / "playbook")
+        with self.assertRaisesRegex(packing.Failed, "/control/export:"):
+            packing.rehearse(self.make(self.root / "unpacked.app", "cannot pack diagnostics"))
+
+    def test_one_that_takes_a_moment_to_leave_nothing_is_waited_for(self):
+        app = self.make(self.root / "lingers.app", "lingers")
+        self.assertEqual(packing.rehearse(app)["state"], "degraded")
+        with mock.patch.object(packing, "LINGERS", 0), self.assertRaisesRegex(packing.Failed, "still there"):
+            packing.rehearse(app)
 
     def test_every_way_of_not_doing_so_is_found(self):
         for how, says in (("silent", "did not come up"), ("reads the source", "damaged_installation"), ("needs the network", "no_network Operation not permitted"), ("writes", "wrote into the app: Contents/MacOS"),
