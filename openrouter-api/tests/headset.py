@@ -202,6 +202,87 @@ class Replica:
         self.applied.append(self.rev)
 
 
+class Asked:
+    """What a headset does about its wishes: docs/hosted-play.md, "The words" and "What the wearer hears of it". `does` is what it would do now, `shows` what is new to see."""
+
+    ENDS = ("done", "stopped", "failed")
+
+    def __init__(self):
+        self.active, self.does, self.shows = True, [], []
+        self._to_send: list[str] = []           # the first is on its way
+        self._when = "now"                      # it is sent again: now, in a second, with another pass, when the world goes
+        self._sent: set[str] = set()
+        self.told: dict[str, int] = {}          # those of which there was no end yet, and how much of them is known
+
+    def says(self, request: str) -> None:
+        self._to_send.append(request)
+        if len(self._to_send) == 1:
+            self._post()
+
+    def _post(self) -> None:
+        if self._to_send:
+            self._when = "sent"
+            self._sent.add(self._to_send[0])
+            self.does.append({"post": self._to_send[0]})
+
+    def answered(self, turn: dict | None = None, status: int | None = None, code: str | None = None) -> None:
+        """Neither: there was no answer."""
+        request = self._to_send[0]
+        if turn is None and status in (None, 401) or code == "not_now":
+            self._when = {None: "second", 401: "pass"}.get(status, "room")
+            return
+        self._to_send.pop(0)
+        if turn is not None:
+            self.told[request] = 0
+            self.turn({**turn, "request": request})
+        else:
+            self.shows.append([request, code])
+        self._post()
+
+    def second(self) -> None:
+        if self._when == "second":
+            self._post()
+
+    def passed(self) -> None:
+        if self._when in ("pass", "second"):
+            self._post()
+
+    def room(self, active: bool) -> None:
+        self.active = active
+        if active:
+            for request, had in self.told.items():
+                self.does.append({"ask": request, "had": had})
+            if self._when == "room":
+                self._post()
+
+    def turn(self, said: dict) -> None:
+        request, state = said["request"], said["state"]
+        if request not in self.told:
+            return
+        self.shows.append([request, state])
+        if state in self.ENDS or state == "unknown":
+            had = self.told.pop(request)
+            if state in ("stopped", "failed") and "asked" in said:
+                self.shows.append([request, "may have cost something" if said["asked"] else "cost nothing"])
+            if said.get("told", 0) > had:           # which cannot be, unless something was thrown away on the way
+                self.does.append({"ask": request, "had": had})
+
+    def tells(self, said: dict) -> None:
+        request, i = said["request"], said["i"]
+        if request not in self.told or i <= self.told[request]:
+            return
+        if i > self.told[request] + 1:
+            self.does.append({"ask": request, "had": self.told[request]})
+            return
+        self.told[request] = i
+        self.shows.append([request, said["s"].get("text")])
+
+    def stranger(self) -> None:
+        """Whoever has the seat now has asked for nothing."""
+        self.shows += [[request, "unknown"] for request in self.told] + [[request, "unknown" if request in self._sent else "not_sent"] for request in self._to_send]
+        self.told, self._to_send, self._when = {}, [], "now"
+
+
 class Wearer:
     """A headset that is let in: it counts what it says, and takes what it is told. `held`: what each hand squeezes."""
 
