@@ -197,7 +197,7 @@ namespace ImagineVR.Tests
                     _two.Headset.Moves(moves);
                 }
                 _two.Headset.Tick(1f / 90f);
-                if (step > 12) Assert.AreEqual((step - 9) * 0.1f, ball.transform.position.x, 0.15f, "at step " + step);
+                if (step > 12) Assert.AreEqual((step - 9) * 0.1f, ball.transform.position.x, 0.15f, "at step " + step + " of " + from + ", shown " + _two.Headset.Clock + " " + string.Join(" ", _two.Headset.World.Props.All.Select(p => p.Number + "@" + p.transform.position)) + " for " + ball.Number);
             }
             // nothing more is heard: it goes on by its speed for a tenth of a second behind what was the last, and then stays
             for (int step = 0; step < 60; step++) _two.Headset.Tick(1f / 90f);

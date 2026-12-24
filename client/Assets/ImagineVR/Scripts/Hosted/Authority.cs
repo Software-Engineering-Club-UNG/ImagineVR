@@ -135,7 +135,7 @@ namespace ImagineVR
         {
             _up.Tick();
             bool goes = _up.HasLease;
-            if (_goes && !goes) Look();     // what the last steps changed is kept until it is asked for
+            if (_goes && !goes) Look(true);     // what the last steps changed is kept until it is asked for
             // the frame before the first one that goes was none of the world's time
             Time.maximumDeltaTime = _goes ? Longest : Step;
             Time.timeScale = goes ? _world.Play.Rate : 0f;
@@ -245,13 +245,16 @@ namespace ImagineVR
             _changes.Add(MiniJson.Serialize(change));
         }
 
-        /// <summary>Finds what is not as it was told last, and tells it: as one commit, or as several of the same step if it is too much for one.</summary>
-        void Look()
+        /// <summary>
+        /// Finds what is not as it was told last, and tells it: as one commit, or as several of the same step if it is too much for one. When the world comes to
+        /// `stand`, that is also where everything is that was on its way.
+        /// </summary>
+        void Look(bool stand = false)
         {
             _looked = Tick;
             Ground();
             Scenery();
-            Loose();
+            Loose(stand);
             Rest();
             Game();
             _puts.RemoveAll(put => put == null);
@@ -358,7 +361,7 @@ namespace ImagineVR
             return change;
         }
 
-        void Loose()
+        void Loose(bool stand)
         {
             HostedState.Things(_world, _now);
             foreach (Known known in _things.Values) known.Here = false;
@@ -376,7 +379,7 @@ namespace ImagineVR
                 bool moves = (now.At - known.At).sqrMagnitude > 0.0005f * 0.0005f || Quaternion.Angle(now.Q, known.Q) > 0.05f;
                 known.Quiet = moves || now.Held != null ? 0 : Math.Min(known.Quiet + 1, Still);
                 (known.At, known.Q) = (now.At, now.Q);
-                Set(known, now);
+                Set(known, now, stand);
             }
             if (made.Count > 0) Change("made", "list", made);
             var gone = new List<object>();
@@ -385,12 +388,12 @@ namespace ImagineVR
         }
 
         /// <summary>What of a thing is not as it was told. Where it is only when it has come to rest there, or been let go of: until then that is motion.</summary>
-        void Set(Known known, in HostedState.Thing now)
+        void Set(Known known, in HostedState.Thing now, bool stand)
         {
             ref HostedState.Thing told = ref known.Told;
             var set = new Dictionary<string, object> { ["c"] = "set", ["i"] = (double)now.I };
             bool let = told.Held != null && now.Held == null;
-            if (let || known.Quiet == Still && ((now.At - told.At).sqrMagnitude > 0.003f * 0.003f || Quaternion.Angle(now.Q, told.Q) > 0.3f))
+            if (let || (known.Quiet == Still || stand && now.Held == null) && ((now.At - told.At).sqrMagnitude > 0.003f * 0.003f || Quaternion.Angle(now.Q, told.Q) > 0.3f))
             {
                 set["at"] = HostedState.Numbers(now.At.x, now.At.y, now.At.z);
                 set["q"] = HostedState.Turn(now.Q);

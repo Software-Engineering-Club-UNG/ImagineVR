@@ -34,6 +34,9 @@ namespace ImagineVR
         public bool IsOpening { get; private set; }
         /// <summary>The service that does the work. It is started when this opens and ended when it closes.</summary>
         public HostService Service { get; private set; }
+        /// <summary>The world that is played in, or null as long as nobody can come.</summary>
+        public HostWorld World { get; private set; }
+        int _worldOf;
         /// <summary>Which one that is. (Only tests and pictures put another here.)</summary>
         public static Func<HostService> Made = HostService.OfThisMac;
         /// <summary>How ready everything is: what the service says. (Only tests and pictures put another here.)</summary>
@@ -192,6 +195,7 @@ namespace ImagineVR
             Hear(Keyboard.current);
             double now = Clock();
             Service.Tick(now);
+            Worlds();
             if (_closing)
             {
                 if (Service.Gone) Quit();
@@ -223,6 +227,16 @@ namespace ImagineVR
             _typed.Clear();
             Screens.Look(shown);
             Screens.Host.Cursor.canvasRenderer.SetAlpha(_settings.Still ? 1f : HostLook.Breath(shown));
+        }
+
+        /// <summary>As long as somebody may come there is a world for them, which only the service that runs just then knows.</summary>
+        void Worlds()
+        {
+            int of = Service.Runs && Service.HostingOpen && !_closing ? Service.Starts : 0;
+            if (of == _worldOf) return;
+            _worldOf = of;
+            if (World != null) World.End();
+            World = of > 0 ? HostWorld.Of(transform, Service.Speaks) : null;
         }
 
         /// <summary>
@@ -281,6 +295,7 @@ namespace ImagineVR
         void OnDestroy()
         {
             Application.wantsToQuit -= MayClose;
+            if (World != null) World.End();
             Screens?.DisposeHosting();
             Service.EndNow();
             Hear(null);

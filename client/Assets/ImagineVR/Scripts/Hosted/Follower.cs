@@ -99,12 +99,14 @@ namespace ImagineVR
                     case "door": World.Structures.KeepDoor(s.Str("id", ""), s.Flag("open"), s.Flag("locked")); break;
                     case "joint": _holds[s.Str("id", "")] = List(said, "holds"); break;
                     case "ground": Dig(said); break;
-                    case "game": World.Play.Keep(said); break;
+                    case "game": World.Play.Keep(said, (float)((_clock - tick) / 90.0)); break;
                     case "player": if (s.TryVec3("at", out Vector3 at)) World.Play.MovePlayer(at, s.Has("yaw") ? s.Num("yaw") : float.NaN); break;
                 }
             }
 
             static List<object> List(Dictionary<string, object> said, string name) => said.Get(name) as List<object> ?? new List<object>();
+
+            static string Said(Statement s) => s == null ? null : MiniJson.Serialize(new Dictionary<string, object>(s.Fields) { ["op"] = s.Op });
 
             /// <summary>A statement as the Mac's world has played it, with the name that it made up for what has none.</summary>
             void Put(Dictionary<string, object> said)
@@ -307,6 +309,7 @@ namespace ImagineVR
                         m.Number = thing.I;
                         m.enabled = false;
                         m.transform.localScale = thing.Size;
+                        m.SetTint(thing.Tint);
                         break;
                 }
                 if (thing.Max > 0f) Hurt(shown, thing.Hp, thing.Max);
@@ -458,9 +461,11 @@ namespace ImagineVR
                     switch (line.Text("k"))
                     {
                         case "thing":
-                            if (line.Get("src") is Dictionary<string, object> source) Put(source);
+                            // (what a road or a structure brings with it is there already)
+                            string id = line.Text("id") ?? "";
+                            if (line.Get("src") is Dictionary<string, object> source && MiniJson.Serialize(source) != Said(World.Objects.Get(id)?.Source ?? World.Play.Source(id))) Put(source);
                             break;
-                        case "game": World.Play.Keep(line); break;
+                        case "game": World.Play.Keep(line, 0f); break;
                         case "joints":
                             if (line.Get("holds") is Dictionary<string, object> holds) foreach (var each in holds) if (each.Value is List<object> links) _holds[each.Key] = links;
                             break;

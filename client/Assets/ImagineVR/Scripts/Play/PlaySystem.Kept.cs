@@ -57,8 +57,11 @@ namespace ImagineVR
             if (Hud != null) Hud.Changed();
         }
 
-        /// <summary>What is not as it was, in the words of `Progress`, in the world that this one shows. Nothing is announced or entered: null is one that is gone.</summary>
-        public void Keep(Dictionary<string, object> changed)
+        /// <summary>
+        /// What is not as it was, in the words of `Progress`, in the world that this one shows. Nothing is announced or entered: null is one that is gone. What runs by
+        /// itself is told as it is when the clocks here have gone on by `-late` seconds.
+        /// </summary>
+        public void Keep(Dictionary<string, object> changed, float late)
         {
             foreach (KeyValuePair<string, object> pair in changed)
             {
@@ -71,19 +74,19 @@ namespace ImagineVR
                         {
                             if (each.Value == null) { _vars.Remove(each.Key); _order.Remove(each.Key); continue; }
                             if (!_vars.ContainsKey(each.Key)) _order.Add(each.Key);
-                            _vars[each.Key] = each.Value;
+                            _vars[each.Key] = each.Value is double v && RateOf(each.Key) != 0.0 ? v + RateOf(each.Key) * late : each.Value;
                         }
                         break;
                     case "stage": Stage = pair.Value as string; break;
-                    case "elapsed": _stageStarted = Time.time - (float)(n ?? 0); break;
+                    case "elapsed": _stageStarted = Time.time - (float)(n ?? 0) - late; break;
                     case "goal": _goal = pair.Value is true; break;
                     case "objective": Objective = pair.Value as string ?? ""; break;
                     case "hp": PlayerHealth = (float)(n ?? 0); break;
                     case "max": PlayerMax = (float)(n ?? 0); break;
-                    case "down": _deadUntil = n == null ? -1f : Time.time + (float)n; break;
+                    case "down": _deadUntil = n == null ? -1f : Time.time + (float)n - late; break;
                     case "checkpoint": Checkpoint = Statement.Wrap(changed).Vec("checkpoint", Vector3.zero); break;
                     case "feet": _asEyes = !(pair.Value is true); break;
-                    case "hour": if (n != null) _world.Sky.Hour = (float)n; break;
+                    case "hour": if (n != null) _world.Sky.Hour = (float)n + (_world.Sky.DayLength > 0f ? late * 24f / _world.Sky.DayLength : 0f); break;
                 }
             }
             if (Hud != null) Hud.Changed();

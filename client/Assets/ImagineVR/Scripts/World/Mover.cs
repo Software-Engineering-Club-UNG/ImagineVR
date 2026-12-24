@@ -120,6 +120,8 @@ namespace ImagineVR
             _shadow.Half = new Vector2(b.extents.x, b.extents.z);
         }
 
+        public void SetTint(Color tint) { if (tint != Tint) Fit(_def, tint); }
+
         /// <summary>What it is was made again (see ObjectSystem.Refit): it goes on along its route as that. False when it is something else.</summary>
         public bool Refit(AssetDef was, AssetDef now)
         {

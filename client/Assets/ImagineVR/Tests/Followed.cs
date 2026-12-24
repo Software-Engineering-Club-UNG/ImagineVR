@@ -115,7 +115,8 @@ namespace ImagineVR.Tests
                     Mac.HasLease = _active = false;
                     _under.Clear();
                     byte[] all = Snapshot();
-                    Link.Announces(Mac.Authority.Generation, Mac.Authority.Revision, all, "00112233aabb" + (++_pictures).ToString("x4"));
+                    Link.Says("k", "snapshot", "id", "00112233aabb" + (++_pictures).ToString("x4"), "g", Mac.Authority.Generation, "rev", Mac.Authority.Revision, "tick", Mac.Authority.Tick,
+                        "bytes", all.Length, "sha256", Crypto.Hex(Crypto.Sha256(all)));
                     Link.Fetches(all);
                     _said = Mac.Authority.Revision;
                     break;
