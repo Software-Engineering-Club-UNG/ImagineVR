@@ -376,12 +376,13 @@ What a wearer does once. H sends it at once, shows its own hand doing it, and wa
 | `grab` | `i`, `how`: `touch`, `point` | it is in nobody's hand and within 0.16 m, or pointed at within 9 m |
 | `release` | `i`, `thrown`, `v`, `spin` | that hand holds it. `v` is cut to 30 m/s |
 | `use` | `i`, `on` | that hand holds it. `on: false` is the trigger let go |
+| `colour` | `i` | that hand holds a brush |
 | `press` | `i` | it is pointed at within 3.5 m and a rule is about it |
 | `door` | `id` | it is pointed at within 2 m |
 | `board` | `i` | it is within 3.5 m and can be ridden. `i` null: get off |
 | `undo`, `redo`, `reset` | no hand | |
 
-To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked, and `at` within 1 m of where the newest pose has it.
+To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked, and `at` within 1 m of where the newest pose has it. Across a new `jump`, W checks the hand against the wearer's feet within 2.5 m. A release can put down what an untracked hand owns. Optional `lost: true` puts it down without a throw or a tool's deliberate-release effect. A use edge may include `amount` from 0 to 1. The headset's `t` spaces distinct trigger pulls that reach the Mac together.
 
 - **Once.** W does each `a` once, in order, when its turn comes, and looks again at everything at that moment. The outcome is kept. The same `a` with the same content (all but `e`, `n` and `again`), on any connection, gets the same outcome with `"again":true` and does nothing. With another content: `reused`. No longer kept: `too_old`. If one is missing before it: `missing` with `from`, and it is not done.
 - `rev` in the outcome is the commit it is in; H gets that commit first. Without a commit `rev` is null. An outcome that comes to S while the world stands is dropped there: H asks after it when it is back.
@@ -851,7 +852,9 @@ On Quest, the beta app opens the lobby before creating a standalone world or mic
 
 The Mac app has a world (`HostWorld`) as long as the service runs and the room is not `closed`. It stands until somebody is in it. When their seat is given up it makes another, with another `authority`, for whoever comes next; also when the service was started again.
 
-On Quest the world takes the lobby's place once it stands (`HostedPlay`), with the terminal in front of the wearer. Holding A sends what is said as a wish; at a desk, so does the text box. The left menu button stops all that is asked for, Y folds the terminal, and X opens and closes the lobby's panel, where one can disconnect. While the panel is there, or the room is not `active`, the buttons are the panel's. `told` lines are printed as they come. What is said aloud (`audio`) is not fetched yet, and the grip and trigger do nothing until #281.
+On Quest the world takes the lobby's place once it stands (`HostedPlay`), with the terminal in front of the wearer. Holding A sends what is said as a wish; at a desk, so does the text box. The left menu button stops all that is asked for, Y folds the terminal, and X opens and closes the lobby's panel, where one can disconnect. While the panel is there, or the room is not `active`, the buttons are the panel's. `told` lines are printed as they come. Reading `audio` aloud remains pending.
+
+Grip shows an item in the hand as soon as it is taken. Release drops it or throws it using the movement of that hand. Pull the trigger to use a held tool or to interact with a door or a switch. The Mac checks reach and ownership and confirms shared effects once. If it refuses a grab, the item returns to its committed position and the headset explains why. The wearer walks, climbs and snap turns locally. Hold the stop control to undo, or use its redo chord. **Start over** in the connection panel asks before clearing the world and its history. Undo, redo and reset bring the headset into a new world generation. Riding and its vehicle-relative pose frame remain to be implemented.
 
 ## Codes
 

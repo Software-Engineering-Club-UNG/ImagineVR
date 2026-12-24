@@ -168,5 +168,37 @@ namespace ImagineVR.Tests
             _mac.Authority.Posed(_wearer, 1099);
             Assert.AreEqual("no_such", History(4, "undo"));
         }
+
+        [UnityTest]
+        public IEnumerator ThePointedDoorTogglesOnceAndAReplayDoesNotToggleItBack()
+        {
+            _mac.Play(OwnWorld.Goal[2]);
+            StructureDoor door = _mac.World.GetComponentsInChildren<StructureDoor>().Single(d => d.Id == "way");
+            Vector3 from = door.Way(out Vector3 outside) + outside + Vector3.up;
+            Quaternion aim = Quaternion.LookRotation(-outside);
+            _wearer.Rig = new Vector3(from.x, 0, from.z);
+            _wearer.Right.At = from - _wearer.Rig;
+            _wearer.Right.Turn = _wearer.Right.Points = aim;
+            _mac.Authority.Posed(_wearer, 1000);
+
+            var action = new Dictionary<string, object>
+            {
+                ["k"] = "act", ["g"] = 1.0, ["a"] = 1.0, ["do"] = "door", ["id"] = "other", ["hand"] = "r", ["in"] = 0.0, ["jump"] = 0.0,
+                ["at"] = HostedState.Numbers(from.x, from.y, from.z, aim.x, aim.y, aim.z, aim.w)
+            };
+            Assert.AreEqual("too_far", _mac.Authority.Acted(action).Text("code"));
+            Assert.IsFalse(door.WantsOpen);
+
+            action["id"] = door.Id;
+            action["a"] = 2.0;
+            Dictionary<string, object> outcome = _mac.Authority.Acted(action);
+            Assert.AreEqual("done", outcome.Text("code"));
+            Assert.IsTrue(door.WantsOpen);
+            action["e"] = 2.0;
+            action["n"] = 7.0;
+            Assert.AreEqual(outcome["rev"], _mac.Authority.Acted(action)["rev"]);
+            Assert.IsTrue(door.WantsOpen);
+            yield return null;
+        }
     }
 }

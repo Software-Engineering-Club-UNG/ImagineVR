@@ -185,7 +185,7 @@ namespace ImagineVR.Tests
             InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.E));
             yield return Frames(2);
             Assert.AreSame(ball, _rig.RightGrabber.Held, "an outcome has not come yet");
-            Assert.That(Time.frameCount - sentFrame, Is.InRange(0, 1), "local grip feedback is visible by the next test frame");
+            Assert.That(Time.frameCount - sentFrame, NUnit.Framework.Is.InRange(0, 1), "local grip feedback is visible by the next test frame");
             Vector3 head = _rig.Head.position, hand = _rig.RightHand.position;
             sent.Code = "too_far";
             _play.Follower.Came(sent);

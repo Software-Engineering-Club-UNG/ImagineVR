@@ -197,7 +197,7 @@ and not only what is new, so one that is late or comes twice changes nothing. Ea
 
 ## Client
 
-For the beta pairing flow, open **Host a session** on the Mac, then **Open to nearby headsets** and **Pair a headset**. In the beta Quest app, choose **Nearby computers** and enter the six digits or choose **Scan desktop QR**. Both devices need to be on the same private network. The Quest's **Play standalone** option opens the standalone player. See [Hosted play](docs/hosted-play.md) for development status and verification commands.
+For the beta pairing flow, open **Host a session** on the Mac, then **Open to nearby headsets** and **Pair a headset**. In the beta Quest app, choose **Nearby computers** and enter the six digits or choose **Scan desktop QR**. Both devices need to be on the same private network. The Quest's **Play standalone** option opens the standalone player. During hosted play the headset handles walking, climbing and immediate grip feedback. The Mac resolves throws, tool use, doors and shared effects. See [Hosted play](docs/hosted-play.md) for development status and verification commands.
 
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
 Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw
