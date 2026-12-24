@@ -49,6 +49,15 @@ def main() -> None:
     weights.FILES = {name: tuple(entry) for name, entry in how["files"].items()} if "files" in how else weights.FILES
     if "free" in how:
         weights.free = lambda _folder: how["free"]
+    if "hosting" in how:            # so many seconds, and then its thread falls over
+        from imagine import hosted
+        looks, begun = hosted.Hosting.look, time.monotonic()
+
+        def look(self):
+            if time.monotonic() - begun > how["hosting"]:
+                raise RuntimeError("the marker of what was being said")
+            looks(self)
+        hosted.Hosting.look = look
     sys.argv = [str(launcher)]
     runpy.run_path(str(launcher), run_name="__main__")
 

@@ -1,9 +1,8 @@
 """The server as a desktop app starts it and looks after it. docs/desktop-service.md says what the two owe each other.
 
-One process that belongs to the app that started it. It has two doors. One is on the loopback address and is the app's: everything
-is behind a secret that only the app knows, given to it on its input. The other is the headset's: it is shut until the app opens it,
-another secret goes with each opening, and only what a headset needs can be reached by it. Everything it writes is in the folder
-that the app names.
+One process that belongs to the app that started it. Its door is on the loopback address, and everything is behind a secret that only
+the app knows, given to it on its input. The door for a headset is another matter altogether: `host.py`. Everything it writes is in the
+folder that the app names.
 
 Nothing here talks to a provider by itself, and nothing that was asked for before a restart is asked for again.
 """
@@ -13,8 +12,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import faulthandler
+import gc
 import hmac
-import ipaddress
 import json
 import logging
 import os
@@ -35,19 +34,19 @@ from fastapi.responses import JSONResponse
 
 from . import LANGUAGE_VERSION, account, config, llm, main as server, offered, private, provider, settings, spending, stt, weights
 from .doors import Listener, Problem, listen
+from .host import Host
 from .turn import reset_stt_slots
 
 log = logging.getLogger("imagine.service")
 
-CONTRACT = 1
+CONTRACT = 2
 HELLO_SECONDS = 15.0        # how long the first line of the input may take
 LEAVING_SECONDS = 8.0       # by then it is gone, whatever still runs
 WAIT_SECONDS = 2.0          # how long a start waits for the one before it to let go of the folder; LEAVING_SECONDS when that is on its way out
 MOST_BODY = 64_000
 _KEY = re.compile(r"[\x21-\x7e]{8,300}")      # whatever they look like next year, it is one word
 _SECRET = re.compile(r"[A-Za-z0-9_-]{32,200}")
-# what a headset needs, and nothing that is for tools or for the app
-HOSTED = {("GET", "/v1/health"), ("POST", "/v1/turn"), ("POST", "/v1/speak"), ("POST", "/v1/session/reset"), ("POST", "/v1/session/restore")}
+_BUILD = re.compile(r"[0-9A-Za-z.+_-]{1,64}")
 
 
 class Failed(Exception):
@@ -63,6 +62,7 @@ class Hello(NamedTuple):
     data: Path
     catalog: str
     language: int
+    build: str
 
 
 # ---------------------------------------------------------------------------- the app that started it
@@ -100,8 +100,9 @@ class Parent:
         try:
             said = json.loads(line)
             contract, folder = said["contract"], Path(said["data"])
-            hello = Hello(said["secret"], folder, said["catalog"], said["language"])
-            good = isinstance(hello.secret, str) and _SECRET.fullmatch(hello.secret) and folder.is_absolute() and isinstance(hello.catalog, str) and type(hello.language) is int
+            hello = Hello(said["secret"], folder, said["catalog"], said["language"], said.get("build"))
+            good = (isinstance(hello.secret, str) and _SECRET.fullmatch(hello.secret) and folder.is_absolute() and isinstance(hello.catalog, str) and type(hello.language) is int
+                    and isinstance(hello.build, str) and _BUILD.fullmatch(hello.build))
         except (ValueError, KeyError, TypeError):
             contract, good = CONTRACT, False
         if contract != CONTRACT:
@@ -195,15 +196,14 @@ def _let_go_of_output(folder: Path) -> None:
     os.dup2(crash.fileno(), 2)
 
 
-# ---------------------------------------------------------------------------- the doors
+# ---------------------------------------------------------------------------- the door
 
 class Door(Listener):
-    """Who may come in by it. What is behind it knows one token of its own that nobody is ever told."""
+    """The app's own. What is behind it knows one token of its own that nobody is ever told."""
 
-    def __init__(self, listener: socket.socket, secret: str, app, allowed=lambda method, path: True, **how):
-        super().__init__(listener, self, **how)
-        self.seen: float | None = None          # when somebody who knows the secret last came
-        self._secret, self._app, self._allowed = secret.encode(), app, allowed
+    def __init__(self, listener: socket.socket, secret: str, app):
+        super().__init__(listener, self)
+        self._secret, self._app = secret.encode(), app
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] == "websocket":
@@ -212,20 +212,14 @@ class Door(Listener):
         given = next((value for name, value in scope["headers"] if name == b"x-app-token"), b"")
         method, path = scope["method"], scope["path"]
         # A sound file has a name that cannot be guessed, and Unity asks for it with no header.
-        if hmac.compare_digest(given, self._secret):
-            self.seen = time.monotonic()
-        elif method != "GET" or not path.startswith("/v1/audio/"):
+        if not hmac.compare_digest(given, self._secret) and (method != "GET" or not path.startswith("/v1/audio/")):
             await JSONResponse({"code": "not_allowed", "message": "bad app token"}, 401)(scope, receive, send)
             return
-        if not self._allowed(method, path):
+        if not path.startswith(("/control/", "/v1/")):
             await JSONResponse({"code": "not_here", "message": "There is nothing here."}, 404)(scope, receive, send)
             return
         inner = [(name, value) for name, value in scope["headers"] if name != b"x-app-token"] + [(b"x-app-token", config.APP_TOKEN.encode())]
         await self._app({**scope, "headers": inner}, receive, send)
-
-
-def _hosted(method: str, path: str) -> bool:
-    return (method, path) in HOSTED or method == "GET" and path.startswith(("/v1/audio/", "/v1/gen/"))
 
 
 # ---------------------------------------------------------------------------- speech
@@ -348,14 +342,23 @@ class Speech:
 
 # ---------------------------------------------------------------------------- the service
 
+def _here_to_stay() -> None:
+    """
+    What is there now is left out when Python looks for garbage. That stops every thread, also the one that hosts, and for the longer the
+    more there is: with this the longest wait for a lease was 83 ms and not 142, with all at once that a service can have to do.
+    """
+    gc.collect()
+    gc.freeze()
+    log.info("%d objects are here to stay", gc.get_freeze_count())
+
+
 class Service:
     def __init__(self, hello: Hello, folder: Folder, instance: str):
         self.hello, self.folder, self.instance = hello, folder, instance
         self.speech = Speech(folder.path)
         self.local: Door | None = None
-        self.hosting: Door | None = None
+        self.host: Host | None = None
         self.leaving = asyncio.Event()
-        self._hosting = asyncio.Lock()      # one opens or shuts at a time
         self._jobs: set[asyncio.Task] = set()
 
     def begin(self, job) -> asyncio.Task:
@@ -366,17 +369,27 @@ class Service:
 
     async def run(self, listener: socket.socket, say) -> None:
         reset_stt_slots()
-        self.local = Door(listener, self.hello.secret, self._route, lambda _method, path: path.startswith(("/control/", "/v1/")))
+        try:
+            self.host = await asyncio.to_thread(Host, self.hello.secret, self.instance, self.folder.path, self.hello.build, self.hello.catalog, self.hello.language)
+        except OSError as exc:
+            raise Failed("data_folder", "ImagineVR can't write to its folder.", retry=True, detail=type(exc).__name__) from exc
+        try:
+            world = await asyncio.to_thread(self.host.start)
+        except OSError as exc:
+            raise Failed("cannot_listen", "ImagineVR can't open a connection on this computer.", retry=True, detail=type(exc).__name__) from exc
+        self.local = Door(listener, self.hello.secret, self._route)
         await self.local.open()
-        say({"event": "listening", "contract": CONTRACT, "port": self.local.port, "pid": os.getpid(), "instance": self.instance})
-        self.begin(self.speech.check())
+        _here_to_stay()
+        say({"event": "listening", "contract": CONTRACT, "port": self.local.port, "world": world, "pid": os.getpid(), "instance": self.instance})
+        self.begin(self.speech.check()).add_done_callback(lambda _over: _here_to_stay())        # the libraries for speech are large
         while not self.leaving.is_set():
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.leaving.wait(), 1)
             if self.local.broken:
                 raise RuntimeError("the app's listener ended")
-        await self.host_no_more()
-        await self.local.shut()
+            if self.host.broken:
+                raise RuntimeError("hosting ended")
+        await asyncio.gather(self.host.stop(), self.local.shut())
         if llm._client is not None:
             await llm._client.aclose()
 
@@ -390,33 +403,6 @@ class Service:
             self.folder.say(self.instance, leaving=True)
             self.leaving.set()
 
-    # ---- the headset's door
-
-    async def host(self, address: str, port: int) -> dict:
-        async with self._hosting:
-            if self.leaving.is_set():
-                raise Problem(409, "stopping", "ImagineVR is closing.")
-            if self.hosting is not None and not self.hosting.broken:
-                raise Problem(409, "already_open", "It is open already. Close it first.", port=self.hosting.port)
-            try:
-                listener = await asyncio.to_thread(listen, address, port)
-            except OSError as exc:
-                log.warning("the headset's listener could not be opened: %s", type(exc).__name__)
-                raise Problem(409, "cannot_listen", "ImagineVR can't be reached by that address and port. Choose another port, or 0 for any that is free.") from exc
-            token = secrets.token_urlsafe(32)
-            door = Door(listener, token, server.app, _hosted, limit_concurrency=64)
-            await door.open()
-            self.hosting = door
-            log.info("open for headsets on port %d", door.port)
-            return {"state": "open", "port": door.port, "token": token}
-
-    async def host_no_more(self) -> None:
-        async with self._hosting:
-            door, self.hosting = self.hosting, None
-            if door is not None:
-                await door.shut()
-                log.info("shut for headsets")
-
     # ---- what there is to show
 
     def state(self) -> str:
@@ -427,15 +413,13 @@ class Service:
         return {"key": "set" if config.OPENROUTER_API_KEY else "none", "model": chosen.model, "preset": chosen.preset, "revision": chosen.revision,
                 **provider.known.tell(chosen.model, not config.OFFLINE)}
 
-    def status(self) -> dict:
-        door = self.hosting if self.hosting and not self.hosting.broken else None
+    async def status(self) -> dict:
         return {
             "contract": CONTRACT, "instance": self.instance, "pid": os.getpid(), "state": self.state(),
             "catalog": server.state.files.catalog.version, "language": LANGUAGE_VERSION,
             "speech": self.speech.told(),
             "generation": self.generation(),
-            "hosting": {"state": "open" if door else "closed", "port": door.port if door else None,
-                        "headset_seen": round(time.monotonic() - door.seen, 1) if door and door.seen is not None else None},
+            "room": await self.host.ask(self.host.told()),
         }
 
 
@@ -482,7 +466,7 @@ async def _said(request: Request) -> dict:
 
 @control.get("/control/status")
 async def status(request: Request):
-    return _service(request).status()
+    return await _service(request).status()
 
 
 @control.post("/control/stop")
@@ -569,23 +553,68 @@ async def read_spending():
     return spending.purse.tell(settings.now().ceiling)
 
 
-@control.post("/control/hosting/open")
-async def open_hosting(request: Request):
-    said = await _said(request)
-    address, port = said.get("address", "0.0.0.0"), said.get("port", 0)
-    try:
-        good = isinstance(address, str) and ipaddress.IPv4Address(address) and type(port) is int and (port == 0 or 1024 <= port <= 65535)
-    except ValueError:
-        good = False
-    if not good:
-        raise Problem(422, "bad_address", "The address is one of this computer's, like 192.168.1.20, and the port is from 1024 to 65535, or 0 for any that is free.")
-    return await _service(request).host(address, port)
+def _host(request: Request) -> Host:
+    return _service(request).host
 
 
-@control.post("/control/hosting/close")
-async def close_hosting(request: Request):
-    await _service(request).host_no_more()
-    return {"state": "closed"}
+@control.get("/control/room")
+async def read_room(request: Request):
+    host = _host(request)
+    return await host.ask(host.told())
+
+
+@control.post("/control/room/open")
+async def open_room(request: Request):
+    said, host = await _said(request), _host(request)
+    return await host.ask(host.open(said.get("address"), said.get("port", 0)))
+
+
+@control.post("/control/room/close")
+async def close_room(request: Request):
+    host = _host(request)
+    return await host.ask(host.close())
+
+
+@control.post("/control/room/end")
+async def end_room(request: Request):
+    host = _host(request)
+    return await host.ask(host.end())
+
+
+@control.post("/control/room/alias")
+async def call_room(request: Request):
+    said, host = await _said(request), _host(request)
+    return await host.ask(host.call(said.get("alias")))
+
+
+@control.get("/control/pairing")
+async def read_pairing(request: Request):
+    host = _host(request)
+    return await host.ask(host.pairing())
+
+
+@control.post("/control/pairing/open")
+async def open_pairing(request: Request):
+    host = _host(request)
+    return await host.ask(host.pair())
+
+
+@control.post("/control/pairing/close")
+async def close_pairing(request: Request):
+    host = _host(request)
+    return await host.ask(host.pair_no_more())
+
+
+@control.get("/control/devices")
+async def read_devices(request: Request):
+    host = _host(request)
+    return await host.ask(host.devices())
+
+
+@control.post("/control/devices/forget")
+async def forget_device(request: Request):
+    said, host = await _said(request), _host(request)
+    return await host.ask(host.forget(said.get("device")))
 
 
 # ---------------------------------------------------------------------------- from first to last

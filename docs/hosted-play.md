@@ -468,15 +468,15 @@ While the door is open, S registers `_imaginevr._tcp` in `local.` with the syste
 
 | | |
 |---|---|
-| name | `alias`. By itself "ImagineVR" and four characters. The user may choose another: letters, digits, spaces and hyphens, 24 at most. **Never the computer's name**, which is mostly its owner's |
+| name | `alias`. By itself "ImagineVR" and four characters. The user may choose another: letters of any script, digits, spaces and hyphens, 24 at most. **Never the computer's name**, which is mostly its owner's |
 | host | `imaginevr-k7q2.local.`, an address record of our own for the one address, made with the first `alias` and kept. The Mac's own `.local` name would tell the computer's name |
 | port, text | the door's; `v=1`, the versions it speaks (`v=1-2`) |
 
-Nothing else: no state, no label, no fingerprint. A Mac that shows up on two interfaces has one name and is one entry; the system sees to it that two have not the same. Nothing found by this is believed until it has shown its `host`.
+Nothing else: no state, no label, no fingerprint. It is shown on the one interface that has the address. If another Mac there has the same name the system makes it "ImagineVR K7Q2 (2)", and that is the `alias` for as long as it holds, in `hello` and on the Mac's screen. If another has the same host name S takes another, and keeps it. Nothing found by this is believed until it has shown its `host`.
 
-If the address changes, S opens the door on the new one of the same interface with the same port if it can, registers it, and replaces the QR. A headset that is away finds the new address by the alias and checks `host`.
+S looks every two seconds whether the address is still there. If the interface has another by then, S opens the door on that one, with the same port if it can, registers it, and the QR says so; the room and the seat stay as they were. If it has none S waits for it. A headset that is away finds the new address by the alias and checks `host`.
 
-macOS asks the user once whether ImagineVR may find devices on the local network, in the name of the app, also when the service does it. Listening needs no permission, registering does. The app's `Info.plist` needs `NSLocalNetworkUsageDescription` and `NSBonjourServices` with `_imaginevr._tcp`. If it is refused, `advertised` is `denied` and the QR works all the same.
+macOS asks the user once whether ImagineVR may find devices on the local network, in the name of the app, also when the service does it. Listening needs no permission, registering does. The app's `Info.plist` needs `NSLocalNetworkUsageDescription` and `NSBonjourServices` with `_imaginevr._tcp`. If it is refused, `advertised` is `denied` and the QR works all the same. `pairing/open` tries again.
 
 ## What the app asks
 
@@ -484,22 +484,22 @@ All behind the app's own door (`docs/desktop-service.md`), on the loopback addre
 
 | Route | |
 |---|---|
-| `POST /control/room/open` | `{"address": "192.168.1.20", "port": 0}`, both may be left out: the address of the network that the Mac uses, any port. Answers as `GET /control/room`. Errors as `hosting/open` had, and `no_network`: there is no address |
-| `POST /control/room/close` | ends what goes on and shuts the door |
-| `POST /control/room/end` | ends what goes on; the door stays open |
+| `POST /control/room/open` | `{"address": "192.168.1.20", "port": 0}`, both may be left out: the address of the network that the Mac uses, any port. Answers as `GET /control/room`. 409: `already_open` (with `port`), `port_in_use` (another program has it: offer another), `cannot_listen` (no address of this computer), `no_network` (there is none that a headset could reach), `stopping`. 422 `bad_address`: not a private one, or no port from 1024 to 65535. 127.0.0.1 may be named, for a headset on a cable; that is told to nobody |
+| `POST /control/room/close` | ends what goes on and shuts the door. The same answer, also if it was shut |
+| `POST /control/room/end` | ends what goes on; the door stays open. The same answer |
 | `GET /control/room` | below |
-| `POST /control/room/alias` | `{"alias": "…"}`; 422 `bad_alias` |
-| `POST /control/pairing/open`, `/close` | shows and hides the panel. `open` while it is open makes a new code and a new proof. 409 `occupied` while the seat is taken |
+| `POST /control/room/alias` | `{"alias": "…"}`; 422 `bad_alias`. The same answer |
+| `POST /control/pairing/open`, `/close` | shows and hides the panel. `open` answers as `GET /control/pairing`, and while it is open it makes a new code and a new proof. 409 `occupied` while the seat is taken, `closed` while the door is shut |
 | `GET /control/pairing` | `{"code": "042137", "qr": ["1111111011…", …37 rows], "left_ms": 211000, "asking": ["M4T9"]}`, or 409 `not_pairing`. **Both are secrets**: never in a window's title, a log, an event or a picture for a report |
 | `GET /control/devices` | `[{"device", "label", "paired", "seen", "here"}]` |
-| `POST /control/devices/forget` | `{"device": "…"}` |
+| `POST /control/devices/forget` | `{"device": "…"}`. Answers as `GET /control/devices`, also if there was no such. 500 `not_saved`: it is forgotten until the next start only, and the user has to know that |
 
 ```json
 {"state": "suspended", "why": "silent", "left_ms": 41200, "alias": "ImagineVR K7Q2", "address": "192.168.1.20", "port": 53792, "label": "M4T9",
  "addresses": [{"address": "192.168.1.20", "interface": "en0"}], "advertised": "on", "world": true, "trace": "…"}
 ```
 
-`advertised`: `on`, `off`, `denied`, `failed`. `world`: W is there. `why` as in `room`: `silent`, `closed`, `not_ready`, `slept`, `world_lost`, `resync`, `new_world`; and for the last end `left`, `ended`, `forgotten`, `too_late`, `world_gone`, `stopping`.
+`advertised`: `off` until the system has said yes, `on`, `denied`, `failed`. `world`: W is there. `why` as in `room`: `silent`, `closed`, `not_ready`, `slept`, `world_lost`, `resync`, `new_world`; and for the last end `left`, `ended`, `forgotten`, `too_late`, `world_gone`, `stopping`.
 
 **W** connects to `ws://127.0.0.1:<world>/control/world`, where `world` is the port in the `listening` line, with `X-App-Token` too, and sends `{"k":"hello","authority":"<16 hex>","g":1,"rev":0}`; S answers with `{"k":"hello","instance":"…","g":1,"rev":0}`, the last it has of this `authority` (0, 0 for none), and a `room`. `rev` from W is the last it made. `authority` is made with the world, in memory. One W at a time: another is told `busy`. That port has nothing else but `PUT /control/world/snapshot/<id>`, for the snapshot that W is about to announce: 204, or 413 if it is too big, or 422 if its first line is not that of a snapshot.
 If W's connection breaks while the wearer is in the world, the room is suspended. The same `authority` with the same `g` within 5 s goes on, if W still has every commit after the `rev` that S has: H is sent `resync`, and W sends them after `prepare`. Anything else is another world, and the room ends. A wearer in the lobby notices nothing of either.

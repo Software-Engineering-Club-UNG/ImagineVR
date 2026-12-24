@@ -98,6 +98,7 @@ class End:
         self.unanswered: set[int] = set()       # actions that no outcome has come to yet
         self.by: float | None = None            # until then it has to have said something
         self.proves = False                     # it is in the middle of showing who it is
+        self.over = asyncio.Event()             # and nothing more is said to it
         self._cut_at: float | None = None
 
     def look(self, now: float) -> None:
@@ -146,12 +147,8 @@ class Hosting:
 
     # ---- time
 
-    async def keep_looking(self) -> None:
-        while True:
-            await asyncio.sleep(LOOKS)
-            self.look()
-
     def look(self) -> None:
+        """Ten times a second."""
         self.room.look()
         self.flush()
         self.strangers.look()
@@ -220,6 +217,7 @@ class Hosting:
                 await asyncio.wait({writing}, timeout=1)
         finally:
             self._ends.discard(end)
+            end.over.set()
             reading.cancel()
             writing.cancel()
             await asyncio.gather(reading, writing, return_exceptions=True)
@@ -495,7 +493,13 @@ class Hosting:
     headset_door: HeadsetDoor | None = None
     world_door: WorldDoor | None = None
 
-    async def shut(self, door: _Door | None) -> None:
-        if door is not None:
-            with contextlib.suppress(OSError):
-                await door.shut()
+    async def farewell(self, door: _Door, last: dict | None) -> None:
+        """Whoever is connected by it is told so, and has a second to hear it. None: nobody can hear anything."""
+        theirs = [end for end in self._ends if end.door is door]
+        for end in theirs:
+            if last is None:
+                door.cut(end.client)
+            else:
+                end.line.last(last)
+        if theirs:
+            await asyncio.wait([asyncio.ensure_future(end.over.wait()) for end in theirs], timeout=1)

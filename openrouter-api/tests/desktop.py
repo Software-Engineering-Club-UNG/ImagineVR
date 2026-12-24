@@ -73,7 +73,7 @@ class App:
         command = [sys.executable, str(launcher)] if stand_in is None else [sys.executable, str(STAND_IN), json.dumps(stand_in), str(launcher)]
         about = {"PATH": os.environ.get("PATH", ""), "HOME": str(home), "HF_HOME": str(home), **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if "SYSTEMROOT" in os.environ else {}), **(env or {})}
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=home, env=about)
-        self.said = {"contract": 1, "secret": SECRET, "data": str(data), "catalog": catalog(), "language": LANGUAGE_VERSION}
+        self.said = {"contract": 2, "secret": SECRET, "data": str(data), "catalog": catalog(), "language": LANGUAGE_VERSION, "build": "1.0.0-test"}
         if hello is None or isinstance(hello, dict):
             hello = json.dumps({**self.said, **(hello or {})}).encode() + b"\n"
         with contextlib.suppress(BrokenPipeError):
@@ -108,9 +108,6 @@ class App:
 
     def reaches(self, state: str, seconds: float = 10.0) -> dict:
         return until(lambda: (now := self.get("status"))["state"] == state and now, seconds, f"it never was {state}")
-
-    def headset(self, opened: dict) -> httpx.Client:
-        return httpx.Client(base_url=f"http://127.0.0.1:{opened['port']}", headers={"X-App-Token": opened["token"], "X-Session-Id": "s"}, timeout=20, trust_env=False)
 
     def left(self, seconds: float = 10.0) -> int:
         return self.process.wait(seconds)
