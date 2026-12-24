@@ -134,6 +134,14 @@ def test_a_world_that_was_replaced_has_revisions_of_its_own():
     assert game["actions"][0]["committed_to_applied_ms"] == [17.9, 22.1]
 
 
+def test_a_save_took_as_long_as_the_headset_says():
+    """The service has lines of it too, for a game of which the headset's are lost."""
+    theirs = [_e("headset", 1, 1000, "saved", details={"what": "begun"}), _e("headset", 2, 1040, "saved", details={"what": "durable"})]
+    ours = [_e("service", 1, 5000, "saved", details={"what": "begun", "code": None}), _e("service", 2, 5100, "saved", details={"what": "durable", "code": None}), _e("service", 3, 5200, "saved", details={"what": "failed", "code": "too_slow"})]
+    assert report(*theirs, *ours)["saves"] == [{"outcome": "durable", "ms": 40.0}]
+    assert report(*ours)["saves"] == [{"outcome": "durable", "ms": 100.0}, {"outcome": "failed", "ms": None}]
+
+
 def test_a_headset_that_was_started_again_has_another_clock():
     game = report(_e("headset", 1, 5, "input", action=1), _e("headset", 2, 900, "confirmed", process="d" * 16, action=1))
     assert game["actions"][0]["input_to_confirmed_ms"] is None

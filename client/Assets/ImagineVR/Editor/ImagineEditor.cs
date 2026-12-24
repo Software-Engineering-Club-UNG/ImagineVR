@@ -477,16 +477,45 @@ namespace ImagineVR.EditorTools
             }
         }
 
-        static string Asked
+        static string Asked => Argument("-imagineEdition");
+
+        static string Argument(string name)
         {
-            get
+            string[] args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, name);
+            if (at < 0) return "";
+            if (at + 1 >= args.Length) throw new ArgumentException("ImagineVR build: nothing comes after " + name);
+            return args[at + 1];
+        }
+
+        const string Stamp = "Assets/StreamingAssets/imaginevr-build.json";
+
+        /// <summary>
+        /// Builds with a file in the app that says what it was built of, which `scripts/pair.py` holds the Mac app and the headset app against
+        /// (docs/desktop-service.md, "Pairing"). `scripts/check.sh` says the revision, and whether anything was changed, by -imagineOf and
+        /// -imagineChanged: by now Unity has written into files of its own. A build from the menu says nothing of itself, and is taken for no pair.
+        /// </summary>
+        static void Stamped(Action build)
+        {
+            string revision = Argument("-imagineOf");
+            if (revision.Length == 0) { build(); return; }
+            string changed = Argument("-imagineChanged");
+            if (changed != "true" && changed != "false") throw new ArgumentException("ImagineVR build: -imagineChanged is true or false");
+            string folder = Path.GetDirectoryName(Stamp);
+            bool ours = !Directory.Exists(folder);
+            Directory.CreateDirectory(folder);
+            try
             {
-                string[] args = Environment.GetCommandLineArgs();
-                int at = Array.IndexOf(args, "-imagineEdition");
-                if (at < 0) return "";
-                if (at + 1 >= args.Length) throw new ArgumentException("ImagineVR build: -imagineEdition names no edition");
-                return args[at + 1];
+                File.WriteAllText(Stamp, MiniJson.Serialize(new Dictionary<string, object>
+                {
+                    ["revision"] = revision, ["changed"] = changed == "true", ["protocol"] = Knock.Speaks,
+                    ["catalog"] = Resources.Load<TextAsset>("CatalogVersion").text.Trim(), ["language"] = Statement.Language,
+                    ["built"] = DateTimeOffset.Now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
+                }));
+                AssetDatabase.Refresh();
+                build();
             }
+            finally { AssetDatabase.DeleteAsset(ours ? folder : Stamp); }
         }
 
         /// <summary>Where an edition is put: never over the other's.</summary>
@@ -530,7 +559,7 @@ namespace ImagineVR.EditorTools
                 options = BuildOptions.None,
             };
             UnityEditor.Build.Reporting.BuildSummary summary = default;
-            As(edition, BuildTargetGroup.Android, () => summary = BuildPipeline.BuildPlayer(options).summary);
+            Stamped(() => As(edition, BuildTargetGroup.Android, () => summary = BuildPipeline.BuildPlayer(options).summary));
             Debug.Log("ImagineVR build: " + summary.result + ", " + (summary.totalSize / (1024 * 1024)) + " MB, " +
                       summary.totalErrors + " errors, " + summary.totalWarnings + " warnings -> " + output);
             if (Application.isBatchMode) EditorApplication.Exit(summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
@@ -566,9 +595,9 @@ namespace ImagineVR.EditorTools
             UnityEditor.Build.Reporting.BuildSummary summary = default;
             // what the Mac app opens with is its own opening, and not Unity's before it (which a headset still has)
             bool unitys = PlayerSettings.SplashScreen.show;
-            Meanwhile(() => PlayerSettings.SplashScreen.show = false,
+            Stamped(() => Meanwhile(() => PlayerSettings.SplashScreen.show = false,
                 () => As(edition.Length > 0 ? edition : "check", BuildTargetGroup.Standalone, () => summary = BuildPipeline.BuildPlayer(options).summary),
-                () => PlayerSettings.SplashScreen.show = unitys);
+                () => PlayerSettings.SplashScreen.show = unitys));
             Debug.Log(says + summary.result + ", " + summary.totalErrors + " errors -> " + output);
             if (Application.isBatchMode) EditorApplication.Exit(summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }

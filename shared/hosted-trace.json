@@ -170,10 +170,14 @@
   },
   "saved": {
    "by": [
-    "headset"
+    "headset",
+    "service"
    ],
    "details": [
     "what"
+   ],
+   "service_details": [
+    "code"
    ],
    "category": "save"
   },

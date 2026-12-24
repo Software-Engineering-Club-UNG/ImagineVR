@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import struct
@@ -108,9 +109,105 @@ class World:
                 self.commit([{"c": "set", "i": i, "held": None}])
 
     def snapshot(self) -> bytes:
-        lines = [{"op": "snapshot", "v": 1, "g": self.g, "rev": self.rev, "tick": self.tick, "catalog": "x", "language": 3, "lines": 2},
+        lines = [{"op": "snapshot", "v": 1, "g": self.g, "rev": self.rev, "tick": self.tick, "catalog": "", "language": 3, "lines": 1},
                  {"op": "state", "k": "now", "list": [{"i": i, "as": "prop", **thing} for i, thing in self.things.items()]}]
         return "".join(json.dumps(line) + "\n" for line in lines).encode()
+
+
+class Keeps:
+    """When the world is put down to be saved, and what is done with one that is brought: docs/hosted-play.md, "Saves". `does` is what it would do now, for whoever has its connections."""
+
+    EVERY, FAILED, PATIENCE = 30.0, 60.0, 5.0
+
+    def __init__(self):
+        self.goes, self.half, self.wish, self.participant = True, False, False, "p"
+        self.stands: str | None = "its own"
+        self.does: list[dict] = []
+        self.g, self._rev, self._made = 1, 0, 0
+        self._begins()
+
+    def _begins(self) -> None:
+        self._safe = self._rev                          # up to there nothing would be lost
+        self._asked: dict[str, float] = {}              # and since when
+        self._waits: dict[str, int] = {}                # put down, and nobody has said yet what became of it
+        self._known: set[str] = set()                   # what was asked for already, or brought
+        self._own: str | None = None
+        self._next, self._lacks = 0.0, False
+
+    def changes(self) -> None:
+        self._rev += 1
+
+    def _puts(self, id: str, now: float) -> None:
+        self._waits[id] = self._rev
+        self._next = max(self._next, now + self.EVERY)
+        self.does.append({"saving": id, "begun": self.wish})
+
+    def look(self, now: float) -> None:
+        if self.half:
+            return
+        for id, since in list(self._asked.items()):
+            if not self.wish or not self.goes or now - since >= self.PATIENCE:
+                del self._asked[id]
+                self._puts(id, now)
+        if now >= self._next and not self.wish:
+            self._saves(now)
+
+    def _saves(self, now: float) -> None:
+        """By itself."""
+        if self.participant is not None and not self._lacks and self._rev > self._safe and not self._waits and not self._asked:
+            self._made += 1
+            self._own = f"own{self._made}"
+            self._puts(self._own, now)
+
+    def lands(self, now: float) -> None:
+        """The first line of a wish is about to change something. As it is now nothing of that wish is in it."""
+        wish, self.wish = self.wish, False
+        self._saves(now)
+        self.wish = wish
+
+    def save(self, id: str, now: float) -> None:
+        if id not in self._known:
+            self._known.add(id)
+            self._asked[id] = now
+            wanted, self._next = self._next, now + 1        # what is asked for, and nothing else
+            self.look(now)
+            self._next = max(wanted, now + self.EVERY) if id in self._waits else wanted
+
+    def safe(self, id: str, code: str | None, now: float) -> None:
+        self._asked.pop(id, None)
+        rev = self._waits.pop(id, None)
+        if code is None and rev is not None:
+            self._safe = max(self._safe, rev)
+        elif code == "lacks":
+            self._lacks = True
+        elif id == self._own:
+            self._next = now + self.FAILED
+
+    def load(self, id: str, good: bool) -> None:
+        if id in self._known:
+            return
+        self._known.add(id)
+        if not good:
+            self.does.append({"cannot": id, "code": "cannot_load"})
+            return
+        self._another("load", id)
+        self.stands = id
+
+    def _another(self, why: str, id: str | None) -> None:
+        self.g += 1
+        self._safe = self._rev
+        self._asked.clear()
+        self.does.append({"world": self.g, "why": why, "id": id})
+
+    def seat(self, participant: str | None) -> None:
+        """Who is here now. Whoever was here before leaves nothing."""
+        if participant == self.participant:
+            return
+        left, self.participant = self.participant, participant
+        if left is not None:
+            self._another("reset", None)
+            self.stands = None
+        self._begins()
 
 
 class Turn:
@@ -265,11 +362,13 @@ class App:
         self.state = None
         self.told: list[dict] = []
         self._n = self._renewals = self._moves = self._snapshots = 0
+        self.saves = True
+        self.participant: str | None = None
 
     async def open(self) -> App:
         self.line = await connect(f"ws://127.0.0.1:{self.port}/control/world", additional_headers={"X-App-Token": self.secret}, compression=None, ping_interval=None, proxy=None, max_size=None, close_timeout=2)
         self._n = self._renewals = self._moves = 0
-        await self.line.send(json.dumps({"k": "hello", "authority": self.authority, "g": self.world.g, "rev": self.world.rev}))
+        await self.line.send(json.dumps({"k": "hello", "authority": self.authority, "g": self.world.g, "rev": self.world.rev, **({"saves": True} if self.saves else {})}))
         self.hello = json.loads(await asyncio.wait_for(self.line.recv(), 5))
         return self
 
@@ -301,9 +400,15 @@ class App:
                     return said
                 continue
             said = json.loads(said)
+            if said["k"] not in ("room", "bye") and said.get("e", self.e) != self.e:
+                continue                        # said in another epoch: dropped unread
             self.told.append(said)
             if said["k"] == "room":
                 self.e, self.state = said["e"], said["state"]
+                left, self.participant = self.participant, said["participant"]
+                if left is not None and self.participant != left:
+                    self.world, self.has = World(self.world.g + 1), 0           # nothing is left of it for whoever comes next
+                    await self.say({"k": "world", "g": self.world.g, "why": "reset"})
             if said["k"] in ("room", "lease"):
                 self.has = said["rev"]
                 self.world.commits = [one for one in self.world.commits if one["rev"] > self.has]
@@ -317,6 +422,33 @@ class App:
                 return answer.status
         except urllib.error.HTTPError as exc:
             return exc.code
+
+    async def puts_down(self, id: str, begun: bool = False) -> bytes:
+        """The world as it is now, to be saved."""
+        await self.send_commits()
+        self.has, data = self.world.rev, self.world.snapshot()
+        self._snapshots += 1
+        name = f"{self._snapshots:016x}"
+        assert await asyncio.to_thread(self.put, name, data) == 204
+        await self.say({"k": "saving", "id": id, "g": self.world.g, "rev": self.world.rev, "tick": self.world.tick, "snapshot": name, "begun": begun})
+        return data
+
+    def fetch(self, id: str) -> tuple[int, bytes]:
+        asked = urllib.request.Request(f"http://127.0.0.1:{self.port}/control/world/snapshot/{id}", headers={"X-App-Token": self.secret})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(asked, timeout=5) as answer:
+                return answer.status, answer.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, b""
+
+    async def loads(self, said: dict) -> None:
+        """What was brought takes the place of what there is."""
+        status, data = await asyncio.to_thread(self.fetch, said["id"])
+        assert status == 200 and len(data) == said["bytes"] and hashlib.sha256(data).hexdigest() == said["sha256"]
+        now = [thing for line in data.splitlines()[1:] if (stmt := json.loads(line)).get("k") == "now" for thing in stmt["list"]]
+        self.world = World(self.world.g + 1, 0, {thing["i"]: {key: value for key, value in thing.items() if key not in ("i", "as")} | {"held": None} for thing in now})
+        self.has = 0
+        await self.say({"k": "world", "g": self.world.g, "why": "load", "id": said["id"], "request": said["request"]})
 
     async def stands(self) -> None:
         """Does what `prepare` asks for."""

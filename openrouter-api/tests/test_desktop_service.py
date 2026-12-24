@@ -22,7 +22,7 @@ import pytest
 import macworld
 from desktop import FILES, LAUNCHER, SECRET, SERVER, SIZE, WEIGHTS, App, Outside, alive, answers, cached, catalog, until, weighs, writes
 from headset import Knocks, Wearer, asks, carrier, says, trusting
-from imagine import LANGUAGE_VERSION, config, offered, provider, room, service, stt, weights
+from imagine import LANGUAGE_VERSION, config, keeping, offered, provider, room, service, stt, weights
 
 SAY = {"op": "say", "text": "Here you are."}
 unix = pytest.mark.skipif(sys.platform == "win32", reason="signals and process groups of Unix")
@@ -900,7 +900,7 @@ def test_the_contract_says_all_that_there_is():
     codes = set(re.findall(r'(?:Failed\(|Problem\(\d+, |"code": )"(\w+)"', source)) | {"wrong_catalog", "wrong_language"}
     assert len(codes) > 15 and not [code for code in codes if f"`{code}`" not in page]
     hosting = (SERVER.parent / "docs" / "hosted-play.md").read_text(encoding="utf-8")
-    codes = set(re.findall(r'(?:_problem|Problem)\(\d+, "(\w+)"', "".join((SERVER / "imagine" / name).read_text(encoding="utf-8") for name in ("host.py", "doors.py")))) | set(room.WORDS)
+    codes = set(re.findall(r'(?:_problem|Problem)\(\d+, "(\w+)"', "".join((SERVER / "imagine" / name).read_text(encoding="utf-8") for name in ("host.py", "doors.py")))) | set(room.WORDS) | set(keeping.WORDS)
     assert len(codes) > 30 and not [code for code in codes if f"`{code}`" not in hosting]
     kinds = {kind.name for kind in provider.KINDS} | set(offered.WHY) | set(service.Speech.WORDS) | {"speech_not_ready"}
     assert not [name for name in kinds if f"`{name}`" not in page]

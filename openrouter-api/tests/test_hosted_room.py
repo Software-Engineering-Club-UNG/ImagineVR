@@ -210,3 +210,52 @@ def test_nothing_of_another_world_is_told_as_if_it_were_of_this_one():
     it = _entering(5)
     it.new_world(2, "load")
     assert it.history.after(3, 5) is None
+
+
+def test_nobody_is_let_into_what_somebody_else_has_left_there():
+    """The Mac's app is to empty its world when its wearer goes. If it does not, the next one waits outside, and sees nothing of theirs (#283)."""
+    clock, now = Moved(), 0
+    it = Room(clock)
+    it.open()
+    it.world("w" * 16, 1, 0)
+
+    def comes(device, enters=True):
+        nonlocal now
+        now, line = now + 1, object()
+        it.show()
+        it.admit(line, device)
+        assert it.beat(line, now, True)
+        it.pose(line, True)
+        if enters:
+            asks(line)
+        return line
+
+    def asks(line):
+        it.out.clear()
+        it.enter(line, 0, 0, dict(NONE))
+        return [said.get("code") or said["k"] for _, said in it.out]
+
+    # one who has played
+    a = comes("A")
+    assert it.ready(1, 0, 0) == [] and (it.applied(a, 1, 0), it.state)[1] == "active"
+    it.leave(a)
+    b = comes("B", enters=False)
+    assert asks(b) == ["world_not_ready"] and asks(b) == ["world_not_ready"]
+    assert it.new_world(2, "reset") and asks(b) == ["prepare"]
+    it.leave(b)
+
+    # one who has only brought a world, and has never gone in
+    assert it.new_world(3, "reset")
+    c = comes("C", enters=False)
+    assert it.new_world(4, "load")
+    it.leave(c)
+    d = comes("D", enters=False)
+    assert asks(d) == ["world_not_ready"]
+    assert it.new_world(5, "history") and asks(d) == ["prepare"]        # it is theirs from now on, whatever it is
+    it.lost(d)
+
+    # and an app that was started again has nothing of anybody's
+    it.world_lost()
+    it.end("ended")
+    it.world("v" * 16, 1, 0)
+    assert asks(comes("E", enters=False)) == ["prepare"]

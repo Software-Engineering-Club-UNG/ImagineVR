@@ -1,0 +1,327 @@
+{
+  "_comment": [
+    "What becomes of a save, and of a world that the wearer brings, step by step: docs/hosted-play.md, 'Saves'. An `id` is written short here (`a` for sixteen hex).",
+    "`service` is played by openrouter-api/tests/test_hosted_saves.py with the service's own state machine. The room is active at 0, or the wearer in the lobby where `after` says so, with a world of `g` 1 at `rev` 40 in which nothing has changed. Both ends can do their part, unless `can` says who alone can. A step happens `at` a second; in between the service looks ten times a second and the headset beats. `do` is what comes. From the headset: save, saved (`g` is that of the world there is and the digest the right one, unless the step says another), bring (`content` stands for what is in it). Of the line: lost, back (active again), off (the headset is taken off, the line holds), leaves, again (the same headset by another connection), other (another headset). From the world: commit (`what` changed: thing, clock or event), saving (it has put `rev` down; `first` is what the first line of that says, if not the same), cannot, world (a new generation, `why`, and `id` of the one that was brought), world_lost, world_back, another_world. From the app: end, close, forget, stopping. sleep: the Mac sleeps until then.",
+    "`want`: `to_h` and `to_w` are all that was said since the step before, in order, but for what is of the room; of each only what is written is compared. `safe` is the newest that is safe, [g, rev] or null; `mac` what the app is shown; `room` the state; `answer` what whoever brought a world is told; `refused` a code.",
+    "`headset` is for the headset's app alone and `world` for the Mac's alone; each says in its own comment what goes in and what comes out. The stand-ins in openrouter-api/tests/headset.py and macworld.py play them too, so that they are right before Unity has them."
+  ],
+  "service": [
+    {"why": "a save from first to last: only the headset's word makes it safe", "steps": [
+      {"at": 0, "want": {"safe": null, "mac": {"state": "none", "g": null, "rev": null, "ago_ms": null, "code": null}}},
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing", "want": {"mac": {"state": "unsaved", "rev": null}}},
+      {"at": 2, "do": "save", "id": "a", "want": {"to_h": [], "to_w": [{"k": "save", "id": "a", "g": 1}], "mac": {"state": "pending"}}},
+      {"at": 3, "do": "commit", "rev": 42, "what": "thing"},
+      {"at": 3, "do": "saving", "id": "a", "rev": 42, "want": {"to_h": [{"k": "saving", "id": "a", "g": 1, "rev": 42, "tick": 42, "begun": false}], "to_w": [], "safe": null, "mac": {"state": "pending"}}},
+      {"at": 20, "want": {"to_h": [], "safe": null, "mac": {"state": "pending", "rev": null}}},
+      {"at": 20, "do": "saved", "id": "a", "rev": 42, "want": {"to_h": [{"k": "safe", "id": "a", "code": null, "message": null, "g": 1, "rev": 42}], "to_w": [{"k": "safe", "id": "a", "code": null, "g": 1, "rev": 42}], "safe": [1, 42], "mac": {"state": "saved", "g": 1, "rev": 42, "ago_ms": 0, "code": null}}},
+      {"at": 25, "want": {"mac": {"state": "saved", "ago_ms": 5000}}},
+      {"at": 25, "do": "commit", "rev": 43, "what": "thing", "want": {"safe": [1, 42], "mac": {"state": "unsaved", "rev": 42, "ago_ms": 5000}}}]},
+    {"why": "the same word twice does nothing the second time, not even to the time", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41},
+      {"at": 2, "do": "saved", "id": "a", "rev": 41, "want": {"mac": {"state": "saved", "ago_ms": 0}}},
+      {"at": 3, "do": "commit", "rev": 42, "what": "thing"},
+      {"at": 9, "do": "saved", "id": "a", "rev": 41, "want": {"to_h": [{"k": "safe", "id": "a", "code": null, "g": 1, "rev": 41}], "safe": [1, 41], "mac": {"state": "unsaved", "rev": 41, "ago_ms": 7000}}}]},
+    {"why": "the last word about castle A comes after B was loaded and saved, twice: B stays what is safe, with its time and its changes (#300)", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41, "want": {"to_h": [{"k": "saving", "id": "a", "rev": 41}]}},
+      {"at": 2, "do": "bring", "id": "b", "content": "castle B", "want": {"answer": {"id": "b", "over": false, "code": null}, "to_w": [{"k": "load", "id": "b"}], "mac": {"state": "pending"}}},
+      {"at": 3, "do": "world", "why": "load", "id": "b", "want": {"to_h": [{"k": "safe", "id": "b", "code": null, "g": 2, "rev": 0}], "safe": [2, 0], "mac": {"state": "saved", "g": 2, "rev": 0}}},
+      {"at": 4, "do": "back"},
+      {"at": 5, "do": "commit", "rev": 1, "what": "thing", "want": {"mac": {"state": "unsaved", "g": 2, "rev": 0}}},
+      {"at": 6, "do": "save", "id": "c"}, {"at": 6, "do": "saving", "id": "c", "rev": 1},
+      {"at": 7, "do": "saved", "id": "c", "rev": 1, "want": {"safe": [2, 1], "mac": {"state": "saved", "g": 2, "rev": 1, "ago_ms": 0}}},
+      {"at": 8, "do": "commit", "rev": 2, "what": "thing"},
+      {"at": 10, "do": "saved", "id": "a", "g": 1, "rev": 41, "want": {"to_h": [{"k": "safe", "id": "a", "code": null, "g": 2, "rev": 1}], "safe": [2, 1], "mac": {"state": "unsaved", "g": 2, "rev": 1, "ago_ms": 3000}}},
+      {"at": 11, "do": "saved", "id": "a", "g": 1, "rev": 41, "want": {"to_h": [{"k": "safe", "id": "a", "code": null, "g": 2, "rev": 1}], "safe": [2, 1], "mac": {"state": "unsaved", "g": 2, "rev": 1, "ago_ms": 4000}}}]},
+    {"why": "and after a reset, when nothing of the new world is safe yet: A is on the headset, and is still not what this world goes back to", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41},
+      {"at": 2, "do": "world", "why": "reset"}, {"at": 2, "do": "back"}, {"at": 3, "do": "commit", "rev": 1, "what": "thing"},
+      {"at": 4, "do": "saved", "id": "a", "g": 1, "rev": 41, "want": {"to_h": [{"k": "safe", "id": "a", "code": null, "g": null, "rev": null}], "safe": null, "mac": {"state": "unsaved", "g": null}}}]},
+    {"why": "of two of the same world the greater revision is the newest, whichever word comes first", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41},
+      {"at": 2, "do": "commit", "rev": 42, "what": "thing"}, {"at": 2, "do": "save", "id": "b"}, {"at": 2, "do": "saving", "id": "b", "rev": 42},
+      {"at": 3, "do": "saved", "id": "b", "rev": 42, "want": {"safe": [1, 42], "mac": {"state": "pending", "rev": 42}}},
+      {"at": 5, "do": "saved", "id": "a", "rev": 41, "want": {"to_h": [{"k": "safe", "id": "a", "code": null, "rev": 42}], "safe": [1, 42], "mac": {"state": "saved", "rev": 42, "ago_ms": 2000}}}]},
+    {"why": "another digest, revision or world under the same id is refused, and the save goes on as it was", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"},
+      {"at": 1, "do": "saved", "id": "a", "rev": 41, "want": {"to_h": [{"k": "safe", "id": "a", "code": "reused", "rev": null}], "safe": null}},
+      {"at": 1, "do": "saving", "id": "a", "rev": 41},
+      {"at": 2, "do": "saved", "id": "a", "rev": 41, "sha256": "other", "want": {"to_h": [{"k": "safe", "id": "a", "code": "reused", "rev": null}], "safe": null, "mac": {"state": "pending"}}},
+      {"at": 2, "do": "saved", "id": "a", "rev": 40, "want": {"to_h": [{"k": "safe", "code": "reused"}], "safe": null}},
+      {"at": 2, "do": "saved", "id": "a", "g": 2, "rev": 41, "want": {"to_h": [{"k": "safe", "code": "reused"}], "safe": null}},
+      {"at": 3, "do": "saved", "id": "a", "rev": 41, "want": {"to_h": [{"k": "safe", "code": null, "rev": 41}], "safe": [1, 41]}},
+      {"at": 4, "do": "saved", "id": "a", "rev": 41, "sha256": "other", "want": {"to_h": [{"k": "safe", "code": "reused", "rev": 41}], "safe": [1, 41], "mac": {"state": "saved", "ago_ms": 1000}}}]},
+    {"why": "the headset is out of space: what was safe stays, the Mac is told why, and the next one that works takes that away", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41}, {"at": 1, "do": "saved", "id": "a", "rev": 41, "want": {"safe": [1, 41]}},
+      {"at": 2, "do": "commit", "rev": 42, "what": "thing"}, {"at": 2, "do": "save", "id": "b"}, {"at": 2, "do": "saving", "id": "b", "rev": 42},
+      {"at": 3, "do": "saved", "id": "b", "rev": 42, "code": "no_space", "want": {"to_h": [{"k": "safe", "id": "b", "code": "no_space", "g": 1, "rev": 41}], "to_w": [{"k": "safe", "id": "b", "code": "no_space"}], "safe": [1, 41], "mac": {"state": "unsaved", "rev": 41, "ago_ms": 2000, "code": "no_space"}}},
+      {"at": 4, "do": "save", "id": "c"}, {"at": 4, "do": "saving", "id": "c", "rev": 42}, {"at": 4, "do": "saved", "id": "c", "rev": 42, "want": {"safe": [1, 42], "mac": {"state": "saved", "code": null}}},
+      {"at": 5, "do": "saved", "id": "c", "rev": 42, "code": "cannot_write", "want": {"to_h": [{"k": "safe", "id": "c", "code": null, "rev": 42}], "safe": [1, 42], "mac": {"state": "saved", "code": null}}}]},
+    {"why": "nobody knows that one", "steps": [
+      {"at": 1, "do": "saved", "id": "f", "rev": 40, "want": {"to_h": [{"k": "safe", "id": "f", "code": "unknown", "rev": null}], "safe": null, "mac": {"state": "none"}}}]},
+    {"why": "one that was only begun is kept beside, and is nothing to go back to", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41}, {"at": 1, "do": "saved", "id": "a", "rev": 41},
+      {"at": 2, "do": "commit", "rev": 42, "what": "thing"}, {"at": 2, "do": "save", "id": "b"},
+      {"at": 7, "do": "saving", "id": "b", "rev": 42, "begun": true, "want": {"to_h": [{"k": "saving", "id": "b", "begun": true}]}},
+      {"at": 8, "do": "saved", "id": "b", "rev": 42, "want": {"to_h": [{"k": "safe", "id": "b", "code": null, "rev": 41}], "safe": [1, 41], "mac": {"state": "unsaved", "rev": 41}}}]},
+    {"why": "what counts as a change: no sound, and no clock that goes on. What an undo of a load brings back is new, an empty place is not", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "event", "want": {"mac": {"state": "none"}}},
+      {"at": 2, "do": "commit", "rev": 42, "what": "clock", "want": {"mac": {"state": "none"}}},
+      {"at": 3, "do": "commit", "rev": 43, "what": "score", "want": {"mac": {"state": "unsaved"}}},
+      {"at": 4, "do": "world", "why": "reset", "want": {"mac": {"state": "none"}}}, {"at": 4, "do": "back"},
+      {"at": 5, "do": "world", "why": "history", "want": {"mac": {"state": "unsaved"}}}, {"at": 5, "do": "back"},
+      {"at": 6, "do": "save", "id": "a"}, {"at": 6, "do": "saving", "id": "a", "rev": 0}, {"at": 6, "do": "saved", "id": "a", "rev": 0, "want": {"safe": [3, 0], "mac": {"state": "saved"}}}]},
+    {"why": "when none is begun: the world stands, it is another, four are not over", "steps": [
+      {"at": 1, "do": "off"},
+      {"at": 1, "do": "save", "id": "a", "want": {"to_h": [{"k": "safe", "id": "a", "code": "not_now"}]}},
+      {"at": 2, "do": "back"},
+      {"at": 2, "do": "save", "id": "a", "g": 7, "want": {"to_h": [{"k": "safe", "id": "a", "code": "old_world"}]}},
+      {"at": 3, "do": "save", "id": "a", "want": {"to_h": [], "to_w": [{"k": "save", "id": "a"}]}},
+      {"at": 3, "do": "save", "id": "b"}, {"at": 3, "do": "save", "id": "c"}, {"at": 3, "do": "save", "id": "d", "want": {"to_h": [], "to_w": [{"k": "save", "id": "d"}]}},
+      {"at": 3, "do": "save", "id": "e", "want": {"to_h": [{"k": "safe", "id": "e", "code": "full"}], "to_w": [{"k": "safe", "id": "e", "code": "full"}]}},
+      {"at": 4, "do": "cannot", "id": "b", "code": "broke", "want": {"to_h": [{"k": "safe", "id": "b", "code": "broke"}], "mac": {"code": "broke"}}},
+      {"at": 4, "do": "save", "id": "e", "want": {"to_h": [], "to_w": [{"k": "save", "id": "e"}]}}]},
+    {"why": "a headset that knows nothing of saves plays as before, and nobody waits for it at the end", "can": ["world"], "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing", "want": {"mac": {"state": "unsaved"}}},
+      {"at": 2, "do": "saving", "id": "a", "rev": 41, "want": {"to_h": [], "to_w": [{"k": "safe", "id": "a", "code": "lacks"}]}},
+      {"at": 3, "do": "leaves", "want": {"room": "waiting", "to_h": [{"k": "bye", "code": "left"}], "to_w": []}}]},
+    {"why": "a world that knows nothing of saves", "can": ["headset"], "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"},
+      {"at": 2, "do": "save", "id": "a", "want": {"to_h": [{"k": "safe", "id": "a", "code": "lacks"}], "to_w": []}},
+      {"at": 2, "do": "bring", "id": "b", "content": "x", "want": {"refused": "lacks"}},
+      {"at": 3, "do": "leaves", "want": {"room": "waiting", "to_h": [{"k": "bye", "code": "left", "safe": null, "last": {"g": 1, "rev": 41}, "unsaved": true}]}}]},
+    {"why": "the world puts nothing down for 10 s; the headset says nothing for 60 s, and then that it has it after all", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"},
+      {"at": 10.9, "want": {"to_h": []}},
+      {"at": 11.1, "want": {"to_h": [{"k": "safe", "id": "a", "code": "too_slow"}], "mac": {"state": "unsaved", "code": "too_slow"}}},
+      {"at": 12, "do": "saving", "id": "a", "rev": 41, "want": {"to_h": []}},
+      {"at": 13, "do": "save", "id": "b"}, {"at": 13, "do": "saving", "id": "b", "rev": 41},
+      {"at": 72.8, "want": {"to_h": [], "mac": {"state": "pending"}}},
+      {"at": 73.2, "want": {"to_h": [{"k": "safe", "id": "b", "code": "too_slow"}], "safe": null, "mac": {"state": "unsaved"}}},
+      {"at": 80, "do": "saved", "id": "b", "rev": 41, "want": {"to_h": [{"k": "safe", "id": "b", "code": null, "rev": 41}], "safe": [1, 41], "mac": {"state": "saved", "code": null}}}]},
+    {"why": "another world before this one was put down: that would have been a save of the wrong one", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"},
+      {"at": 2, "do": "world", "why": "reset", "want": {"to_h": [{"k": "safe", "id": "a", "code": "old_world"}], "mac": {"state": "none", "code": null}}},
+      {"at": 3, "do": "saving", "id": "a", "rev": 0, "want": {"to_h": []}}]},
+    {"why": "too big, or not what it says it is", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"},
+      {"at": 1, "do": "cannot", "id": "a", "code": "too_big", "want": {"to_h": [{"k": "safe", "id": "a", "code": "too_big"}], "mac": {"state": "unsaved", "code": "too_big"}}},
+      {"at": 2, "do": "save", "id": "b"},
+      {"at": 2, "do": "saving", "id": "b", "rev": 41, "first": {"rev": 40}, "want": {"to_h": [{"k": "safe", "id": "b", "code": "broke"}], "safe": null}}]},
+    {"why": "the world saves by itself: one after the other, and only for somebody who is there", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"},
+      {"at": 1, "do": "saving", "id": "a", "rev": 41, "want": {"to_h": [{"k": "saving", "id": "a", "rev": 41}], "to_w": []}},
+      {"at": 2, "do": "saving", "id": "b", "rev": 41, "want": {"to_h": [], "to_w": [{"k": "safe", "id": "b", "code": "full"}]}},
+      {"at": 3, "do": "saved", "id": "a", "rev": 41, "want": {"to_w": [{"k": "safe", "id": "a", "code": null, "rev": 41}], "safe": [1, 41]}},
+      {"at": 4, "do": "commit", "rev": 42, "what": "thing"}, {"at": 4, "do": "off"},
+      {"at": 4, "do": "saving", "id": "c", "rev": 42, "want": {"to_h": [{"k": "saving", "id": "c", "rev": 42}]}},
+      {"at": 5, "do": "saved", "id": "c", "rev": 42, "want": {"safe": [1, 42]}},
+      {"at": 6, "do": "lost"},
+      {"at": 7, "do": "saving", "id": "d", "rev": 42, "want": {"to_h": [], "to_w": [{"k": "safe", "id": "d", "code": "not_now"}]}}]},
+    {"why": "the line breaks while a part is on the headset: it begins again from the start under the same id, and what was safe stays so", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41}, {"at": 1, "do": "saved", "id": "a", "rev": 41},
+      {"at": 2, "do": "commit", "rev": 42, "what": "thing"}, {"at": 2, "do": "save", "id": "b"}, {"at": 2, "do": "saving", "id": "b", "rev": 42},
+      {"at": 3, "do": "lost", "want": {"mac": {"state": "interrupted", "rev": 41}, "safe": [1, 41]}},
+      {"at": 62, "do": "back", "want": {"to_h": [{"k": "saving", "id": "b", "rev": 42}], "mac": {"state": "pending", "rev": 41}}},
+      {"at": 63, "do": "saved", "id": "b", "rev": 42, "want": {"safe": [1, 42], "mac": {"state": "saved"}}}]},
+    {"why": "it was on the headset's disk, and the word was lost: the headset says it again, and that is all", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41},
+      {"at": 2, "do": "lost"}, {"at": 5, "do": "back"},
+      {"at": 5, "do": "saved", "id": "a", "rev": 41, "want": {"to_h": [{"k": "safe", "id": "a", "code": null, "rev": 41}], "safe": [1, 41]}},
+      {"at": 6, "want": {"to_h": []}}]},
+    {"why": "the world puts it down while nobody is there, and it is told when they are back", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 2, "do": "lost", "want": {"mac": {"state": "interrupted"}}},
+      {"at": 3, "do": "saving", "id": "a", "rev": 41, "want": {"to_h": [], "to_w": []}},
+      {"at": 9, "do": "back", "want": {"to_h": [{"k": "saving", "id": "a", "rev": 41}]}}]},
+    {"why": "asked for again, since they do not know how it is", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"},
+      {"at": 2, "do": "save", "id": "a", "want": {"to_h": [], "to_w": []}},
+      {"at": 3, "do": "saving", "id": "a", "rev": 41}, {"at": 4, "do": "save", "id": "a", "want": {"to_h": [{"k": "saving", "id": "a", "rev": 41}], "to_w": []}},
+      {"at": 5, "do": "saved", "id": "a", "rev": 41}, {"at": 6, "do": "save", "id": "a", "want": {"to_h": [{"k": "safe", "id": "a", "code": null, "rev": 41}]}}]},
+    {"why": "the world was away for a moment and is asked again", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 2, "do": "world_lost"},
+      {"at": 5, "do": "world_back", "want": {"to_w": [{"k": "save", "id": "a", "g": 1}]}},
+      {"at": 6, "do": "saving", "id": "a", "rev": 41}, {"at": 7, "do": "back", "want": {"to_h": [{"k": "saving", "id": "a"}]}}]},
+    {"why": "the Mac slept for a while: nobody was too slow", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 25, "do": "sleep"},
+      {"at": 26, "want": {"to_h": []}}, {"at": 27, "do": "saving", "id": "a", "rev": 41}, {"at": 28, "do": "back", "want": {"to_h": [{"k": "saving", "id": "a"}]}}]},
+    {"why": "leaving: one last save, and only then the seat is free", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"},
+      {"at": 2, "do": "leaves", "want": {"room": "ending", "to_h": [], "to_w": [{"k": "save", "id": "*", "g": 1}], "mac": {"state": "pending"}}},
+      {"at": 2, "do": "other", "want": {"refused": "occupied", "room": "ending"}},
+      {"at": 3, "do": "saving", "id": "*", "rev": 41, "want": {"to_h": [{"k": "saving", "id": "*", "rev": 41}], "room": "ending"}},
+      {"at": 5, "do": "saved", "id": "*", "rev": 41, "want": {"room": "waiting", "to_h": [{"k": "safe", "id": "*", "code": null, "rev": 41}, {"k": "bye", "code": "left", "safe": {"g": 1, "rev": 41}, "last": {"g": 1, "rev": 41}, "unsaved": false}], "mac": {"state": "none", "rev": null}}}]},
+    {"why": "leaving with nothing that is not safe is at once", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41}, {"at": 1, "do": "saved", "id": "a", "rev": 41},
+      {"at": 2, "do": "commit", "rev": 42, "what": "event"},
+      {"at": 3, "do": "leaves", "want": {"room": "waiting", "to_h": [{"k": "bye", "code": "left", "safe": {"g": 1, "rev": 41}, "last": {"g": 1, "rev": 42}, "unsaved": false}], "to_w": []}}]},
+    {"why": "one that is on its way already is the last one, if nothing has changed since", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41},
+      {"at": 2, "do": "end", "want": {"room": "ending", "to_w": []}},
+      {"at": 3, "do": "saved", "id": "a", "rev": 41, "want": {"room": "waiting", "to_h": [{"k": "safe"}, {"k": "bye", "code": "ended", "unsaved": false}]}}]},
+    {"why": "and if something has, there is one more", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41}, {"at": 2, "do": "commit", "rev": 42, "what": "thing"},
+      {"at": 2, "do": "end", "want": {"room": "ending", "to_w": [{"k": "save", "id": "*"}]}},
+      {"at": 3, "do": "saved", "id": "a", "rev": 41, "want": {"room": "ending", "safe": [1, 41]}},
+      {"at": 4, "do": "saving", "id": "*", "rev": 42}, {"at": 5, "do": "saved", "id": "*", "rev": 42, "code": "no_space", "want": {"room": "waiting", "to_h": [{"k": "safe", "code": "no_space"}, {"k": "bye", "code": "ended", "safe": {"g": 1, "rev": 41}, "last": {"g": 1, "rev": 42}, "unsaved": true}]}}]},
+    {"why": "it has 10 s, and is over then whatever is missing", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 2, "do": "leaves", "want": {"room": "ending"}}, {"at": 9, "do": "saving", "id": "*", "rev": 41},
+      {"at": 11.9, "want": {"room": "ending"}}, {"at": 12.1, "want": {"room": "waiting", "to_h": [{"k": "bye", "code": "left", "safe": null, "unsaved": true}]}}]},
+    {"why": "a service that is stopping has 2 s, also if the 10 have begun", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 2, "do": "close", "want": {"room": "ending"}}, {"at": 3, "do": "stopping", "want": {"room": "ending"}},
+      {"at": 4.9, "want": {"room": "ending"}}, {"at": 5.1, "want": {"room": "closed", "to_h": [{"k": "bye", "code": "ended", "unsaved": true}]}}]},
+    {"why": "a device that is forgotten gets nothing more, also not in the middle of its last save", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 2, "do": "leaves", "want": {"room": "ending"}},
+      {"at": 3, "do": "forget", "want": {"room": "waiting", "to_h": [{"k": "bye", "code": "forgotten"}]}}]},
+    {"why": "forgotten while it plays: at once", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 3, "do": "forget", "want": {"room": "waiting", "to_h": [{"k": "bye", "code": "forgotten", "safe": null, "unsaved": true}], "to_w": []}}]},
+    {"why": "whoever has gone away gets no last save", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 2, "do": "leaves", "want": {"room": "ending"}}, {"at": 3, "do": "lost", "want": {"room": "waiting"}}]},
+    {"why": "nor does one who comes by another connection: they are told why it is over", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 2, "do": "leaves", "want": {"room": "ending"}}, {"at": 3, "do": "again", "want": {"refused": "left", "room": "waiting"}}]},
+    {"why": "the minute is over, and the headset is on the line though nobody wears it: it can still save", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 2, "do": "off"},
+      {"at": 62.1, "want": {"room": "ending", "to_w": [{"k": "save", "id": "*"}]}}, {"at": 63, "do": "saving", "id": "*", "rev": 41}, {"at": 64, "do": "saved", "id": "*", "rev": 41, "want": {"room": "waiting", "to_h": [{"k": "safe", "code": null}, {"k": "bye", "code": "too_late", "unsaved": false}]}}]},
+    {"why": "just before the minute is over, and just after it, with a save half way across", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41}, {"at": 2, "do": "lost"},
+      {"at": 61.9, "do": "back", "want": {"room": "active", "to_h": [{"k": "saving", "id": "a"}], "mac": {"state": "pending"}}},
+      {"at": 62, "do": "lost"}, {"at": 121.9, "want": {"room": "suspended", "mac": {"state": "interrupted"}}},
+      {"at": 122.1, "want": {"room": "waiting", "mac": {"state": "none"}}}, {"at": 123, "do": "back", "want": {"to_h": []}},
+      {"at": 124, "do": "saved", "id": "a", "rev": 41, "want": {"to_h": [{"k": "safe", "id": "a", "code": "unknown", "rev": null}], "safe": null, "mac": {"state": "none"}}}]},
+    {"why": "the world on the Mac is gone for good: what it has put down goes over, and what is missing is said", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41}, {"at": 2, "do": "commit", "rev": 42, "what": "thing"},
+      {"at": 3, "do": "world_lost"}, {"at": 7.9, "want": {"room": "suspended"}}, {"at": 8.1, "want": {"room": "ending", "to_w": []}},
+      {"at": 9, "do": "another_world", "want": {"refused": "busy", "room": "ending"}},
+      {"at": 10, "do": "saved", "id": "a", "rev": 41, "want": {"room": "waiting", "to_h": [{"k": "safe", "id": "a", "code": null, "rev": 41}, {"k": "bye", "code": "world_gone", "safe": {"g": 1, "rev": 41}, "last": {"g": 1, "rev": 42}, "unsaved": true}]}}]},
+    {"why": "gone with nothing on its way: it is over at once, with what was safe", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 3, "do": "world_lost"},
+      {"at": 8.1, "want": {"room": "waiting", "to_h": [{"k": "bye", "code": "world_gone", "safe": null, "last": {"g": 1, "rev": 41}, "unsaved": true}]}}]},
+    {"why": "a world is brought into the lobby, before the wearer has been in any", "after": "lobby", "steps": [
+      {"at": 1, "do": "bring", "id": "a", "content": "castle", "request": "e", "want": {"answer": {"id": "a", "over": false, "code": null, "g": null}, "to_h": [], "to_w": [{"k": "load", "id": "a", "bytes": 6, "request": "e"}], "mac": {"state": "none"}}},
+      {"at": 2, "do": "world", "why": "load", "id": "a", "want": {"room": "connected", "to_h": [{"k": "safe", "id": "a", "code": null, "g": 2, "rev": 0}], "safe": [2, 0]}},
+      {"at": 3, "do": "bring", "id": "a", "content": "castle", "want": {"answer": {"id": "a", "over": true, "code": null, "g": 2, "rev": 0}, "to_w": []}}]},
+    {"why": "one that cannot be opened: the world there is stays, and what is safe of it", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41}, {"at": 1, "do": "saved", "id": "a", "rev": 41},
+      {"at": 2, "do": "bring", "id": "b", "content": "castle"},
+      {"at": 2, "do": "bring", "id": "c", "content": "another", "want": {"refused": "not_now"}},
+      {"at": 2, "do": "bring", "id": "b", "content": "another", "want": {"refused": "reused"}},
+      {"at": 2, "do": "bring", "id": "a", "content": "castle", "want": {"refused": "reused"}},
+      {"at": 3, "do": "cannot", "id": "b", "code": "cannot_load", "want": {"room": "active", "to_h": [{"k": "safe", "id": "b", "code": "cannot_load", "g": 1, "rev": 41}], "safe": [1, 41], "mac": {"state": "saved", "code": null}}},
+      {"at": 4, "do": "bring", "id": "c", "content": "another", "want": {"answer": {"over": false}, "to_w": [{"k": "load", "id": "c"}]}}]},
+    {"why": "a world that takes over 30 s to load: they are told, and if it comes all the same it is there", "steps": [
+      {"at": 1, "do": "bring", "id": "a", "content": "castle"}, {"at": 30.9, "want": {"to_h": []}}, {"at": 31.1, "want": {"to_h": [{"k": "safe", "id": "a", "code": "too_slow"}]}},
+      {"at": 33, "do": "world", "why": "load", "id": "a", "want": {"to_h": [{"k": "safe", "id": "a", "code": null, "g": 2, "rev": 0}], "safe": [2, 0]}}]},
+    {"why": "nothing is brought while the world stands", "steps": [
+      {"at": 1, "do": "lost"}, {"at": 2, "do": "bring", "id": "a", "content": "castle", "want": {"refused": "not_now"}}]},
+    {"why": "the line breaks while it is loaded: it goes on, and is there when they are back", "steps": [
+      {"at": 1, "do": "bring", "id": "a", "content": "castle"}, {"at": 2, "do": "lost"}, {"at": 3, "do": "world", "why": "load", "id": "a", "want": {"to_h": [], "safe": [2, 0]}}, {"at": 4, "do": "back"},
+      {"at": 5, "do": "bring", "id": "a", "content": "castle", "want": {"answer": {"id": "a", "over": true, "code": null, "g": 2, "rev": 0}, "to_w": []}}]},
+    {"why": "whoever comes next finds nothing of it", "steps": [
+      {"at": 1, "do": "commit", "rev": 41, "what": "thing"}, {"at": 1, "do": "save", "id": "a"}, {"at": 1, "do": "saving", "id": "a", "rev": 41}, {"at": 1, "do": "saved", "id": "a", "rev": 41},
+      {"at": 2, "do": "leaves", "want": {"room": "waiting"}}, {"at": 3, "do": "back", "want": {"safe": null, "to_h": [], "mac": {"state": "none", "g": null, "rev": null, "ago_ms": null}}},
+      {"at": 4, "do": "save", "id": "a", "want": {"to_h": [], "to_w": [{"k": "save", "id": "a"}]}}]}
+  ],
+  "headset": {
+    "_comment": "What the headset does. It is in the world, `g` 1 (or the one in `world`; 0: in the lobby), and has the files `has` and no point to return to. In: `saves`, the wearer wants the world kept under that name, with a new `id`; `over`: they have said yes to replacing what is there. `saving`, `safe` as the service says them. `fetched`, what came of fetching: whole, broken (another digest) or lost (the line broke); `disk`: what came of writing it, if not that it is there: no_space, cannot_write. `room`: active or not. `lost`: the line. `world`: another generation. `stranger`: it has the seat again, as another participant or of another instance. `restarted`: the app was started anew, and is let in as before. `alone`: that file was changed by playing alone, or by another save. `brings`: the wearer chooses that file; `answer`, what came to its POST: a status with a `code`, or `over` with the `g` that is safe, or null when the line broke. Out: `does`: `save`, `fetch`, `saved` and `post`, in order; `shows`: what the wearer is told; `files`: all that there are, with the digest of what is in them; `point`: which of them is the one to return to. `back` is the file for the way back, and what is only a part is in no file.",
+    "cases": [
+      {"why": "a save by name: it is there when it is in its place, and the point to return to does not wait for the service", "has": {"house": "h1"}, "steps": [
+        {"saves": "castle", "id": "a", "does": [{"save": "a", "g": 1}]},
+        {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}, "does": [{"fetch": "a"}], "files": {"house": "h1"}, "point": null},
+        {"fetched": "whole", "id": "a", "does": [{"saved": "a", "g": 1, "rev": 41, "sha256": "d41", "code": null}], "shows": [["castle", "saved"]], "files": {"house": "h1", "castle": "d41"}, "point": {"file": "castle", "g": 1, "rev": 41}},
+        {"safe": {"id": "a", "code": null, "g": 1, "rev": 41}, "does": [], "shows": []}, {"room": true, "does": []}]},
+      {"why": "one that nobody asked for goes into the file for the way back, and touches no save by name", "has": {"castle": "c1"}, "steps": [
+        {"saving": {"id": "b", "g": 1, "rev": 41, "sha256": "d41", "begun": false}, "does": [{"fetch": "b"}]}, {"fetched": "whole", "id": "b", "does": [{"saved": "b", "code": null}], "shows": [], "files": {"castle": "c1", "back": "d41"}, "point": {"file": "back", "g": 1, "rev": 41}},
+        {"saving": {"id": "c", "g": 1, "rev": 50, "sha256": "d50", "begun": false}}, {"fetched": "whole", "id": "c", "files": {"castle": "c1", "back": "d50"}, "point": {"file": "back", "g": 1, "rev": 50}}]},
+      {"why": "not whole: three times, and then it says so. What was there stays", "has": {"castle": "c1"}, "steps": [
+        {"saves": "castle", "over": true, "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}, "does": [{"fetch": "a"}]},
+        {"fetched": "broken", "id": "a", "does": [{"fetch": "a"}]}, {"fetched": "broken", "id": "a", "does": [{"fetch": "a"}]}, {"fetched": "broken", "id": "a", "does": [{"saved": "a", "code": "not_whole"}], "shows": [["castle", "not_whole"]], "files": {"castle": "c1"}, "point": null}]},
+      {"why": "no space: the old save is as it was, and so is the way back", "has": {"castle": "c1"}, "steps": [
+        {"saving": {"id": "b", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"fetched": "whole", "id": "b"},
+        {"saves": "castle", "over": true, "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 42, "sha256": "d42", "begun": false}}, {"fetched": "whole", "id": "a", "disk": "no_space", "does": [{"saved": "a", "g": 1, "rev": 42, "sha256": "d42", "code": "no_space"}], "shows": [["castle", "no_space"]], "files": {"castle": "c1", "back": "d41"}, "point": {"file": "back", "g": 1, "rev": 41}},
+        {"safe": {"id": "a", "code": "no_space", "g": 1, "rev": 41}, "shows": []}]},
+      {"why": "replacing is only for what the wearer said yes to: what is there by now is something else, and it goes beside", "has": {"castle": "c1"}, "steps": [
+        {"saves": "castle", "over": true, "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"alone": "castle", "sha256": "c2"},
+        {"fetched": "whole", "id": "a", "does": [{"saved": "a", "code": null}], "shows": [["castle 2", "saved"]], "files": {"castle": "c2", "castle 2": "d41"}, "point": {"file": "castle 2", "g": 1, "rev": 41}}]},
+      {"why": "nor is a name that was free when it was given and is not any more", "has": {}, "steps": [
+        {"saves": "castle", "id": "a"}, {"alone": "castle", "sha256": "c1"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}},
+        {"fetched": "whole", "id": "a", "shows": [["castle 2", "saved"]], "files": {"castle": "c1", "castle 2": "d41"}}]},
+      {"why": "what was only begun goes beside, by name and for the way back, and is no point to return to", "has": {"castle": "c1", "back": "b1"}, "steps": [
+        {"saves": "castle", "over": true, "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": true}}, {"fetched": "whole", "id": "a", "does": [{"saved": "a", "code": null}], "shows": [["castle (unfinished)", "saved"]], "files": {"castle": "c1", "castle (unfinished)": "d41", "back": "b1"}, "point": null},
+        {"saving": {"id": "b", "g": 1, "rev": 42, "sha256": "d42", "begun": true}}, {"fetched": "whole", "id": "b", "files": {"castle": "c1", "castle (unfinished)": "d41", "back": "b1", "back (unfinished)": "d42"}, "point": null}]},
+      {"why": "the line breaks while a part of it is here: the part goes, and it begins again from the start", "has": {}, "steps": [
+        {"saves": "castle", "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}, "does": [{"fetch": "a"}]}, {"lost": true}, {"fetched": "lost", "id": "a", "does": [], "files": {}},
+        {"room": true, "does": []}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}, "does": [{"fetch": "a"}]}, {"fetched": "whole", "id": "a", "does": [{"saved": "a", "code": null}], "files": {"castle": "d41"}}]},
+      {"why": "it was written, and the word or its answer was lost: it says so again, and writes nothing a second time", "has": {}, "steps": [
+        {"saves": "castle", "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"fetched": "whole", "id": "a"}, {"lost": true}, {"alone": "castle", "sha256": "c9"},
+        {"room": true, "does": [{"saved": "a", "g": 1, "rev": 41, "sha256": "d41", "code": null}]},
+        {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}, "does": [{"saved": "a", "code": null}], "files": {"castle": "c9"}},
+        {"safe": {"id": "a", "code": null, "g": 1, "rev": 41}}, {"lost": true}, {"room": true, "does": []}]},
+      {"why": "a save that nothing was heard of is asked for again, once each time they are back", "has": {}, "steps": [
+        {"saves": "castle", "id": "a", "does": [{"save": "a", "g": 1}]}, {"lost": true}, {"room": true, "does": [{"save": "a", "g": 1}]}, {"safe": {"id": "a", "code": "not_now", "g": null, "rev": null}, "shows": []}, {"room": true, "does": [{"save": "a", "g": 1}]},
+        {"safe": {"id": "a", "code": "old_world", "g": null, "rev": null}, "shows": [["castle", "old_world"]]}, {"room": true, "does": []}]},
+      {"why": "castle A is written after B was loaded: it is in its own place, and the way back is B's. Then A's answer comes twice, and the app is started again (#300)", "has": {"B": "b0"}, "steps": [
+        {"saves": "A", "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}},
+        {"brings": "B", "id": "b", "does": [{"post": "b"}]}, {"answer": {"status": 200, "over": false}, "id": "b"}, {"world": 2}, {"safe": {"id": "b", "code": null, "g": 2, "rev": 0}, "shows": [["B", "loaded"]], "point": {"file": "B", "g": 2, "rev": 0}},
+        {"fetched": "whole", "id": "a", "does": [{"saved": "a", "g": 1, "rev": 41, "sha256": "d41", "code": null}], "files": {"A": "d41", "B": "b0"}, "point": {"file": "B", "g": 2, "rev": 0}},
+        {"saves": "B", "over": true, "id": "c"}, {"saving": {"id": "c", "g": 2, "rev": 1, "sha256": "e1", "begun": false}}, {"fetched": "whole", "id": "c", "files": {"A": "d41", "B": "e1"}, "point": {"file": "B", "g": 2, "rev": 1}},
+        {"safe": {"id": "a", "code": null, "g": 2, "rev": 1}, "point": {"file": "B", "g": 2, "rev": 1}}, {"safe": {"id": "a", "code": null, "g": 2, "rev": 1}, "does": [], "shows": [], "point": {"file": "B", "g": 2, "rev": 1}},
+        {"restarted": true, "files": {"A": "d41", "B": "e1"}, "point": {"file": "B", "g": 2, "rev": 1}}]},
+      {"why": "a save by name that is written after the world was emptied is where it belongs, and is not what this world goes back to", "has": {}, "steps": [
+        {"saves": "castle", "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"world": 2}, {"fetched": "whole", "id": "a", "does": [{"saved": "a", "code": null}], "shows": [["castle", "saved"]], "files": {"castle": "d41"}, "point": null}]},
+      {"why": "of two of the same world the greater revision is the one to return to, whichever is written first", "has": {}, "steps": [
+        {"saves": "one", "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"saves": "two", "id": "b"}, {"saving": {"id": "b", "g": 1, "rev": 42, "sha256": "d42", "begun": false}},
+        {"fetched": "whole", "id": "b", "point": {"file": "two", "g": 1, "rev": 42}}, {"fetched": "whole", "id": "a", "files": {"one": "d41", "two": "d42"}, "point": {"file": "two", "g": 1, "rev": 42}}]},
+      {"why": "in the next game the counting begins again: its first save is the one to return to, though its revision is less", "has": {}, "steps": [
+        {"saves": "castle", "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"fetched": "whole", "id": "a"}, {"safe": {"id": "a", "code": null, "g": 1, "rev": 41}}, {"stranger": true, "point": {"file": "castle", "g": 1, "rev": 41}}, {"room": true},
+        {"saving": {"id": "b", "g": 1, "rev": 5, "sha256": "d5", "begun": false}}, {"fetched": "whole", "id": "b", "files": {"castle": "d41", "back": "d5"}, "point": {"file": "back", "g": 1, "rev": 5}}]},
+      {"why": "one for the way back, of a world that is not there any more, is thrown away", "has": {"back": "b1"}, "steps": [
+        {"saving": {"id": "b", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"world": 2}, {"fetched": "whole", "id": "b", "does": [{"saved": "b", "g": 1, "rev": 41, "code": "old_world"}], "files": {"back": "b1"}, "point": null}]},
+      {"why": "the Mac was started again after the save was written, and before it could say so: it is safe all the same, and nobody else is told of it", "has": {}, "steps": [
+        {"saves": "castle", "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"fetched": "whole", "id": "a"}, {"lost": true}, {"stranger": true, "does": [], "shows": []}, {"room": true, "does": [], "files": {"castle": "d41"}, "point": {"file": "castle", "g": 1, "rev": 41}}]},
+      {"why": "it was started again while a save was on its way: that one was not saved", "has": {"castle": "c1"}, "steps": [
+        {"saves": "castle", "over": true, "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"lost": true}, {"stranger": true, "does": [], "shows": [["castle", "not_saved"]], "files": {"castle": "c1"}, "point": null}, {"room": true, "does": []},
+        {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}, "does": [{"fetch": "a"}]}, {"fetched": "whole", "id": "a", "files": {"castle": "c1", "back": "d41"}}]},
+      {"why": "the headset's app is started again while a part is there: what it asked for is not known any more, so it goes into the file for the way back and never over a save", "has": {"castle": "c1"}, "steps": [
+        {"saves": "castle", "over": true, "id": "a"}, {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"restarted": true, "files": {"castle": "c1"}}, {"room": true, "does": []},
+        {"saving": {"id": "a", "g": 1, "rev": 41, "sha256": "d41", "begun": false}, "does": [{"fetch": "a"}]}, {"fetched": "whole", "id": "a", "files": {"castle": "c1", "back": "d41"}, "point": {"file": "back", "g": 1, "rev": 41}}]},
+      {"why": "a world is brought: again after a break, until it is known what became of it. The file it came from is not touched", "has": {"castle": "c1"}, "steps": [
+        {"brings": "castle", "id": "a", "does": [{"post": "a"}]}, {"answer": null, "id": "a", "does": []}, {"lost": true}, {"room": true, "does": [{"post": "a"}]}, {"answer": {"status": 200, "over": false}, "id": "a", "does": [], "shows": []}, {"lost": true}, {"world": 2},
+        {"room": true, "does": [{"post": "a"}]}, {"answer": {"status": 200, "over": true, "code": null, "g": 2}, "id": "a", "shows": [["castle", "loaded"]], "files": {"castle": "c1"}, "point": {"file": "castle", "g": 2, "rev": 0}}, {"room": true, "does": []}]},
+      {"why": "one is brought into the lobby, where the headset knows of no world yet: which it became is said with the answer", "has": {"castle": "c1"}, "world": 0, "steps": [
+        {"brings": "castle", "id": "a"}, {"answer": {"status": 200, "over": false}, "id": "a"}, {"safe": {"id": "a", "code": null, "g": 4, "rev": 0}, "shows": [["castle", "loaded"]], "point": {"file": "castle", "g": 4, "rev": 0}},
+        {"world": 4}, {"saving": {"id": "b", "g": 4, "rev": 3, "sha256": "d3", "begun": false}}, {"fetched": "whole", "id": "b", "point": {"file": "back", "g": 4, "rev": 3}}]},
+      {"why": "a second one waits until it is known what became of the first", "has": {"A": "a0", "B": "b0"}, "steps": [
+        {"brings": "A", "id": "a", "does": [{"post": "a"}]}, {"answer": null, "id": "a"}, {"brings": "B", "id": "b", "does": []}, {"lost": true}, {"room": true, "does": [{"post": "a"}]},
+        {"answer": {"status": 200, "over": true, "code": null, "g": 2}, "id": "a", "does": [{"post": "b"}], "shows": [["A", "loaded"]], "point": {"file": "A", "g": 2, "rev": 0}}, {"answer": {"status": 200, "over": false}, "id": "b"},
+        {"safe": {"id": "b", "code": null, "g": 3, "rev": 0}, "shows": [["B", "loaded"]], "point": {"file": "B", "g": 3, "rev": 0}}]},
+      {"why": "one that cannot be opened there: they are told, and are where they were", "has": {"castle": "c1", "back": "b1"}, "steps": [
+        {"saving": {"id": "b", "g": 1, "rev": 41, "sha256": "d41", "begun": false}}, {"fetched": "whole", "id": "b"},
+        {"brings": "castle", "id": "a"}, {"answer": {"status": 200, "over": false}, "id": "a"}, {"safe": {"id": "a", "code": "cannot_load", "g": 1, "rev": 41}, "shows": [["castle", "cannot_load"]], "point": {"file": "back", "g": 1, "rev": 41}},
+        {"brings": "castle", "id": "c"}, {"answer": {"status": 400, "code": "not_whole"}, "id": "c", "does": [{"post": "c"}]}, {"answer": {"status": 400, "code": "not_whole"}, "id": "c", "does": [], "shows": [["castle", "not_whole"]]}]}
+    ]
+  },
+  "world": {
+    "_comment": "What the Mac's app does. In: `at` in seconds, with a look at every tenth in between; `changes`: something in the world has; `wish`: one is in hand (true) or not; `lands`: its first line is about to; `half`: a line is half played (true) or not; `save` as the service says it, `safe` with its `code`; `goes`: whether the room is active; `load`, one that is brought: `good`, or what is wrong with it; `participant`: another wearer, or null for none. Out, in `does`, all since the step before: `saving` with `begun`, `cannot`, `world` with `why` and `id`. An `id` of its own is `*`. `stands`: what is in the world: its own, a brought one's `id`, or nothing.",
+    "cases": [
+      {"why": "asked for when nothing is in hand: at once, and each only once", "steps": [
+        {"at": 1, "changes": true}, {"at": 1, "save": "a", "does": [{"saving": "a", "begun": false}]}, {"at": 2, "save": "a", "does": []}]},
+      {"why": "a wish is in hand: its end is waited for", "steps": [
+        {"at": 1, "wish": true}, {"at": 2, "save": "a", "does": []}, {"at": 5, "does": []}, {"at": 5, "changes": true}, {"at": 5, "wish": false}, {"at": 5.1, "does": [{"saving": "a", "begun": false}]}]},
+      {"why": "for 5 s, and then as it is; never in the middle of a line", "steps": [
+        {"at": 1, "wish": true}, {"at": 2, "save": "a"}, {"at": 6.9, "does": []}, {"at": 6.9, "half": true}, {"at": 7.5, "does": []}, {"at": 7.5, "half": false}, {"at": 7.6, "does": [{"saving": "a", "begun": true}]}]},
+      {"why": "the world stands, so that wish does not come to its end: at once", "steps": [
+        {"at": 1, "wish": true}, {"at": 2, "goes": false}, {"at": 2, "save": "a", "does": [{"saving": "a", "begun": true}]}]},
+      {"why": "by itself: when something has changed, 30 s after the last, and none while one is on its way", "steps": [
+        {"at": 40, "does": []}, {"at": 41, "changes": true}, {"at": 41.1, "does": [{"saving": "*", "begun": false}]}, {"at": 42, "changes": true}, {"at": 80, "does": []}, {"at": 80, "safe": "*", "code": null}, {"at": 80.1, "does": [{"saving": "*", "begun": false}]},
+        {"at": 81, "safe": "*", "code": null}, {"at": 82, "changes": true}, {"at": 109.9, "does": []}, {"at": 110.3, "does": [{"saving": "*"}]}, {"at": 111, "safe": "*", "code": null}, {"at": 200, "does": []}]},
+      {"why": "just before a wish changes something, and not while it is built", "steps": [
+        {"at": 1, "changes": true}, {"at": 1, "wish": true}, {"at": 2, "does": []}, {"at": 2, "lands": true, "does": [{"saving": "*", "begun": false}]}, {"at": 2, "changes": true}, {"at": 3, "safe": "*", "code": null}, {"at": 60, "does": []}, {"at": 60, "wish": false}, {"at": 60.1, "does": [{"saving": "*", "begun": false}]}]},
+      {"why": "one that failed is tried again after a minute; after `lacks` none is, until there is another wearer", "steps": [
+        {"at": 40, "changes": true}, {"at": 40.1, "does": [{"saving": "*"}]}, {"at": 41, "safe": "*", "code": "no_space"}, {"at": 100.9, "does": []}, {"at": 101.1, "does": [{"saving": "*"}]}, {"at": 102, "safe": "*", "code": "lacks"}, {"at": 400, "does": []}]},
+      {"why": "a world that is brought is looked at whole before anything is taken down", "steps": [
+        {"at": 1, "load": "a", "is": "good", "does": [{"world": 2, "why": "load", "id": "a"}], "stands": "a"}, {"at": 2, "load": "a", "is": "good", "does": []},
+        {"at": 3, "load": "b", "is": "broken", "does": [{"cannot": "b", "code": "cannot_load"}], "stands": "a"}, {"at": 40, "does": []}]},
+      {"why": "whoever it was for is gone: an empty place, and nothing is saved of it", "steps": [
+        {"at": 1, "load": "a", "is": "good"}, {"at": 2, "changes": true}, {"at": 2, "goes": false}, {"at": 2.1, "does": [{"saving": "*", "begun": false}]}, {"at": 3, "participant": null, "does": [{"world": 3, "why": "reset", "id": null}], "stands": null}, {"at": 90, "does": []}, {"at": 91, "participant": "q", "does": [], "stands": null}]}
+    ]
+  }
+}

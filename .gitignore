@@ -9,6 +9,9 @@ client/[Bb]uilds/
 client/[Mm]emoryCaptures/
 client/[Rr]ecordings/
 client/Snapshots/
+# what a build writes into the apps about itself (docs/desktop-service.md, "Pairing")
+client/Assets/StreamingAssets.meta
+client/Assets/StreamingAssets/imaginevr-build.json*
 client/*.csproj
 client/*.sln
 client/*.slnx
