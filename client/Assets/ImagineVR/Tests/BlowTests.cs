@@ -117,6 +117,33 @@ namespace ImagineVR.Tests
             Assert.AreEqual(swung ? 1 : 0, Number("hits"), "one swing is one blow, however long it takes to go through him");
         }
 
+        /// <summary>Somebody big is never got clear of: there a blow is each time the arm comes round again.</summary>
+        [UnityTest]
+        public IEnumerator ToAndFroInsideSomebodyBigIsABlowEachWay()
+        {
+            Play("{\"op\":\"terrain\",\"type\":\"flat\",\"material\":\"concrete\",\"t\":0.2}");
+            Play("{\"op\":\"spawn\",\"id\":\"bob\",\"asset\":\"zombie\",\"scale\":4,\"speed\":0.1,\"health\":500,\"at\":[0,0,5]}");
+            Play("{\"op\":\"var\",\"name\":\"hits\",\"value\":0}");
+            Play("{\"op\":\"when\",\"id\":\"hit\",\"event\":\"hit\",\"target\":\"bob\",\"do\":[{\"act\":\"add\",\"var\":\"hits\"}]}");
+            Play("{\"op\":\"give\",\"id\":\"stick\",\"asset\":\"sword\"}");
+            yield return Ground();
+            yield return Seconds(3f);
+            yield return Take(Only("stick"));
+            Vector3 at = Creature.All.Find(c => c != null && c.GroupId == "bob").transform.position + Vector3.up * 1.4f;
+            yield return Bring(at + Vector3.left * 0.3f, at + new Vector3(-0.3f, 0f, 1f));
+            yield return Seconds(0.3f);
+            double before = Number("hits");
+            // there and back twice, without a stop: four times the arm sets out
+            for (float t = 0f; t < 1.2f; t += Frame)
+            {
+                float x = -0.3f * Mathf.Cos(t / 0.6f * 2f * Mathf.PI);
+                Hand(at + Vector3.right * x, at + new Vector3(x, 0f, 1f));
+                yield return null;
+            }
+            yield return Seconds(0.3f);
+            Assert.AreEqual(4, Number("hits") - before);
+        }
+
         /// <summary>Nor does the stick turn that swings the whole of them round, hand and all, in one frame.</summary>
         [UnityTest]
         public IEnumerator ATurnOnTheSpotStrikesNothing([Values(30f, 45f)] float angle)
