@@ -9,12 +9,13 @@ import time
 
 import pytest
 
-from headset import Knocks, carrier, of_qr, says
+from headset import HELLO, Disk, Knocks, Wearer, carrier, of_qr, says
 from hosting import CATALOG, LANGUAGE, SECRET, Moved, settles
-from imagine import doors, hosted, nearby
+from imagine import doors, hosted, keeping, nearby, room
 from imagine.doors import Problem
 from imagine.host import Host
 from imagine.nearby import Name, Nearby, Shown
+from macworld import App, World
 
 
 class Responder:
@@ -315,6 +316,63 @@ def test_whoever_waits_or_plays_is_told_when_it_is_over(tmp_path, monkeypatch):
             waits = Knocks(await carrier(port))
             await waits.hello()
         assert (await says(waits.line))["code"] == "stopping"
+    asyncio.run(test())
+
+
+async def playing(it):
+    """Somebody is in the world, and something in it has changed that is not saved."""
+    port = (await it.ask("open"))["port"]
+    await it.ask("pair")
+    app = await App(World(1, 5, {1007: {}}), it.world, SECRET).open()
+    at_the_door = Knocks(await carrier(port))
+    await at_the_door.hello(caps=[*HELLO["caps"], keeping.CAPABILITY])
+    wearer, disk = Wearer(at_the_door.line, await at_the_door.asks("qr", proof=it.host._pairing.invitation.proof)), Disk()
+    disk.seated(wearer, port)
+    await asyncio.gather(app.stands(), wearer.enters())
+    disk.back()
+    while app.state != "active":
+        await app.hears("room")
+    app.world.goal()
+    await app.send_commits()
+    app.has = app.world.rev
+    await it.becomes(state="active", save={"state": "unsaved", "g": None, "rev": None, "ago_ms": None, "code": None})
+    return port, app, disk
+
+
+async def puts_down(app) -> bytes:
+    return await app.puts_down((await app.hears("save"))["id"])
+
+
+def test_the_door_is_shut_when_the_last_save_has_gone_through_it(tmp_path, monkeypatch):
+    async def test():
+        async with Hosts(tmp_path, monkeypatch) as it:
+            port, app, disk = await playing(it)
+            now = await it.ask("close")
+            assert (now["state"], now["port"], now["advertised"], now["save"]["state"]) == ("ending", port, "off", "pending")
+            assert await it.refuses("open") == (409, "already_open")
+            last = await puts_down(app)
+            assert (await disk.hears("bye")).items() >= {"code": "ended", "safe": {"g": 1, "rev": 6}, "unsaved": False}.items() and disk.read("back") == last
+            assert (await it.becomes(state="closed", port=None))["save"]["state"] == "none"
+            with pytest.raises(OSError):
+                await carrier(port)
+            assert (await it.ask("open"))["state"] == "waiting"
+    asyncio.run(test())
+
+
+@pytest.mark.parametrize("there", [True, False], ids=["and the last save goes over", "and nobody does anything more"])
+def test_a_service_that_stops_waits_for_a_moment(tmp_path, monkeypatch, there):
+    monkeypatch.setitem(room.LAST, "stopping", 2.0 if there else 0.3)
+
+    async def test():
+        async with Hosts(tmp_path, monkeypatch) as it:
+            _, app, disk = await playing(it)
+            begun = time.monotonic()
+            stops = asyncio.create_task(it.host.stop())
+            last = await puts_down(app) if there else None
+            bye = await disk.hears("bye")
+            assert bye.items() >= {"code": "stopping", "unsaved": not there}.items() and disk.shelf.files.keys() == ({"back"} if there else set())
+            await stops
+            assert last == (disk.read("back") if there else None) and (time.monotonic() - begun < 1.5 if there else time.monotonic() - begun >= 0.3)
     asyncio.run(test())
 
 

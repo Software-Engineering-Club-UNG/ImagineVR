@@ -428,6 +428,223 @@ class Asked:
         self.told, self._to_send, self._when = {}, [], "now"
 
 
+class Shelf:
+    """
+    What a headset does about saves: docs/hosted-play.md, "Saves". `does` is what it would do now, `shows` what is new to see. `files` (name -> digest of what is in it) and
+    `point` are on its disk and outlive the rest.
+    """
+
+    BACK, FETCHES = "back", 3
+
+    def __init__(self, files: dict | None = None, point: dict | None = None, participant: str = "p", g: int = 1):
+        self.files, self.point = dict(files or {}), point
+        self.participant, self.g = participant, g
+        self.does, self.shows = [], []
+        self._anew()
+
+    def _anew(self) -> None:
+        self._places: dict[str, tuple[str, str | None]] = {}    # id -> the name the wearer gave, and what they agreed to replace there
+        self._asked: set[str] = set()                           # nothing has been heard of it
+        self._coming: dict[str, tuple[dict, int]] = {}          # what is fetched, and for the how manieth time
+        self._written: dict[str, dict] = {}                     # what was said of it. It is never written again
+        self._unanswered: set[str] = set()
+        self._brings: dict[str, tuple[str, int]] = {}           # id -> which file, and how often that was not whole
+
+    # ---- the wearer
+
+    def saves(self, name: str, id: str, over: bool = False) -> None:
+        self._places[id] = name, self.files.get(name) if over else None
+        self._asked.add(id)
+        self.does.append({"save": id, "g": self.g})
+
+    def brings(self, name: str, id: str) -> None:
+        self._brings[id] = name, 0
+        if len(self._brings) == 1:
+            self.does.append({"post": id})
+
+    def brought(self, id: str) -> str:
+        """Which file that is."""
+        return self._brings[id][0]
+
+    # ---- the service
+
+    def saving(self, said: dict) -> None:
+        id = said["id"]
+        self._asked.discard(id)
+        if id in self._written:
+            self._unanswered.add(id)
+            self.does.append(self._written[id])
+        else:                                                   # what there is of it already is of no use
+            self._coming[id] = said, 1
+            self.does.append({"fetch": id})
+
+    def fetched(self, id: str, whole: bool, disk: str | None = None) -> None:
+        """What came of fetching it; and `disk`, why it could not be written."""
+        if id not in self._coming:
+            return
+        said, times = self._coming.pop(id)
+        if not whole and times < self.FETCHES:
+            self._coming[id] = said, times + 1
+            self.does.append({"fetch": id})
+            return
+        name, agreed = self._places.get(id, (self.BACK, None))
+        code = "not_whole" if not whole else "old_world" if id not in self._places and said["g"] != self.g else disk
+        if code is None:
+            if said["begun"]:
+                name += " (unfinished)"
+            elif id in self._places and self.files.get(name) != agreed:
+                name = next(other for many in range(2, 99) if (other := f"{name} {many}") not in self.files)
+            self.files[name] = said["sha256"]
+            if not said["begun"]:
+                self._goes_back_to(name, said["g"], said["rev"])
+        if id in self._places:
+            self.shows.append([name, code or "saved"])
+        self._written[id] = {"saved": id, "g": said["g"], "rev": said["rev"], "sha256": said["sha256"], "code": code}
+        self._unanswered.add(id)
+        self.does.append(self._written[id])
+
+    def _goes_back_to(self, name: str, g: int, rev: int) -> None:
+        """In one step, when the file is in its place; and never to what is older."""
+        point = self.point
+        if g == self.g and (point is None or point["participant"] != self.participant or (g, rev) > (point["g"], point["rev"])):
+            self.point = {"file": name, "participant": self.participant, "g": g, "rev": rev}
+
+    def safe(self, said: dict) -> None:
+        id, code = said["id"], said["code"]
+        self._unanswered.discard(id)
+        if id in self._asked and code != "not_now":
+            self._asked.discard(id)
+            if code:
+                self.shows.append([self._places[id][0], code])
+        if id in self._brings:
+            self._brought(id, code, said["g"])
+
+    def _brought(self, id: str, code: str | None, g: int | None = None) -> None:
+        name, _ = self._brings.pop(id)
+        self.shows.append([name, code or "loaded"])
+        if code is None:
+            self.g = max(self.g, g)
+            self._goes_back_to(name, g, 0)
+        self.does += [{"post": each} for each in list(self._brings)[:1]]
+
+    def answered(self, id: str, status: int | None = None, over: bool = False, code: str | None = None, g: int | None = None, **_more) -> None:
+        """What came to the POST. No status: there was no answer."""
+        if id not in self._brings:                              # `safe` was faster
+            return
+        if status == 200 and over:
+            self._brought(id, code, g)
+        elif status == 400 and not self._brings[id][1]:         # the file is read again
+            self._brings[id] = self._brings[id][0], 1
+            self.does.append({"post": id})
+        elif status not in (None, 200, 401, 408) and code != "not_now":
+            self._brought(id, code)
+
+    def room(self, active: bool) -> None:
+        if active:                                              # once each time, whatever had no end
+            self.does += [{"save": id, "g": self.g} for id in sorted(self._asked)] + [self._written[id] for id in sorted(self._unanswered)] + [{"post": id} for id in list(self._brings)[:1]]
+
+    def world(self, g: int) -> None:
+        self.g = g
+
+    def lost(self) -> None:
+        self._coming.clear()
+
+    def stranger(self, participant: str) -> None:
+        """The seat is another one, or the Mac was started again: it knows nothing of what was before, and is told nothing."""
+        self.shows += [[self._places[id][0], "not_saved"] for id in self._places if id not in self._written]
+        self.shows += [[name, "not_loaded"] for name, _ in self._brings.values()]
+        self.participant = participant
+        self._anew()
+
+
+class Disk:
+    """What `Shelf` would do, done over the line of whoever wears the headset. `data` is what the files hold, by digest, and outlives them all."""
+
+    def __init__(self, files: dict[str, bytes] | None = None):
+        self.data = {hashlib.sha256(data).hexdigest(): data for data in (files or {}).values()}
+        self.shelf = Shelf({name: hashlib.sha256(data).hexdigest() for name, data in (files or {}).items()}, participant="", g=0)
+        self.wearer: Wearer | None = None
+        self.told: list[dict] = []                              # each `safe`
+        self.written: list[str] = []                            # an id for each time that something was written
+        self.space, self.holds, self.held = True, False, []     # `holds`: what it would say of its disk goes no further than `held`
+        self._instance, self.said = None, {}
+
+    def read(self, name: str) -> bytes:
+        return self.data[self.shelf.files[name]]
+
+    def seated(self, wearer: Wearer, port: int) -> None:
+        """Has the seat, or has it again."""
+        before = self._instance, self.shelf.participant
+        self.wearer, self.port, self._instance = wearer, port, wearer.admitted["instance"]
+        if (self._instance, wearer.admitted["participant"]) != before:
+            self.shelf.stranger(wearer.admitted["participant"])
+        self.shelf.world(wearer.replica.g)
+
+    async def lost(self) -> None:
+        await self.wearer.line.close()
+        self.shelf.lost()
+
+    async def saves(self, name: str, id: str, over: bool = False) -> None:
+        self.shelf.saves(name, id, over)
+        await self.does()
+
+    async def brings(self, name: str, id: str) -> None:
+        self.shelf.brings(name, id)
+        await self.does()
+
+    def packed(self, name: str) -> bytes:
+        """A save as it is sent: the first line is this headset's own."""
+        head, rest = self.read(name).split(b"\n", 1)
+        head = {**json.loads(head), "rev": 0, "catalog": HELLO["catalog"], "language": HELLO["language"], "lines": rest.count(b"\n")}
+        return json.dumps(head).encode() + b"\n" + rest
+
+    async def does(self) -> None:
+        while self.shelf.does:
+            each, wearer = self.shelf.does.pop(0), self.wearer
+            if "save" in each:
+                await wearer.say("save", id=each["save"], g=each["g"])
+            elif "fetch" in each:
+                said = self.said[each["fetch"]]
+                status, data = await asks(self.port, "GET", f"/v1/hosted/snapshot/{said['snapshot']}", wearer.passes)
+                whole = status == 200 and len(data) == said["bytes"] and hashlib.sha256(data).hexdigest() == said["sha256"]
+                if whole and self.space:
+                    self.data[said["sha256"]] = data
+                    self.written.append(said["id"])
+                self.shelf.fetched(said["id"], whole, None if self.space else "no_space")
+            elif "saved" in each:
+                word = {"id": each["saved"], **{name: each[name] for name in ("g", "rev", "sha256", "code")}}
+                self.held.append(word)
+                if not self.holds:
+                    await wearer.say("saved", **word)
+            else:
+                data = self.packed(self.shelf.brought(each["post"]))
+                status, said = await asks(self.port, "POST", f"/v1/hosted/save/{wearer.admitted['participant']}/{each['post']}", wearer.passes, data, "application/x-ndjson", X_Imagine_Sha256=hashlib.sha256(data).hexdigest())
+                self.shelf.answered(each["post"], status, **{name: value for name, value in (said or {}).items() if name in ("over", "code", "g")})
+
+    async def hears(self, *kinds: str, seconds: float = 5.0) -> dict:
+        """The next of those, having done on the way what is to be done about saves."""
+        while True:
+            was = self.wearer.state
+            said = await self.wearer.hears("saving", "safe", "room", "world", *kinds, seconds=seconds)
+            if said["k"] == "saving":
+                self.said[said["id"]] = said
+                self.shelf.saving(said)
+            elif said["k"] == "safe":
+                self.told.append(said)
+                self.shelf.safe(said)
+            elif said["k"] == "world":
+                self.shelf.world(said["g"])
+            elif said["k"] == "room" and said["state"] == "active" != was:
+                self.back()
+            await self.does()
+            if said["k"] in kinds:
+                return said
+
+    def back(self) -> None:
+        self.shelf.world(self.wearer.replica.g)
+        self.shelf.room(True)
+
+
 class Wearer:
     """A headset that is let in: it counts what it says, and takes what it is told. `held`: what each hand squeezes."""
 
@@ -476,6 +693,8 @@ class Wearer:
                 if "motion" in kinds:
                     return said
                 continue
+            if said["k"] not in ("room", "beat", "bye") and said.get("e", self.e) != self.e:
+                continue                                                # said in another epoch: dropped unread
             if said["k"] != "beat":
                 self.told.append(said)
             if said["k"] == "room":
