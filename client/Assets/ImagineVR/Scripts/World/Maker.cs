@@ -44,6 +44,7 @@ namespace ImagineVR
                     if (tool) mb.Pop().Pop();
                 },
             };
+            foreach (Dictionary<string, object> part in parts) if (part.TryGetValue("asset", out object used) && used is string asset) def.Uses.Add(asset);
             if (kind == "flyer") def.Flies();
             // the third version
             def.Drive = s.Str("drive", "");

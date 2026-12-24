@@ -84,6 +84,14 @@ has a colour of its own. Everyone who adds to the place is told of it, the model
 `clear` ends it, and another one changes only what is built after it: nothing that stands is repainted, and nothing checks the
 colours a writer chose.
 
+**What a player locks** (headsets that send `locks-v1`; `imagine/locks.py`, `Locks.cs`): "lock the clock tower", "lock everything", "unlock
+the castle". No model is asked, and none can lock or unlock anything. A locked thing is not changed, moved, replaced or removed by a
+builder or the story, nor is the `make` it is made by: a change to several things is made to the others, and the player is told of the
+rest. A `clear`, or another interior, that would take it away ends the building of that turn. The game's own rules, hands, undo, loading
+and starting over do as ever. The lock is a field of the thing's statement (`"locked":true`), so it is in every save, and an older
+server or headset passes over it; the headset holds to it even when the server does not. "Lock the door", or a chest or a gate, is the
+game's: "lock the gate as it is" is this.
+
 **What a player prefers** (headsets that send `prefs-v1`; `imagine/prefs.py`, `prompts/prefs.md`, `Preferences.cs`): the headset has
 the list and sends those that are on with each request, as `X-Preferences`: `{"soft":["short explanations"],"firm":["no combat"]}`. Every
 writer of that turn is told of them, and the server keeps none. A `prefs` statement changes the list, only in answer to the

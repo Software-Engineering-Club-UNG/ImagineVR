@@ -89,6 +89,6 @@ namespace ImagineVR
         }
 
         /// <summary>The statement a thing goes by, with what has been changed about it since; null when none is remembered.</summary>
-        Statement SourceOf(string id) => Get(id)?.Source ?? _world.Play.Source(id) ?? (id != null && _kept.TryGetValue(id, out Statement s) ? s : null);
+        internal Statement SourceOf(string id) => Get(id)?.Source ?? _world.Play.Source(id) ?? (id != null && _kept.TryGetValue(id, out Statement s) ? s : null);
     }
 }

@@ -8,7 +8,7 @@ in, and what the headset is sent for it comes out.
 
     admitted   what it means, whether the turn still has a use for it, whether whoever wrote it may
     repaired   or put off, until what it needs has been made, or dropped
-    within     as much of it as is about the one part of the place they want changed, if they said there is one
+    within     as much of it as is about nothing they have locked, and about the one part of the place they want changed, if they said there is one
     accepted   the first moment at which anything has changed
 """
 
@@ -22,6 +22,7 @@ from . import config, feedback, gen, policy, prefs, private, refine
 from .area import Area
 from .fix import name_of
 from .language import Checker, canonical
+from .locks import Locks
 from .names import Writer
 from .parts import Build
 from .playable import Playable
@@ -66,6 +67,7 @@ class Turn:
     worth: Quality = Quality()              # whether they want a sketch, or more detail on what stands
     depth: int = field(default_factory=lambda: config.DEPTH)        # how many calls it may set to work: see config.py
     bound: Bound | None = None              # of several things they could have meant, the one that may go
+    locks: Locks | None = None              # what they have locked, and is not to be changed
     area: Area | None = None                # the one part of the place that this is to change
     rest: Rest | None = None                # what is still missing, when it is to bring that and nothing else
     build: Build | None = None              # what can be gone on with if this is cut short
@@ -99,6 +101,11 @@ class Turn:
     def passes(self) -> tuple[str, ...]:
         """The calls that go on from what the director has laid out. A place that is only to have more detail has its game."""
         return ("detail",) if self.worth.finer else ("detail", "play")
+
+    @property
+    def limits(self) -> tuple["Locks | Area", ...]:
+        """What each statement is held to before it stands."""
+        return tuple(limit for limit in (self.locks, self.area) if limit)
 
     def enriching(self) -> bool:
         """
@@ -147,7 +154,9 @@ class Statements:
         stmt, told = self._repaired(op, raw, strict, source)
         if stmt is None:
             return told
-        within = [stmt] if self.turn.area is None else self.turn.area.within(stmt, asked=source == self.turn.lead)      # (what others think of adding, nobody misses)
+        within = [stmt]
+        for limit in self.turn.limits:
+            within = [each for part in within for each in limit.within(part, asked=source == self.turn.lead)]       # (what others think of adding, nobody misses)
         if within and not waited:      # what waited is older than all that is waiting behind it
             self.waiting.overtaken(source, op, raw, self.session.world.structure)
         for each in within:
@@ -291,7 +300,7 @@ class Statements:
         if turn.unmet and not turn.changed:
             turn.said.append(turn.unmet)      # "painted it red": it was not, and the note has said so
             return []
-        if turn.area and turn.area.told() and not turn.changed:
+        if not turn.changed and any(limit.told() for limit in turn.limits):
             return []       # nor was this done; what was left as it is they are told at the end
         if turn.rest and not turn.changed:
             return []       # "here they are": nothing came of it, and that they are told at the end, too

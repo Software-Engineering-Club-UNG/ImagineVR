@@ -241,9 +241,7 @@ class Area:
             return name in world.sounds and f"sound:{name}" not in self.added
         if name not in world.made or f"made:{name}" in self.added:
             return False
-        kinds = {name}
-        while more := {key for key, model in world.models.items() if key not in kinds and any(part.get("asset") in kinds for part in model["parts"])}:
-            kinds |= more
+        kinds = made_of(world, name)
         return (any(thing.get("asset") in kinds and not self.has(key) for key, thing in world.things.items()) or world.globals.get("ride", {}).get("asset") in kinds
                 or any(kinds & spoken_of(rule) and self.reaches_out(key) for key, rule in world.rules.items())
                 or any(kinds & spoken_of(stmt) for key, stmt in world.extras.items() if key.startswith(("road:", "stage:"))))
@@ -315,6 +313,14 @@ class Area:
         """What they are told of what was left as it was, or "" when nothing was."""
         kept = [f"didn't {what}" for what in (f"change {_any(self.left)}" if self.left else "", f"put {_any(self.out)} outside it" if self.out else "") if what]
         return f"I kept to {self.name}, so I {' and '.join(kept)}. Ask for that by itself if you want it." if kept else ""
+
+
+def made_of(world, name: str) -> set[str]:
+    """What was made that is this, or has it for a part, or something that has."""
+    kinds = {name}
+    while more := {key for key, model in world.models.items() if key not in kinds and any(part.get("asset") in kinds for part in model["parts"])}:
+        kinds |= more
+    return kinds
 
 
 class _Out(list):

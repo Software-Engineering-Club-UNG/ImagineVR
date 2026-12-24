@@ -50,6 +50,7 @@ namespace ImagineVR
         /// <summary>The world has played the statement, and `Outcomes` knows what became of it. `landed`: something did.</summary>
         public void After(Statement s, bool landed)
         {
+            if (s.Op == "modify" && s.Fields.ContainsKey("locked")) return;     // it is as it was
             Lacks(s, _world.Outcomes.Last);
             if (!landed) return;
             if (_was != null)

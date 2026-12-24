@@ -75,6 +75,7 @@ namespace ImagineVR
         public string Category;
         public HeldProfile Held;
         public bool Made;                       // built at runtime by a `make` statement, not part of the library
+        public readonly HashSet<string> Uses = new HashSet<string>();      // the assets it has for parts
         public float Size = 1f;                 // nominal height in metres, for the catalog
         public Action<MeshBuilder> Recipe;
         public bool Holdable;                   // offered as something to hold

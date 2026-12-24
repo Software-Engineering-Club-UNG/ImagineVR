@@ -86,6 +86,7 @@ namespace ImagineVR
             }
             foreach (string key in Settings) if (s.Has(key)) source.Fields[key] = s.Fields[key];
             foreach (string key in ThingSettings.Decorations) if (s.Clears(key)) source.Fields.Remove(key);
+            if (s.Flag("locked")) source.Fields["locked"] = true; else if (s.Fields.ContainsKey("locked")) source.Fields.Remove("locked");     // see Locks
             if (s.Has("tint")) source.Fields["tint"] = s.Fields["tint"];
             if (s.Has("motion")) source.Fields["motion"] = s.Fields["motion"];
 

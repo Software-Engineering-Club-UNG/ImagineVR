@@ -72,6 +72,8 @@ namespace ImagineVR
 
         /// <summary>What became of the statements given to `Apply`, for the server to be told.</summary>
         public readonly Outcomes Outcomes = new Outcomes();
+        /// <summary>What no builder may change.</summary>
+        public Locks Locks { get; private set; }
 
         /// <summary>A saved world is going back up: things are being put where they were, so no rule fires and nobody is hurt.</summary>
         public bool Restoring;
@@ -117,6 +119,7 @@ namespace ImagineVR
             Font = font;
             Library.EnsureLoaded();
             Lights.Of(this);
+            Locks = new Locks(this);
             Sky = new SkySystem();
             Pictures = gameObject.Ensure<Pictures>();
             Sky.SetWorldRadius(Radius);

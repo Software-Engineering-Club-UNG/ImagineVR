@@ -27,6 +27,7 @@ namespace ImagineVR
         bool _firstLight = true;
         AudioSource _voice;
         int _worldStatements, _landed;      // of the turn being played: how many it had for the world, and how many of those did something there
+        bool _held, _over;      // something in it was about a thing that is locked, and was not played; and so is nothing more of it
         Recap _recap;       // of the turn being played, when it is the user's and for the builder, from its first statement for the world on
 
         public bool Busy => _current != null || _turns.Count > 0;
@@ -159,6 +160,7 @@ namespace ImagineVR
                 _problem = false;
                 _worldStatements = _landed = 0;
                 _recap = null;
+                _held = _over = false;
                 _begunAt = Time.time;
                 BeginTiming();
                 if (Saves != null) Saves.BeginTurn(_current.Said);
@@ -219,6 +221,7 @@ namespace ImagineVR
                     World.EndTurn();
                     Recount(_problem || s.Str("outcome") == "failed");
                     if (Saves != null) { if (_landed == 0) Saves.Unmark(); Saves.TurnEnded(); }
+                    if (_held && Saves != null) Client.Restore(true);     // the server supposes that all of it was
                     if (!_problem)
                     {
                         if (Terminal.State != TerminalState.Listening) Terminal.SetState(TerminalState.Ready);
@@ -261,18 +264,9 @@ namespace ImagineVR
             bool firstLight = s.Op == "sky" && World.IsDark && _firstLight;
             Showing?.Invoke();
             Terminal.Tool(s);
-            if (Saves != null && s.Op != "speak" && s.Op != "narrate") Saves.Mark();     // what is only said changes nothing
-            if (s.Op == "clear") Unsay();
-            if (_recap == null && !_current.IsEvent && _current.Recipient == null) _recap = new Recap(World);
-            _recap?.Before(s);
-            // (what has an id that is in use takes the place of what had it, even where it finds no room itself)
-            bool over = s.Op == "ride" ? World.Vehicle != null && World.Vehicle.Riding : Saves != null && (s.Op == "spawn" || s.Op == "scatter" || s.Op == "give") && Saves.Ledger.Has(s.Str("id"));
-            bool vain = s.Op == "remove" && Saves != null && !Saves.Ledger.Names(s.Str("id")) && World.Objects.Targets(s.Str("id")).Count == 0 && s.Str("id") != World.Structures.Id;
-            World.Apply(s);
-            bool landed = over || !vain && !World.Outcomes.Idle;
-            if (landed) _landed++;
-            _recap?.After(s, landed);
-            if (Saves != null) Saves.Record(s);
+            List<Statement> free = Free(s);
+            foreach (Statement each in free) Build(each);
+            if (free.Count == 0) return;
             _worldStatements++;
             Announce();
             _nextAt = Time.time + (firstLight ? 1.1f : Pace);
@@ -290,6 +284,37 @@ namespace ImagineVR
                 else Sfx.Play("blip", Terminal.transform.position, 0.35f, PitchFor(s.Op));
                 if (Rig != null) Rig.Haptic(true, 0.15f, 0.03f);
             }
+        }
+
+        /// <summary>As much of a statement as is about nothing that is locked, and the user is told of the rest. A server that knows of locks has seen to that already.</summary>
+        List<Statement> Free(Statement s)
+        {
+            if (_over) return new List<Statement>();
+            var left = new List<string>();
+            List<Statement> free = World.Locks.Within(s, left, out _over);
+            if (left.Count == 0) return free;
+            _held = true;
+            SessionLog.Write("locked", "op", s.Op, "left", string.Join(", ", left));
+            string them = string.Join(", ", left.ConvertAll(id => id.Replace('_', ' ')));
+            Terminal.Note(_over ? "locked: " + them + ". This would have taken that away, so nothing more is built. Unlock it first, and ask again" : "locked, and left as it was: " + them);
+            return free;
+        }
+
+        /// <summary>The world plays it, and it is written down.</summary>
+        void Build(Statement s)
+        {
+            if (Saves != null && s.Op != "speak" && s.Op != "narrate") Saves.Mark();     // what is only said changes nothing
+            if (s.Op == "clear") Unsay();
+            if (_recap == null && !_current.IsEvent && _current.Recipient == null) _recap = new Recap(World);
+            _recap?.Before(s);
+            // (what has an id that is in use takes the place of what had it, even where it finds no room itself)
+            bool over = s.Op == "ride" ? World.Vehicle != null && World.Vehicle.Riding : Saves != null && (s.Op == "spawn" || s.Op == "scatter" || s.Op == "give") && Saves.Ledger.Has(s.Str("id"));
+            bool vain = s.Op == "remove" && Saves != null && !Saves.Ledger.Names(s.Str("id")) && World.Objects.Targets(s.Str("id")).Count == 0 && s.Str("id") != World.Structures.Id;
+            World.Apply(s);
+            bool landed = over || !vain && !World.Outcomes.Idle;
+            if (landed) _landed++;
+            _recap?.After(s, landed);
+            if (Saves != null) Saves.Record(s);
         }
 
         /// <summary>The turn is over: what it made of the place is there to read, until another has changed it. One that did nothing leaves the one before it.</summary>

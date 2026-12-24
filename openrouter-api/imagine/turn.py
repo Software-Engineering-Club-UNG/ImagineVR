@@ -30,7 +30,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import area, config, exact, feedback, gen, history, llm, parts, prefs, private, quality, refine, rest, saves, stt, style, tts, usable, v3, which
+from . import area, config, exact, feedback, gen, history, llm, locks, parts, prefs, private, quality, refine, rest, saves, stt, style, tts, usable, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -96,6 +96,7 @@ class Caps:
         self.style = self.play and style.CAPABILITY in offered
         self.prefs = self.play and prefs.CAPABILITY in offered
         self.ready = self.play and usable.CAPABILITY in offered
+        self.locks = self.play and locks.CAPABILITY in offered
 
     def interiors(self) -> str:
         from .structures import PROMPT, PROMPT_V1
@@ -414,6 +415,17 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         return
     yield {"op": "status", "state": "thinking"}
 
+    locking = locks.read(text, Checker(catalog, session.world, frame)) if caps.locks and not event and not talking else None
+    if locking:
+        for stmt in locking.statements():
+            session.world.apply(stmt)
+            yield stmt
+        if locking.say:
+            session.history.append((text, locking.say))
+            address = _voice(ledger, base_url, locking.say, "narrator")
+            yield {"op": "say", "text": locking.say, **({"audio": address} if address else {})}
+            end["outcome"] = "world_changed" if locking.ids else "answered"
+            return
     if config.OFFLINE:
         yield {"op": "say", "text": NO_MODEL}
         return
@@ -455,7 +467,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     worth = quality.read(text, session.world, wanted) if kind == "user" and caps.play and not missing else quality.Quality()
     depth = min(worth.depth, 1) if missing else worth.depth         # what is missing is modelled, and nobody dresses the place for it
     prompts = (system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)).at(depth)
-    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to, worth=worth, depth=depth, bound=bound, area=only, rest=missing)
+    turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to, worth=worth, depth=depth, bound=bound, area=only, rest=missing,
+                      locks=locks.Locks(session.world, locking.done if locking else "") if caps.locks else None)
     checker.gen = checker.gen and not worth.sketch
     lead = turn.lead
     brief = Brief(text if kind == "user" and not missing else "", session.world, session.asked, small=bool(missing) or intent(text, session.world) == "edit",
@@ -465,7 +478,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         session.wanted = session.wanted.asked(text, brief.facts, brief.loose, session.world, catalog, brief.small)
         build = session.wanted.builds[-1]
     turn.build = build
-    playable = Playable(checker, play_state, watching=caps.play and kind != "question", area=only)
+    playable = Playable(checker, play_state, watching=caps.play and kind != "question", limits=turn.limits)
     first = usable.Usable(text, brief, session.wanted.asks(build) if build and not missing else [], turn, session.world, catalog, play_state)
 
     def told(who: str, instructions: str, also: str = "", examples: str = "") -> str:
@@ -474,8 +487,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             also = brief.tell(who, turn) + also
         if bound:
             also = bound.tell() + also
-        if only:
-            also = only.tell(checker.frame) + also
+        for limit in turn.limits:
+            also = limit.tell(checker.frame) + also
         if missing:
             also = missing.tell() + also
         elif build and who in ("director", "missing"):
@@ -672,7 +685,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                         log.warning("the repair call failed: %s", private.failure(item[2]))
                 for stmt in playable.mend(written):
                     yield put_right(stmt)
-        if only and (left := only.told()):
+        for left in filter(None, (limit.told() for limit in turn.limits if kind != "event")):      # (what the story would have done, they did not ask for)
             turn.said.append(left)
             yield {"op": "note", "text": left}
         if missing:

@@ -21,7 +21,7 @@ namespace ImagineVR
         {
             if (!Busy) return false;
             Turn turn = _current;
-            bool changed = turn != null && _landed > 0, ahead = turn != null && turn.Sent && Unplayed(turn);
+            bool changed = turn != null && _landed > 0, ahead = turn != null && turn.Sent && (_held || Unplayed(turn));
             int dropped = 0;
             foreach (Turn waiting in _turns) if (waiting.FromUser) dropped++;
             foreach (Turn waiting in _turns) Unheard(waiting);
