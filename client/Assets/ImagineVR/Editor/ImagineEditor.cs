@@ -260,7 +260,7 @@ namespace ImagineVR.EditorTools
             if (!File.Exists(ScenePath))
             {
                 var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-                new GameObject("ImagineVR").AddComponent<ImagineApp>();
+                new GameObject("ImagineVR").AddComponent<Startup>();
                 EditorSceneManager.SaveScene(scene, ScenePath);
             }
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
@@ -413,6 +413,7 @@ namespace ImagineVR.EditorTools
         /// <summary>
         /// -executeMethod ImagineVR.EditorTools.Snapshot.Run -snapScripts a.ndjson;b.ndjson -snapOut dir
         ///   [-snapTimes 2,7] [-snapYaws 0,120,240] [-snapPitch -4] [-snapWelcome 1] [-snapBare 1]
+        /// or -snapHost 1 -snapOut dir for the host's screens
         /// </summary>
         public static void Run()
         {
@@ -426,6 +427,7 @@ namespace ImagineVR.EditorTools
             SessionState.SetString("ImagineSnap.Sheet", Arg("-snapSheet", ""));
             SessionState.SetBool("ImagineSnap.Bare", Arg("-snapBare", "0") == "1");
             SessionState.SetBool("ImagineSnap.Probe", Arg("-snapProbe", "0") == "1");
+            SessionState.SetBool("ImagineSnap.Host", Arg("-snapHost", "0") == "1");
             SessionState.SetString("ImagineSnap.Run", Arg("-snapRun", ""));
             Setup.OpenMainScene();
             EditorApplication.EnterPlaymode();
@@ -445,20 +447,28 @@ namespace ImagineVR.EditorTools
             if (string.IsNullOrEmpty(edition)) { build(); return; }
             if (edition != "beta") throw new ArgumentException("ImagineVR build: there is no edition called \"" + edition + "\"");
             UnityEditor.Build.NamedBuildTarget target = UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(group);
-            string file = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "ProjectSettings", "ProjectSettings.asset"));
-            byte[] was = File.ReadAllBytes(file);
             string name = PlayerSettings.productName, id = PlayerSettings.GetApplicationIdentifier(target);
-            try
+            Meanwhile(() =>
             {
                 PlayerSettings.productName = name + " Beta";
                 PlayerSettings.SetApplicationIdentifier(target, id + ".beta");
                 Debug.Log("ImagineVR build: as " + PlayerSettings.productName + ", " + PlayerSettings.GetApplicationIdentifier(target));
-                build();
-            }
-            finally
+            }, build, () =>
             {
                 PlayerSettings.productName = name;
                 PlayerSettings.SetApplicationIdentifier(target, id);
+            });
+        }
+
+        /// <summary>Builds with what `set` makes of the project's settings, which are as they were afterwards, however the build went.</summary>
+        static void Meanwhile(Action set, Action build, Action back)
+        {
+            string file = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "ProjectSettings", "ProjectSettings.asset"));
+            byte[] was = File.ReadAllBytes(file);
+            try { set(); build(); }
+            finally
+            {
+                back();
                 AssetDatabase.SaveAssets();
                 File.WriteAllBytes(file, was);
             }
@@ -545,7 +555,11 @@ namespace ImagineVR.EditorTools
                 options = BuildOptions.None,
             };
             UnityEditor.Build.Reporting.BuildSummary summary = default;
-            As(edition, BuildTargetGroup.Standalone, () => summary = BuildPipeline.BuildPlayer(options).summary);
+            // what the Mac app opens with is its own opening, and not Unity's before it (which a headset still has)
+            bool unitys = PlayerSettings.SplashScreen.show;
+            Meanwhile(() => PlayerSettings.SplashScreen.show = false,
+                () => As(edition, BuildTargetGroup.Standalone, () => summary = BuildPipeline.BuildPlayer(options).summary),
+                () => PlayerSettings.SplashScreen.show = unitys);
             Debug.Log("ImagineVR check build: " + summary.result + ", " + summary.totalErrors + " errors -> " + output);
             if (Application.isBatchMode) EditorApplication.Exit(summary.result == UnityEditor.Build.Reporting.BuildResult.Succeeded ? 0 : 1);
         }

@@ -428,7 +428,7 @@ namespace ImagineVR.Tests
         {
             var name = new Regex(@"\b([Tt]rigger|[Gg]rip|[Tt]humbstick|[Ll]eft stick|[Rr]ight stick|Esc|PgUp|PgDn|Space|Enter|F12|(left |right )mouse|mouse (button|to))\b|\b(hold|Hold|press|Press|click|Click) (the )?(<b>)?([A-Z]\b|menu)");
             var found = new List<string>();
-            foreach (string folder in new[] { "App", "Voice", "Terminal", "Play" })
+            foreach (string folder in new[] { "App", "Voice", "Terminal", "Play", "Host" })
                 foreach (string file in Directory.GetFiles(Path.Combine(Application.dataPath, "ImagineVR/Scripts", folder), "*.cs", SearchOption.AllDirectories))
                 {
                     if (Path.GetFileName(file) == "Controls.cs") continue;

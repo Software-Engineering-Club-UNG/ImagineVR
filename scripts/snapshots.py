@@ -3,7 +3,7 @@
 
     snapshots.py lock DESCRIPTOR              lock the open file; non-zero if somebody else has it
     snapshots.py limit SECONDS command...     run it; stop it and all it started after SECONDS (exit 124)
-    snapshots.py verify DIR RUN EXIT TIMES YAWS PROBE script...
+    snapshots.py verify DIR RUN EXIT TIMES YAWS PROBE script...|host
                                               zero only if run RUN exited well and made every picture
     snapshots.py clear DIR                    clear away the profiles that runs made for themselves in DIR, or nothing
 """
@@ -197,6 +197,19 @@ def verify(folder: Path, run: str, exit_code: int, times: str, yaws: str, probe:
 
     fresh = []
     claimed: dict[str, tuple] = {}     # file: the one capture it is
+    if scripts == ["host"]:
+        # the runner has the list of these itself, and says that it is done when it has been through it
+        scripts, probe = [], False
+        shot = [e for e in entries if e.get("host")]
+        if not shot:
+            problems.append("no picture of the host's screens")
+        for entry in shot:
+            path = folder / entry["file"]
+            fault = _fault(path)
+            if fault or path in fresh:
+                problems.append(f"no picture of {entry['host']}: {path}: {fault or 'it is given for two'}")
+            else:
+                fresh.append(path)
     for script in dict.fromkeys(scripts):
         mine = [e for e in entries if e.get("script") == script]
         if not os.path.isfile(script):

@@ -90,6 +90,14 @@ def picture(file, stage):
         whole = whole.replace(struct.pack(">I", zlib.crc32(b"IDAT" + packed)), b"\0\0\0\0")
     open(os.path.join(out, file), "wb").write(whole)
 failed, used = 0, set()
+if arg("-snapHost") == "1":
+    for name in () if mode == "no-screens" else ("home", "home") if mode == "one-name" else ("opening", "home"):
+        picture(name + ".png", name)
+        note(host=name, file=name + ".png")
+        if mode == "partial":
+            os.kill(os.getpid(), signal.SIGKILL)
+    note(done=True, code=0)
+    sys.exit(0)
 for script in arg("-snapScripts").split(";"):
     if not os.path.isfile(script):
         failed = 1
@@ -229,6 +237,20 @@ class CheckTest(unittest.TestCase):
             self.assertEqual(0, code, said)
             for name in ("a_2.0_y0.png", "a_final_y90.png", "b_8.0_y90.png", "census.ndjson"):
                 self.assertIn(str(self.root / "out" / kind / name), said)
+
+    def test_pictures_of_the_hosts_screens_pass_only_if_all_were_made(self):
+        for kind in ("look", "build"):
+            code, said = self.check(kind, "host")
+            self.assertEqual(0, code, said)
+            for name in ("opening.png", "home.png"):
+                self.assertIn(str(self.root / "out" / kind / name), said)
+            for fake, why in (("no-screens", "no picture of the host's screens"), ("one-name", "it is given for two"), ("partial", "the run did not finish"), ("silent", "the run did not finish")):
+                code, said = self.check(kind, "host", fake=fake)
+                self.assertNotEqual(0, code, fake + said)
+                self.assertIn(why, said)
+            code, said = self.check(kind, "host", DAMAGE="cut-short", STAGE="home")
+            self.assertNotEqual(0, code, said)
+            self.assertIn("no picture of home: ", said)
 
     def test_the_headset_build_is_of_the_app_unless_a_beta_is_asked_for(self):
         for asked, edition in (([], "none"), (["beta"], "beta")):

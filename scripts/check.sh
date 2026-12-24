@@ -4,6 +4,7 @@
 #   scripts/check.sh play [names]         play-mode tests, all of them or only those named ("PlayTests;WalkTests")
 #   scripts/check.sh look a.ndjson [...]  play scripts in the editor and save pictures
 #   scripts/check.sh build a.ndjson [...] the same pictures from a real Mac player, for shader and material changes
+#   scripts/check.sh look|build host      pictures of the screens of the Mac app that hosts, in every state they can be in
 #   scripts/check.sh catalog              export the catalog; fails if the committed one differs
 #   scripts/check.sh server               server tests
 #   scripts/check.sh apk [beta]           the headset build. Slow and large: only to put it on a headset.
@@ -23,7 +24,7 @@ VERSION=$(sed -n 's/^m_EditorVersion: //p' client/ProjectSettings/ProjectVersion
 # Named every time: an APK build leaves the project set to Android, where the controller tests cannot run.
 MAC="-buildTarget StandaloneOSX"
 UNITY=${UNITY:-/Applications/Unity/Hub/Editor/$VERSION/Unity.app/Contents/MacOS/Unity}
-case "${1:-}" in play|look|build|catalog|server|apk) ;; *) sed -n '2,19p' "$0"; exit 2 ;; esac
+case "${1:-}" in play|look|build|catalog|server|apk) ;; *) sed -n '2,20p' "$0"; exit 2 ;; esac
 case "$1:${2:-}" in apk:|apk:beta) ;; apk:*) echo "there is no edition called $2: apk, or apk beta"; exit 2 ;; esac
 if [ -n "${CHECK_OUT:-}" ]; then
     OUT=$CHECK_OUT; mkdir -p "$OUT" || exit 2
@@ -42,16 +43,17 @@ hold 9 "$OUT/check.lock"
 errors() { grep -E 'error CS|Shader error|another Unity instance|No valid Unity' "$1" | sort -u | head -20; }
 limited() { local seconds=${CHECK_TIMEOUT:-$1}; shift; python3 -I scripts/snapshots.py limit "$seconds" "$@"; }
 
-# pictures <folder> <log> <limit> <probe 0|1> <command...> -- <script...>: run the snapshot runner, then check what it made
+# pictures <folder> <log> <limit> <probe 0|1> <command...> -- <script...>|host: run the snapshot runner, then check what it made
 pictures() {
     local dir=$1 log=$2 seconds=$3 probe=$4; shift 4
-    local command=() files=() list="" f run code
+    local command=() files=() list="" host=0 f run code
     while [ "$1" != -- ]; do command+=("$1"); shift; done; shift
+    if [ "$*" = host ]; then host=1 files=(host); set --; fi
     for f in "$@"; do f="$(cd "$(dirname "$f")" && pwd)/$(basename "$f")"; files+=("$f"); list="$list${list:+;}$f"; done
     run="$(date +%Y%m%d%H%M%S)-$$-$RANDOM"
     python3 -I scripts/snapshots.py clear "$dir/profile" || return 1      # what earlier runs marked as their own, and nothing else
     mkdir -p "$dir"; rm -rf "$dir/manifest.ndjson" "$dir/census.ndjson" "$log"
-    limited "$seconds" "${command[@]}" -snapRun "$run" -snapScripts "$list" -snapOut "$dir" -snapTimes "${SNAP_TIMES:-8}" -snapYaws "${SNAP_YAWS:-0}" -snapBare 1 -snapProbe "$probe" -logFile "$log"
+    limited "$seconds" "${command[@]}" -snapRun "$run" -snapHost "$host" -snapScripts "$list" -snapOut "$dir" -snapTimes "${SNAP_TIMES:-8}" -snapYaws "${SNAP_YAWS:-0}" -snapBare 1 -snapProbe "$probe" -logFile "$log"
     code=$?
     local say='^Snapshot: (missing|failed|refusing|two)|^Snapshot: .* timed out'
     [ "$probe" = 1 ] && say="$say|Exception|Shader .*(error|not supported)"    # the editor's log has exceptions of its own
@@ -107,11 +109,11 @@ sys.exit(failed)
 PY
     ;;
 look)
-    shift; [ $# -gt 0 ] || { echo "look needs at least one .ndjson"; exit 2; }
+    shift; [ $# -gt 0 ] || { echo "look needs at least one .ndjson, or host"; exit 2; }
     pictures "$OUT/look" "$OUT/look.log" $((900 + 240 * $#)) 0 "$UNITY" -batchmode -projectPath client $MAC -executeMethod ImagineVR.EditorTools.Snapshot.Run -- "$@"
     ;;
 build)
-    shift; [ $# -gt 0 ] || { echo "build needs at least one .ndjson"; exit 2; }
+    shift; [ $# -gt 0 ] || { echo "build needs at least one .ndjson, or host"; exit 2; }
     player=client/Builds/ImagineVRCheck.app
     mkdir -p client/Builds; hold 8 client/Builds/check.lock    # every output folder shares the one player
     rm -rf "$player" "$OUT/build.log"    # a player left from before must not stand in for this one
