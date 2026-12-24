@@ -87,7 +87,9 @@ namespace ImagineVR.Tests
             yield return Given("confetti_grenade", right, p => prop = p);
             Key grip = GripOf(right);
             yield return Keys(grip);
+            Assert.AreSame(prop, Hand(right).Held, "precondition: picked up");
             yield return Box(true, Key.Enter, grip);
+            Assert.AreSame(prop, Hand(right).Held, "precondition: the box has opened");
             yield return Keys();
             yield return Keys(grip);    // the letter, not the hand
             if (!typedLast) yield return Keys();
