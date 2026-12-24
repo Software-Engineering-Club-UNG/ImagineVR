@@ -132,7 +132,10 @@ def resized(thing: dict, to):
     if isinstance(was, list) and len(was) == 3:
         return [round(v * to, 3) for v in was]      # stretched: a number says how many times bigger, so it keeps its shape
     if isinstance(was, list) and len(was) == 2:
-        k = to / max(sum(was) / 2, 0.001)           # a scatter keeps its spread of sizes, about the new one
+        a, b = was
+        # the spread a scatter is given when none is said is about 1 as a factor, not half way between its ends
+        size = a / 0.8 if abs(b * 0.8 - a * 1.25) < 0.01 * b else (a + b) / 2
+        k = to / max(size, 0.001)                   # a scatter keeps its spread of sizes, about the new one
         return [round(v * k, 3) for v in was]
     if was is None and thing.get("op") == "scatter" and not thing.get("room") and thing.get("arrange") != "rows":
         return [round(to * 0.8, 3), round(to * 1.25, 3)]        # the sizes a scatter is given when none is said (ObjectSystem.cs)

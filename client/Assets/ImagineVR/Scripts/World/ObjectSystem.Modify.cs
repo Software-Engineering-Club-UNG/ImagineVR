@@ -158,7 +158,9 @@ namespace ImagineVR
         {
             bool stretched = source.TryVec3("scale", out Vector3 was);
             float uniform = 1f;
-            if (!stretched && source.TryRange("scale", out float a, out float b)) uniform = Mathf.Max((a + b) * 0.5f, 0.001f);
+            // the spread a scatter is given when none is said is about 1 as a factor, not half way between its ends
+            if (!stretched && source.TryRange("scale", out float a, out float b))
+                uniform = Mathf.Max(Mathf.Abs(b * 0.8f - a * 1.25f) < 0.01f * b ? a / 0.8f : (a + b) * 0.5f, 0.001f);
             if (s.TryVec3("scale", out Vector3 wanted))
             {
                 Vector3 now = stretched ? was : Vector3.one * uniform;

@@ -258,7 +258,7 @@
 {"op":"spawn","id":"thing5","asset":"crate","at":[-4.5,0.0,-27.0],"rot_y":-90.0,"tint":"#40FF40"}
 ? {"many3":{"asset":"barrel","count":6,"within":[0.8,1.25]},"many4":{"asset":"barrel","count":8,"within":[0.64,1.0]},"thing1":{"asset":"pine_tree","count":1,"scale":[1,1,1],"at":[13.5,36.0],"yaw":200.556},"thing2":{"asset":"lantern","count":1,"scale":[1.5,1.5,1.5],"at":[-4.5,36.0],"yaw":202.875},"thing5":{"asset":"crate","count":1,"scale":[1,1,1],"at":[-4.5,-27.0],"yaw":279.462,"tint":"#40FF40"}}
 {"op":"modify","id":"many4","scale":0.8}
-? {"many3":{"asset":"barrel","count":6,"within":[0.8,1.25]},"many4":{"asset":"barrel","count":8,"within":[0.624,0.976]},"thing1":{"asset":"pine_tree","count":1,"scale":[1,1,1],"at":[13.5,36.0],"yaw":200.556},"thing2":{"asset":"lantern","count":1,"scale":[1.5,1.5,1.5],"at":[-4.5,36.0],"yaw":202.875},"thing5":{"asset":"crate","count":1,"scale":[1,1,1],"at":[-4.5,-27.0],"yaw":279.462,"tint":"#40FF40"}}
+? {"many3":{"asset":"barrel","count":6,"within":[0.8,1.25]},"many4":{"asset":"barrel","count":8,"within":[0.64,1.0]},"thing1":{"asset":"pine_tree","count":1,"scale":[1,1,1],"at":[13.5,36.0],"yaw":200.556},"thing2":{"asset":"lantern","count":1,"scale":[1.5,1.5,1.5],"at":[-4.5,36.0],"yaw":202.875},"thing5":{"asset":"crate","count":1,"scale":[1,1,1],"at":[-4.5,-27.0],"yaw":279.462,"tint":"#40FF40"}}
 {"op":"clear","everything":true}
 ? {}
 {"op":"spawn","id":"thing6","asset":"bench","at":[-35.002,0.0,3.182],"rot_y":0.0}
