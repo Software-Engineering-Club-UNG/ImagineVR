@@ -713,7 +713,7 @@ namespace ImagineVR.Tests
             _wearer.Rig = _follower.Riding.Value.Seat;
             _wearer.Right.At = new Vector3(0.25f, 1.1f, 0.3f);
             _wearer.Left = _wearer.Right;
-            _wearer.Left.Stick = Vector2.up;
+            _wearer.Right.Trigger = 1f;
             _wearer.Jump++;
             yield return Until(() => Vector3.Distance(start, _real.World.Vehicle.transform.position) > 1f, "the cart did not drive");
             Vector3 hand = _wearer.Rig + _wearer.Right.At;
@@ -725,7 +725,7 @@ namespace ImagineVR.Tests
             Assert.AreEqual("done", off.Code);
             _wearer.In = 0;
             _wearer.Rig = _real.Authority.Wearer.transform.position;
-            _wearer.Left.Stick = Vector2.zero;
+            _wearer.Right.Trigger = 0f;
             _wearer.Jump++;
             yield return Same("the same cart is parked");
         }

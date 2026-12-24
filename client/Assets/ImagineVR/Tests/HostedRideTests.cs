@@ -47,13 +47,13 @@ namespace ImagineVR.Tests
             wearer.In = parked.Number;
             wearer.Rig = pair.Headset.Riding.Value.Seat;
             wearer.Right.At = new Vector3(0.25f, 1.1f, 0.3f);
-            wearer.Left.Stick = Vector2.up;
+            wearer.Right.Trigger = 1f;
             wearer.Jump++;
             yield return Until(() =>
             {
                 pair.Mac.Authority.Posed(wearer, t += 16);
                 return Vector3.Distance(start, vehicle.transform.position) > 1f;
-            }, "the Mac did not drive from the headset's stick");
+            }, "the Mac did not drive from the headset's throttle");
             yield return Until(() => (pair.Headset.Riding.Value.Frame.TransformPoint(pair.Headset.Riding.Value.Seat) - start).sqrMagnitude > 0.5f,
                 "the headset did not see the vehicle move");
 
