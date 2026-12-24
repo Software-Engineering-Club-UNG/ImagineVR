@@ -91,7 +91,10 @@ namespace ImagineVR
             return list;
         }
 
-        public static string Hex(Color c) => "#" + ColorUtility.ToHtmlStringRGBA(c);
+        public static string Hex(Color c) => "#" + ColorUtility.ToHtmlStringRGB(c);
+
+        /// <summary>The colour of an effect, which says as well how far one sees through it.</summary>
+        public static Color Seen(string hex) => hex != null && ColorUtility.TryParseHtmlString(hex, out Color c) ? c : Color.white;
 
         public static bool Covers(Group g) => g.Id.StartsWith(World.Cover, StringComparison.Ordinal);
 

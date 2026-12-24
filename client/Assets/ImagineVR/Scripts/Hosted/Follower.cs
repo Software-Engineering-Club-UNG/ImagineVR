@@ -200,7 +200,7 @@ namespace ImagineVR
             {
                 Statement s = Statement.Wrap(once);
                 Vector3 at = s.Vec("at", Vector3.zero);
-                Color Of(string name) => s.TryColor(name, out Color c) ? c : Color.white;
+                Color Of(string name) => HostedState.Seen(s.Str(name));
                 switch (once.Text("act"))
                 {
                     case "sound": Sfx.Play(s.Str("name", ""), at, s.Num("volume", 1f), s.Num("pitch", 1f)); break;

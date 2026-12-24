@@ -298,7 +298,7 @@ A commit is everything that changed for good in one tick. W numbers them, S take
 | `ride` | `i` or null, `seat` | what the wearer is in or on, and where in it the rig is |
 | `player` | `at`, `yaw` | the wearer is put there |
 
-**A thing**: `i`; `as`: `prop`, `creature`, `mover`; `of`, the id of the statement that made it; `asset`; `at`; `q`; `size` `[x,y,z]`; `v`; `tint` `#RRGGBBAA`; `flags` (1 given, 2 floating, 4 asleep); `does`, as in `motion`; `held` (null, `l`, `r`); `hp` `[left, most]`; `role`. What is left out is nothing, white, 1 or null. Two balls of one asset and one name differ by `i`, and by nothing else that anybody may rely on.
+**A thing**: `i`; `as`: `prop`, `creature`, `mover`; `of`, the id of the statement that made it; `asset`; `at`; `q`; `size` `[x,y,z]`; `v`; `tint` `#RRGGBB`; `flags` (1 given, 2 floating, 4 asleep); `does`, as in `motion`; `held` (null, `l`, `r`); `hp` `[left, most]`; `role`. What is left out is nothing, white, 1 or null. Two balls of one asset and one name differ by `i`, and by nothing else that anybody may rely on.
 
 `events` are what is seen or heard once: the action of a rule as `do` writes it (`sound`, `burst`, `speak`, `banner`, `shake` …) with `at` and its texts filled in, and `{"act":"haptic","hand":"r","strength":0.5,"seconds":0.05}`. They are played with their commit and are not in a snapshot, so nothing is told twice. H makes no sound and no sparks of its own when it plays a change. A `sound` has `volume` and `pitch`; what flies about is `particles` (`from`, `to`, `count`, `speed`, `size`, `life`, `gravity`, `additive`) or `confetti`; and there are `fade`, `hurt` (with the place that it came from) and `note`.
 

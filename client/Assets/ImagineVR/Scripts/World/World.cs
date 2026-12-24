@@ -179,8 +179,8 @@ namespace ImagineVR
             Play.Zones.Resettle();
         }
 
-        public void Note(string text) { SessionLog.Write("note", "text", text); Noted?.Invoke(text); Tell("note", null, "text", text); }
-        public void Emit(string text) { Happened?.Invoke(text); Tell("note", null, "text", text); }
+        public void Note(string text) { if (Quiet) return; SessionLog.Write("note", "text", text); Noted?.Invoke(text); Tell("note", null, "text", text); }
+        public void Emit(string text) { if (Quiet) return; Happened?.Invoke(text); Tell("note", null, "text", text); }
 
         /// <summary>Somebody is told of what happens once, and so of all that nobody sees or hears here.</summary>
         public bool Told => Once != null;

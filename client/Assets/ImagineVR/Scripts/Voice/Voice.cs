@@ -14,7 +14,10 @@ namespace ImagineVR
     {
         public Rig Rig;
         public Terminal Terminal;
-        public Conductor Conductor;
+        /// <summary>Something that was asked for is still being built.</summary>
+        public Func<bool> Busy;
+        /// <summary>Takes what was said: 16 kHz, mono.</summary>
+        public Action<byte[]> Send;
 
         const int SampleRate = 16000;
         const int MaxSeconds = 30;
@@ -90,7 +93,7 @@ namespace ImagineVR
                 SessionLog.Write("voice", "what", "dropped", "seconds", seconds, "samples", position,
                     "why", seconds < MinSeconds ? "too short" : "nothing recorded");
                 // (what was being built when they began to speak may have finished since, or been stopped)
-                Terminal.SetState(_stateBefore == TerminalState.Problem || !Conductor.Busy ? TerminalState.Ready : _stateBefore);
+                Terminal.SetState(_stateBefore == TerminalState.Problem || !Busy() ? TerminalState.Ready : _stateBefore);
                 return;
             }
             SessionLog.Write("voice", "what", "sent", "seconds", seconds, "samples", position, "rate", _clip.frequency, "loudest", _peak);
@@ -99,7 +102,7 @@ namespace ImagineVR
             // the server takes 16 kHz mono only; some microphones ignore the rate they were asked for
             byte[] wav = EncodeWav(ToMono16k(samples, _clip.channels, _clip.frequency), 1, SampleRate);
             Terminal.SetState(TerminalState.Thinking);   // acknowledge straight away
-            Conductor.SubmitAudio(wav);
+            Send(wav);
         }
 
         /// <summary>Stops listening and throws the recording away.</summary>
