@@ -285,6 +285,7 @@ namespace ImagineVR.Tests
                 Is("_talk", InputActionType.Button, "buttonSouth");
                 Is("_alt", InputActionType.Button, "buttonEast");
                 typeof(Rig).GetField("<XrActive>k__BackingField", Inst).SetValue(rig, true);
+                Tracked hand = rig.RightHand.gameObject.AddComponent<Tracked>();      // or it would glide to where it is put
                 Type pages = typeof(QuestLobby).GetNestedType("Page", BindingFlags.NonPublic);
                 object typing = Enum.Parse(pages, "Typing"), connecting = Enum.Parse(pages, "Connecting");
                 MethodInfo go = typeof(QuestLobby).GetMethod("Go", Inst), write = typeof(QuestLobby).GetMethod("Write", Inst), choices = typeof(QuestLobby).GetMethod("Choices", Inst),
@@ -313,8 +314,8 @@ namespace ImagineVR.Tests
                 {
                     var key = (RectTransform)panel.Find("Letters/Key " + label);
                     Vector3 at = key.TransformPoint(key.rect.center);
-                    rig.RightHand.position = at - panel.forward * 1.2f + new Vector3(0.2f, -0.4f, 0f);
-                    rig.RightHand.rotation = Quaternion.LookRotation(at - rig.RightHand.position);
+                    Vector3 from = at - panel.forward * 1.2f + new Vector3(0.2f, -0.4f, 0f);
+                    hand.Put(from, Quaternion.LookRotation(at - from));
                 }
                 IEnumerator Taps(string label)
                 {
