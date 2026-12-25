@@ -185,18 +185,24 @@ namespace ImagineVR.Tests
                 // Worst-case Privacy subpage
                 fPage.SetValue(lobby, pagePrivacy);
                 fPrivacyFrom.SetValue(lobby, pageConnecting);
-                options.Clear();
-                var words = new object[] { null, null };
-                mChoices.Invoke(lobby, words);
-                string[] privacyLabels = Labels();
-                // all of it can be read above the choices
+                // all of it can be read above the choices, and what becomes of their words is said whether or not they are watched (#324)
                 var detail = (TMPro.TextMeshProUGUI)typeof(QuestLobby).GetField("_detail", Inst).GetValue(lobby);
-                ((TMPro.TextMeshProUGUI)typeof(QuestLobby).GetField("_heading", Inst).GetValue(lobby)).text = (string)words[0];
-                detail.text = (string)words[1];
-                typeof(QuestLobby).GetMethod("Draw", Inst).Invoke(lobby, new object[] { LinkState.Playing });
-                Assert.LessOrEqual(detail.GetPreferredValues(detail.text, detail.rectTransform.rect.width, 0f).y, detail.rectTransform.rect.height, "it runs into the choices: " + detail.text);
-                foreach (string named in new[] { "Help", "Mischief", "sends them away", "Research stores words" }) StringAssert.Contains(named, detail.text);
-                Pictured((RectTransform)detail.transform.parent, "privacy");
+                string[] Privacy(bool watched, params string[] says)
+                {
+                    SetSeat("WatchEnabled", watched);
+                    options.Clear();
+                    var words = new object[] { null, null };
+                    mChoices.Invoke(lobby, words);
+                    ((TMPro.TextMeshProUGUI)typeof(QuestLobby).GetField("_heading", Inst).GetValue(lobby)).text = (string)words[0];
+                    detail.text = (string)words[1];
+                    typeof(QuestLobby).GetMethod("Draw", Inst).Invoke(lobby, new object[] { LinkState.Playing });
+                    Assert.LessOrEqual(detail.GetPreferredValues(detail.text, detail.rectTransform.rect.width, 0f).y, detail.rectTransform.rect.height, "it runs into the choices: " + detail.text);
+                    foreach (string named in says.Concat(new[] { "Research keeps your words on the Mac", "may go to its AI" })) StringAssert.Contains(named, detail.text);
+                    Pictured((RectTransform)detail.transform.parent, watched ? "privacy" : "privacy-not-watched");
+                    return Labels();
+                }
+                Privacy(false, "Watch shows the Mac your world", "never sound, saves or keys");
+                string[] privacyLabels = Privacy(true, "Help", "Mischief", "sends them away");
                 Assert.LessOrEqual(privacyLabels.Length, 8, "Privacy exceeded 8 rows: " + string.Join(", ", privacyLabels));
                 CollectionAssert.Contains(privacyLabels, "Delete session research");
                 CollectionAssert.IsSubsetOf(new[] { "Watch on Mac: On", "Help from Mac: On", "Mischief from Mac: On" }, privacyLabels, "each leave is seen, and has a switch of its own");
