@@ -12,15 +12,31 @@ namespace ImagineVR
         public bool Final => State is "done" or "stopped" or "failed" or "unknown" or "not_sent";
     }
 
+    /// <summary>What was made out of something they said, which waits for their yes (#185): docs/hosted-play.md, "Words that are shown first". It is kept in memory and nowhere else.</summary>
+    public sealed class HostedDraft
+    {
+        public string Request, Text, Message;
+        /// <summary>The recogniser was unsure of it. Else it is shown because they want to see all of them.</summary>
+        public bool Unsure;
+        internal string To, Preferences;
+        internal double Since;
+    }
+
     /// <summary>One wearer's transient request queue, receipts and ordered private replies.</summary>
     public sealed class HostedWishes
     {
         const int MostPending = 8, MostReceipts = 32;
+        /// <summary>So many letters of a wish count, and so many seconds what was shown may still be built. The Mac goes by the same.</summary>
+        public const int Letters = 600;
+        public const double DraftKeeps = 600.0;
+        public const string Stale = "That was not built: too much has happened since. Say it again.";
         static readonly string[] Progress = { "heard", "transcribing", "waiting", "asking", "building" };
 
         public sealed class Upload
         {
             public string Request, Participant, Pass, ContentType, To, Preferences;
+            /// <summary>Whether what was said is to be shown first, `always` or when the recogniser is `unsure`; and the wish in which these words were shown.</summary>
+            public string Check, Checked;
             public byte[] Body;
             public string Path => "/v1/hosted/wish/" + Participant + "/" + Request;
         }
@@ -30,6 +46,7 @@ namespace ImagineVR
             public readonly string Id;
             public Upload Upload;
             public bool Sent, Asking, Stopping;
+            public string Check, To, Preferences, Words;
             public long Had, LastAskedHad = -1;
             public int Stage = -1;
             public Receipt(string id) => Id = id;
@@ -39,9 +56,11 @@ namespace ImagineVR
         readonly Queue<Receipt> _sending = new Queue<Receipt>();
         readonly Queue<string> _terminal = new Queue<string>();
         readonly HashSet<string> _finished = new HashSet<string>();
+        readonly List<HostedDraft> _drafts = new List<HostedDraft>();
         string _participant, _instance, _pass, _refusedPass;
         bool _active, _waitForActive;
-        double _next;
+        double _next, _now;
+        long _g;
         Upload _inFlight;
 
         public readonly Queue<WishNotice> Notices = new Queue<WishNotice>();
@@ -52,6 +71,8 @@ namespace ImagineVR
         {
             if (_participant == participant && _instance == instance) return;
             Notices.Clear();
+            Outlives(each => true);
+            _g = 0;
             foreach (Receipt receipt in _open.Values)
                 Notices.Enqueue(new WishNotice { Request = receipt.Id, State = receipt.Sent ? "unknown" : "not_sent", MayHaveCost = receipt.Sent });
             _open.Clear();
@@ -70,6 +91,7 @@ namespace ImagineVR
         public void Pass(string pass)
         {
             if (_pass == pass) return;
+            Outlives(each => true);         // the line was away in between, and nobody knows what they would build it on
             _pass = pass;
             _refusedPass = null;
             _waitForActive = false;
@@ -100,12 +122,55 @@ namespace ImagineVR
             Orders.Clear();
         }
 
-        public bool Add(string request, byte[] body, string contentType, string to = null, string preferences = null)
+        // ------------------------------------------------------------------ what waits for a yes
+
+        /// <summary>The oldest of those that they have not answered yet, or null.</summary>
+        public HostedDraft Draft => _drafts.Count > 0 ? _drafts[0] : null;
+
+        /// <summary>The world that stands now. What was said to another is not built in this one.</summary>
+        public void World(long g)
+        {
+            if (_g != 0 && _g != g) Outlives(each => true);
+            _g = g;
+        }
+
+        /// <summary>What time it is. After ten minutes nobody means it any more.</summary>
+        public void Look(double now)
+        {
+            _now = now;
+            if (_drafts.Count > 0) Outlives(each => now - each.Since > DraftKeeps);
+        }
+
+        /// <summary>Those can't be built any more. However many they are, that is said once.</summary>
+        void Outlives(Predicate<HostedDraft> which)
+        {
+            HostedDraft first = _drafts.Find(which);
+            if (first == null) return;
+            _drafts.RemoveAll(which);
+            Notices.Enqueue(new WishNotice { Request = first.Request, State = "failed", Code = "stale", Message = Stale, MayHaveCost = false });
+        }
+
+        /// <summary>They said yes to it: from here on `request` is a wish as every other, sent again until it is answered. False: not just now, or that is not there any more.</summary>
+        public bool Build(string draft, string request)
+        {
+            HostedDraft said = _drafts.Find(each => each.Request == draft);
+            if (said == null) return false;
+            byte[] body = System.Text.Encoding.UTF8.GetBytes(MiniJson.Serialize(new Dictionary<string, object> { ["text"] = said.Text }));
+            if (!Add(request, body, "application/json", said.To, said.Preferences, null, draft)) return false;
+            _drafts.Remove(said);
+            return true;
+        }
+
+        /// <summary>They don't want it. The Mac needs no word of that.</summary>
+        public void LetGo(string draft) => _drafts.RemoveAll(each => each.Request == draft);
+
+        public bool Add(string request, byte[] body, string contentType, string to = null, string preferences = null, string check = null, string checkedIn = null)
         {
             if (!_active || _participant == null || _open.Count >= MostPending || _open.ContainsKey(request) || _finished.Contains(request)) return false;
             var receipt = new Receipt(request)
             {
-                Upload = new Upload { Request = request, Participant = _participant, Body = body, ContentType = contentType, To = to, Preferences = preferences }
+                Check = check, To = to, Preferences = preferences,
+                Upload = new Upload { Request = request, Participant = _participant, Body = body, ContentType = contentType, To = to, Preferences = preferences, Check = check, Checked = checkedIn }
             };
             _open.Add(request, receipt);
             _sending.Enqueue(receipt);
@@ -124,7 +189,7 @@ namespace ImagineVR
             receipt.Sent = true;
             Upload up = receipt.Upload;
             _next = now + 1;
-            return _inFlight = new Upload { Request = up.Request, Participant = _participant, Pass = _pass, Body = up.Body, ContentType = up.ContentType, To = up.To, Preferences = up.Preferences };
+            return _inFlight = new Upload { Request = up.Request, Participant = _participant, Pass = _pass, Body = up.Body, ContentType = up.ContentType, To = up.To, Preferences = up.Preferences, Check = up.Check, Checked = up.Checked };
         }
 
         public void Answer(Upload sent, int status, Dictionary<string, object> answer)
@@ -171,6 +236,15 @@ namespace ImagineVR
             var notice = new WishNotice { Request = request, State = state, Code = said.Text("code"), Message = said.Text("message") };
             if (notice.Final)
             {
+                if (state == "stopped" && notice.Code is "check" or "unsure" && receipt.Check != null && !string.IsNullOrWhiteSpace(receipt.Words))
+                {
+                    string words = receipt.Words.Trim();
+                    _drafts.Add(new HostedDraft
+                    {
+                        Request = request, Text = words.Length > Letters ? words.Substring(0, Letters) : words, Message = notice.Message, Unsure = notice.Code == "unsure",
+                        To = receipt.To, Preferences = receipt.Preferences, Since = _now
+                    });
+                }
                 if (state is "failed" or "stopped") notice.MayHaveCost = said.Number("asked") != 0;
                 if (state == "unknown") notice.MayHaveCost = true;
                 Finish(receipt, notice);
@@ -189,6 +263,11 @@ namespace ImagineVR
             if (index != receipt.Had + 1 && !receipt.Asking) { Ask(receipt); return; }
             receipt.Had = index;
             receipt.LastAskedHad = -1;
+            if (receipt.Check != null)
+            {
+                if (line.Text("op") == "transcript") receipt.Words = line.Text("text");
+                else if (line.Text("kind") is "check" or "unsure") return;      // what can be done about it is before them
+            }
             Notices.Enqueue(new WishNotice { Request = request, Line = line });
         }
 

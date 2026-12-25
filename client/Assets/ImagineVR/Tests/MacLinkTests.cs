@@ -604,7 +604,8 @@ namespace ImagineVR.Tests
             Assert.AreEqual(0, _mac.Wished.Count);
             string first = _link.Try(wav);
             yield return Until(() => _mac.Wished.Count == 1, "it never came");
-            Assert.AreEqual((first, "audio/wav", "always", wav.Length), _mac.Wished[0]);
+            (string, string, string, string, int) As(StandInMac.Came came) => (came.Request, came.Type, came.Check, came.Checked, came.Bytes);
+            Assert.AreEqual((first, "audio/wav", "always", (string)null, wav.Length), As(_mac.Wished[0]));
             yield return Until(() => taken.Contains(first), "nobody said that the Mac has it");
             _mac.Says("k", "turn", "request", first, "state", "transcribing", "told", 0);
             _mac.Says("k", "told", "request", first, "i", 1, "s", Hosted.Said("op", "transcript", "text", "a red boat"));
@@ -616,7 +617,7 @@ namespace ImagineVR.Tests
             // what they wish for afterwards goes as ever
             string wish = _link.Wish(wav);
             yield return Until(() => wished.Count > 0, "the wish was not taken");
-            Assert.AreEqual((wish, "audio/wav", (string)null, wav.Length), _mac.Wished[1]);
+            Assert.AreEqual((wish, "audio/wav", "unsure", (string)null, wav.Length), As(_mac.Wished[1]));
             Assert.AreEqual((wish, 3), (wished[0].Request, tried.Count));
 
             // refused; and let go of
@@ -645,6 +646,96 @@ namespace ImagineVR.Tests
             string log = string.Concat(Directory.GetFiles(Path.Combine(_folder, "logs")).Select(File.ReadAllText));
             StringAssert.Contains(wish, log);
             foreach (string each in new[] { first, refused, dropped, lost, "a red boat" }) StringAssert.DoesNotContain(each, log);
+        }
+
+        /// <summary>What was heard is shown before it is built, if they want it so or the recogniser is unsure of it (#185). An older Mac knows nothing of it.</summary>
+        [UnityTest]
+        public IEnumerator WhatWasHeardWaitsForAYesAndGoesOnceWithTheOneItWasSaidTo([Values(false, true)] bool spare)
+        {
+            _mac.Spare = spare;
+            if (spare) _breaks = reach => new MissingMethodException("x");
+            var told = new List<WishNotice>();
+            _link.WishChanged += told.Add;
+            byte[] wav = Voice.EncodeWav(new float[1600], 1, 16000);
+            const string words = "put fifty \"trees\" by the door";
+            void Hears(string request, string code)
+            {
+                _mac.Says("k", "told", "request", request, "i", 1, "s", Hosted.Said("op", "transcript", "text", words));
+                _mac.Says("k", "told", "request", request, "i", 2, "s", Hosted.Said("op", "say", "text", "x", "kind", code));
+                _mac.Says("k", "turn", "request", request, "state", "stopped", "code", code, "message", "It says so.", "told", 2, "asked", 0, "landed", 0);
+            }
+            yield return Plays();
+            Assert.IsFalse(_link.CanCheck);
+            _link.ChecksWords = true;
+            string old = _link.Wish(wav);
+            yield return Until(() => _mac.Wished.Count == 1 && told.Count == 1, "it never came");
+            Assert.AreEqual((old, (string)null), (_mac.Wished[0].Request, _mac.Wished[0].Check), "an older Mac is told nothing that it does not know");
+
+            // off, and the recogniser is unsure. It was said to somebody
+            _mac.Can = new List<object> { "check-v1" };
+            _mac.Cut();
+            yield return Until(LinkState.Paused);
+            yield return Until(LinkState.Playing);
+            Assert.IsTrue(_link.CanCheck && _link.ChecksWords);
+            _link.ChecksWords = false;
+            string unsure = _link.Wish(wav, "rosa");
+            yield return Until(() => _mac.Wished.Count == 2, "it never came");
+            Assert.AreEqual((unsure, "unsure", "rosa"), (_mac.Wished[1].Request, _mac.Wished[1].Check, _mac.Wished[1].To));
+            Assert.IsNull(_link.Draft);
+            told.Clear();
+            Hears(unsure, "unsure");
+            yield return Until(() => told.Any(each => each.Final), "no end of it");
+            Assert.AreEqual((1, 0), (told.Count(each => each.Line != null), told.Count(each => each.Line.Text("op") == "say")), "what can be done about it is not said as well");
+            HostedDraft draft = _link.Draft;
+            Assert.AreEqual((unsure, words, true, "It says so."), (draft.Request, draft.Text, draft.Unsure, draft.Message));
+
+            // yes: one wish, however often it is pressed, sent until there is an answer
+            _mac.Answer = (500, null);
+            string built = _link.Build(draft);
+            Assert.IsNotNull(built);
+            Assert.AreNotEqual(unsure, built);
+            Assert.IsNull(_link.Build(draft), "pressed twice");
+            Assert.IsNull(_link.Draft);
+            yield return Until(() => _mac.Wished.Count == 4, "it was not sent again");
+            _mac.Answer = (200, null);
+            yield return Until(() => told.Any(each => each.Request == built && each.State == "heard"), "nobody took it");
+            foreach (StandInMac.Came came in _mac.Wished.Skip(2))
+                Assert.AreEqual((built, "application/json", (string)null, unsure, "rosa", words), (came.Request, came.Type, came.Check, came.Checked, came.To, MiniJson.ParseObject(came.Body).Text("text")));
+
+            // on: everything that is said, and nothing that is typed. And no is no
+            _link.ChecksWords = true;
+            string typed = _link.Wish("a red boat"), always = _link.Wish(wav);
+            yield return Until(() => _mac.Wished.Any(each => each.Request == always), "it never came");
+            Assert.AreEqual(((string)null, "always"), (_mac.Wished.First(each => each.Request == typed).Check, _mac.Wished.First(each => each.Request == always).Check));
+            Hears(always, "check");
+            yield return Until(() => _link.Draft != null, "it is not shown");
+            Assert.IsFalse(_link.Draft.Unsure);
+            int sent = _mac.Wished.Count;
+            draft = _link.Draft;
+            _link.LetGo(draft);
+            Assert.IsNull(_link.Draft);
+            Assert.IsNull(_link.Build(draft));
+
+            // the line breaks while one waits: it is not built afterwards, and that is said once
+            always = _link.Wish(wav);
+            yield return Until(() => _mac.Wished.Any(each => each.Request == always), "it never came");
+            Hears(always, "check");
+            yield return Until(() => _link.Draft != null, "it is not shown");
+            told.Clear();
+            _mac.Cut();
+            yield return Until(LinkState.Paused);
+            yield return Until(LinkState.Playing);
+            yield return Until(() => told.Any(each => each.Request == always), "nothing is said of it");
+            WishNotice over = told.Single(each => each.Request == always);
+            Assert.AreEqual(("failed", "stale", HostedWishes.Stale, (bool?)false), (over.State, over.Code, over.Message, over.MayHaveCost));
+            Assert.IsNull(_link.Draft);
+            Assert.AreEqual(sent + 1, _mac.Wished.Count, "the Mac hears nothing of a no");
+
+            // the headset keeps what they have chosen, and nothing of what they have said
+            _link.Dispose();
+            Assert.IsTrue(new HostedKeep(_folder, "2.0.0-test").ChecksWords);
+            foreach (string file in Directory.GetFiles(_folder, "*", SearchOption.AllDirectories))
+                foreach (string never in new[] { "fifty", "red boat", "It says so" }) StringAssert.DoesNotContain(never, File.ReadAllText(file), file);
         }
 
         /// <summary>When a connection was used again, so that nobody was asked: it is believed by what else was let through there, and only if that leaves no doubt.</summary>

@@ -6,6 +6,7 @@ One Mac, one Quest 3S, one player.
 - **The headset joins** by six digits or by looking at a code, and remembers the Mac. The connection is encrypted and held to that Mac.
 - **You say or type what you want**, and it is built around you. Change it, take it away, undo it, stop it.
 - **Try the microphone** before you need it: hear yourself, and see what the Mac makes of it. It costs nothing and nothing is kept.
+- **Check my words first**, if you want it: you see what was heard, and nothing is built or paid for until you say so. Without it the Mac asks only when it is unsure.
 - **A workshop that costs nothing** shows how to take, throw and press.
 - **Worlds are kept on the headset.** The Mac sends them over by itself. After a break you go on where you were, and you can open the last one without the Mac.
 - **Somebody can watch** at the Mac, only if you allow it: through your eyes, from behind you, flying freely, or from above.

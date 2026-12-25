@@ -65,8 +65,15 @@ namespace ImagineVR.Tests
         public volatile bool Mute;
         /// <summary>What it says that it can, or null as an older one.</summary>
         public List<object> Can;
-        /// <summary>The words that came, by the name of the request, and with what it answers them.</summary>
-        public readonly List<(string Request, string Type, string Check, int Bytes)> Wished = new List<(string, string, string, int)>();
+        /// <summary>The words that came, as they came, and with what it answers them.</summary>
+        public sealed class Came
+        {
+            public string Request, Type, Check, Checked, To, Body;
+            public int Bytes;
+        }
+        readonly List<Came> _wished = new List<Came>();
+        /// <summary>Those until now: more may come while a test looks through them.</summary>
+        public List<Came> Wished { get { lock (_gate) return new List<Came>(_wished); } }
         public (int Status, string Code) Answer = (200, null);
         /// <summary>Where a connection is cut: "hello", "rounds" or null.</summary>
         public string Cuts;
@@ -205,7 +212,8 @@ namespace ImagineVR.Tests
                     if (what.StartsWith("POST /v1/hosted/wish/" + Participant + "/") && Header(head, "x-imagine-pass") == Pass && Pass != "")
                     {
                         string request = what.Substring(what.LastIndexOf('/') + 1);
-                        lock (_gate) Wished.Add((request, Header(head, "content-type"), Header(head, "x-check"), length));
+                        var came = new Came { Request = request, Type = Header(head, "content-type"), Check = Header(head, "x-check"), Checked = Header(head, "x-checked"), To = Header(head, "x-talk-to"), Body = body, Bytes = length };
+                        lock (_gate) _wished.Add(came);
                         Answers(tls, Answer.Status, Encoding.UTF8.GetBytes(Text("request", request, "state", "heard", "code", Answer.Code, "told", 0)));
                         continue;
                     }

@@ -32,6 +32,8 @@ namespace ImagineVR
         /// <summary>The way of talking that worked here with this build, if the first did not, and why it did not.</summary>
         public CarrierKind Carrier { get; private set; }
         public string CarrierWhy { get; private set; }
+        /// <summary>"Check my words first" (#185): they see everything that was heard before it is built.</summary>
+        public bool ChecksWords { get; private set; }
 
         /// <summary>The one that was last played with first. It is another list whenever it changes, and one thread only changes it.</summary>
         public IReadOnlyList<KnownMac> Macs => _macs;
@@ -52,6 +54,7 @@ namespace ImagineVR
                 if (mac.Host != null && mac.Alias != null && mac.Device != null && mac.Secret != null && mac.Port > 0 && mac.Port < 65536) macs.Add(mac);
             }
             _macs = macs.ToArray();
+            ChecksWords = said.Get("check_words") is true;
             if (said.Text("carrier") == "spare" && said.Text("build") == build)
             {
                 Carrier = CarrierKind.Spare;
@@ -111,6 +114,13 @@ namespace ImagineVR
             Write();
         }
 
+        public void Checks(bool on)
+        {
+            if (ChecksWords == on) return;
+            ChecksWords = on;
+            Write();
+        }
+
         bool Write()
         {
             if (_file == null) return false;
@@ -120,7 +130,7 @@ namespace ImagineVR
                 string temporary = _file + ".new";
                 File.WriteAllText(temporary, MiniJson.Serialize(new Dictionary<string, object>
                 {
-                    ["label"] = Label, ["carrier"] = Carrier == CarrierKind.Spare ? "spare" : "websocket", ["why"] = CarrierWhy, ["build"] = _build,
+                    ["label"] = Label, ["carrier"] = Carrier == CarrierKind.Spare ? "spare" : "websocket", ["why"] = CarrierWhy, ["build"] = _build, ["check_words"] = ChecksWords,
                     ["macs"] = _macs.Select(each => new Dictionary<string, object>
                     {
                         ["host"] = Crypto.Hex(each.Host), ["alias"] = each.Alias, ["address"] = each.Address, ["port"] = each.Port, ["device"] = each.Device, ["secret"] = each.Secret

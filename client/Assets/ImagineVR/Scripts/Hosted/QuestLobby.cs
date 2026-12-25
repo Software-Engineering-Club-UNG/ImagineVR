@@ -17,7 +17,7 @@ namespace ImagineVR
         const float Width = 900f, Height = 720f;
         const float ScanSeconds = 25f;
 
-        enum Page { Home, Nearby, Known, Scan, Saves, Privacy, Feedback, Typing, Microphone, Connecting }
+        enum Page { Home, Nearby, Known, Scan, Saves, Privacy, Feedback, Typing, Voice, Microphone, Connecting }
 
         readonly List<(string Label, Action Do)> _options = new List<(string, Action)>(Rows);
         readonly TextMeshProUGUI[] _labels = new TextMeshProUGUI[Rows];
@@ -85,6 +85,9 @@ namespace ImagineVR
             _play.Types = text => _link.Wish(text);
             _play.Speaks = wav => _link.Wish(wav);
             _play.Stops = _link.StopWishes;
+            _play.Draft = () => _link.Draft;
+            _play.Builds = draft => _link.Build(draft);
+            _play.LetsGo = draft => _link.LetGo(draft);
             _play.Acts = _link.Act;
             _play.Saves = name => _link.SaveWorld(name);
             _play.WorkshopFinished += () => { _workshopDoneOpen = _menu = true; _selected = 0; };
@@ -145,7 +148,7 @@ namespace ImagineVR
                 _menu = _reset = _workshopDoneOpen = false;
                 if (_page == Page.Typing) Go(Page.Connecting);      // what is written stays for when they are back
             }
-            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = _workshopDoneOpen = _looked = false; if (_page is Page.Typing or Page.Microphone) Go(Page.Connecting); }
+            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = _workshopDoneOpen = _looked = false; if (_page is Page.Typing or Page.Voice or Page.Microphone) Go(Page.Connecting); }
             // in the world the panel is only there when they want it
             _play.Workshop = _link.Workshop;
             _play.WatchLabel = _link.WatchLabel;
@@ -176,7 +179,7 @@ namespace ImagineVR
                 if (state is LinkState.Idle or LinkState.Lobby) _play.Forget();
                 if (_last == LinkState.WantsCode) ClearCode();
                 if (_leaving && state == LinkState.Idle && !_hadSession) Go(Page.Home);
-                if (_page == Page.Microphone && _microphoneFrom == Page.Connecting) Go(Page.Connecting);
+                if (_page == Page.Voice || _page == Page.Microphone && _microphoneFrom != Page.Home) Go(Page.Connecting);
                 _last = state;
                 _selected = 0;
                 _looked = false;
@@ -304,6 +307,7 @@ namespace ImagineVR
                     title = "Type a request";
                     text = (_typeNotice ?? "It goes to the AI, as if you had said it.") + "\n" + _letters.Draft;
                     break;
+                case Page.Voice: OfVoice(out title, out text); break;
                 case Page.Microphone: Microphone(out title, out text); break;
                 case Page.Scan:
                     title = "Scan desktop QR";
@@ -354,7 +358,7 @@ namespace ImagineVR
                     Option("Enter world", _link.Enter);
                     Option("Try local workshop", () => { _wantWorkshop = true; _link.Enter(); });
                     if (_saves.Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
-                    Option("Try the microphone", () => OpenMicrophone(Page.Connecting));
+                    OptionOfVoice();
                     Option("Watching & privacy", () => OpenPrivacy(Page.Connecting));
                     if (_link.WatchEnabled) Option("Return to Host only", _link.ReturnToHostOnly);
                     if (_link.Remembered == false) Option("Remember this Mac", _link.Remember);
@@ -408,7 +412,7 @@ namespace ImagineVR
                                 (_link.ResearchEnabled ? "Research recording: ON · " : "") + SavedStatusText();
                             Option("Back to the world", () => _menu = false);
                             Option("Type a request", () => { _typeNotice = null; Go(Page.Typing); });
-                            Option("Try the microphone", () => OpenMicrophone(Page.Connecting));
+                            OptionOfVoice();
                             Option("Mark feedback", () => { _feedbackFromMenu = true; _feedbackNotice = null; Go(Page.Feedback); });
                             Option("Watching & privacy", () => OpenPrivacy(Page.Connecting));
                             if (_link.WatchEnabled) Option("Return to Host only", _link.ReturnToHostOnly);
@@ -578,6 +582,7 @@ namespace ImagineVR
                 if (_page == Page.Saves) Go(_savesFrom);
                 else if (_page == Page.Privacy) Go(_privacyFrom);
                 else if (_page == Page.Feedback) Go(Page.Connecting);
+                else if (_page == Page.Voice) Go(Page.Connecting);
                 else if (_page == Page.Microphone) Go(_microphoneFrom);
                 else if (_menu) _menu = false;
                 else if (_page == Page.Connecting) Leave();
@@ -747,8 +752,10 @@ namespace ImagineVR
         Wearer Wearing()
         {
             (bool worn, bool tracked) = _head();
-            return _play.Wearing(_focused && !_paused && _rig.XrActive && worn, _focused && !_paused, tracked && _rig.Tracked, Held(XRNode.LeftHand), Held(XRNode.RightHand));
+            return _play.Wearing(_focused && !_paused && _rig.XrActive && worn, _focused && !_paused, tracked && _rig.Tracked, _holds(XRNode.LeftHand), _holds(XRNode.RightHand));
         }
+
+        Func<XRNode, bool> _holds = Held;
 
         /// <summary>The headset knows where that hand is.</summary>
         static bool Held(XRNode node) => InputDevices.GetDeviceAtXRNode(node).TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && tracked;
