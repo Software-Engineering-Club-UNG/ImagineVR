@@ -717,7 +717,7 @@ def _notes(ask):
 async def read_review_events(request: Request):
     host = _host(request)
     query = request.query_params
-    return await host.ask(host.review_events(query.get("session"), show=query.get("show", ""), marker=query.get("marker"), request=query.get("request"), after=query.get("after"),
+    return await host.ask(host.review_events(query.get("session"), show=query.get("show", ""), marker=query.get("marker"), request=query.get("request"), after=query.get("after"), at=query.get("at"),
                                              include_research=query.get("include_research") == "1", include_notes=query.get("include_notes") == "1"))
 
 

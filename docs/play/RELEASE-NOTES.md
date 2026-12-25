@@ -13,5 +13,6 @@ One Mac, one Quest 3S, one player.
 - **And join in**, if you allow that as well: fireflies that show you a way, a parade of ducks, a silly hat on something. One press sends it all away, and nothing of it is kept.
 - **You set what it may cost**, see on the Mac what has been spent in all and on the last thing you asked for, and can choose the model.
 - **Marks, review and export** help to tell how it went. Your words are left out unless you allow them.
+- **Notes after each session** say what went wrong, on one page. If you switch it on, an AI puts them into words.
 
 What is missing is in [KNOWN-ISSUES.md](KNOWN-ISSUES.md).

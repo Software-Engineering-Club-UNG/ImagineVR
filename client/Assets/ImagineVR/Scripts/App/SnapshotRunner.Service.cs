@@ -24,7 +24,8 @@ namespace ImagineVR
             public string Checked, Refused, Preset = "balanced";
             public string Later;        // how building is once it has been given a key
             public string By = "openrouter", Claude = "off";
-            public bool Movable;
+            public bool Movable, NotesOn;
+            public string Notes = "\"state\":\"none\"";
             public string List = "\"state\":\"fresh\",\"fetched\":\"2026-12-24T09:30:00+00:00\",\"count\":400", Models = Many();
             public string Spent = "\"session\":{\"requests\":0,\"confirmed\":0,\"calculated\":0,\"estimated\":0,\"unpriced\":0},\"last_turn\":null,\"under_way\":{\"requests\":0,\"at_most\":0,\"unpriced\":0},\"unresolved_at_most\":0,\"ceiling\":null,\"left\":null";
             public KeyAnswer Keychain = KeyAnswer.NotThere;
@@ -52,7 +53,7 @@ namespace ImagineVR
                     case "speech": case "/control/speech/download": case "/control/speech/cancel": case "/control/speech/check": return "{" + Speech + ",\"download\":{\"from\":\"huggingface.co\",\"licence\":\"MIT\",\"size\":147769510," + Download + "}}";
                     case "/control/key": Building = Later ?? "\"key\":\"set\",\"state\":\"unknown\",\"why\":\"not_asked\",\"message\":\"Nothing has been asked of the AI yet.\""; return "{" + Building + "}";
                     case "/control/key/check": return "{" + Checked + ",\"generation\":{" + Building + "}}";
-                    case "/control/settings": return "{\"revision\":1,\"by\":\"" + By + "\",\"preset\":\"" + Preset + "\",\"ceiling\":" + Ceiling + ",\"models\":{\"builder\":" + Builder + ",\"modelling\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") +
+                    case "/control/settings": return "{\"revision\":1,\"by\":\"" + By + "\",\"preset\":\"" + Preset + "\",\"notes\":{\"on\":" + (NotesOn ? "true" : "false") + ",\"model\":\"anthropic/claude-haiku-5.5\",\"chosen\":false,\"price\":{\"in\":0.1,\"out\":0.5},\"at_most\":" + (By == "claude" ? "null" : "0.0012") + "},\"ceiling\":" + Ceiling + ",\"models\":{\"builder\":" + Builder + ",\"modelling\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") +
                         ",\"detail\":" + Detail + ",\"characters\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") + "},\"problems\":[" + Wrong + "]" + Problems;
                     case "/control/claude": return "{\"by\":\"" + By + "\",\"on\":" + (Claude == "off" ? "false" : "true") + ",\"state\":\"" + Claude + "\",\"line\":\"claude mcp add\",\"bundle\":\"/Applications/ImagineVR.app/Contents/Resources/ImagineVR.mcpb\",\"move_first\":" + (Movable ? "true" : "false") +
                         ",\"say\":\"Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop.\"}";
@@ -63,6 +64,7 @@ namespace ImagineVR
                     case "/control/devices": return "[" + Devices + "]";
                     case "/control/reviews": return "{\"sessions\":[" + Reviews + "],\"more\":0}";
                     case "/control/review": return Reviewed;
+                    case "/control/notes": return "{" + Notes + "}";
                     case "/control/review/events": return Events;
                     case "/control/feedback": return "{\"markers\":[" + Markers + "]}";
                     case "/control/export/preview": return "{" + Export + "}";
@@ -74,6 +76,7 @@ namespace ImagineVR
             public void Ask(string path, bool post, string body, float seconds, Action<ServiceAnswer> then)
             {
                 if (post && path == "/control/settings") (Preset, By) = (MiniJson.ParseObject(body).Text("preset") ?? Preset, MiniJson.ParseObject(body).Text("by") ?? By);
+                if (post && path == "/control/settings" && MiniJson.ParseObject(body).ContainsKey("notes")) NotesOn = MiniJson.ParseObject(body).Yes("notes");
                 if (post && path == "/control/claude") Claude = MiniJson.ParseObject(body).Yes("on") ? "waiting" : "off";
                 if (post && path == "/control/settings" && Refused != null) then(new ServiceAnswer(422, MiniJson.ParseObject("{\"code\":\"refused\",\"message\":\"Nothing was changed.\",\"problems\":[" + Refused + "]}")));
                 else then(Answer(Of(path.Split('?')[0])));
@@ -156,7 +159,7 @@ namespace ImagineVR
         const string Reviewed = "{\"session_id\":\"" + Trace + "\",\"ms\":1284000,\"sources\":{\"headset\":1,\"host\":1,\"service\":1},\"events\":4821," +
             "\"wishes\":{\"attempted\":14,\"accepted\":{\"n\":12,\"of\":14,\"unavailable\":0},\"usable\":{\"n\":9,\"of\":14,\"unavailable\":2},\"unverified\":{\"n\":3,\"of\":12,\"unavailable\":0},\"outcomes\":{\"done\":11,\"stopped\":1,\"failed\":2,\"unknown\":0}}," +
             "\"generation\":{\"asked_to_first_token_ms\":{\"n\":12,\"of\":14,\"median_ms\":[1210,1210]},\"asked_to_placed_ms\":{\"n\":12,\"of\":14,\"median_ms\":[2840,2905]},\"asked_to_shown_ms\":{\"n\":11,\"of\":14,\"median_ms\":[2890,3120]},\"asked_to_usable_ms\":{\"n\":0,\"of\":14,\"median_ms\":null}}," +
-            "\"actions\":{\"total\":312},\"refused_actions\":{\"n\":7,\"of\":312,\"unavailable\":0},\"corrections\":{\"after_undo\":{\"n\":2,\"of\":14,\"unavailable\":0}},\"saves\":{\"durable\":18,\"failed\":1,\"unknown\":0},\"breaks\":{\"n\":2,\"recovered\":2}," +
+            "\"actions\":{\"total\":312},\"refused_actions\":{\"n\":7,\"of\":312,\"unavailable\":0},\"corrections\":{\"after_undo\":{\"n\":2,\"of\":14,\"unavailable\":0}},\"saves\":{\"durable\":18,\"failed\":1,\"unknown\":0},\"breaks\":{\"n\":2,\"recovered\":2,\"never_came_back\":0,\"app_left_ms\":1281000}," +
             "\"costs\":{\"confirmed\":0.1834,\"calculated\":0.0121,\"estimated\":0.0042,\"unpriced_requests\":2,\"beside\":1},\"feedback\":{\"markers\":3,\"rated\":1,\"notes\":2,\"partial\":0},\"missing\":{\"sources\":[],\"unreadable_lines\":0,\"unread_files\":0}}";
 
         static readonly string Events = "{\"session_id\":\"" + Trace + "\",\"total\":431,\"next\":\"200\",\"items\":[" + string.Join(",", Enumerable.Range(0, 40).Select(i => i % 9 == 4
@@ -164,7 +167,19 @@ namespace ImagineVR
             : "{\"kind\":\"event\",\"id\":\"e" + i + "\",\"ms\":[" + i * 900 + "," + i * 900 + "],\"role\":\"" + new[] { "headset", "host", "service" }[i % 3] + "\",\"event\":\"" + new[] { "wish_asked", "first_placed", "provider_first_token" }[i % 3] +
                 "\",\"request\":\"b7c2" + i + "d09e\",\"error\":" + (i % 11 == 3 ? "true" : "false") + ",\"slow\":" + (i % 7 == 2 ? "true" : "false") + "}")) + "]}";
 
-        static string Sessions(int many) => string.Join(",", Enumerable.Range(0, many).Select(i => "{\"session_id\":\"" + (i == 0 ? Trace : (i + 10) + Trace.Substring(2)) + "\",\"ms\":" + (i == 2 ? "null" : (1284000 - i * 90000).ToString()) + ",\"markers\":" + i % 4 + ",\"now\":" + (i == 0 ? "true" : "false") + "}"));
+        static string Noted(string title, string weight, string area, int seen, int times, int first, int last, string what, string likely, string next) =>
+            "{\"title\":\"" + title + "\",\"weight\":\"" + weight + "\",\"area\":\"" + area + "\",\"seen\":" + seen + ",\"of\":5,\"times\":" + times + ",\"first_ms\":" + first + ",\"last_ms\":" + last +
+            ",\"what\":\"" + what + "\",\"likely\":" + (likely == null ? "null" : "\"" + likely + "\"") + ",\"next\":" + (next == null ? "null" : "\"" + next + "\"") + ",\"evidence\":[\"e12\",\"e18\"]}";
+        const string By = "\"session_id\":\"" + Trace + "\",\"state\":\"made\",\"by\":\"openrouter\",\"model\":\"anthropic/claude-haiku-5.5\",\"cost\":0.0008,\"why\":null,\"words\":false,\"liked\":2,\"page\":\"# Session\",\"notes\":[";
+        static readonly string Three = By + Noted("A save was not written", "stopped", "saves", 1, 1, 902000, 902000, "The world could not be saved after the boat was added, and the session ended soon after.", null, "Read what the headset says of the save's place on its disk.") + "," +
+            Noted("The door was there four seconds before it could be opened", "hurts", "hands and use", 3, 3, 184000, 188200, "Three tries were refused with not_ready before one worked.", "The door is shown when it is placed and not when it is ready.", "Compare first_shown and usable for that wish.") + "," +
+            Noted("Frames came late while the forest grew", "odd", "frame rate", 2, 6, 60000, 95000, "Six samples in a row had more than ten slow frames.", null, null) + "]";
+        static readonly string Longest = By + string.Join(",", Enumerable.Range(0, 5).Select(i => Noted("The bridge that was wished for over the river stood there for a long while before anybody could walk over it, and then fell", "hurts", "hands and use", 3, 12, 184000, 1188200,
+            string.Concat(Enumerable.Repeat("It was refused again and again while it could be seen. ", 5)).Trim(), string.Concat(Enumerable.Repeat("It is shown when it is placed and not when it is ready. ", 5)).Trim(), string.Concat(Enumerable.Repeat("Compare first_shown and usable for that wish, and look at joints. ", 4)).Trim()))) + "]";
+
+        static Action<PlayedOne> Noting(string notes, bool on = true) => p => { Keyed(p); p.Reviews = Sessions(8).Replace("\"now\":true", "\"now\":false"); p.Notes = notes; p.NotesOn = on; };
+
+        static string Sessions(int many) => string.Join(",", Enumerable.Range(0, many).Select(i => "{\"session_id\":\"" + (i == 0 ? Trace : (i + 10) + Trace.Substring(2)) + "\",\"began_utc_ms\":" + (1798146000000L - i * 7500000L) + ",\"notes\":" + (i % 3 == 1 ? "true" : "false") + ",\"ms\":" + (i == 2 ? "null" : (1284000 - i * 90000).ToString()) + ",\"markers\":" + i % 4 + ",\"now\":" + (i == 0 ? "true" : "false") + "}"));
 
         const string Previewed = "\"session_id\":\"" + Trace + "\",\"export_mode\":\"redacted\",\"mac_only\":false,\"included_files\":[\"README.txt\",\"summary.txt\",\"manifest.json\",\"timeline.json\",\"performance.json\",\"usage.json\",\"feedback.json\"," +
             "\"diagnostics/service/trace-" + Trace + "-service-0b6e31f2c98a7d54.ndjson\",\"diagnostics/host/trace-" + Trace + "-host-7d20c4a1e93b5f68.ndjson\",\"diagnostics/headset/trace-" + Trace + "-headset-c51f0e8b2a6d9743.ndjson\"]," +
@@ -198,7 +213,18 @@ namespace ImagineVR
             new Setup("hosting-end", HostPage.Hosting, Rooming(Active + "\"saved\",\"ago_ms\":21000}"), Presses("End session")),
             new Setup("hosting-ending", HostPage.Hosting, Rooming("\"state\":\"ending\",\"label\":\"Q3S7\",\"save\":{\"state\":\"pending\"}")),
             new Setup("hosting-devices", HostPage.Hosting, p => { Rooming(Waits)(p); p.Devices = string.Join(",", Enumerable.Range(1, 6).Select(i => "{\"device\":\"d" + i + "\",\"label\":\"Q3S" + i + "\",\"here\":" + (i == 1 ? "true" : "false") + "}")); }, Presses("Remembered headsets")),
-            new Setup("review", HostPage.Review, p => { Keyed(p); p.Reviews = Sessions(8); }),
+            new Setup("review", HostPage.Review, Noting(Three)),
+            new Setup("review-second-note", HostPage.Review, Noting(Three), screens => ((ReviewSheet)screens.Sheet(HostPage.Review)).Marks(1)),
+            new Setup("review-longest", HostPage.Review, Noting(Longest)),
+            new Setup("review-to-its-place", HostPage.Review, Noting(Three), Presses("In the timeline")),
+            new Setup("review-copied", HostPage.Review, Noting(Three), Presses("Copy for an agent")),
+            new Setup("review-without-ai", HostPage.Review, Noting(By.Replace("\"why\":null", "\"why\":\"limit\"").Replace("openrouter", "nobody").Replace("0.0008", "0") + "{\"title\":\"Something done by hand was refused: it was not there any more\",\"weight\":\"hurts\",\"area\":\"hands and use\",\"seen\":3,\"of\":5,\"times\":3,\"first_ms\":184000,\"last_ms\":188200,\"measured\":\"3 times, first at 3:04.\",\"what\":null,\"likely\":null,\"next\":null,\"evidence\":[\"e12\"]}]")),
+            new Setup("review-calm", HostPage.Review, Noting(By.Replace("openrouter", "nobody").Replace("0.0008", "0") + "]")),
+            new Setup("review-no-notes", HostPage.Review, Noting("\"state\":\"none\"")),
+            new Setup("review-no-notes-off", HostPage.Review, Noting("\"state\":\"none\"", false)),
+            new Setup("review-making", HostPage.Review, Noting("\"state\":\"making\"")),
+            new Setup("review-going-on", HostPage.Review, p => { Keyed(p); p.Reviews = Sessions(8); }),
+            new Setup("review-overview", HostPage.Review, Noting(Three), Presses("Overview")),
             new Setup("review-timeline", HostPage.Review, p => { Keyed(p); p.Reviews = Sessions(8); }, Presses("Timeline")),
             new Setup("feedback-markers", HostPage.Feedback, p => { Keyed(p); p.Markers = string.Join(",", new[] { "bug", "incorrect_generation", "confusing_instructions", "liked", "difficult_interaction", "voice_recognition", "idea" }.Select((c, i) => "{\"category\":\"" + c + "\",\"source\":\"" + (i % 2 == 0 ? "headset" : "host") + "\",\"revision\":" + (i * 37 + 4) + "}")); }),
             new Setup("export", HostPage.Export, p => { Keyed(p); p.Reviews = Sessions(8); p.Export = Previewed; }),
@@ -266,6 +292,7 @@ namespace ImagineVR
         {
             Func<HostService> made = HostApp.Made;
             HostWords.Today = () => new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
+            HostWords.Here = at => at;
             foreach (Setup each in AllSetups)
             {
                 if (!all && !new[] { "key-typed", "claude-line-copied", "speech-downloading", "choices-gone", "models-dearer", "spending-limit-near", "settings-hub", "hosting-code", "hosting-active", "review", "review-timeline", "feedback-markers", "export-made", "watch-host-only" }.Contains(each.Name)) continue;

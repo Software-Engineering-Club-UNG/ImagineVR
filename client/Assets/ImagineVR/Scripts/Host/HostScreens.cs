@@ -56,7 +56,7 @@ namespace ImagineVR
         readonly Dictionary<HostPage, HostSheet> _sheets = new Dictionary<HostPage, HostSheet>();
         /// <summary>The pages that led here, and what had the focus there.</summary>
         readonly Stack<(HostPage Page, HostButton Focus)> _from = new Stack<(HostPage, HostButton)>();
-        HostButton _toBuilder, _toSpeech, _toChoices, _toSpending, _skip, _still, _typedInto;
+        HostButton _toBuilder, _toSpeech, _toChoices, _toSpending, _skip, _still, _notes, _typedInto;
         TextMeshProUGUI _kept, _keys;
         Action _confirmClose;
         bool _laid;
@@ -192,8 +192,10 @@ namespace ImagineVR
             _still = HostButton.Make(at, "Reduce motion", Right, y, Wide, 50f, 18f, () => { _settings.ReduceMotion = !_settings.ReduceMotion; Chosen(); });
             // room for the longer of the two things it may say
             y += Mathf.Max(_still.Explain(MacAsks), _still.Explain(OwnChoice)) + 12f;
+            _notes = HostButton.Make(at, "Notes by AI", Right, y, Wide, 50f, 18f, SwitchNotes);
+            y += _notes.Explain(NotesDo + "At most $0.0123 for each session.") + 12f;
             _kept = HostLook.Write(at, "Kept", Right, y, Wide, 40f, 14.5f, HostLook.Yellow);
-            _fixed[HostPage.Settings] = new[] { _toBuilder, _toSpeech, _toChoices, _toSpending, _skip, _still, Finish(sheet, Mathf.Max(left, y + 26f)) };
+            _fixed[HostPage.Settings] = new[] { _toBuilder, _toSpeech, _toChoices, _toSpending, _skip, _still, _notes, Finish(sheet, Mathf.Max(left, y + 26f)) };
             Mark();
         }
 
@@ -232,7 +234,19 @@ namespace ImagineVR
             Dictionary<string, object> chosen = Service.Choices;
             _toChoices.Note.text = chosen == null ? NotKnown : claude ? "For OpenRouter. Claude builds now." : ChoicesSheet.Wrong(chosen, "models.builder") != null ? "! The model that builds can't be used." :
                 Terminal.Plain(char.ToUpperInvariant(chosen.Text("preset")[0]) + chosen.Text("preset").Substring(1) + ", with " + HostWords.Cut(ChoicesSheet.Name(chosen.Under("models").Under("builder")), 34) + ".");
+            _notes.Label.text = ReviewSheet.Switch(Service.NotesByAi == true);
+            _notes.Note.text = NotesDo + (Service.NotesByAi == null ? "" : Service.NotesCost);
             _toSpending.Note.text = chosen == null ? NotKnown : claude ? "Nothing is spent on OpenRouter while Claude builds." : chosen.Number("ceiling") is double limit ? "The limit is " + HostWords.Dollars(limit) + "." : "There is no limit.";
+        }
+
+        const string NotesDo = "After a session, what went wrong in it is put into words, for whoever mends ImagineVR. ";
+
+        /// <summary>It is a setting of the service, which says what it costs and keeps it.</summary>
+        void SwitchNotes()
+        {
+            if (Service.NotesByAi == null) { _kept.text = "The service has to run first."; return; }
+            _kept.text = "";
+            Service.SwitchNotes(answer => _kept.text = answer.Good ? "" : Terminal.Plain(HostSheet.Refused(answer, "notes")));
         }
 
         static string ClaudeIs(string state)

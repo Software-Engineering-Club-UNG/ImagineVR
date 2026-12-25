@@ -25,6 +25,7 @@ from .windows import AFTER_MS, BEFORE_MS, recovered
 from .wishes import DRAFTS
 
 PAGE = 200
+LEAD = 5                # so many items before the one that a page is asked to be `at`
 LEAVING = 60_000                # so near the break the headset has said that it was put away, or was taken off
 MOST_SESSIONS = 100             # that are listed
 MOST_WORDS = 40                 # lines of one wish
@@ -572,9 +573,9 @@ def _words(s: _Session, requests: set[str]) -> dict:
     return out
 
 
-def timeline(data: Path, session_id: str, *, show: str = "", marker: str | None = None, request: str | None = None, after: str | None = None,
+def timeline(data: Path, session_id: str, *, show: str = "", marker: str | None = None, request: str | None = None, after: str | None = None, at: str | None = None,
              include_research: bool = False, include_notes: bool = False) -> dict:
-    """A page of what happened. `show`: one of SHOW. `after`: the `next` of the page before."""
+    """A page of what happened. `show`: one of SHOW. `after`: the `next` of the page before. `at`: an item whose place is wanted."""
     if show not in SHOW:
         raise ValueError("bad_show")
     if request is not None and _request(request) is None:
@@ -605,15 +606,20 @@ def timeline(data: Path, session_id: str, *, show: str = "", marker: str | None 
         # only the page is written out, the rest is only put in order
         stubs = [(n, {"ms": None if s.whens[n] is None else [s.whens[n][0] - s.begun, s.whens[n][1] - s.begun]}) for n in sorted(keep)]
         items = _in_order(stubs, [_feedback_item(s, entry, include_notes) for entry in marks])
-        start = 0
-        if after is not None:
+        start, found = 0, None
+        if after is not None or at is not None:
             ids = (_id_of(each[0], s.order[each[0]]) if isinstance(each, tuple) else each["id"] for each in items)
-            found = next((i for i, each in enumerate(ids) if each == after), None)
-            if found is None:
+            found = next((i for i, each in enumerate(ids) if each == (at if after is None else after)), None)
+            if after is None:
+                start = max(0, (found or 0) - LEAD)
+            elif found is None:
                 raise ValueError("bad_after")
-            start = found + 1
+            else:
+                start = found + 1
         page = [_event_item(s, each[0], s.order[each[0]], slow) if isinstance(each, tuple) else each for each in items[start:start + PAGE]]
         answer = {"session_id": session_id, "show": show, "total": len(items), "items": page, "next": page[-1]["id"] if start + PAGE < len(items) else None}
+        if after is None and at is not None:
+            answer["found"] = found is not None         # (whoever only pressed a note gets the first page, and no error)
         if window is not None:
             answer["window"] = window
         if include_research:
