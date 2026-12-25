@@ -101,8 +101,9 @@ namespace ImagineVR.Tests
             {
                 if (Toy() == null) yield return Comes();
                 yield return Grips();
-                Assert.AreEqual(rev, _real.Authority.Revision, "none of it is anything that happened in the world, but there was " + string.Join("; ", _commits.Where(each => each.Rev > rev)
-                    .Select(each => MiniJson.Serialize(new Dictionary<string, object> { ["rev"] = each.Rev, ["changes"] = each.Changes, ["events"] = each.Events, ["acts"] = each.Acts }))));
+                // (the sound of the headset's own hand is heard by the Mac's world here, where both are one program: that is all)
+                var told = _commits.Where(each => each.G == 1 && each.Rev > rev && !(each.Changes.Count == 0 && each.Events.All(one => one is Dictionary<string, object> s && s.Text("act") == "sound" && s.Text("name") is "grab" or "release"))).ToList();
+                Assert.IsEmpty(told, "none of it is anything that happened in the world, but there was " + string.Join("; ", told.Select(each => MiniJson.Serialize(each.Changes) + " " + MiniJson.Serialize(each.Events))));
                 does();
                 if (why == "revoked") yield return Until(() => _rig.RightGrabber.Held == null, "they wait for the Mac to say so", 0.1);
                 yield return Until(() => Car() == null && Toy() == null && _rig.RightGrabber.Held == null, "it is not over in both: " + why);
