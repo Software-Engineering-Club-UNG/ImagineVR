@@ -84,6 +84,7 @@ An error is `{"code": "…", "message": "…"}`, with a sentence that can be sho
 | `GET /control/models` | the last list of models that was fetched. Asks nobody |
 | `POST /control/models/refresh` | fetches it (free, without the key) and answers with it. `catalogue.state` is `stale` if that did not work |
 | `GET /control/spending` | what was spent since this start |
+| `GET /control/claude`, `POST /control/claude` | how Claude stands, and on and off: "Who builds" (#325) |
 | `GET /control/room`, `POST /control/room/open`, `POST /control/room/close`, `POST /control/room/end`, `POST /control/room/alias` | a headset that plays here: `docs/hosted-play.md`, for these and the next two |
 | `GET /control/pairing`, `POST /control/pairing/open`, `POST /control/pairing/close` | the code on the screen |
 | `GET /control/devices`, `POST /control/devices/forget` | the headsets that this Mac knows |
@@ -216,6 +217,77 @@ wrong nothing is changed and the answer is a 422 `refused` with `problems`, one 
 
 `confirmed` is what OpenRouter said, `calculated` is its tokens at its prices, `estimated` is a guess for requests that broke off, and `unpriced` is how many requests nobody has a price for. **Show them apart, or
 say in a sum what is in it.** `unresolved_at_most` is how much more the estimated ones may have cost. It begins at nothing with every start: call it "since ImagineVR was opened".
+
+## Who builds (#325)
+
+OpenRouter with a key of one's own, or the Claude that somebody already uses on this Mac, which comes in through an MCP server (`docs/beta/claude.md`). The answers that the Mac's page is tested against are `shared/desktop-claude.json`.
+
+**The choice** is `by` in the settings: `openrouter` (as it comes) or `claude`. `POST /control/settings {"by": "claude"}`, with the other fields or alone, is kept like them and counts from the next wish. Anything else is a 422 with the problem `unknown_builder` for `by`. The key is kept and forgotten as ever, and not used while `by` is `claude`.
+
+**Never a silent change.** While `by` is `claude`, OpenRouter is asked nothing by a wish, a character, an event or a voice, with or without a key: no model, no picture and no paid voice (`optional` is not looked at). Speech is made out on this computer as ever. What the app itself asks for (`/control/key/check`, `/control/models/refresh`) still goes where it says.
+
+**On and off** is separate from the choice, and off as it comes: choosing Claude lets nobody in. `POST /control/claude {"on": true}` opens Claude's door; `{"on": false}` (**Disconnect**) shuts it at once, also halfway through a job. Choosing `openrouter` shuts it and switches it off. `on` is kept from one start to the next; the pass and the port are new at each. Answers of `GET` and `POST`:
+
+```json
+{"by": "claude", "on": true, "state": "listening", "seconds": 12,
+ "command": ["/Applications/ImagineVR.app/Contents/Resources/service/imaginevr-service", "mcp"],
+ "line": "claude mcp add imaginevr -- /Applications/ImagineVR.app/Contents/Resources/service/imaginevr-service mcp",
+ "bundle": "/Applications/ImagineVR.app/Contents/Resources/ImagineVR.mcpb",
+ "move_first": false,
+ "say": "Build for ImagineVR: …"}
+```
+
+- `command` is what an MCP client starts, `line` the same as one line for Claude Code, quoted as a shell needs it. `bundle` is the file that **Add to the Claude app** opens; `null` when there is none (run from source): offer no button then. `say` is what to tell Claude, to be copied as it is. The service changes no settings of Claude's.
+- `move_first`: macOS runs the app from a passing place (`/AppTranslocation/`), so there is no lasting address: `command`, `line` and `bundle` are null, say that the app has to be moved to Applications first. `on: true` is a 409 `move_first` then.
+- `on: true` while `by` is `openrouter` is a 409 `not_chosen`. A door that cannot be opened (its file cannot be written) is a 500 `cannot_write`, and it stays off. What is not `{"on": true|false}` is a 422 `not_understood`.
+
+| `state` | | Say |
+|---|---|---|
+| `off` | switched off, or `by` is `openrouter` | |
+| `waiting` | on, and no Claude has come in, or it is gone (not heard from for 15 s) | Waiting for Claude |
+| `connected` | Claude has the tools and is not waiting for a wish | Tell Claude to build |
+| `listening` | it waits for the next wish, or did within the last 20 s | Ready |
+| `building` | it has a job | Building |
+
+`seconds`: how long it has been so. The status (`GET /control/status`) has `"builder": {"by": "claude", "state": "listening"}`, and its `generation` speaks of whoever is chosen, with `"by"`:
+
+| `by` is `claude` and Claude is | `generation.state` | `why` | `message` |
+|---|---|---|---|
+| `off` | `not_ready` | `claude_off` | Claude is switched off. |
+| `waiting` | `not_ready` | `claude_not_listening` | No Claude is connected yet. |
+| `connected` | `not_ready` | `claude_not_listening` | Claude is connected and not waiting for wishes. |
+| `listening`, `building` | `ready` | null | Claude is listening. / Claude is building. |
+
+`generation.key` says `set` or `none` as ever and decides nothing then. So "AI provider" on Home is ready when `generation.state` is `ready`, whoever builds. `GET /control/spending` adds nothing for a wish that Claude builds: say that nothing is spent on OpenRouter and that Claude's own limits apply.
+
+### Claude's door
+
+On the same port on the loopback address, under `/claude/`. It takes its own pass and nothing else: not the app's token, and the pass opens no other route. While it is on, `claude.json` in the data folder (mode 0600: port, pass, instance) is how `imaginevr-service mcp` finds it; switched off, stopping or gone, there is no file and every `/claude/` route is refused. A file that a service which was killed left behind is removed at the next start. One Claude at a time: a second is told that there is one. The routes are between the service and its own `mcp` side; what Claude sees are the tools of `docs/beta/claude.md`.
+
+The words of a wish come to Claude as `"player_said"`, apart from anything that tells it what to do.
+
+### A wish that Claude builds
+
+It is a turn like any other: the same lines to the world, the same checker, repairs, saves and undo, Stop and a new world end it as ever. One job at a time. Besides:
+
+- While it lasts, the turn sends `{"op": "status", "state": "thinking", "by": "claude", "at_most": 600}` (`state` becomes `building` with the first line) every 5 s, so that nothing that is quiet is taken for hung. **The app must let such a turn take `at_most` seconds and 30 more**, not the 90 of `TotalTimeout`.
+- The limits (to be measured with a real Claude; these are to begin with): 20 s for a listening or connected Claude to take the job, 120 s from then to its first line, 180 s between two `build` calls, 600 s in all.
+- A character's words are a job as well. A world's own event is one only if Claude is listening at that moment; else it is left out without a word.
+
+How it can end badly. Each is an `error` of the turn with this `kind`; `retryable` is true. The sentence is what the wearer reads:
+
+| `kind` | When | `message` |
+|---|---|---|
+| `claude_off` | switched off, before or during | Claude is switched off on the Mac. Switch it on there, then ask again. |
+| `claude_not_listening` | no Claude is connected (at once), or it did not take the job in 20 s | Claude isn't waiting for wishes. On the Mac, tell Claude to build for ImagineVR, then ask again. |
+| `claude_busy` | a job is still being built after 20 s of waiting | Claude is still building the last one. Ask again when it is done. |
+| `claude_gone` | it went away with the job | Claude went away. What's built so far stays; ask again. |
+| `claude_slow` | a limit of time | Claude took too long, so I stopped waiting. What's built so far stays; ask again. |
+| `claude_gave_up` | `give_up` | Claude's own sentence, 200 characters at most |
+
+For Claude, a job that is over says why when it is spoken of again: `done`, `stopped`, `new_world`, `headset_gone`, `too_slow`, `switched_off`; an id that was never a job is `no_such_job`. The next `next_job` goes on as ever.
+
+The traces say who built (`dispatched` with `who: "claude"`) and how long it took, and nothing of what was said. A turn that Claude builds costs nothing on OpenRouter: its `turn_over` has no requests.
 
 ## Reviewing a session
 
