@@ -60,7 +60,8 @@ namespace ImagineVR
             if (notice.Final)
             {
                 entry.MayHaveCost = notice.MayHaveCost;
-                if (notice.State == "not_sent") entry.CostNote = "Nothing was sent or billed.";
+                if (notice.Code == "stale") entry.CostNote = null;       // one sentence says it all
+                else if (notice.State == "not_sent") entry.CostNote = "Nothing was sent or billed.";
                 else if (notice.State == "unknown") entry.CostNote = "I don't know what became of that. It may have cost something. Say it again if you still want it.";
                 else if (notice.State is "failed" or "stopped")
                     entry.CostNote = notice.MayHaveCost == false ? "Nothing was billed." : "This may have cost something.";
@@ -122,6 +123,8 @@ namespace ImagineVR
                     return "On the Mac, tell Claude to build for ImagineVR, then ask again.";
                 case "claude_busy":
                     return "Ask again when Claude has finished the last one.";
+                case "stale":
+                    return HostedWishes.Stale;
                 case "refused":
                     return "Ask for something else.";
                 case "full":

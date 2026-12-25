@@ -38,8 +38,7 @@ namespace ImagineVR
         Task Send(IReadOnlyList<object> said);
         /// <summary>Something long, by a connection of its own to the same Mac.</summary>
         Task<byte[]> Fetch(string path, string pass, int most);
-        /// <summary>`check`: whether what was said is to be shown first, by the words of docs/hosted-play.md; null, not at all.</summary>
-        Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish, string check = null);
+        Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish);
         Task<(int Status, byte[] Body)> PostSave(HostedShelf.Upload save);
         Task<(int Status, byte[] Body)> PostFeedback(string pass, byte[] body);
         Task<(int Status, byte[] Body)> TranscribeFeedback(string pass, byte[] wav);
@@ -244,12 +243,13 @@ namespace ImagineVR
             return answer.Status == 200 ? answer.Body : null;
         }
 
-        public Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish, string check)
+        public Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish)
         {
             string headers = "Content-Type: " + wish.ContentType + "\r\nContent-Length: " + wish.Body.Length + "\r\n";
             if (wish.To != null) headers += "X-Talk-To: " + wish.To + "\r\n";
             if (wish.Preferences != null) headers += "X-Preferences: " + wish.Preferences + "\r\n";
-            if (check != null) headers += "X-Check: " + check + "\r\n";
+            if (wish.Check != null) headers += "X-Check: " + wish.Check + "\r\n";
+            if (wish.Checked != null) headers += "X-Checked: " + wish.Checked + "\r\n";
             return Request("POST", wish.Path, wish.Pass, headers, wish.Body, Wire.Longest, 35000);
         }
 
