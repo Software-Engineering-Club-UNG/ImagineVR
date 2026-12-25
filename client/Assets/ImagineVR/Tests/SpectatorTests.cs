@@ -122,12 +122,6 @@ namespace ImagineVR.Tests
             }
         }
 
-        static SpectatorCamera.ViewMode Eyes()
-        {
-            Assert.IsTrue(Enum.TryParse("Eyes", out SpectatorCamera.ViewMode mode), "Through their eyes is missing");
-            return mode;
-        }
-
         // Move the camera on a fixed clock so the smoothing assertions do not depend on editor frame times.
         static void Step(SpectatorCamera camera, float seconds)
         {
@@ -144,7 +138,7 @@ namespace ImagineVR.Tests
             Wearer pose = Hosted.Wearing();
             pose.Rig = new Vector3(2f, 0f, 5f);
             proxy.Posed(pose, 1);
-            camera.SetMode(Eyes());
+            camera.SetMode(SpectatorCamera.ViewMode.Eyes);
             camera.SetVisible(true);
             Assert.That(Vector3.Distance(camera.transform.position, proxy.Head.position), Is.LessThan(0.001f));
             Assert.That(camera.Camera.fieldOfView, Is.GreaterThan(70f));
@@ -187,7 +181,7 @@ namespace ImagineVR.Tests
             SpectatorCamera camera = SpectatorCamera.Of(mac.World.transform, mac.World, proxy);
             Wearer pose = Hosted.Wearing();
             proxy.Posed(pose, 1);
-            camera.SetMode(Eyes());
+            camera.SetMode(SpectatorCamera.ViewMode.Eyes);
             camera.SetVisible(true);
 
             pose.Jump++;
@@ -234,6 +228,75 @@ namespace ImagineVR.Tests
                 Assert.That(Vector3.Distance(camera.transform.position, proxy.Head.position), Is.LessThan(0.001f), when);
                 Assert.That(Vector3.Angle(camera.transform.forward, proxy.Head.forward), Is.LessThan(0.1f), when);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator TheLiveFigureShowsTrackedHandsAndHidesTheHeadAndBodyInEyes()
+        {
+            using var mac = new OwnWorld();
+            Proxy proxy = mac.Authority.Wearer;
+            SpectatorCamera camera = SpectatorCamera.Of(mac.World.transform, mac.World, proxy);
+            Wearer pose = Hosted.Wearing();
+            pose.Left = pose.Right;
+            pose.Left.At.x *= -1f;
+            pose.Rig = new Vector3(4f, 0f, 2f);
+            pose.Yaw = 70f;
+            proxy.Posed(pose, 1);
+            camera.SetMode(SpectatorCamera.ViewMode.Follow);
+            camera.SetVisible(true);
+            yield return null;
+            yield return null;
+
+            Transform figure = camera.transform.Find("Spectator wearer");
+            Assert.IsNotNull(figure, "a spectator-only wearer figure is missing");
+            Transform head = figure.Find("Head"), body = figure.Find("Body");
+            Transform left = figure.Find("LeftHand"), right = figure.Find("RightHand");
+            Assert.IsTrue(head.gameObject.activeInHierarchy);
+            Assert.IsTrue(body.gameObject.activeInHierarchy);
+            Assert.IsTrue(left.gameObject.activeInHierarchy);
+            Assert.IsTrue(right.gameObject.activeInHierarchy);
+            Assert.IsEmpty(figure.GetComponentsInChildren<Collider>(true));
+            foreach (MeshRenderer part in figure.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                Assert.AreEqual(UnityEngine.Rendering.ShadowCastingMode.Off, part.shadowCastingMode);
+                Assert.IsFalse(part.receiveShadows);
+                Assert.IsTrue(part.forceRenderingOff, "only the spectator render can draw the figure");
+            }
+            Assert.IsEmpty(proxy.GetComponentsInChildren<MeshRenderer>(true), "simulation hands must not overlap the figure");
+
+            camera.SetMode(SpectatorCamera.ViewMode.Eyes);
+            camera.SetPaused(true);
+            Vector3 paused = camera.transform.position;
+            Quaternion turn = camera.transform.rotation;
+            pose.Left.Tracked = false;
+            pose.Rig += Vector3.forward;
+            pose.Jump++;
+            proxy.Posed(pose, 2);
+            WatchSheet.Dragged(camera, new Vector2(100f, 100f), false);
+            WatchSheet.Dragged(camera, new Vector2(100f, 100f), true);
+            camera.Zoom(3f);
+            yield return null;
+            yield return null;
+
+            Assert.IsFalse(head.gameObject.activeInHierarchy);
+            Assert.IsFalse(body.gameObject.activeInHierarchy);
+            Assert.IsFalse(left.gameObject.activeInHierarchy);
+            Assert.IsTrue(right.gameObject.activeInHierarchy);
+            Assert.That(Vector3.Distance(right.position, proxy.RightHand.position), Is.LessThan(0.001f));
+            Assert.That(Quaternion.Angle(right.rotation, proxy.RightHand.rotation), Is.LessThan(0.1f));
+            Assert.AreEqual(paused, camera.transform.position);
+            Assert.AreEqual(turn, camera.transform.rotation);
+
+            camera.SetPaused(false);
+            yield return null;
+            yield return null;
+            Assert.That(Vector3.Distance(camera.transform.position, proxy.Head.position), Is.LessThan(0.001f));
+            Assert.That(Vector3.Distance(right.position, proxy.RightHand.position), Is.LessThan(0.001f));
+            pose.Tracked = false;
+            proxy.Posed(pose, 2);
+            yield return null;
+            yield return null;
+            Assert.IsFalse(figure.gameObject.activeInHierarchy, "a lost player should not leave a figure behind");
         }
 
         /// <summary>Leave to go on, and nobody who hears of it.</summary>
@@ -309,8 +372,8 @@ namespace ImagineVR.Tests
                 host.Screens.Go(HostPage.Watch);
                 IEnumerator Settles() { for (float until = Time.realtimeSinceStartup + 2f; Time.realtimeSinceStartup < until;) { world.Authority.Posed(wearer, (long)(Time.realtimeSinceStartup * 1000f)); yield return null; } }
 
-                Assert.AreEqual(Eyes(), world.Spectator.Mode, "choose the wearer's view on first open");
-                foreach (SpectatorCamera.ViewMode mode in new[] { Eyes(), SpectatorCamera.ViewMode.Follow, SpectatorCamera.ViewMode.Free, SpectatorCamera.ViewMode.Tabletop })
+                Assert.AreEqual(SpectatorCamera.ViewMode.Eyes, world.Spectator.Mode, "choose the wearer's view on first open");
+                foreach (SpectatorCamera.ViewMode mode in new[] { SpectatorCamera.ViewMode.Eyes, SpectatorCamera.ViewMode.Follow, SpectatorCamera.ViewMode.Free, SpectatorCamera.ViewMode.Tabletop })
                 {
                     world.Spectator.SetMode(mode);
                     yield return Settles();
