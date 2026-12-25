@@ -119,10 +119,10 @@ namespace ImagineVR.Tests
             yield return Enters(Garden);
             int many = Before().Length;
             _play.Hud.Fade(1.5f, Color.black);
-            yield return new WaitForSeconds(0.6f);
+            for (float until = Time.time + 0.6f; Time.time < until;) yield return Frames(1);
             Assert.IsTrue(Before().Any(each => each.GetComponent<MeshRenderer>().enabled), "it is dark");
             for (int i = 0; i < 3; i++) yield return Enters(Garden);
-            yield return new WaitForSeconds(0.6f);
+            for (float until = Time.time + 0.8f; Time.time < until;) yield return Frames(1);
             Assert.AreEqual(many, Before().Length, "none of the worlds before is before their eyes");
             Assert.IsFalse(Before().Any(each => each.GetComponent<MeshRenderer>().enabled), "it is dark still");
         }
