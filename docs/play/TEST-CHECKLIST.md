@@ -40,11 +40,12 @@ If this part fails, nothing after it can be tried. The panel says in words which
 
 | | What to do | Good if |
 |---|---|---|
-| 11a | X, **Voice**, **Try the microphone**, say something, **What did the Mac hear?** | It shows your words, and nothing is built. The next thing that you say with A is built as ever |
-| 11b | X, **Voice**, turn on **Check my words first**, B twice, and ask for something with A | A card shows your words, large enough to read at once, and nothing is built yet. Your hand finds **Build it** without thinking. It is built once, also if you pull twice |
+| 11a | X, **Help & voice**, **Try the microphone**, say something, **What did the Mac hear?** | It shows your words, and nothing is built. The next thing that you say with A is built as ever |
+| 11b | X, **Help & voice**, turn on **Check my words first**, B twice, and ask for something with A | A card shows your words, large enough to read at once, and nothing is built yet. Your hand finds **Build it** without thinking. It is built once, also if you pull twice |
 | 11c | Ask again, and while the card is there hold A and say something else. Then once more, and press B | The first words are gone and the new ones come. B puts the card away and does nothing else |
 | 11d | Leave a card there and go on playing: walk, take things, use them. Turn the switch off again after | It is not in your way, and nothing that you do sends it by accident |
 | 12 | Say what you want | The words on the board are the words you said |
+| 12a | Walk ten steps, turn round, and ask for a tree in front of you | It stands in front of you, and not where you began |
 | 13 | Watch it being built | The first thing is there within seconds. Nothing appears inside you |
 | 14 | Look around, walk, turn | Smooth. Nothing stutters while it is building |
 | 15 | "Make it red", "take that away", undo, redo | Only that changes |
@@ -55,6 +56,8 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 18 | Get on a ride, drive, get off | You sit where you should, and stand on the ground after |
 | 18a | Ask for a tank to drive, and get on. Point with your right hand, and press **B** a few times | The turret follows your hand, and a ring shows where it will hit: amber while it turns, green once it is there. Each press is one shot that you hear and feel once |
 | 18b | Ask for somebody with a name who knows something. Look at them from two steps off, hold A and ask. Then turn your back on them and ask for a tree | They answer, and nothing is built. The tree is built, and they say nothing |
+| 18c | "Save this as castle", ask for something more, then "load castle" | The board says that it is saved on the headset, and the place comes back as it was |
+| 18d | "Give me a camera", hold it at something and pull the trigger | The photo hangs over your hand, shows what you pointed at, and nothing of the board or your hands |
 | 19 | Minimise the app on the Mac, play for ten minutes | It goes on as before |
 
 ### Ask for something of your own

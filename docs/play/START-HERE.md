@@ -35,13 +35,13 @@ You need the Claude app or Claude Code on this Mac, and ImagineVR in the Applica
 If one way does not work, try the other. Neither needs the Mac's keyboard once the code is on its screen.
 
 **Try the microphone**, on the headset's first panel, shows that it hears you before anything depends on it. Say something: a bar moves, and after three seconds it says how that was. **Play it back** lets you hear yourself. Nothing is kept, and it is gone when you leave the page.
-In a world it is under X, **Voice**, and there **What did the Mac hear?** shows the words that the Mac makes of it. That is free, and nothing is built.
+In a world it is under X, **Help & voice**, and there **What did the Mac hear?** shows the words that the Mac makes of it. That is free, and nothing is built.
 
 ## 3. Play
 
 - **Try local workshop** first. A ball, a goal and a switch show how to take, throw and press. It costs nothing and is never saved over a world of yours.
-- **Enter world** begins with an empty place. Hold **A** and say what you want, then let go. What was heard is printed on the board in front of you, and things appear while it is still being built.
-- **Does it often hear you wrong?** X, then **Voice**, and turn on **Check my words first**. From then on what you said comes up on a card before anything is built or paid for. Point at **Build it** and pull the trigger. If it is wrong, hold **A** and say it again, or press **B** to let it go. The card waits ten minutes for you, and you can go on playing meanwhile. With the switch off it only comes when the Mac is unsure of what it heard.
+- **Enter world** begins with an empty place. The first time, three short steps lead you through it: say something small, pick it up, change it. **B** skips them, and X, **Help & voice**, **First build, step by step** shows them again. Hold **A** and say what you want, then let go. What was heard is printed on the board in front of you, and things appear while it is still being built.
+- **Does it often hear you wrong?** X, then **Help & voice**, and turn on **Check my words first**. From then on what you said comes up on a card before anything is built or paid for. Point at **Build it** and pull the trigger. If it is wrong, hold **A** and say it again, or press **B** to let it go. The card waits ten minutes for you, and you can go on playing meanwhile. With the switch off it only comes when the Mac is unsure of what it heard.
 - If you can't or won't speak: X, then **Type a request**. Point at a letter and pull the trigger, or go there with the right stick and press A. **Send** sends it.
 - Say what should change, in the same way: "make the tower red", "take the boat away", "put a hoop next to the ramp".
 
@@ -58,6 +58,10 @@ In a world it is under X, **Voice**, and there **What did the Mac hear?** shows 
 | Y | Folds the board away. |
 | B | Sends away what a friend at the Mac has sent, all of it at once. Otherwise it changes the colour of a brush that you hold. While the card with your words is there, it only puts that away, and on an armed ground ride it only fires the guns. |
 | X | The session's panel: typing, your voice, saves, watching, feedback, starting over, and leaving. |
+
+You can also say "save this as castle", "load my castle" or "what have I saved": the saves are on your headset. "Remember that I like it at night" holds for every place from then on; "show my preferences" lists what is kept, and how to change it.
+
+Hold a camera and pull the trigger to take a photo. It hangs over your hand for a moment, and the newest five are kept on the headset.
 
 You can ask “undo that” or “redo that” to step through recent builds without asking the builder for a new turn.
 
@@ -107,7 +111,7 @@ Each lasts 15 seconds at most, two can be there at once, and there are five seco
 | The Mac and the headset are said not to match, with a build of each | The two apps have to come from the same folder. Install both again; your saves stay. |
 | It hears you, and nothing is built | With OpenRouter: **Settings**, **Who builds**: **Check the key**. Then **Spending**: the limit may be reached. |
 | "Claude isn't waiting for wishes" | On the Mac, send Claude the sentence that the page shows, and wait until the page says that Claude is waiting for wishes. |
-| It does not hear you | X, **Voice**, then **Try the microphone**: it says whether the headset hears you, and what the Mac makes of it. If the headset does and the Mac doesn't: **Settings**, **Speech** on the Mac. Until then, X and **Type a request**. |
+| It does not hear you | X, **Help & voice**, then **Try the microphone**: it says whether the headset hears you, and what the Mac makes of it. If the headset does and the Mac doesn't: **Settings**, **Speech** on the Mac. Until then, X and **Type a request**. |
 | The world stands still | The connection is broken and being mended. Wait, and do not start over: that is not what it is for. |
 
 ## Before you judge it
