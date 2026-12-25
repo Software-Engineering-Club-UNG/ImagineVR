@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
@@ -353,13 +354,28 @@ namespace ImagineVR.Tests
                 foreach (string each in OwnWorld.Goal)
                 {
                     for (int i = 0; i < 2000 && !world.Authority.Stands; i++) yield return null;
-                    Assert.IsTrue(Statement.TryParse(each.Replace("morning", "clear_noon").Replace('\'', '"'), out Statement s), each);
+                    Assert.IsTrue(Statement.TryParse(each.Replace("morning", "clear_noon").Replace("concrete", "grass").Replace('\'', '"'), out Statement s), each);
                     world.Authority.Play(s, OwnWorld.Wish, ++line);
                 }
                 Wearer wearer = Hosted.Wearing();
-                wearer.Rig = new Vector3(-6f, 0f, 1f);
-                wearer.Yaw = 180f;
+                wearer.Rig = new Vector3(-1.8f, 0f, 5f);
+                wearer.Yaw = 12f;
+                wearer.Turn = Quaternion.Euler(9f, 0f, 0f);
+                wearer.Right.At = new Vector3(0.25f, 1.32f, 0.6f);
+                wearer.Left = wearer.Right;
+                wearer.Left.At.x *= -1f;
+                wearer.Left.At.y -= 0.04f;
+                wearer.Right.Grip = 1f;
+                Prop ball = world.World.Props.All.Single(p => p.GroupId == "ball");
+                wearer.Right.Holds = ball.Number;
                 world.Authority.Posed(wearer, 1000);
+                Vector3 palm = world.Authority.Wearer.RightHand.position;
+                ball.Body.position = palm;
+                Physics.SyncTransforms();
+                Quaternion palmTurn = world.Authority.Wearer.RightHand.rotation;
+                var grab = Hosted.Said("k", "act", "g", 1, "a", 1, "do", "grab", "hand", "r", "in", 0, "jump", 0,
+                    "i", ball.Number, "how", "touch", "at", HostedState.Numbers(palm.x, palm.y, palm.z, palmTurn.x, palmTurn.y, palmTurn.z, palmTurn.w));
+                Assert.AreEqual("done", world.Authority.Acted(grab).Text("code"));
 
                 new HostSettings(Path.Combine(ImagineApp.Data, "host.json")) { SkipOpening = true }.Keep();
                 HostApp.Made = () => new HostService { Without = "Nothing can be built here." };
@@ -385,6 +401,16 @@ namespace ImagineVR.Tests
                     if (mode != SpectatorCamera.ViewMode.Tabletop) Assert.Greater(Light(view, 0f, 0.93f, 1f, 0.06f), 0.3f, mode + ": there is no sky at noon");
                 }
                 Assert.AreEqual(0, world.Spectator.Camera.cullingMask & 1 << HostLook.Layer, "the app's own screens stand in the picture");
+
+                Assert.AreSame(world.Authority.Wearer.RightGrabber, ball.Holder, "watching must leave the held prop alone");
+                string ScoreShown() => host.GetComponentsInChildren<TMPro.TextMeshProUGUI>()
+                    .SingleOrDefault(text => text.name == "Watch score")?.text;
+                Assert.AreEqual("Goals 0", ScoreShown(), "show a labelled game score in Live view");
+                world.World.Play.Set("score", 1.0);
+                yield return Settles();
+                Assert.AreEqual("Goals 1", ScoreShown(), "show changes in the live score");
+                // Put the game counter back for the next run, and leave the camera in Tabletop for the drag checks.
+                world.World.Play.Set("score", 0.0);
 
                 // what the page does with a mouse or a trackpad
                 Vector3 seen = world.Spectator.transform.position;
