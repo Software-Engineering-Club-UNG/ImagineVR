@@ -87,7 +87,7 @@ class Played:
             self.room.leave(self.conn)
             self.conn = None
         elif what == "turn":
-            words = w.begins(a, lambda: self.cut.append(a), step.get("event", False))
+            words = w.begins(a, lambda *_why: self.cut.append(a), step.get("event", False))
             return {"answer": {"text": words.text} if words else None}
         elif what == "down":
             w.turned_down(a, step["status"])

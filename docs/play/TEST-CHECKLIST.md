@@ -53,6 +53,15 @@ Not a lighthouse or a bowling alley: something that nobody will have thought of.
 
 Stack three things. Hit something with something. Open a door with your hand and go through it. Use a tool that it made for you. Write down what felt wrong, and what made you uneasy.
 
+## C2. Your own Claude builds (15 minutes, uses your Claude plan)
+
+| | What to do | Good if |
+|---|---|---|
+| 1 | Follow "Building with your own Claude" in START-HERE, with the words on the page alone | It takes under two minutes |
+| 2 | Wish for a place in the headset | It says that Claude is being waited for, then things appear in pieces |
+| 3 | Press the menu button while it builds | It stops at once, and the next wish works |
+| 4 | Close Claude's chat while it builds | The headset says that Claude went away, and what is built stays |
+
 ## D. Keep it (10 minutes)
 
 | | What to do | Good if |

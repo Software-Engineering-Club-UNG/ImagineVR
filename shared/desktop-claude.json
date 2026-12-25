@@ -1,0 +1,283 @@
+{
+ "_comment": [
+  "Who builds (#325): what the service answers, for the Mac's page. docs/desktop-service.md, \"Who builds\". `seconds` and paths are examples."
+ ],
+ "states": {
+  "openrouter": {
+   "claude": {
+    "by": "openrouter",
+    "on": false,
+    "state": "off",
+    "seconds": 12,
+    "command": [
+     "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
+     "mcp"
+    ],
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
+    "move_first": false,
+    "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
+   },
+   "builder": {
+    "by": "openrouter",
+    "state": "off"
+   }
+  },
+  "off": {
+   "claude": {
+    "by": "claude",
+    "on": false,
+    "state": "off",
+    "seconds": 12,
+    "command": [
+     "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
+     "mcp"
+    ],
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
+    "move_first": false,
+    "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
+   },
+   "builder": {
+    "by": "claude",
+    "state": "off"
+   },
+   "generation": {
+    "by": "claude",
+    "key": "none",
+    "state": "not_ready",
+    "why": "claude_off",
+    "message": "Claude is switched off."
+   }
+  },
+  "waiting": {
+   "claude": {
+    "by": "claude",
+    "on": true,
+    "state": "waiting",
+    "seconds": 12,
+    "command": [
+     "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
+     "mcp"
+    ],
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
+    "move_first": false,
+    "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
+   },
+   "builder": {
+    "by": "claude",
+    "state": "waiting"
+   },
+   "generation": {
+    "by": "claude",
+    "key": "none",
+    "state": "not_ready",
+    "why": "claude_not_listening",
+    "message": "No Claude is connected yet."
+   }
+  },
+  "connected": {
+   "claude": {
+    "by": "claude",
+    "on": true,
+    "state": "connected",
+    "seconds": 12,
+    "command": [
+     "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
+     "mcp"
+    ],
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
+    "move_first": false,
+    "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
+   },
+   "builder": {
+    "by": "claude",
+    "state": "connected"
+   },
+   "generation": {
+    "by": "claude",
+    "key": "none",
+    "state": "not_ready",
+    "why": "claude_not_listening",
+    "message": "Claude is connected and not waiting for wishes."
+   }
+  },
+  "listening": {
+   "claude": {
+    "by": "claude",
+    "on": true,
+    "state": "listening",
+    "seconds": 12,
+    "command": [
+     "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
+     "mcp"
+    ],
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
+    "move_first": false,
+    "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
+   },
+   "builder": {
+    "by": "claude",
+    "state": "listening"
+   },
+   "generation": {
+    "by": "claude",
+    "key": "none",
+    "state": "ready",
+    "why": null,
+    "message": "Claude is listening."
+   }
+  },
+  "building": {
+   "claude": {
+    "by": "claude",
+    "on": true,
+    "state": "building",
+    "seconds": 12,
+    "command": [
+     "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
+     "mcp"
+    ],
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
+    "move_first": false,
+    "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
+   },
+   "builder": {
+    "by": "claude",
+    "state": "building"
+   },
+   "generation": {
+    "by": "claude",
+    "key": "none",
+    "state": "ready",
+    "why": null,
+    "message": "Claude is building."
+   }
+  },
+  "from_source": {
+   "claude": {
+    "by": "claude",
+    "on": false,
+    "state": "off",
+    "seconds": 12,
+    "command": [
+     "/path/to/python",
+     "/path/to/desktop_service.py",
+     "mcp"
+    ],
+    "line": "claude mcp add --scope user imaginevr -- /path/to/python /path/to/desktop_service.py mcp",
+    "bundle": null,
+    "move_first": false,
+    "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
+   }
+  },
+  "move_first": {
+   "claude": {
+    "by": "claude",
+    "on": false,
+    "state": "off",
+    "seconds": 12,
+    "command": null,
+    "line": null,
+    "bundle": null,
+    "move_first": true,
+    "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
+   }
+  }
+ },
+ "asks": [
+  {
+   "send": {
+    "on": true
+   },
+   "when": "claude",
+   "status": 200
+  },
+  {
+   "send": {
+    "on": false
+   },
+   "when": "listening",
+   "status": 200
+  },
+  {
+   "send": {
+    "on": true
+   },
+   "when": "openrouter",
+   "status": 409,
+   "code": "not_chosen"
+  },
+  {
+   "send": {
+    "on": true
+   },
+   "when": "move_first",
+   "status": 409,
+   "code": "move_first"
+  },
+  {
+   "send": {
+    "on": true
+   },
+   "when": "the file cannot be written",
+   "status": 500,
+   "code": "cannot_write"
+  },
+  {
+   "send": {
+    "on": "yes"
+   },
+   "when": "claude",
+   "status": 422,
+   "code": "not_understood"
+  }
+ ],
+ "wish_errors": [
+  {
+   "op": "error",
+   "kind": "claude_off",
+   "retryable": true,
+   "message": "Claude is switched off on the Mac. Switch it on there, then ask again."
+  },
+  {
+   "op": "error",
+   "kind": "claude_not_listening",
+   "retryable": true,
+   "message": "Claude isn't waiting for wishes. On the Mac, tell Claude to build for ImagineVR, then ask again."
+  },
+  {
+   "op": "error",
+   "kind": "claude_busy",
+   "retryable": true,
+   "message": "Claude is still building the last one. Ask again when it is done."
+  },
+  {
+   "op": "error",
+   "kind": "claude_gone",
+   "retryable": true,
+   "message": "Claude went away. What's built so far stays; ask again."
+  },
+  {
+   "op": "error",
+   "kind": "claude_slow",
+   "retryable": true,
+   "message": "Claude took too long, so I stopped waiting. What's built so far stays; ask again."
+  },
+  {
+   "op": "error",
+   "kind": "claude_gave_up",
+   "retryable": true,
+   "message": "I can't build a working telephone here."
+  }
+ ],
+ "status_lines": [
+  {"op": "status", "state": "waiting", "by": "claude", "at_most": 600},
+  {"op": "status", "state": "thinking", "by": "claude", "at_most": 600},
+  {"op": "status", "state": "building", "by": "claude", "at_most": 600}
+ ]
+}

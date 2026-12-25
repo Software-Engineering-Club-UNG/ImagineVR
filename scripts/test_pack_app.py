@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -96,6 +97,26 @@ class AppTest(unittest.TestCase):
         self.assertIn("your headset", facts["NSLocalNetworkUsageDescription"])
         self.assertGreater((app / "Contents" / "Resources" / facts["CFBundleIconFile"]).stat().st_size, 100_000)
         self.assertTrue(os.access(app / packing.HELPER / "Contents" / "MacOS" / packing.NAME, os.X_OK))
+
+    def test_the_bundle_for_claude_starts_the_program_of_the_app_in_applications(self):
+        app = "ImagineVR Nowhere.app"       # of a name that no Mac has in /Applications
+        packing.bundle(self.root / "one.mcpb", app, "1.2")
+        with zipfile.ZipFile(self.root / "one.mcpb") as bundle:
+            manifest = json.loads(bundle.read("manifest.json"))
+            bundle.extractall(self.root / "out")
+        self.assertEqual((manifest["name"], manifest["version"], manifest["server"]["type"]), ("imaginevr", "1.2.0", "binary"))
+        command = [manifest["server"]["mcp_config"]["command"], *(each.replace("${__dirname}", str(self.root / "out")) for each in manifest["server"]["mcp_config"]["args"])]
+        home = self.root / "home"
+
+        def run():
+            return subprocess.run(command, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=10)
+
+        self.assertEqual((run().returncode, "Applications" in run().stderr), (1, True))
+        program = home / "Applications" / app / packing.HELPER / "Contents" / "MacOS" / packing.NAME
+        program.parent.mkdir(parents=True)
+        program.write_text('#!/bin/sh\necho "$0|$*"\n')
+        program.chmod(0o755)
+        self.assertEqual(run().stdout, f"{program}|mcp\n")
 
     def test_what_is_wrong_with_it_is_named(self):
         with self.assertRaisesRegex(packing.Failed, "would be taken for the app that somebody has"):

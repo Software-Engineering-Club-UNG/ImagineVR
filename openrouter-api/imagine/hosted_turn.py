@@ -42,6 +42,10 @@ class _Going(leave.Leave):
         self._since: float | None = None        # it stands since then
         self._stood = 0.0
         self.cut = asyncio.Event()
+        self.why: str | None = None             # why it was cut
+
+    def by_other(self, who: str) -> None:
+        self._host.tell(self._host.hosting.wishes.by_other, self._request, who)
 
     async def asks(self, who: str) -> int:
         if (call := await self._host.ask(self._host.hosting.may_ask(self._request, self.participant, who))) is None:
@@ -78,7 +82,8 @@ class _Going(leave.Leave):
     def goes(self, on: bool) -> None:
         self._tell(self._is, on)
 
-    def over(self) -> None:
+    def over(self, why: str = "stopped") -> None:
+        self.why = why
         self._tell(self.cut.set)
 
     def _tell(self, what, *about) -> None:

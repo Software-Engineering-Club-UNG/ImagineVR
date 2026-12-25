@@ -30,7 +30,7 @@ from contextlib import aclosing
 from functools import partial
 from typing import AsyncIterator, Callable, NamedTuple
 
-from . import area, config, exact, feedback, gen, history, leave, llm, locks, parts, prefs, preview, private, provider, quality, refine, rest, saves, settings, spending, structures, stt, style, tts, usable, v3, which
+from . import area, claude, config, exact, feedback, gen, history, leave, llm, locks, parts, prefs, preview, private, provider, quality, refine, rest, saves, settings, spending, structures, stt, style, tts, usable, v3, which
 from .brief import Brief
 from .budget import Ledger, Request
 from .catalog import Catalog
@@ -246,6 +246,7 @@ class _Lines:
         self.room = asyncio.Semaphore(MOST_UNREAD)        # one is taken for each line in the queue, and none for an end
         self.tasks: list[asyncio.Task] = []
         self.writing: dict[tuple, asyncio.Task] = {}      # the calls whose end has not been read yet
+        self.claude: claude.Job | None = None             # the job, when Claude builds this turn: then nobody else is asked
 
     def start(self, source: tuple, ask: Ask, write: Callable[[Ask, Request], AsyncIterator[dict]] = _model_lines) -> bool:
         """
@@ -255,14 +256,22 @@ class _Lines:
         """
         if ask.core and self.deadline.passed:
             return False
+        if self.claude is not None:     # Claude writes the lead. Nothing beside it is begun, and nothing is set aside: nothing is spent
+            if not ask.core:
+                return False
+            self._begin(source, claude.desk.write(self.claude), None)
+            return True
         request = self.ledger.open(source[0], *ask.takes(), ask.core, size=ask.size())
         if request is None:
             return False
-        task = asyncio.create_task(self._pump(source, write(ask, request), ask.options))
-        task.add_done_callback(lambda _: request.over("cut off"))      # called off before it had begun
+        self._begin(source, write(ask, request), ask.options).add_done_callback(lambda _: request.over("cut off"))      # called off before it had begun
+        return True
+
+    def _begin(self, source: tuple, lines: AsyncIterator[dict], options: dict | None) -> asyncio.Task:
+        task = asyncio.create_task(self._pump(source, lines, options))
         self.tasks.append(task)
         self.writing[source] = task
-        return True
+        return task
 
     async def next(self) -> tuple[tuple, dict | None, Exception | None] | None:
         """
@@ -507,7 +516,12 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             return
         if session.proposal:
             session.proposal.passed()
-    yield {"op": "status", "state": "thinking"}
+    by_claude = chosen.by == "claude"
+    if by_claude and event and not claude.desk.listening:
+        end["outcome"] = "ignored"      # as when there is no room for it
+        return
+    if not by_claude:
+        yield {"op": "status", "state": "thinking"}
 
     locking = locks.read(text, Checker(catalog, session.world, frame)) if caps.locks and not event and not talking else None
     if locking:
@@ -519,7 +533,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             yield _told(ledger, base_url, locking.say)
             end["outcome"] = "world_changed" if locking.ids else "answered"
             return
-    if config.OFFLINE:
+    if config.OFFLINE and not by_claude:
         yield {"op": "say", "text": NO_MODEL, "kind": provider.NO_KEY.name}
         return
 
@@ -558,10 +572,12 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         wanted = quality.SKETCH
     worth = quality.read(text, session.world, wanted) if kind == "user" and caps.play and not missing else quality.Quality()
     depth = min(worth.depth(chosen), 1) if missing else worth.depth(chosen)     # what is missing is modelled, and nobody dresses the place for it
+    if by_claude:
+        depth = 0       # nobody else models or dresses anything, so the one who writes is told how
     prompts = (system_prompt if isinstance(system_prompt, Prompts) else Prompts.plain(system_prompt)).at(depth)
     turn = Turn.begun(session, kind, text, caps, modular=prompts.modular, talk_to=talk_to, worth=worth, depth=depth, crafts=chosen.crafts, bound=bound, area=only, rest=missing,
                       locks=locks.Locks(session.world, locking.done if locking else "") if caps.locks else None)
-    checker.gen = checker.gen and not worth.sketch
+    checker.gen = checker.gen and not worth.sketch and not by_claude
     lead = turn.lead
     brief = Brief(text if kind == "user" and not missing else "", session.world, session.asked, small=bool(missing) or intent(text, session.world) == "edit",
                   given=prefs.read(preferences) if caps.prefs else prefs.Prefs())
@@ -646,7 +662,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
     def make_missing() -> list[dict]:
         """Asks, once, for whatever has been named that nobody has."""
         names = [name for name in waiting.needs() if name not in sought]
-        if not names:
+        if not names or by_claude:      # Claude is told what is not there, and mends it in the same job
             return []
         sought.update(names)
         log.info("turn %.8s: %d not in the library: %s", session.id, len(names), private.content(", ".join(names)))
@@ -667,7 +683,12 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                 ledger.kept.update({name: (chosen.pass_model, letters, PASS_TOKENS) for name in turn.passes})
         if missing:
             statements.writers[lead[0]] = missing.writer(_names(session, checker, catalog, waiting))
-        begun = lines.start(lead, Ask(system, content, director_model, director_options, core=not missing))
+        if by_claude:
+            words = event or text
+            lines.claude = claude.Job("event" if kind == "event" else "character" if kind == "talk" else "wish", words, talk_to if kind == "talk" else None,
+                                      content.replace(f'"{words}"', "(in `player_said`)" if kind != "event" else "(in `what_happened`)"),
+                                      lambda: session.world.render(user_state, play_state if caps.play else ""), ledger.request or None)
+        begun = lines.start(lead, Ask(system, content, director_model, director_options, core=by_claude or not missing))
         if not begun and ledger.blocked:
             yield _sorry(ledger.blocked.say, ledger.blocked)
             return
@@ -714,7 +735,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     for stmt in make_missing():       # before the extras: it is what they asked for
                         yield stmt
                     ledger.kept.pop("missing", None)
-                    if turn.enriching() and turn.placed >= (1 if worth.finer else 3):
+                    if not by_claude and turn.enriching() and turn.placed >= (1 if worth.finer else 3):
                         names = _names(session, checker, catalog, waiting)
                         statements.writers.update({name: Writer(names, name[0]) for name in turn.passes})
                         passes = {}
@@ -733,6 +754,14 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     for stmt in make_missing():       # and what the extras named themselves
                         yield stmt
                 continue
+            if isinstance(raw, claude.Beat):
+                yield {"op": "status", "by": "claude", **raw}
+                continue
+            if isinstance(raw, claude.Looked):
+                raw.told.done() or raw.told.set_result({"lines": lines.claude.became, "cannot_be_played": [str(fault) for fault in playable.faults()],
+                                                        "unknown_assets": waiting.needs()})
+                lines.claude.became = []
+                continue
             if isinstance(raw, _Wait):
                 if source == lead and raw["seconds"] >= 3:
                     yield {"op": "note", "text": f"the AI is busy: asking again in {round(raw['seconds'])} seconds"}
@@ -741,7 +770,10 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                 ignored = True     # not addressed to us: silence is the right answer
                 continue
             # a character handing over "a key" means the nearest key there is: nothing waits to be made in a conversation
-            for stmt in statements.play(raw, strict=kind != "talk", source=source):
+            played = statements.play(raw, strict=kind != "talk", source=source)
+            if by_claude:
+                lines.claude.saw(raw, played, set(waiting.needs()), checker.remark)
+            for stmt in played:
                 if applied:
                     yield applied
                     applied = None
@@ -749,7 +781,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             for stmt in usable_now():
                 yield stmt
 
-        if lost is not None and not isinstance(lost, llm.LLMError):
+        if lost is not None and not isinstance(lost, (llm.LLMError, claude.Failed)):
             raise lost
         late, skipped = ([who for who in refused if who != "missing"] for refused in (ledger.late, ledger.skipped))      # that has been said already
         if finished and (lines.writing or late):
@@ -770,13 +802,16 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             offer = ""
             if build and turn.changed and not build.small:
                 offer, build.told, session.wanted.offered = build.offer(build.left(session.world)), True, time.monotonic()
+            if isinstance(lost, claude.Failed):
+                yield {"op": "error", "message": lost.message, "retryable": True, "kind": lost.kind}
+                return
             yield _sorry(*provider.told(lost, turn.changed or bool(turn.said), offer))
             return
         # everything is written, so now it shows whether the game can be played
         put_right = usable.kept if caps.ready else dict
         for stmt in playable.mend():
             yield put_right(stmt)
-        if kind != "talk" and (also := playable.ask()):
+        if kind != "talk" and not by_claude and (also := playable.ask()):
             instructions = prompts.for_pass("play", modules, interiors)
             if lines.start(("repair",), Ask(instructions, told("repair", instructions, "\n\n" + also), chosen.pass_model, {"max_tokens": TOKENS}, attempts=1)):
                 yield {"op": "note", "text": "part of the game can't work the way it is written, putting it right"}
@@ -910,8 +945,9 @@ def reset_stt_slots():
 
 async def run_turn(session: Session, catalog: Catalog, system_prompt, outcomes: str = "", request: tuple[str, int] = ("", 0), **kwargs) -> AsyncIterator[dict]:
     """A turn from first to last, and then one line in the log with what it asked of models and how long it took over what."""
-    deadline = Deadline(config.TURN_SECONDS)
     chosen = settings.now()
+    # one that Claude builds has limits of its own (claude.py), and this is only behind them
+    deadline = Deadline(claude.TAKE + claude.ALL + 30 if chosen.by == "claude" else config.TURN_SECONDS)
     ledger = Ledger(asyncio.get_running_loop().time, chosen.turn_tokens, chosen.turn_cost, chosen.prices, closing=deadline.closing, ceiling=chosen.ceiling)
     report, line = feedback.read(outcomes), 0
     ledger.request, ledger.attempt = request

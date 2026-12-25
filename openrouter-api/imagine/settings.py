@@ -35,6 +35,7 @@ PRESETS = {
 FINE = 6                    # how many things Quality has modelled in detail, at most
 # what they are called to whoever chooses -> what the environment calls them. All but the first are as the first unless they are chosen
 ROLES = {"builder": "MODEL", "modelling": "CRAFT_MODEL", "detail": "PASS_MODEL", "characters": "NPC_MODEL"}
+BUILDERS = ("openrouter", "claude")       # who writes what is built (#325, claude.py)
 MOST_CEILING = 10_000.0
 FILE = "settings.json"
 _ID = re.compile(r"~?[A-Za-z0-9][\w.-]*/[\w.-]+(:[\w.-]+)?")
@@ -55,6 +56,7 @@ class Settings:
     turn_cost: float
     ceiling: float          # US dollars for all since the server started, 0 for no limit
     prices: Mapping[str, budget.Price]
+    by: str = "openrouter"
 
     @property
     def fast(self) -> bool:
@@ -71,6 +73,7 @@ class Chosen:
     preset: str = BALANCED
     models: tuple[tuple[str, str], ...] = ()        # (role, model)
     ceiling: float = 0.0
+    by: str = "openrouter"
 
 
 class Refused(ValueError):
@@ -93,7 +96,7 @@ def _made(chosen: Chosen) -> Settings:
     more = max(FINE - config.CRAFTS, 0) if chosen.preset == QUALITY else 0
     room = config.CRAFT_TOKENS * more if config.TURN_TOKENS and not config.TURN_TOKENS_SET else 0
     return Settings(chosen.revision, chosen.preset, model, *others, config.DEPTH, config.CRAFTS + more, config.EXAMPLES, config.TURN_TOKENS + room, config.TURN_COST,
-                    chosen.ceiling, MappingProxyType({**offered.prices(), **budget.PRICES}))
+                    chosen.ceiling, MappingProxyType({**offered.prices(), **budget.PRICES}), chosen.by)
 
 
 def now() -> Settings:
@@ -104,9 +107,11 @@ def keep_in(folder: Path) -> None:
     """Keeps what is chosen there from now on, and begins with what is."""
     global _folder, _chosen, _saved
     _folder, _chosen, _saved = folder, Chosen(), True
+    config.BY_CLAUDE = False
     try:
         kept = json.loads((folder / FILE).read_text(encoding="utf-8"))
         _chosen = _checked(kept, Chosen(revision=int(kept["revision"])), listed=False)
+        config.BY_CLAUDE = _chosen.by == "claude"
     except FileNotFoundError:
         return
     except Exception as exc:  # noqa: BLE001 - whatever is wrong with it, they can choose again
@@ -117,6 +122,7 @@ def keep_in(folder: Path) -> None:
 def forget() -> None:
     global _folder, _chosen, _saved
     _folder, _chosen, _saved = None, Chosen(), True
+    config.BY_CLAUDE = False
 
 
 def _checked(wanted: dict, was: Chosen, listed: bool = True) -> Chosen:
@@ -132,7 +138,7 @@ def _checked(wanted: dict, was: Chosen, listed: bool = True) -> Chosen:
 
     if not isinstance(wanted, dict):
         raise Refused([{"field": "", "code": "not_settings", "message": "These are not settings."}])
-    for field in wanted.keys() - {"preset", "models", "ceiling", "revision"}:
+    for field in wanted.keys() - {"preset", "models", "ceiling", "revision", "by"}:
         wrong(private.without_keys(str(field))[:40], "unknown_field", "There is no such setting.")
     preset = wanted.get("preset", was.preset) or BALANCED
     if not isinstance(preset, str) or preset not in PRESETS:
@@ -142,6 +148,10 @@ def _checked(wanted: dict, was: Chosen, listed: bool = True) -> Chosen:
     if isinstance(ceiling, bool) or not isinstance(ceiling, (int, float)) or not math.isfinite(ceiling) or not 0 <= ceiling <= MOST_CEILING:
         wrong("ceiling", "not_an_amount", f"The limit is an amount in US dollars, at most {MOST_CEILING:.0f}, or none.")
         ceiling = was.ceiling
+    by = wanted.get("by", was.by) or "openrouter"
+    if not isinstance(by, str) or by not in BUILDERS:
+        wrong("by", "unknown_builder", "The builders are " + " and ".join(BUILDERS) + ".")
+        by = was.by
     picked, asked = dict(was.models), wanted.get("models") or {}
     if not isinstance(asked, dict):
         wrong("models", "not_models", "The models are given by what each is for.")
@@ -155,7 +165,7 @@ def _checked(wanted: dict, was: Chosen, listed: bool = True) -> Chosen:
             wrong(f"models.{role}", "not_a_model", "That is no name of a model. They look like anthropic/claude-haiku-5.5.")
         else:
             picked[role] = model
-    chosen = Chosen(was.revision, preset, tuple(sorted(picked.items())), float(ceiling))
+    chosen = Chosen(was.revision, preset, tuple(sorted(picked.items())), float(ceiling), by)
     before, after = _made(was).models(), _made(chosen).models()
     for role, model in after.items() if listed else ():
         why = offered.why_not(model, role) if model != before[role] else ""
@@ -173,7 +183,8 @@ def change(wanted: dict) -> Settings:
         raise Refused([{"field": "revision", "code": "changed_since", "message": "The settings have been changed since these were read. Read them again."}])
     chosen = _checked(wanted, _chosen)
     if chosen != _chosen or not _saved:
-        _chosen = Chosen(_chosen.revision + 1, chosen.preset, chosen.models, chosen.ceiling)
+        _chosen = Chosen(_chosen.revision + 1, chosen.preset, chosen.models, chosen.ceiling, chosen.by)
+        config.BY_CLAUDE = _chosen.by == "claude"
         _saved = _save()
         log.info("settings are revision %d: %s, %s", _chosen.revision, _chosen.preset, ", ".join(now().models().values()))
     return now()
@@ -185,7 +196,7 @@ def _save() -> bool:
     made = _folder / (FILE + ".new")
     try:
         with made.open("w", encoding="utf-8") as file:
-            json.dump({"revision": _chosen.revision, "preset": _chosen.preset, "models": dict(_chosen.models), "ceiling": _chosen.ceiling or None}, file, indent=1)
+            json.dump({"revision": _chosen.revision, "preset": _chosen.preset, "models": dict(_chosen.models), "ceiling": _chosen.ceiling or None, "by": _chosen.by}, file, indent=1)
             file.flush()
             os.fsync(file.fileno())
         made.replace(_folder / FILE)
@@ -217,6 +228,6 @@ def described() -> dict:
         problems.append({"field": "ceiling", "code": "media_off", "message": "What pictures and voices cost is not known beforehand, so with a spending limit none are made."})
     if not _saved:
         problems.append({"field": "", "code": "not_saved", "message": "These settings could not be saved and last until ImagineVR is closed."})
-    return {"revision": at.revision, "preset": at.preset, "models": models, "ceiling": at.ceiling or None, "problems": problems,
+    return {"revision": at.revision, "by": at.by, "preset": at.preset, "models": models, "ceiling": at.ceiling or None, "problems": problems,
             "presets": [{"id": name, "about": about, "modelled_in_detail": _made(Chosen(preset=name)).crafts} for name, about in PRESETS.items()],
             "optional": {"pictures": gen.enabled(), "paid_voices": tts.paid(), "thinks_first": config.REASONING != "off"}, "catalogue": offered.state()}

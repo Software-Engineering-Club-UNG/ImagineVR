@@ -161,3 +161,6 @@ def stt_model_path(cache: str | None = STT_CACHE, model: str = STT_MODEL) -> str
 
 
 STT_MODEL_PATH = stt_model_path()
+
+# Who builds (#325): set from the settings. While it is Claude, no model, no picture and no paid voice is asked for.
+BY_CLAUDE = False

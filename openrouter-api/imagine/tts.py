@@ -81,7 +81,7 @@ def _local_ready() -> bool:
     return True
 
 
-def mode() -> str:
+def _mode() -> str:
     wanted = config.TTS_MODE
     if wanted == "elevenlabs":
         return "elevenlabs" if config.ELEVENLABS_API_KEY else "off"
@@ -93,6 +93,14 @@ def mode() -> str:
         # whichever there is: the key that was asked for by name first, as before
         return "elevenlabs" if config.ELEVENLABS_API_KEY else "local" if _local_ready() else "openrouter" if config.OPENROUTER_API_KEY else "off"
     return "off"
+
+
+def mode() -> str:
+    """While Claude builds, a voice that costs money is not used: the one of this computer if there is one."""
+    found = _mode()
+    if config.BY_CLAUDE and found in ("openrouter", "elevenlabs"):
+        return "local" if _local_ready() else "off"
+    return found
 
 
 def enabled() -> bool:

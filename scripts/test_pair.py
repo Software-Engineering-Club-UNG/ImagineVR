@@ -36,7 +36,7 @@ import test_pack_app  # noqa: E402
 
 CATALOG = (pack_service.ROOT / "client" / "Assets" / "ImagineVR" / "Resources" / "CatalogVersion.txt").read_text().strip()
 # the service as pack_app.py opens it (by the app's stand-in, with two doors) and as pack_service.py does (with a hello on its input)
-SERVICE = test_pack.PLAYED.replace("#!/usr/bin/perl\n", "#!/usr/bin/perl\nif (@ARGV) { require IO::Socket::INET; my @doors = map { IO::Socket::INET->new(LocalAddr => '127.0.0.1', Listen => 5) or die } 1, 2; 1 while <STDIN>; exit }\n")
+SERVICE = test_pack.PLAYED.replace("#!/usr/bin/perl\n", "#!/usr/bin/perl\nif (@ARGV and $ARGV[0] ne 'mcp') { require IO::Socket::INET; my @doors = map { IO::Socket::INET->new(LocalAddr => '127.0.0.1', Listen => 5) or die } 1, 2; 1 while <STDIN>; exit }\n")
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 
 
