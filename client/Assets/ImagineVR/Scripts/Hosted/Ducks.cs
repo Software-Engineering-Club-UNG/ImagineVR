@@ -10,7 +10,7 @@ namespace ImagineVR
     {
         public const int Many = 6;
         /// <summary>Metres from one to the next, from the mother to the first, and of one step.</summary>
-        const float Gap = 0.27f, First = 0.4f, Stride = 0.13f;
+        const float Gap = 0.33f, First = 0.48f, Stride = 0.155f, Size = 1.2f;
         /// <summary>Seconds that a hop in or out takes, that the last one looks about, and how much faster than the others it then runs.</summary>
         const float Hop = 0.4f, Looks = 2.3f, Hurry = 1.5f;
 
@@ -45,8 +45,8 @@ namespace ImagineVR
             {
                 Mesh mesh = i == 0 ? mother : young;
                 MeshRenderer looks = Part(i == 0 ? "Mother" : "Duckling " + i, mesh, world.Objects.LitMaterial);
-                float size = i == 0 ? 1f : Mathf.Lerp(0.92f, 1.1f, Chance(_seed, 10 + i));
-                if (i == Many - 1) size = 0.84f;     // the last is the smallest
+                float size = Size * (i == 0 ? 1f : Mathf.Lerp(0.92f, 1.1f, Chance(_seed, 10 + i)));
+                if (i == Many - 1) size = Size * 0.84f;     // the last is the smallest
                 _ducks[i] = new Duck
                 {
                     At = looks.transform, Looks = looks, Size = size, Behind = i == 0 ? 0f : First + (i - 1) * Gap, Step = i == 0 ? Stride * 1.5f : Stride, Legs = i == 0 ? 0.1f : 0.05f,
@@ -130,9 +130,9 @@ namespace ImagineVR
             mb.Col(of[1]).Sphere(V(0f, 0.17f, 0.05f), V(0.085f, 0.085f, 0.105f), 1);
             mb.Col(of[0]).Push(V(0f, 0.235f, -0.14f), V(-62f, 0f, 0f)).Cone(Vector3.zero, 0.055f, 0.11f, 5).Pop();
             foreach (float s in new[] { -1f, 1f }) mb.Col(of[1]).Sphere(V(s * 0.098f, 0.2f, -0.03f), V(0.026f, 0.062f, 0.11f), 0);
-            mb.Col(of[2]).Rod(V(0f, 0.225f, 0.085f), V(0f, 0.36f, 0.118f), 0.046f, 0.035f, 6).Sphere(V(0f, 0.385f, 0.125f), V(0.055f, 0.055f, 0.062f), 1);
-            if (which == 1) mb.Col("#FFFFFF").Cyl(V(0f, 0.275f, 0.098f), 0.043f, 0.043f, 0.016f, 6);
-            Face(mb, V(0f, 0.385f, 0.125f), 0.058f, of[3], 1f);
+            mb.Col(of[2]).Rod(V(0f, 0.215f, 0.08f), V(0f, 0.325f, 0.116f), 0.05f, 0.038f, 6).Sphere(V(0f, 0.352f, 0.125f), V(0.056f, 0.055f, 0.063f), 1);
+            if (which == 1) mb.Col("#FFFFFF").Cyl(V(0f, 0.262f, 0.097f), 0.047f, 0.046f, 0.016f, 6);
+            Face(mb, V(0f, 0.352f, 0.125f), 0.058f, of[3], 1f, 0.38f);
             return mb;
         }
 
@@ -146,7 +146,7 @@ namespace ImagineVR
             // the head is as big as the rest of it
             mb.Col("#FFD84A").Sphere(V(0f, 0.178f, 0.034f), V(0.05f, 0.048f, 0.05f), 1);
             mb.Col("#F7C531").Cone(V(0f, 0.219f, 0.028f), 0.01f, 0.032f, 4);
-            Face(mb, V(0f, 0.178f, 0.034f), 0.05f, "#FF9330", 0.9f);
+            Face(mb, V(0f, 0.178f, 0.034f), 0.05f, "#FF9330", 0.9f, 0.6f);
             return mb;
         }
 
@@ -160,13 +160,15 @@ namespace ImagineVR
             }
         }
 
-        static void Face(MeshBuilder mb, Vector3 head, float r, string bill, float size)
+        /// <param name="front">How far to the front the eyes are: the old have them at the sides.</param>
+        static void Face(MeshBuilder mb, Vector3 head, float r, string bill, float size, float front)
         {
             mb.Col(bill).Push(head + V(0f, -r * 0.18f, r * 0.8f), V(6f, 0f, 0f)).BevelBox(V(0f, 0f, r * 0.45f), V(r * 1.05f, r * 0.3f, r * 1.1f) * size, r * 0.12f, 0.75f).Pop();
+            float side = Mathf.Sqrt(0.92f - front * front);
             foreach (float s in new[] { -1f, 1f })
             {
-                mb.Col("#FFFFFF").Sphere(head + V(s * r * 0.66f, r * 0.3f, r * 0.58f), r * 0.24f, 0);
-                mb.Col("#17171A").Sphere(head + V(s * r * 0.75f, r * 0.33f, r * 0.72f), r * 0.16f, 0);
+                mb.Col("#FFFFFF").Sphere(head + V(s * r * side * 0.92f, r * 0.3f, r * front * 0.95f), r * 0.26f, 0);
+                mb.Col("#17171A").Sphere(head + V(s * r * side * 1.1f, r * 0.33f, r * front * 1.1f), r * 0.16f, 0);
             }
         }
     }

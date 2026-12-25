@@ -9,12 +9,15 @@ namespace ImagineVR
     /// </summary>
     public sealed class Fireflies : Sight
     {
-        const int Most = 40, Circling = 10, Leading = 5, Rising = 30;
+        const int Most = 44, Circling = 10, Leading = 5, Rising = 28;
         /// <summary>Metres between two of the trail, if they are enough for it; how fast the ones ahead fly; and how high the column is.</summary>
-        const float Between = 0.4f, Pace = 2.6f, Tall = 3.4f;
-        const float Body = 0.018f, Halo = 0.13f;
+        const float Between = 0.34f, Pace = 2.6f, Tall = 2.5f;
+        /// <summary>How big one is, the light close round it, and the shine further out.</summary>
+        const float Body = 0.013f, Core = 0.05f, Halo = 0.15f, Lantern = 5f;
 
         static readonly Color Warm = new Color(1f, 0.78f, 0.2f), Green = new Color(0.78f, 1f, 0.3f);
+
+        static readonly int BrightId = Shader.PropertyToID("_ImBright");
 
         struct Fly
         {
@@ -64,6 +67,13 @@ namespace ImagineVR
                 for (int k = 0; k < Leading; k++, n++) Add(Vector3.zero, k * 0.16f, n);
             }
             for (int k = 0, many = Beacon ? Rising : Circling; k < many; k++, n++) Add(_spot, (k + 0.5f) / many, n);
+            if (Beacon)
+            {
+                Add(_spot + Vector3.up * (Tall + 0.2f), 0f, n);
+                Fly lantern = _flies[n];
+                (lantern.Size, lantern.Of) = (Lantern, Warm);
+                _flies[n] = lantern;
+            }
 
             var mb = new MeshBuilder();
             foreach (Fly f in _flies)
@@ -75,14 +85,14 @@ namespace ImagineVR
                     mb.Tri(x, y, z, x + y + z);
                 }
             }
-            foreach (Fly f in _flies) mb.Glow(Vector3.zero, Halo * f.Size, f.Of);
+            foreach (Fly f in _flies) mb.Glow(Vector3.zero, Core * f.Size, Color.Lerp(f.Of, Color.white, 0.5f)).Glow(Vector3.zero, Halo * f.Size, f.Of * 0.55f);
             _mesh = Own(mb.Build("Fireflies"));
             _mesh.MarkDynamic();
             _verts = _mesh.vertices;
             _colors = _mesh.colors;
             _body = _mesh.vertices;
             _paint = _mesh.colors;
-            _each = (_verts.Length - _flies.Count * 4) / _flies.Count;
+            _each = _verts.Length / _flies.Count - 8;
             // where it can be: all of the way, and as high as they get
             var box = new Bounds(_spot + Vector3.up * (Beacon ? Tall * 0.5f : 0.8f), new Vector3(2f, Beacon ? Tall + 1f : 2f, 2f));
             foreach (Vector3 p in _way) box.Encapsulate(new Bounds(p + Vector3.up * 0.5f, new Vector3(2f, 3f, 2f)));
@@ -119,6 +129,8 @@ namespace ImagineVR
             float flight = Mathf.Clamp(_long / Pace, 1.2f, 4.5f), round = flight + 2.2f, fades = Mathf.Min(2.5f, length * 0.3f), ends = length - t;
             float flown = Mathf.Repeat(t, round), ahead = flown / flight * _long;
             int trail = Beacon ? 0 : _flies.Count - Leading - Circling;
+            // by day it takes more of it to be seen
+            float shine = 1f + 1.1f * Shader.GetGlobalFloat(BrightId);
             for (int i = 0; i < _flies.Count; i++)
             {
                 Fly f = _flies[i];
@@ -139,6 +151,12 @@ namespace ImagineVR
                     at += new Vector3(-way.z, 0f, way.x) * (Mathf.Sin(t * 2.3f + f.Phase) * 0.16f);
                     glow = Ease(flown / 0.4f) * Ease((flight + 0.5f - flown) / 0.5f) * Ease(ends / 0.6f);
                 }
+                else if (Beacon && i == _flies.Count - 1)
+                {
+                    // a light over the spot, which the others rise to
+                    at = f.At + Vector3.up * (Mathf.Sin(t * 0.9f) * 0.08f);
+                    glow = Ease(t / 1.2f) * Ease(ends / fades);
+                }
                 else if (Beacon)
                 {
                     float up = Mathf.Repeat(f.Along + t * 0.075f, 1f), turn = f.Phase + t * 0.7f + up * 5f, wide = Mathf.Lerp(0.5f, 0.12f, up);
@@ -151,7 +169,7 @@ namespace ImagineVR
                     at = _spot + new Vector3(Mathf.Cos(turn) * wide, 0.25f + f.Along * 0.95f, Mathf.Sin(turn) * wide) + Sways(f, t);
                     glow = Ease((t - flight * 0.85f) / 1f) * Ease(ends / 0.9f);
                 }
-                Draw(i, f, at, glow * beat);
+                Draw(i, f, at, glow * beat, shine);
             }
             _mesh.vertices = _verts;
             _mesh.colors = _colors;
@@ -163,14 +181,14 @@ namespace ImagineVR
         static Vector3 Sways(in Fly f, float t) =>
             new Vector3(Mathf.Sin(t * f.Sway.z + f.Phase) * f.Sway.x, Mathf.Sin(t * f.Sway.z * 1.3f + f.Phase * 2f) * f.Sway.y, Mathf.Cos(t * f.Sway.z * 0.8f + f.Phase) * f.Sway.x);
 
-        void Draw(int i, in Fly f, Vector3 at, float glow)
+        void Draw(int i, in Fly f, Vector3 at, float glow, float shine)
         {
             float size = f.Size * Ease(glow * 2.5f);
             for (int k = i * _each, end = k + _each; k < end; k++) _verts[k] = at + _body[k] * size;
-            for (int k = _flies.Count * _each + i * 4, end = k + 4; k < end; k++)
+            for (int k = _flies.Count * _each + i * 8, end = k + 8; k < end; k++)
             {
                 _verts[k] = at;
-                _colors[k] = _paint[k] * glow;
+                _colors[k] = _paint[k] * (glow * shine);
             }
         }
     }

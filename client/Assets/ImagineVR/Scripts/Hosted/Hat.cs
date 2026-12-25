@@ -62,7 +62,7 @@ namespace ImagineVR
             if (_of != thing.Mesh)
             {
                 _of = thing.Mesh;
-                _crown = Crown.Of(thing.Mesh, thing.Scale, Quaternion.Inverse(thing.Turn) * Vector3.up);
+                _crown = Crown.Of(thing);
                 for (int k = 0; k < _sways.Length; k++) _sways[k] = new Vector2(_crown.Sway, 0f);
                 _mesh.uv2 = _sways;
             }
@@ -236,46 +236,62 @@ namespace ImagineVR
             static readonly List<Vector2> Uv = new List<Vector2>();
             static readonly List<int> Tris = new List<int>();
 
+            public static Crown Of(in Thing thing) => Of(thing.Mesh, thing.Scale, Quaternion.Inverse(thing.Turn) * Vector3.up, thing.Def != null && thing.Def.Category is "animals" or "sea");
+
             /// <param name="up">Which way is up for the thing as it lies: the nearest of its six sides is taken, so that both apps take the same.</param>
-            public static Crown Of(Mesh mesh, Vector3 scale, Vector3 up)
+            /// <param name="faces">It has a head, which is in front: whatever else sticks up, a tail or a sail, is not where a hat goes.</param>
+            static Crown Of(Mesh mesh, Vector3 scale, Vector3 up, bool faces)
             {
                 Vector3 a = new Vector3(Mathf.Abs(up.x), Mathf.Abs(up.y) + 0.05f, Mathf.Abs(up.z));
                 up = a.y >= a.x && a.y >= a.z ? new Vector3(0f, Mathf.Sign(up.y), 0f) : a.x >= a.z ? new Vector3(Mathf.Sign(up.x), 0f, 0f) : new Vector3(0f, 0f, Mathf.Sign(up.z));
                 mesh.GetVertices(Verts);
                 mesh.GetUVs(1, Uv);
                 mesh.GetTriangles(Tris, 0);     // (the halos, which are the rest, stand on nothing)
-                float top = float.MinValue, low = float.MaxValue, across = 0f, sway = 0f;
-                foreach (int k in Tris) { float h = Vector3.Dot(Vector3.Scale(Verts[k], scale), up); top = Mathf.Max(top, h); low = Mathf.Min(low, h); }
                 if (Tris.Count == 0) return new Crown { Up = up, Wide = 0.1f };
-                float tall = Mathf.Max(top - low, 0.01f), band = tall * 0.14f;
+                Vector3 low = Vector3.one * float.MaxValue, high = -low;
+                foreach (int k in Tris) (low, high) = (Vector3.Min(low, Vector3.Scale(Verts[k], scale)), Vector3.Max(high, Vector3.Scale(Verts[k], scale)));
+                Vector3 size = high - low;
+                Vector3 x = up.y != 0f || up.z != 0f ? Vector3.right : Vector3.up, z = up.y != 0f || up.x != 0f ? Vector3.forward : Vector3.up;
+                float tall = Mathf.Abs(Vector3.Dot(size, up)), narrow = Mathf.Min(Vector3.Dot(size, x), Vector3.Dot(size, z)), all = Mathf.Max((tall + narrow) * 0.5f, 0.01f);
+                float front = faces && up.y > 0f ? (low.z + high.z) * 0.5f : float.MinValue;
+                float top = float.MinValue;
+                foreach (int k in Tris) if (Verts[k].z * scale.z >= front) top = Mathf.Max(top, Vector3.Dot(Vector3.Scale(Verts[k], scale), up));
+
+                // how wide the thing is up there, by its narrower side: a muzzle or a beak is under the rim, and not in the hat
+                float deep = Mathf.Min(tall, all) * 0.14f, wide = 0f;
                 Vector3 middle = Vector3.zero;
-                int n = 0;
-                foreach (int k in Tris)
+                float sway = 0f;
+                for (int pass = 0; pass < 2; pass++)
                 {
-                    Vector3 p = Vector3.Scale(Verts[k], scale);
-                    if (Vector3.Dot(p, up) < top - band * 0.6f) continue;
-                    middle += p;
-                    if (Uv.Count == Verts.Count) sway += Uv[k].x;
-                    n++;
+                    (Vector3 least, Vector3 most) = (Vector3.one * float.MaxValue, Vector3.one * float.MinValue);
+                    int n = 0;
+                    (middle, sway) = (Vector3.zero, 0f);
+                    foreach (int k in Tris)
+                    {
+                        Vector3 p = Vector3.Scale(Verts[k], scale);
+                        if (p.z < front || Vector3.Dot(p, up) < top - deep) continue;
+                        (least, most) = (Vector3.Min(least, p), Vector3.Max(most, p));
+                        middle += p;
+                        if (Uv.Count == Verts.Count) sway += Uv[k].x;
+                        n++;
+                    }
+                    middle /= n;
+                    sway /= n;
+                    float across = Mathf.Min(Vector3.Dot(most - least, x), Vector3.Dot(most - least, z)) * 0.5f, share = Mathf.Lerp(0.3f, 0.2f, Mathf.InverseLerp(1.5f, 5f, all));
+                    wide = Mathf.Clamp(across * 1.15f, all * 0.11f, Mathf.Max(all * share, 0.05f));
+                    deep = wide * 0.7f;
                 }
-                middle /= n;
                 middle += up * (top - Vector3.Dot(middle, up));
-                foreach (int k in Tris)
-                {
-                    Vector3 off = Vector3.Scale(Verts[k], scale) - middle;
-                    float down = -Vector3.Dot(off, up);
-                    if (down <= band) across = Mathf.Max(across, (off + up * down).magnitude);
-                }
-                float wide = Mathf.Clamp(across, tall * 0.13f, Mathf.Max(tall * 0.3f, 0.06f));
                 // down over what is narrower than the hat: as deep as where the thing is nearly as wide as that
-                float sinks = wide * 0.55f;
+                float sinks = wide * 0.6f;
                 foreach (int k in Tris)
                 {
                     Vector3 off = Vector3.Scale(Verts[k], scale) - middle;
                     float down = -Vector3.Dot(off, up);
-                    if (down < sinks && (off + up * down).magnitude >= wide * 0.8f) sinks = Mathf.Max(down, 0f);
+                    if (down < sinks && off.z + middle.z >= front && (off + up * down).magnitude >= wide * 0.8f) sinks = Mathf.Max(down, 0f);
                 }
-                return new Crown { At = middle - up * sinks, Up = up, Wide = wide * 1.12f, Sway = sway / n };
+                // (it sits askew, and the side that is up is not to show what is under it)
+                return new Crown { At = middle - up * (sinks + wide * 0.1f), Up = up, Wide = wide * 1.1f, Sway = sway };
             }
         }
 
@@ -285,6 +301,8 @@ namespace ImagineVR
         {
             var mb = new MeshBuilder().NoSway();
             spins = int.MaxValue;
+            // nobody looks up into it
+            mb.Col("#3A2E3F").Disc(V(0f, 0.1f, 0f), 0.98f, 12, true);
             switch (kind)
             {
                 case "party":

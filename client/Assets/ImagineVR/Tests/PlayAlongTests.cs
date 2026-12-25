@@ -19,15 +19,38 @@ namespace ImagineVR.Tests
             "{'op':'terrain','type':'flat','material':'grass','t':0.1}",
         };
 
-        static IEnumerator Build(OwnWorld mac, IEnumerable<string> lines)
+        World _world;
+
+        [TearDown]
+        public void Over()
         {
+            Library.ForgetMade();
+            if (_world != null) Object.DestroyImmediate(_world.gameObject);
+            _world = null;
+        }
+
+        /// <summary>A world by itself, with nobody in it, which goes on by the engine's own clock.</summary>
+        IEnumerator Build(IEnumerable<string> lines)
+        {
+            _world = new GameObject("World").AddComponent<World>();
+            _world.Init(null, null);
+            _world.Roads = new RoadSystem(_world);
             foreach (string line in lines)
             {
-                for (int i = 0; i < 2000 && !mac.Authority.Stands; i++) yield return null;
-                mac.Play(line);
+                for (int i = 0; i < 2000 && _world.Terrain.Generating; i++) yield return null;
+                Says(line);
             }
-            for (int i = 0; i < 2000 && !mac.Authority.Stands; i++) yield return null;
+            for (int i = 0; i < 2000 && _world.Terrain.Generating; i++) yield return null;
+            yield return Passes(2.5f);
         }
+
+        void Says(string line)
+        {
+            Assert.IsTrue(Statement.TryParse(line.Replace('\'', '"'), out Statement s), line);
+            _world.Apply(s);
+        }
+
+        static IEnumerator Passes(float seconds) { for (float until = Time.realtimeSinceStartup + seconds; Time.realtimeSinceStartup < until;) yield return null; }
 
         /// <summary>A picture of the world from there, `down` degrees down.</summary>
         static void Photo(string name, World world, Vector3 from, Vector3 to, float wide = 60f, int w = 1280, int h = 720)
@@ -76,11 +99,9 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator PicturesOfEachOfThem()
         {
-            using var mac = new OwnWorld();
-            string[] wear = { "horse", "dog", "cat", "chicken", "oak_tree", "pine_tree", "car", "street_lamp", "table", "boulder", "snowman", "barrel" };
-            yield return Build(mac, Field.Concat(wear.Select((asset, k) => "{'op':'spawn','id':'w" + k + "','asset':'" + asset + "','at':[" + ((k % 6 - 2.5f) * 3.2f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + ",0," + (k < 6 ? 8 : 16) + "]" + "}")));
-            for (int i = 0; i < 30; i++) yield return null;
-            var along = new PlayAlong(mac.World);
+            string[] wear = { "horse", "dog", "cat", "chicken", "oak_tree", "pine_tree", "car", "street_lamp", "table", "boulder", "snowman", "barrel", "cow", "giraffe", "person", "rabbit", "elephant", "mailbox" };
+            yield return Build(Field.Concat(wear.Select((asset, k) => "{'op':'spawn','id':'w" + k + "','asset':'" + asset + "','at':[" + ((k % 6 - 2.5f) * 3.2f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + ",0," + (8 + k / 6 * 8) + "]" + "}")));
+            var along = new PlayAlong(_world);
             var log = new List<string>();
             Effect parade = Sends(Effect.Ducks, 7, 15000, 0, new Vector3(-2.2f, 0f, 3f), new Vector3(2.2f, 0f, 3f));
             along.Show(parade);
@@ -91,10 +112,10 @@ namespace ImagineVR.Tests
                 ducks.Show(t, 15f);
                 yield return null;
                 ducks.Show(t, 15f);
-                Photo("ducks-" + t.ToString("00.0").Replace(',', '.'), mac.World, new Vector3(0f, 1.6f, 0f), new Vector3(0f, 0.1f, 3f), 62f);
+                Photo("ducks-" + t.ToString("00.0").Replace(',', '.'), _world, new Vector3(0f, 1.6f, 0f), new Vector3(0f, 0.1f, 3f), 62f);
             }
             ducks.Show(6.5f, 15f);
-            Photo("ducks-close", mac.World, new Vector3(0f, 0.7f, 1.5f), new Vector3(0f, 0.15f, 3f), 50f);
+            Photo("ducks-close", _world, new Vector3(0f, 0.7f, 1.5f), new Vector3(0f, 0.15f, 3f), 50f);
             along.Clear();
 
             for (int k = 0; k < Hat.Kinds.Length; k++)
@@ -106,7 +127,7 @@ namespace ImagineVR.Tests
                 for (int j = 0; j < wear.Length; j++)
                 {
                     int number = 0;
-                    Group g = mac.World.Objects.Get("w" + j);
+                    Group g = _world.Objects.Get("w" + j);
                     if (g != null && g.Items.Count > 0) number = g.Items[0].Number;
                     else number = Creature.All.First(c => c.GroupId == "w" + j).Number;
                     Effect hat = Sends(Effect.Hat, seed, 15000, number);
@@ -116,8 +137,9 @@ namespace ImagineVR.Tests
                 foreach (Effect hat in hats) along.LooksOf(hat.Id).Show(3f, 15f);
                 Sight one = along.LooksOf(hats[0].Id);
                 log.Add("hat " + Hat.Kinds[k] + " " + one.Triangles + " triangles " + one.Draws + " draws");
-                Photo("hats-" + Hat.Kinds[k] + "-front", mac.World, new Vector3(0f, 2.2f, 0.5f), new Vector3(0f, 1.4f, 8f), 78f, 1600, 700);
-                if (k == 1 || k == 3) Photo("hats-" + Hat.Kinds[k] + "-back", mac.World, new Vector3(0f, 3f, 9.5f), new Vector3(0f, 1.6f, 16f), 88f, 1600, 700);
+                Photo("hats-" + Hat.Kinds[k] + "-1", _world, new Vector3(-3.2f, 1.9f, 3f), new Vector3(-3.2f, 1.3f, 8f), 70f, 1600, 700);
+                Photo("hats-" + Hat.Kinds[k] + "-2", _world, new Vector3(0f, 2.2f, 10f), new Vector3(0f, 1.6f, 16f), 88f, 1600, 700);
+                Photo("hats-" + Hat.Kinds[k] + "-3", _world, new Vector3(0f, 2.2f, 18f), new Vector3(0f, 1.8f, 24f), 88f, 1600, 700);
                 along.Clear();
                 yield return null;
             }
@@ -126,8 +148,8 @@ namespace ImagineVR.Tests
             {
                 if (night)
                 {
-                    mac.Play("{'op':'sky','preset':'starry_night','t':0.1}");
-                    for (float until = Time.time + 3f; Time.time < until;) yield return null;
+                    Says("{'op':'sky','preset':'starry_night','t':0.1}");
+                    yield return Passes(2.5f);
                 }
                 string when = night ? "night" : "day";
                 Effect trail = Sends(Effect.Fireflies, 81321, 14000, 0, new Vector3(0.2f, 0f, 1f), new Vector3(-1f, 0f, 3.5f), new Vector3(0.6f, 0f, 5.5f), new Vector3(1.5f, 0f, 11f));
@@ -137,13 +159,13 @@ namespace ImagineVR.Tests
                 foreach (float t in new[] { 1.5f, 3f, 5.5f, 12.6f })
                 {
                     flies.Show(t, 14f);
-                    Photo("flies-" + when + "-" + t.ToString("00.0").Replace(',', '.'), mac.World, new Vector3(0f, 1.6f, 0f), new Vector3(0f, 0.4f, 5f), 70f);
+                    Photo("flies-" + when + "-" + t.ToString("00.0").Replace(',', '.'), _world, new Vector3(0f, 1.6f, 0f), new Vector3(0f, 0.4f, 5f), 70f);
                 }
                 along.Clear();
                 Effect light = Sends(Effect.Fireflies, 5, 12000, 0, new Vector3(1.5f, 0f, 12f));
                 along.Show(light);
                 along.LooksOf(light.Id).Show(4f, 12f);
-                Photo("beacon-" + when, mac.World, new Vector3(0f, 1.6f, 0f), new Vector3(0f, 1f, 5f), 70f);
+                Photo("beacon-" + when, _world, new Vector3(0f, 1.6f, 0f), new Vector3(0f, 1f, 5f), 70f);
                 along.Clear();
             }
             Debug.Log("PLAY ALONG COSTS\n" + string.Join("\n", log));
