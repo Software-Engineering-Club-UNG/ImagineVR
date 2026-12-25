@@ -191,6 +191,7 @@ namespace ImagineVR
         long _e, _moves, _refused, _posed;
         long _has, _sent;               // the last commit that the service is known to have, and the last that was said on this connection
         double _renewed = double.NegativeInfinity;
+        double _waitForHistoryPose = double.NegativeInfinity;
         bool _disposed;
 
         /// <summary>What the room is, as the service said last. Empty: nobody has said anything.</summary>
@@ -208,7 +209,7 @@ namespace ImagineVR
         public bool HasLease => !_disposed && RoomState == "active" && _lease.Holds(_clock());
 
         /// <summary>The Mac's world makes 60 frames a second, and a third of them take a little more than 16.7 ms. One that was missed makes it 33.</summary>
-        const double Missed = 25.0;
+        const double Missed = 25.0, HistoryPoseMs = 500;
         readonly HeadsetTrace _trace;
         readonly ClockBounds _clocks = new ClockBounds();
         readonly Dictionary<long, long> _renewSent = new Dictionary<long, long>();
@@ -356,7 +357,10 @@ namespace ImagineVR
             }
             if (_prepare != null && _world.Stands) Prepares();
             // one that was told `not_now` asks again when it has leave that is newer than that
-            _queue.Lease(HasLease && _world.Stands && _lease.Last > _refused);
+            bool mayAsk = HasLease && _world.Stands && _lease.Last > _refused;
+            // The new lease and the wearer's first pose of this generation can come in either order.
+            if (mayAsk && double.IsPositiveInfinity(_waitForHistoryPose)) _waitForHistoryPose = now + HistoryPoseMs;
+            _queue.Lease(mayAsk && now >= _waitForHistoryPose);
             _queue.Time(now / 1000);
             Listens(now);
             Offers.Tick();
@@ -462,6 +466,7 @@ namespace ImagineVR
                 SetWatch(default);
                 Offers.Forget();
                 _queue.Gone();
+                _waitForHistoryPose = double.NegativeInfinity;
                 _spoken.Clear();
                 _spokenOrder.Clear();
                 _posed = 0;
@@ -486,6 +491,7 @@ namespace ImagineVR
             _posed = said.n;
             _samplePoses++;
             _world.Posed(wearer, said.t);
+            _waitForHistoryPose = double.NegativeInfinity;
         }
 
         void Has(Dictionary<string, object> said)
@@ -536,7 +542,9 @@ namespace ImagineVR
         {
             Offers.Plays(false, "new_world");
             SetWatch(default);
-            if (why == "history" && request != null) _queue.ReplacedForHistory();
+            bool spokenHistory = why == "history" && request != null;
+            _waitForHistoryPose = spokenHistory ? double.PositiveInfinity : double.NegativeInfinity;
+            if (spokenHistory) _queue.ReplacedForHistory();
             else _queue.Gone();
             _lease.Over();
             _prepare = null;

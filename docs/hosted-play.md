@@ -490,7 +490,7 @@ The Mac supplies the same context as solo play. `shared/hosted-context.json` giv
 | `X-User-Pose` | The last tracked position and facing when W receives the wish, as `x,z,yaw` in world coordinates. `home` is the unbuilt room. |
 | `X-User-State` | What the wearer holds and rides at sending, plus the room of the selected pose and the current doors. |
 | `X-Play-State` | The counters, stage and player condition at sending. |
-| `X-History` | How many changes can be undone and redone. W applies a `history` answer after finishing its wish. The resulting `world` message includes the request so the wishes still waiting can go on. |
+| `X-History` | How many changes can be undone and redone. W applies a `history` answer after finishing its wish. The resulting `world` message includes the request so the wishes still waiting can go on. They wait for the first pose from that generation, for at most half a second after the Mac regains its lease. |
 | `X-Outcomes` | What landed or changed from earlier numbered requests. After Stop or an answer that W had to filter against locks, W sends this with `X-Continues-Session` on restore so the builder keeps the conversation and learns how much of its answer was played. |
 | `X-Session-Expected` | `yes` when the Mac has statements the builder should know. |
 
