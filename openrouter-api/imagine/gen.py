@@ -44,7 +44,7 @@ PENDING = object()
 
 
 def enabled() -> bool:
-    return config.IMAGES and not config.OFFLINE
+    return config.IMAGES and not config.OFFLINE and not config.BY_CLAUDE
 
 
 def takes_a_picture(catalog: Catalog, asset: str, made: bool) -> bool:
