@@ -107,10 +107,13 @@ class Recogniser:
 
     def __init__(self, text: str = "put a red ball in front of me"):
         self.text, self.asked, self.go = text, 0, asyncio.Event()
+        self.sure = -0.1        # how sure it is, for whoever asks that (stt.UNSURE)
         self.go.set()
 
-    async def __call__(self, _audio, _hint, _replying=False) -> str:
+    async def __call__(self, _audio, _hint, _replying=False, doubt=None) -> str:
         self.asked += 1
+        if doubt is not None:
+            doubt.append(self.sure)
         await self.go.wait()
         return self.text
 

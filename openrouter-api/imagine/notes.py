@@ -32,6 +32,7 @@ SETTLE = 4.0                # seconds after a session has ended: the last lines 
 OF_LAST = 5                 # sessions that "seen in" looks at
 SLOW_SPEECH, SLOW_TO_USE = 4.0, 3_000       # seconds to turn speech into words; ms from being seen to being usable
 TOGETHER, NEAR_MS, CAME_BACK = 1_000, 20_000, 15_000     # ms: one moment; what is next to something; a line that was not gone for long
+LEAVING = 60_000        # so near the break the headset has said that it was put away, or was taken off
 NEIGHBOURS = 4                              # lines from each end, before and after
 # what only follows from another and is told with it: (this, that)
 FOLLOWS = (("room:closed", "link:closed"), ("room:silent", "link:closed"))
@@ -99,6 +100,48 @@ def _trouble(s) -> dict[tuple[str, str], list[int]]:
     return found
 
 
+def _apart(s, found: dict) -> dict:
+    """
+    A line that never came back is how most people stop playing: the headset is taken off, or its app is left. That is no trouble when
+    the headset itself says so. Else it is a group of its own, apart from the breaks that were mended. What it says of the breaks: how many
+    of them there were, and how far into the session the app was left.
+    """
+    lost: dict[str, list[int]] = {}
+    for key in [key for key in found if key[0] == "link" or key[0] == "room" and key[1] in ("closed", "silent", "slept")]:
+        never = [n for n in found[key] if (at := _start(s, n)) is not None and _back(s, at) is None]
+        if never:
+            lost[key[0]] = lost.get(key[0], []) + never
+            found[key] = [n for n in found[key] if n not in never]
+            if not found[key]:
+                del found[key]
+    if not lost:
+        return {}
+    first = min(_start(s, n) for lines in lost.values() for n in lines)
+    if _left(s, first):
+        return {"never_came_back": 1, "app_left_ms": round(first)}
+    found["link", "gone"] = lost.get("link") or lost["room"]
+    return {"never_came_back": 1}
+
+
+def _left(s, at: float) -> bool:
+    """Whether the headset says that it was put away: its app paused (`away`, held.py), or it was taken off just before."""
+    for n, e in enumerate(s.order):
+        if (when := _start(s, n)) is None or when < at - LEAVING:
+            continue
+        said = e["details"]
+        if e["event"] == "unclosed" and e["device_role"] == "headset" and said.get("code") == "away":
+            return True
+        if e["event"] == "room" and said.get("why") == "not_ready" and when <= at + LEAVING:
+            return True
+    return False
+
+
+def _tried(s, at: float) -> bool:
+    """Whether the headset tried to come back and was turned down."""
+    return any(e["event"] == "link" and e["details"].get("what") == "closed" and e["details"].get("code") not in (None, "left")
+               and (when := _start(s, n)) is not None and when > at + TOGETHER for n, e in enumerate(s.order))
+
+
 def _start(s, n: int) -> float | None:
     when = s.whens[n]
     return None if when is None else when[0] - s.begun
@@ -157,7 +200,10 @@ def _weight(s, kind: str, code: str, moments: list) -> str:
     """Stopped: the session ended by it, or could not go on. What came back, and a wish that failed, hurt it."""
     if kind == "unclosed" or (kind, code) == ("saved", "failed"):
         return "stopped"
-    if kind in ("link", "room") and any(at is not None and ((took := _back(s, at)) is None or took > CAME_BACK) for at, _ in moments):
+    if (kind, code) == ("link", "gone"):
+        crashed = any(e["event"] == "unclosed" and e["device_role"] == "headset" and e["details"].get("code") != "away" for e in s.order)
+        return "stopped" if crashed or any(at is not None and _tried(s, at) for at, _ in moments) else "odd"
+    if kind in ("link", "room") and any(at is not None and (took := _back(s, at)) is not None and took > CAME_BACK for at, _ in moments):
         return "stopped"
     return "odd" if kind in ("effect", "dropped") else "hurts"
 
@@ -241,7 +287,9 @@ def case(data: Path, session_id: str) -> dict:
     with review._reading:
         s = review._Session(data, session_id)
         found = []
-        for (kind, code), lines in _trouble(s).items():
+        trouble = _trouble(s)
+        ending = _apart(s, trouble)
+        for (kind, code), lines in trouble.items():
             moments = _moments(s, lines)
             at = [when for when, _ in moments if when is not None]
             does = [review._word(s.order[n]["details"].get("do")) for n in lines]
@@ -292,6 +340,8 @@ def case(data: Path, session_id: str) -> dict:
         about = {"began_utc_ms": None if utc is None else round(utc), "ms": round(max(ends)) if ends else None,
                  "build": next((b for e in s.order if isinstance(b := e.get("build_id"), str)), None)}
         figures = _figures(s)
+        if ending:
+            figures.setdefault("breaks", {}).update(ending)
     told = {"session_id": session_id, **about, "figures": figures, "models": settings.now().models(),
             "groups": [{"id": g["id"], "kind": g["kind"], "code": g["code"], "means": g["means"], "weight": g["weight"], "times": g["times"], "first_ms": g["first_ms"], "last_ms": g["last_ms"],
                         **({"every_ms": g["every_ms"]} if g["every_ms"] else {}), **({"took_ms": g["took_ms"]} if g["took_ms"] else {}),

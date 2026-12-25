@@ -40,6 +40,7 @@ SENTENCES: dict[str, str] = {
     "sample": "A second of play was slow", "sample:slow_frames": "The headset drew several pictures late within one second", "sample:late": "The Mac's world ran behind",
     "sample:waited": "What happened in the world waited before it was sent on",
     "saved": "Something went wrong with a save", "saved:failed": "A world could not be saved", "saved:slow": "Saving took more than 2 seconds",
+    "link:gone": "The headset went and did not come back: it was switched off, left, or lost the network",
     "link": "The line between the headset and the Mac was lost", "link:closed": "The line between the headset and the Mac was lost",
     "room": "The headset was not in the world for a while", "room:closed": "The headset's connection to the Mac closed", "room:silent": "The Mac heard nothing from the headset",
     "effect": "Somebody at the Mac was refused when playing along", **{f"effect:{code}": f"Somebody at the Mac was refused when playing along: {why}" for code, why in _EFFECT.items()},

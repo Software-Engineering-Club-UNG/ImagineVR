@@ -456,6 +456,23 @@ What was said stays with S. H gets it back in words, the provider gets the words
 - So H sends a wish again, a second apart, until it has an answer, for as long as it has the same `participant`. It sends the next one only after that, so that they are in the order in which they were said.
 - Whether there is a key, speech or money makes no difference here. That is found out in the turn, and told as its end.
 
+### Words that are shown first (#185)
+
+A headset may have what was said made out and shown before anything is asked or changed. `admitted` has `"can":["check-v1"]` on a Mac that can do this; on an older one the headset shows no switch, and everything is as above.
+
+| Header of the wish | | |
+|---|---|---|
+| `X-Check: always` | a recording | "Check my words first", which is off as it comes |
+| `X-Check: unsure` | a recording | with the switch off: show it only when the recogniser is unsure of it |
+| `X-Checked: <request>` | typed words | **Build it**: the words that were shown in the wish `<request>` |
+
+- Such a wish goes as every wish, up to where the words are there: `told` has `transcript`, and then the turn ends as `stopped` with `code` `check` or `unsure`, `asked` 0 and `landed` 0. No provider is asked, and nothing changes in the world, its history or undo. A review does not count it as a wish.
+- **Build it** is a new wish with its own `request`: the words as `{"text":"…"}` (they may be put right first), with `X-Talk-To` again if they were for a character, and `X-Checked`. It is sent again until answered, like every wish, so pressed twice is once. **Say it again** and **Never mind** send nothing about the old one.
+- S builds what was shown **once**, and only while what it was said to is still there: the same world (`g`), the same epoch (a line that was lost in between voids it) and not more than 600 s later. Else 409 `stale`, and `message` says to say it again. H drops the draft by itself when it sees another world or a new epoch.
+- It costs one of the wishes of a minute, not two.
+
+**Where the recogniser is unsure.** It gives for each part of what it made out the mean log probability of its words; a wish is unsure when the lowest is under **−0.5** (`stt.UNSURE`). Measured on 2026-12-25 with `base.en` on 160 recordings (16 sayings of the game, two of the Mac's `say` voices each, clean, with noise at 10 and at 0 dB, faint, and cut short at both ends): 47 had a word wrong, and 8 of those were under the line; of the 113 that were right, 2. At −0.3 it would be 16 and 10, at −0.8 2 and 0. So it asks seldom without need, and it **misses most mistakes**: "fifty" heard as "fifteen" is made out as surely as anything (−0.04), and only the switch catches that. The voices are made ones and the noise is even, so what a person in a room gets is not measured.
+
 ### The turn
 
 S tells W `{"k":"wish","request":"…","to":"rosa"}`, `to` null for the builder. W puts it into the queue that it has, and asks for it when its turn has come and it holds a lease: `POST /v1/turn` with the headers of today, `X-Request-Id` the `request`, and `{"wish":true}` for a body. S puts the words, the preferences and what both H and W can play in their places.
@@ -743,10 +760,10 @@ Three ways to the same admission. H tries one at a time; S admits one at a time,
 3. S sends `admitted`, and from then on every message has `e` and `n`:
 
 ```json
-{"k":"admitted","e":7,"instance":"…","room":"…","participant":"…","trace":"…","pass":"…","state":"connected","device":"…","secret":"…"}
+{"k":"admitted","e":7,"instance":"…","room":"…","participant":"…","trace":"…","pass":"…","state":"connected","can":["check-v1"],"device":"…","secret":"…"}
 ```
 
-`device` and `secret` are there only after `qr` and `code`. `label` is four of `23456789ABCDEFGHJKMNPQRSTVWXYZ`, made once by the headset's app: S shows "Headset M4T9" on the Mac, and the headset shows the Mac's `alias`, so that both screens name both. That is for the eyes and proves nothing.
+`can` is what a headset may ask of this Mac that an older one has not ("Words that are shown first"); one that is not known is passed over. `device` and `secret` are there only after `qr` and `code`. `label` is four of `23456789ABCDEFGHJKMNPQRSTVWXYZ`, made once by the headset's app: S shows "Headset M4T9" on the Mac, and the headset shows the Mac's `alias`, so that both screens name both. That is for the eyes and proves nothing.
 
 **Before `qr` and `device` H has compared the certificate with the `host` it knows, in the TLS handshake, and closed if it is another one.** Only then may the proof or the secret be sent. With `code` it knows no `host` yet: it accepts any certificate, sends nothing but `hello`, `pair` and the rounds, and keeps the `host` only after the last round.
 
@@ -1153,6 +1170,7 @@ Played by `openrouter-api/tests` and by Unity's tests, both from the same files.
 | `hosted-pairing.json` | f1; the two `hello` and all 80 messages of the 20 rounds byte for byte; for each side a wrong bit in rounds 1 and 20, another certificate, a commitment and a nonce sent back; texts of QR codes, good and bad; version answers. What only S has to know (a code used twice and by two at once, waits, limits) is in the Python tests |
 | `hosted-wire.json` | `pose` and `motion` as hex and as fields; messages and what becomes of them: dropped, repeated, late, too long; commits with gaps; the ball example; actions again, reused, too old, missing |
 | `hosted-turns.json` | what becomes of a wish. `service`: step by step what H, W, a provider and the line do, and after each what S says to H and to W and how many requests a provider has had: every row of the table of broken lines, stop before, while and after, a new world, a forgotten builder, a story, a wish that hangs. `world`, for W alone: lines, a lease that comes and goes, statuses, and which `played` it sends. `headset`, for H alone: answers and none, `turn` and `told` with gaps and repeats, and what it shows |
+| `hosted-check.json` | words that are shown first (#185): the headers, the codes and their sentences, how long what was shown can be built. `service`: as in `hosted-turns.json` |
 | `hosted-saves.json` | what becomes of a save and of a world that is brought. `service`: step by step what H, W, the app and the line do, and after each what S says to both, what it calls safe and what the Mac shows. `headset`, for H alone: what it is told, what its disk does, and what it says, which files it has and which is the point to return to. `world`, for W alone: when it puts a snapshot down, and what it does with one that is brought |
 | `hosted-trace.json` | three traces 90 s apart, one clock set anew, events twice and missing, a reload; and what they join to |
 | `hosted-review.json` | one session of three traces, its markers and what was recorded of it, and every figure of its review counted by hand (`docs/desktop-service.md`, "Reviewing a session") |

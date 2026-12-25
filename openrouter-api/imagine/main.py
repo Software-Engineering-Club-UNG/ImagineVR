@@ -224,6 +224,7 @@ async def turn(
     x_history: str | None = Header(default=None),
     x_request_id: str | None = Header(default=None),
     x_request_attempt: str | None = Header(default=None),
+    x_check: str | None = Header(default=None),
 ):
     check_token(x_app_token)
     if not x_session_id:
@@ -286,6 +287,7 @@ async def turn(
             capabilities=(x_client_capabilities or "")[:200],
             play_state=" ".join((x_play_state or "").split())[:900], talk_to=name_of(x_talk_to),
             event=event, playbook=files.playbook, request=asked, outcomes=x_outcomes or "", preferences=x_preferences or "", wanted=x_quality or "", history_kept=x_history or "",
+            check=x_check if x_check in ("always", "unsure") else "",
         )
         pending = None
         try:

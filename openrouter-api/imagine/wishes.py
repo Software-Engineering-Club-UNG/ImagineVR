@@ -26,6 +26,8 @@ HANGS = 30.0                # so long the world may say nothing about a wish tha
 TOLD, TOLD_BYTES, TOLD_OF = 128, 65_536, 32         # of the last 32 wishes the last lines
 AT_ONCE = 16                # lines in answer to one question: eight wishes asked after together must not be more than a headset can be told
 ENDS = ("done", "stopped", "failed")
+DRAFTS = ("check", "unsure")             # why a wish of spoken words is over when they are only shown
+DRAFT_KEEPS = 600.0                       # seconds: after longer than that they are not built unsaid
 WORKSHOP = b'{"workshop":true}'      # for the words of a wish: the workshop is asked for (workshop.py)
 FREE = dict.fromkeys(SPENT, 0)
 FOR_THE_WEARER = ("transcript", "think", "note", "say", "error", "prefs", "saves")       # the world gets no more than their name
@@ -38,6 +40,8 @@ WORDS = {
     "not_heard": "I didn't catch that. Hold the button and say it again.", "not_made_out": "I couldn't make out what you said. Say it again.",
     "too_often": "That was a lot at once. Wait a moment, then say it again.", "nobody_there": "They are no longer here, so nobody heard that. Say it again.",
     "lost_place": "The Mac keeps losing this place, so that was not done. Nothing here is lost: say it again in a moment.",
+    "check": "Build it, say it again, or never mind.", "unsure": "I'm not sure that I heard that right.",
+    "stale": "That was not built: too much has happened since. Say it again.",
     "lacks": "Install the matching app and headset build.", "not_empty": "Something of yours is already in this world, so the workshop stays closed. Empty the world first, then try again.",
     "begun": "That is being built already.", "old_world": "Another world has taken the place of this one.", "broke": "Something went wrong on the Mac. What's built so far stays; try again.",
 }
@@ -49,10 +53,13 @@ class Words(NamedTuple):
     data: bytes
     to: str = ""            # a character's id, or the builder
     preferences: str = ""
+    check: str = ""         # show it first: always, or when the recogniser is unsure
+    checked: str = ""       # the wish in which these words were shown, and the wearer has said to build them
 
     @property
     def digest(self) -> bytes:
-        return hashlib.sha256(b"\0".join((self.kind.encode(), self.to.encode(), self.data))).digest()
+        more = (self.check.encode(), self.checked.encode()) if self.check or self.checked else ()
+        return hashlib.sha256(b"\0".join((self.kind.encode(), self.to.encode(), self.data, *more))).digest()
 
     @property
     def text(self) -> str:
@@ -84,6 +91,8 @@ class Wish:
         self.line, self.landed, self.g, self.rev = 0, 0, None, None         # how far the world is
         self.ready: dict | None = None          # what is told when all that it names stands
         self.asked = self.calls = 0             # requests that a provider has taken or may have, and all that were sent
+        self.drafted: tuple[int, int, float] | None = None      # words that were shown and not built: the world, the epoch and when
+        self.built = ""                         # the wish that has built them since
         self.quiet = 0.0                        # so long nothing has come from the world, when something should
         self.begun_at = 0.0
         self.spent: dict | None = None          # what its turns cost, as far as they have said
@@ -247,6 +256,8 @@ class Wishes:
         if wish is None:
             if words.workshop:
                 self._may_have_the_workshop(request)
+            if words.checked:
+                self._build_draft(words.checked, request)
             wish = self._all[request] = Wish(request, "wearer", words, None if grant and prefs.asks(words.text) else grant)
             self._to_world("wish", wish)
         elif wish.digest is None and wish.over:         # it was taken back before it was here
@@ -254,6 +265,16 @@ class Wishes:
         elif wish.digest != words.digest:
             raise Refused("reused")
         return wish.turn()
+
+    def _build_draft(self, checked: str, request: str) -> None:
+        """Words that were shown are built once, and only as long as what they were said to is still there (#185)."""
+        draft = self._all.get(checked)
+        if draft is None or draft.drafted is None or draft.built:
+            raise Refused("stale")
+        g, epoch, at = draft.drafted
+        if g != self.room.g or epoch != self.room.epoch or self._clock.now() - at > DRAFT_KEEPS:
+            raise Refused("stale")
+        draft.built = request
 
     def _may_have_the_workshop(self, request: str) -> None:
         """It clears the place, so it takes nobody's: nothing stands, or only the workshop, and nothing of theirs is on its way."""
@@ -284,7 +305,7 @@ class Wishes:
         now = self._clock.now()
         while self._begun and now - self._begun[0] >= 60:
             self._begun.popleft()
-        if not event and not wish.tries:            # asked once more it is the same one
+        if not event and not wish.tries and not wish.words.checked:     # asked once more it is the same one, and so is what was shown first
             if len(self._begun) >= config.TURNS_PER_MINUTE:
                 self._over(wish, "failed", "too_often", theirs=True)
                 raise Refused("too_often")
@@ -422,7 +443,10 @@ class Wishes:
             wish.ready = None
         while wish.pending and wish.pending[0][0] <= wish.line:
             self._hears(wish, wish.pending.popleft()[1])
-        if over == "done" and wish.problem is not None:
+        if over is not None and wish.problem is not None and wish.problem[0] in DRAFTS:
+            wish.drafted = self.room.g, self.room.epoch, self._clock.now()
+            self._over(wish, "stopped", *wish.problem, theirs=True)          # nobody was asked, and nothing is changed
+        elif over == "done" and wish.problem is not None:
             self._over(wish, "failed", *wish.problem, theirs=True)
         elif over is not None:
             known = code if code in WORDS else None
