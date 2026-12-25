@@ -408,8 +408,9 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
-        public IEnumerator NothingOfTheSettingsIsCutOffWithTheLongestNamesAndMessages()
+        public IEnumerator NothingOfTheSettingsIsCutOffWithTheLongestNamesAndMessages([Values("openrouter", "claude")] string by)
         {
+            _choices["by"] = by;
             string name = "A Model With a Remarkably Long Name, Preview of the Year 2026 (experimental)", id = "some-maker/a-model-with-a-remarkably-long-name-2026-preview:extended";
             string[] about = { "Quick, plain worlds. One request to the AI for most things you ask; say \"add detail\" where you want more.", "Detailed things, a dressed place and something to do in it.", "As Balanced, with more things modelled in detail. It takes longer and costs more." };
             foreach (var (each, i) in _choices.Each("presets").Select((each, i) => (each, i))) each["about"] = about[i];

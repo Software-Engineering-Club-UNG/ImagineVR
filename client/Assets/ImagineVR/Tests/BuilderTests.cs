@@ -112,7 +112,7 @@ namespace ImagineVR.Tests
             StringAssert.Contains("OpenRouter and the maker of the model", Read());
 
             yield return Choose("Claude");
-            yield return UntilRead("Claude is switched off\\. Nothing gets in until you switch it on");
+            yield return UntilRead("Claude is switched off, and nothing gets in");
             CollectionAssert.AreEqual(new[] { "/control/settings {\"by\":\"claude\",\"revision\":1}" }, Posted, "choosing it lets nobody in");
             foreach (string said in new[] { "The sound isn't sent anywhere", "OpenRouter is asked nothing", "your own Claude plan", "questions for permission" }) StringAssert.Contains(said, Read(), "before it is switched on");
             StringAssert.DoesNotContain("the maker of the model", Read());
@@ -173,11 +173,11 @@ namespace ImagineVR.Tests
                 yield return Press(Key.Escape);
             }
             Screens.Go(HostPage.Spending);
-            yield return UntilRead("Nothing is spent on OpenRouter for it, and the limits of your own Claude plan apply");
+            yield return UntilRead("Nothing is spent on OpenRouter\\. The limits of your own Claude plan apply.*Claude builds now, and spends nothing here");
             Whole("spending: ");
             yield return Press(Key.Escape);
             Screens.Go(HostPage.Choices);
-            yield return UntilRead("Claude builds now\\. What is chosen here counts when OpenRouter does");
+            yield return UntilRead("Claude builds now\\. This is for OpenRouter\\..*OpenRouter builds with");
             Whole("choices: ");
             Assert.IsEmpty(Posted);
         }

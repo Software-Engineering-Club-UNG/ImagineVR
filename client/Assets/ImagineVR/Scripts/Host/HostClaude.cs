@@ -151,7 +151,7 @@ namespace ImagineVR
         {
             switch (state)
             {
-                case "off": return (Told.Kind.Setup, "Claude is switched off. Nothing gets in until you switch it on.");
+                case "off": return (Told.Kind.Setup, "Claude is switched off, and nothing gets in.");
                 case "waiting": return (Told.Kind.Waiting, "Waiting for Claude.");
                 case "connected": return (Told.Kind.Setup, "Claude has the tools, and isn't waiting for wishes yet. Tell it to build.");
                 case "listening": return (Told.Kind.Good, "Ready. Claude is waiting for wishes.");
