@@ -474,6 +474,7 @@ namespace ImagineVR.Tests
                 if (before != null) UnityEngine.Object.DestroyImmediate(before);
                 yield return Frames(3);
                 Whole("spending at " + size + ": ");
+                StringAssert.IsMatch(@"(?s)For the notes of sessions: \$0\.1234 confirmed.*counted above", Read());
             }
         }
 
