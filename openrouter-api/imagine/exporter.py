@@ -20,7 +20,7 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
-from . import held, private, retention, review
+from . import held, notes, private, retention, review
 from .windows import order
 from .joined import clean_details
 
@@ -136,6 +136,14 @@ def _export_mode(include_research: bool, include_notes: bool) -> str:
     return "redacted"
 
 
+def _page(data: Path, session_id: str, with_words: bool) -> bytes | None:
+    """The page of the session's notes (#324). One that was written with words of the player in front of whoever wrote it goes only where words go."""
+    made = notes.kept(data, session_id)
+    if made is None or not isinstance(made.get("page"), str) or made.get("words") is not False and not with_words:
+        return None
+    return made["page"].encode("utf-8")
+
+
 def preview(data: Path, session_id: str, *, include_research: bool = False, include_notes: bool = False) -> dict:
     if not isinstance(session_id, str) or _ID.fullmatch(session_id) is None:
         raise ValueError("bad_session")
@@ -149,6 +157,10 @@ def preview(data: Path, session_id: str, *, include_research: bool = False, incl
         estimated += found["markers"]
     if found["notes"] is not None:
         estimated += found["notes"]
+    page = _page(data, session_id, include_research)
+    if page is not None:
+        included.append("notes.md")
+        estimated += len(page)
     excluded = ["raw_audio", "camera_frames", "saves", "credentials", "pairing_invitations", "unrelated_folders"]
     if include_research and found["research"] is not None:
         included.append(f"research/research-{session_id}.ndjson")
@@ -309,6 +321,8 @@ def export(
     coverage = _process_coverage(ordered)
     usage_data = _clean_usage(usage)
 
+    if (page := _page(data, session_id, include_research)) is not None:
+        members["notes.md"] = page
     members["timeline.json"] = json.dumps({"session_id": session_id, "events": ordered, "unreadable_lines": unreadable_total}, indent=2).encode("utf-8")
     members["feedback.json"] = json.dumps({"session_id": session_id, "notes_included": include_notes, "markers": feedback_items}, indent=2).encode("utf-8")
     members["performance.json"] = json.dumps({"session_id": session_id, "samples": samples}, indent=2).encode("utf-8")

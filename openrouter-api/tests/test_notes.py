@@ -5,10 +5,15 @@ is asked is played: nothing here costs money.
 
 import asyncio
 import json
+import zipfile
 
 import pytest
 
-from imagine import budget, config, llm, notes, provider, retention, review, settings, spending
+from imagine import budget, config, exporter, llm, notes, provider, retention, review, settings, spending
+from desktop import until
+from headset import carrier
+from test_claude import BALL, Asked, Play, Raw, chosen, listening, mac  # noqa: F401 - the fixtures
+from test_desktop_service import home, outside, start  # noqa: F401
 from test_review import OTHER, SAID, SID, WORDS, laid_out
 
 PLAYER = ("lighthouse", "my key is", "make it blue instead", "somebody else")
@@ -225,3 +230,79 @@ def test_seen_in_counts_the_sessions_that_had_the_same(tmp_path):
     earlier = before | {"session_id": OTHER, "began_utc_ms": before["began_utc_ms"] - 1}
     (data / "notes" / f"notes-{OTHER}.json").write_text(json.dumps(earlier))
     assert all((note["seen"], note["of"]) == (2, 2) for note in make(data)["notes"])
+
+
+def test_the_export_takes_the_page_along_and_with_words_only_when_words_go(tmp_path):
+    worded, silent = laid_out(tmp_path / "with"), laid_out(tmp_path / "without", without=("research",))
+    make(worded), make(silent)
+    for data, research, there in ((worded, False, False), (worded, True, True), (silent, False, True)):
+        assert ("notes.md" in exporter.preview(data, SID, include_research=research)["included_files"]) == there
+        made = exporter.export(data, SID, include_research=research)
+        with zipfile.ZipFile(data / "exports" / made["filename"]) as archive:
+            assert ("notes.md" in archive.namelist()) == there
+            if there:
+                assert archive.read("notes.md").decode() == json.loads((data / "notes" / f"notes-{SID}.json").read_text())["page"]
+
+
+# ---- through the service's own door
+
+async def made(app, session) -> dict:
+    return await asyncio.to_thread(until, lambda: (said := app.get(f"notes?session_id={session}"))["state"] == "made" and said, 20, "no notes")
+
+
+def test_the_app_asks_for_them_and_an_ended_session_has_them_by_itself(chosen, home):  # noqa: F811
+    async def plays():
+        app = chosen()
+        app.post("settings", {"by": "openrouter", "notes": True})
+        assert app.get("settings")["notes"]["on"] is True
+        laid_out(app.data)
+        assert app.get(f"notes?session_id={SID}") == {"session_id": SID, "state": "none"}
+        assert app.post("notes", {"session_id": "nonsense"}, 422)["code"] == "not_understood"
+        assert app.post("notes", {"session_id": "0" * 16}, 404)["code"] == "no_such"
+        assert app.post("settings", {"notes": False})["notes"]["on"] is False
+        assert app.post("notes", {"session_id": SID})["state"] == "making"
+        told = await made(app, SID)
+        assert told["why"] == "off" and told["notes"] and "keys" not in told
+        assert any(one["session_id"] == SID and one["notes"] for one in app.get("reviews")["sessions"])
+        assert app.get("spending")["notes"]["requests"] == 0
+
+        app.post("settings", {"notes": True})
+        play = await Play().open(app, carrier)
+        trace = play.wearer.admitted["trace"]
+        assert app.post("notes", {"session_id": trace}, 409)["code"] == "busy"
+        await asyncio.sleep(1.5)        # the service looks once a second which session there is
+        app.post("room/end")
+        assert (await made(app, trace))["notes"] == [], "a calm session, and nobody asked"
+        await play.close()
+    asyncio.run(plays())
+
+
+def test_claude_writes_them_in_place_of_a_request_and_a_wish_goes_before(mac):
+    async def plays():
+        mac.post("settings", {"notes": True})
+        laid_out(mac.data)
+        raw = Raw(mac)
+        waits = asyncio.create_task(raw.ask("next", {"wait_seconds": 30}))
+        await listening(mac)
+        mac.post("notes", {"session_id": SID})
+        job = await waits
+        assert job["kind"] == "notes" and "evidence" in job["do"] and json.loads(job["case"])["groups"] and "player_said" not in job
+        said = await raw.ask("build", {"job": job["job"], "lines": [{"title": "the boat", "evidence": ["g1"]}, "not a note"], "done": True})
+        assert [each["became"] for each in said["lines"]] == ["done", "not_built"] and said["done"], said
+        told = await made(mac, SID)
+        assert told["by"] == "claude" and [note["title"] for note in told["notes"]] == ["the boat"] and told["cost"] == 0
+
+        waits = asyncio.create_task(raw.ask("next", {"wait_seconds": 30}))
+        await listening(mac)
+        mac.post("notes", {"session_id": SID})
+        notes_job = await waits
+        waits = asyncio.create_task(raw.ask("next", {"wait_seconds": 30}))
+        turn = Asked(mac, "a ball", who="before-the-notes")
+        job = await waits
+        while job.get("job") == notes_job["job"]:
+            job = await raw.ask("next", {"wait_seconds": 30})
+        assert job["kind"] == "wish" and job["player_said"] == "a ball", job
+        await raw.ask("build", {"job": job["job"], "lines": [BALL], "done": True})
+        assert (await turn.over())[-1]["outcome"] == "world_changed"
+        assert (await made(mac, SID))["why"] == "failed"
+    asyncio.run(plays())

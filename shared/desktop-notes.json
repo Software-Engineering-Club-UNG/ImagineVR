@@ -1,5 +1,5 @@
 {
- "settings": {"on": false, "at_most": 0.012},
+ "settings": {"on": false, "model": "anthropic/claude-haiku-5.5", "chosen": false, "price": {"in": 1.0, "out": 5.0}, "at_most": 0.012},
  "none": {"session_id": "8f21c04b5a9d3e17", "state": "none"},
  "making": {"session_id": "8f21c04b5a9d3e17", "state": "making"},
  "made": {

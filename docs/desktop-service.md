@@ -356,7 +356,7 @@ The archive's `summary.txt` has the same figures, one line `figures.<field>: <JS
 
 After a session the service writes one page about what went wrong in it. It is for whoever mends ImagineVR, and it is read on the Mac and nowhere else. The host switches it on; it is off until they have.
 
-**The switch.** `notes` in the settings, `true` or `false`, kept like the rest; `POST /control/settings {"notes": true}`. `GET /control/settings` tells `"notes": {"on": false, "at_most": 0.012}`, the most in US dollars that the notes of one session can cost with the chosen model (`null`: nobody knows, or Claude is the builder). The model is the role `notes` among `models`; it does not follow the builder's.
+**The switch.** `notes` in the settings, `true` or `false`, kept like the rest; `POST /control/settings {"notes": true}`. `GET /control/settings` tells `"notes": {"on", "model", "chosen", "price", "at_most"}`: `price` as that of a model, `at_most` the most in US dollars that the notes of one session can cost with that model (`null`: nobody knows, or Claude is the builder). Another model is chosen with `{"models": {"notes": "..."}}`; it is not among `models` in what is told, and it does not follow the builder's.
 
 **When.** A session is what the traces call one: from a headset being admitted until the room is closed or ended, or another is admitted. Some seconds after its end the service makes the notes, when the switch is on. Nothing else starts them by itself: no empty room, no restart, no session from before. Closing the app while they are made ends that; what was on its way is not sent again. **Make notes** (below) does it for any session that is on the disk.
 
@@ -366,7 +366,7 @@ After a session the service writes one page about what went wrong in it. It is f
 
 **What comes of it.** At most five notes. Each has to name lines or marks of the case (`evidence`); one that names none, or one that is not there, is dropped. The counts, times, "seen in N of the last M", the order (stopped play, hurt it, odd) and the area's name from the fixed list are put in by our code. If nobody could be asked, or nothing of the answer can be used, the groups themselves are the notes and `why` says which: `off`, `no_key`, `limit`, `price_unknown`, `failed`, `bad_answer`, `claude_not_listening`. Closing the app while they are made leaves none; **Make notes** does it then.
 
-**Where.** `data/notes/notes-<session>.json` and `.md` (40 lines at most). They are kept as long as the session and go with it. Export takes the page along; if words went into the case, only when words are exported too.
+**Where.** `data/notes/notes-<session>.json` and `.md` (40 lines at most). They are kept as long as the session and go with it. Export takes the page along as `notes.md`; if words went into the case, only when words are exported too.
 
 | | |
 |---|---|
