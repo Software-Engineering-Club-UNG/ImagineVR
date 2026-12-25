@@ -32,6 +32,7 @@ namespace ImagineVR
         }
 
         readonly World _world;
+        readonly bool _amiss;
         readonly Dictionary<string, Some> _before;
         readonly HashSet<string> _touched = new HashSet<string>();
         readonly Dictionary<string, Lack> _lacks = new Dictionary<string, Lack>();
@@ -39,8 +40,10 @@ namespace ImagineVR
         Dictionary<string, Some> _was;      // what stood before the statement being played, when that takes away
 
         /// <summary>A turn is about to change the place for the first time.</summary>
-        public Recap(World world)
+        /// <param name="amiss">Whether this world knows what became of each statement. One that only shows another's doesn't.</param>
+        public Recap(World world, bool amiss = true)
         {
+            _amiss = amiss;
             _world = world;
             _before = Standing();
         }
@@ -51,7 +54,7 @@ namespace ImagineVR
         public void After(Statement s, bool landed)
         {
             if (s.Op == "modify" && s.Fields.ContainsKey("locked")) return;     // it is as it was
-            Lacks(s, _world.Outcomes.Last);
+            if (_amiss) Lacks(s, _world.Outcomes.Last);
             if (!landed) return;
             if (_was != null)
             {
@@ -195,6 +198,7 @@ namespace ImagineVR
             if (_world.Roads != null) foreach (KeyValuePair<string, string> road in _world.Roads.Kinds()) Count("road:" + road.Key, road.Value == "dirt" ? "dirt road" : road.Value, null, 1);
             if (_world.Structures.Active) Count("structure", Words(_world.Structures.Id ?? "building"), null, 1);
             if (_world.Vehicle != null && _world.Vehicle.Riding) Count("ride", Words(_world.Vehicle.Asset) + " to ride", null, 1);
+            else if (_world.Follows && _world.Ridden != null) Count("ride", Words(_world.Ridden.Def.Id) + " to ride", null, 1);
             return all;
         }
 

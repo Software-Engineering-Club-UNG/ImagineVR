@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -162,8 +163,21 @@ namespace ImagineVR
     {
         public Rig Rig;
         public Terminal Terminal;
-        public World World;
-        public Conductor Conductor;
+        public Func<World> World;
+        /// <summary>Something is being built that they asked for.</summary>
+        public Func<bool> Busy = () => false;
+        /// <summary>What they ride now, or null.</summary>
+        public Func<Ridden?> Ride = () => null;
+        /// <summary>Somebody else leads them just now, and nothing is said here.</summary>
+        public Func<bool> Silent = () => false;
+
+        public readonly struct Ridden
+        {
+            public readonly string Asset, Drive;
+            public readonly bool Flies, OnRails;
+            public readonly float Speed;
+            public Ridden(string asset, string drive, bool flies, bool onRails, float speed) { Asset = asset; Drive = drive; Flies = flies; OnRails = onRails; Speed = speed; }
+        }
 
         /// <summary>The size of the words on a hand's label (also the help label, HeldHelp).</summary>
         public const float HandText = 0.2f;
@@ -178,23 +192,27 @@ namespace ImagineVR
 
         void Start()
         {
-            World.Given += OnGiven;
             Rig.Grabbed += OnGrabbed;
             Rig.Released += (prop, right) => { if (_use != null) { _use.Dismiss(); _use = null; } };
-            if (World.Vehicle != null) World.Vehicle.Mounted += OnMounted;
         }
 
         /// <summary>Starts the hints over, as for someone who has just put the headset on.</summary>
         public void Arm()
         {
-            foreach (Callout c in new[] { _talk, _fold, _use, _ride }) if (c != null) c.Dismiss();
-            foreach (Callout c in _take.Values) if (c != null) c.Dismiss();
-            _take.Clear();
-            _talk = _fold = _use = _ride = null;
+            Away();
             _rideOwed = false;
             _takes = _uses = _folds = _rides = 0;
             _talkOwed = true;
             _talkAt = Time.time + 2f;   // after the welcome has typed itself out
+        }
+
+        /// <summary>Takes down what is up, and forgets none of what they know.</summary>
+        public void Away()
+        {
+            foreach (Callout c in new[] { _talk, _fold, _use, _ride }) if (c != null) c.Dismiss();
+            foreach (Callout c in _take.Values) if (c != null) c.Dismiss();
+            _take.Clear();
+            _talk = _fold = _use = _ride = null;
         }
 
         bool Xr => Rig.XrActive;
@@ -202,7 +220,9 @@ namespace ImagineVR
         void Update()
         {
             // how to talk: shown once on arrival, gone the moment they do it (or after a while regardless)
-            if (_talkOwed && Time.time >= _talkAt && !ImagineApp.Quiet)
+            bool silent = Silent();
+            if (silent) Away();
+            if (_talkOwed && Time.time >= _talkAt && !ImagineApp.Quiet && !silent)
             {
                 _talkOwed = false;
                 string text = "hold " + B(Controls.Talk) + (Xr ? " and say what you imagine" : " and speak, or " + B(Controls.Type) + " to type");
@@ -210,7 +230,7 @@ namespace ImagineVR
                 if (_talk != null && Xr) _talk.WithRing(0.011f);
                 SessionLog.Write("hint", "what", "talk");
             }
-            if (Rig.TalkPressed || Conductor.Busy)   // they have asked for something, one way or another
+            if (Rig.TalkPressed || Busy())   // they have asked for something, one way or another
             {
                 _talkOwed = false;
                 if (_talk != null) { _talk.Dismiss(); _talk = null; }
@@ -218,24 +238,24 @@ namespace ImagineVR
 
             // how to make a ride go: it stays until they set it going, or get off
             if (_rideOwed) { _rideOwed = false; OfferRide(_rideFlies); }
-            if (_ride != null && (Moving || !World.Vehicle.Riding)) { _ride.Dismiss(); _ride = null; }
-            if (Moving && World.Vehicle != null && World.Vehicle.Riding) _rides = TeachRides;   // they have found it
+            Ridden? on = Ride();
+            bool moving = on is Ridden going && Mathf.Abs(going.Speed) > 0.5f;
+            if (_ride != null && (moving || on == null)) { _ride.Dismiss(); _ride = null; }
+            if (moving) _rides = TeachRides;   // they have found it
 
             if (Terminal.Collapsed)
             {
                 _folds = TeachFolds;   // they have found it
                 if (_fold != null) { _fold.Dismiss(); _fold = null; }
             }
-            else if (!World.IsDark && !Conductor.Busy && Mathf.Max(Mathf.Abs(Rig.Stick.x), Rig.MoveStick.magnitude) > 0.6f) OfferFold();   // walking with the terminal in the way
+            else if (World() is World world && !world.IsDark && !Busy() && Mathf.Max(Mathf.Abs(Rig.Stick.x), Rig.MoveStick.magnitude) > 0.6f) OfferFold();   // walking with the terminal in the way
         }
-
-        bool Moving => World.Vehicle != null && Mathf.Abs(World.Vehicle.Speed) > 0.5f;
 
         /// <summary>
         /// A ride that is not moving looks broken: in testing a dragon and a flying saucer were
         /// each sat on for a minute without the stick being touched. So the stick is pointed out.
         /// </summary>
-        void OnMounted(bool flies)
+        public void Mounted(bool flies)
         {
             _rideOwed = true;       // once it is known whether it runs on rails
             _rideFlies = flies;
@@ -243,11 +263,11 @@ namespace ImagineVR
 
         void OfferRide(bool flies)
         {
-            if (_rides >= TeachRides || ImagineApp.Quiet || !World.Vehicle.Riding || World.Vehicle.OnRails) return;
+            if (_rides >= TeachRides || ImagineApp.Quiet || Silent() || !(Ride() is Ridden on) || on.OnRails) return;
             _rides++;
             if (_ride != null) _ride.Dismiss();
-            _ride = Callout.Show(Rig.LeftHand, Vector3.zero, 0.2f, Riding(World.Vehicle.Model?.Kind, flies || World.Vehicle.Model != null && World.Vehicle.Model.Flies, Xr), HandText, 0f);
-            SessionLog.Write("hint", "what", "ride", "asset", World.Vehicle.Asset);
+            _ride = Callout.Show(Rig.LeftHand, Vector3.zero, 0.2f, Riding(on.Drive, flies || on.Flies, Xr), HandText, 0f);
+            SessionLog.Write("hint", "what", "ride", "asset", on.Asset);
         }
 
         /// <summary>How what they ride goes, by the kind of drive it has (null: it goes where the stick points), and how to get off it. What Vehicle.ReadDrive makes of the controls.</summary>
@@ -280,16 +300,17 @@ namespace ImagineVR
 
         void OfferFold()
         {
-            if (_folds >= TeachFolds || _fold != null || Terminal.Collapsed || ImagineApp.Quiet) return;
+            if (_folds >= TeachFolds || _fold != null || Terminal.Collapsed || ImagineApp.Quiet || Silent()) return;
             _folds++;
             _fold = Callout.Show(Terminal.transform, Terminal.FoldHintAnchor, 0f,
                 B(Controls.Fold) + " tucks the terminal away", TerminalText, 8f);
             SessionLog.Write("hint", "what", "fold");
         }
 
-        void OnGiven(Prop prop)
+        /// <summary>Something they asked for waits to be taken.</summary>
+        public void Given(Prop prop)
         {
-            if (_takes >= TeachTakes || prop == null || ImagineApp.Quiet) return;
+            if (_takes >= TeachTakes || prop == null || ImagineApp.Quiet || Silent()) return;
             string text = "hold " + (Xr ? "the " + B(Controls.GripR) : "<b>" + Controls.GripR.Name(false) + " / " + Controls.GripL.Name(false) + "</b>") + " to take it · release to drop or throw";
             _take[prop] = Callout.Show(prop.transform, Vector3.zero, -0.13f, text, HandText, 0f);
             SessionLog.Write("hint", "what", "take", "asset", prop.Def.Id);
@@ -304,7 +325,7 @@ namespace ImagineVR
             }
             if (!prop.Given) return;
             _takes++;
-            if (_uses >= TeachUses || ImagineApp.Quiet) return;
+            if (_uses >= TeachUses || ImagineApp.Quiet || Silent()) return;
             _uses++;
             if (_use != null) _use.Dismiss();
             string text = "keep " + B(Controls.Grip(right)) + " held" + (prop.Def.Tool ? " · <b>" + Controls.Uses(Xr, right) + "</b> uses" : "") + " · release to drop or throw";

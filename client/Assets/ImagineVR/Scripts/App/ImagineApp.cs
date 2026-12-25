@@ -119,7 +119,7 @@ namespace ImagineVR
             Halt = gameObject.AddComponent<Halt>();
             Halt.Init(Rig, Terminal, Conductor, Saves);
 
-            gameObject.AddComponent<ReadBack>().Init(Rig, Terminal, World);
+            gameObject.AddComponent<ReadBack>().Init(Rig, Terminal, () => World.Vehicle != null && World.Vehicle.Riding);
 
             Voice = gameObject.AddComponent<Voice>();
             Voice.Rig = Rig;
@@ -131,8 +131,13 @@ namespace ImagineVR
             Hints = gameObject.AddComponent<Hints>();
             Hints.Rig = Rig;
             Hints.Terminal = Terminal;
-            Hints.World = World;
-            Hints.Conductor = Conductor;
+            Hints.World = () => World;
+            Hints.Busy = () => Conductor.Busy;
+            Hints.Ride = () => World.Vehicle != null && World.Vehicle.Riding
+                ? new Hints.Ridden(World.Vehicle.Asset, World.Vehicle.Model?.Kind, World.Vehicle.Model != null && World.Vehicle.Model.Flies, World.Vehicle.OnRails, World.Vehicle.Speed)
+                : (Hints.Ridden?)null;
+            World.Given += Hints.Given;
+            World.Vehicle.Mounted += Hints.Mounted;
 
             Help = gameObject.AddComponent<HeldHelp>();
             Help.Init(Rig);
@@ -164,65 +169,15 @@ namespace ImagineVR
             World.Music = new Music(World);
 
             World.Noted += Terminal.Note;
-            World.Happened += OnWorldEvent;
+            World.Happened += text => BuildFeel.News(Terminal, Rig, text);
             World.Emptied += Conductor.ResetFirstLight;
             World.Emptied += () => Terminal.SetRecap(null);      // undone, loaded over or started over
             Conductor.TurnEnded += _ => NextIdea();
-            Conductor.Showing += OnShowing;
-            Conductor.TurnEnded += OnTurnEnded;
+            Conductor.Showing += () => _folding.Showing(Terminal);
+            Conductor.TurnEnded += _ => _folding.Ended();
         }
 
-        // ------------------------------------------------------------------ the terminal gets out of the way
-        //
-        // The window is for watching a reply being written and a place being built. Once that is
-        // done it is a board hung in front of whatever was just made, so it folds itself down to
-        // its status strip: a few seconds after the last word has been typed, or at once when the
-        // user starts doing something. The strip is where listening and thinking show, so talking
-        // does not bring the window back; the first line of a reply does. In the dark room there
-        // is nothing else to look at and it stays open. The fold button still works: what the user
-        // chooses with it stands until the next reply has come and gone. While they read back in it
-        // (ReadBack) it stays, and that button takes them to the latest line first.
-
-        const float ReadSeconds = 4f;
-        float _foldAt = -1f, _endedAt;
-        bool _foldChosen;
-
-        void OnShowing()
-        {
-            _foldAt = -1f;
-            if (!_foldChosen) Terminal.SetCollapsed(false);
-        }
-
-        void OnTurnEnded(bool changedWorld)
-        {
-            _foldChosen = false;
-            _endedAt = Time.time;
-            _foldAt = Time.time + ReadSeconds;
-        }
-
-        void AutoFold()
-        {
-            if (Terminal.Reading)
-            {
-                if (Rig.FoldPressed) Terminal.Latest();
-                _endedAt = Time.time;       // the time to read what has just ended begins when they are back
-                if (_foldAt >= 0f) _foldAt = _endedAt + ReadSeconds;
-                return;
-            }
-            if (Rig.FoldPressed && !Typing)
-            {
-                Terminal.Toggle();
-                _foldChosen = true;
-                _foldAt = -1f;
-            }
-            if (_foldAt < 0f || Conductor.Busy) return;
-            // nothing built to get out of the way of, or something wrong they should read
-            if (World.IsDark || Terminal.State == TerminalState.Problem) { _foldAt = -1f; return; }
-            if (Terminal.Printing) _foldAt = Mathf.Max(_foldAt, Time.time + ReadSeconds);
-            if (Time.time < _foldAt && Rig.ActedAt <= _endedAt) return;
-            _foldAt = -1f;
-            Terminal.SetCollapsed(true);
-        }
+        readonly Folding _folding = new Folding();
 
         public Hud Hud { get; private set; }
 
@@ -233,41 +188,11 @@ namespace ImagineVR
         // right now, and never the same one twice running. None of them is a feature: each is just
         // a sentence the general machinery can already do.
 
-        static readonly string[] Places =
-        {
-            "a pirate island at sunset", "a neon city in the rain", "a snowy village at night", "the moon, with a golf club",
-            "a canyon to fly a dragon through", "a jungle temple", "a haunted graveyard", "an alien planet with two suns",
-            "a medieval castle on a cliff", "the bottom of the ocean",
-        };
-        static readonly string[] ToHold = { "give me a flamethrower", "give me a lightsaber", "give me a bow", "give me a rocket launcher", "give me a giant hammer", "give me a paintbrush" };
-        static readonly string[] ToRide = { "let me ride a dragon", "put me in a monster truck", "let me fly a jet", "let me ride a giant snail", "put me on a hoverboard", "let me drive a tank" };
-        static readonly string[] Alive = { "fill it with dinosaurs", "send robots after me", "add a herd of deer", "make it rain frogs", "put whales in the sky" };
-        static readonly string[] React = { "make them explode when hit", "make them turn gold when hit", "when I hit one, spawn two more", "make them burst into confetti" };
-        static readonly string[] Twist = { "turn off gravity", "shrink me to mouse size", "make me a giant", "make it night", "make everything huge", "set up bowling", "add a storm", "build me a racetrack" };
-        string _lastIdea;
+        readonly Ideas _ideas = new Ideas();
 
         void NextIdea()
         {
-            if (First.Idea != null)
-            {
-                Voice.Idea = First.Idea;
-                Terminal.SetHint(Voice.HintText());
-                return;
-            }
-            var pool = new List<string>();
-            if (World.Unbuilt) pool.AddRange(Places);
-            else
-            {
-                bool holding = Rig.LeftGrabber.Held != null || Rig.RightGrabber.Held != null;
-                if (!holding) pool.AddRange(ToHold);
-                if (World.Vehicle != null && !World.Vehicle.Riding) pool.AddRange(ToRide);
-                if (Creature.All.Count == 0) pool.AddRange(Alive);
-                else if (World.Rules.Count == 0) { pool.AddRange(React); pool.AddRange(React); }   // the most fun, so the likeliest
-                pool.AddRange(Twist);
-            }
-            pool.Remove(_lastIdea);
-            _lastIdea = pool[Random.Range(0, pool.Count)];
-            Voice.Idea = _lastIdea;
+            Voice.Idea = First.Idea ?? _ideas.Next(World, Rig, World.Vehicle != null && World.Vehicle.Riding);
             Terminal.SetHint(Voice.HintText());
         }
 
@@ -291,14 +216,6 @@ namespace ImagineVR
             }
         }
         bool _darkHum;
-
-        void OnWorldEvent(string text)
-        {
-            SessionLog.Write("event", "text", text);
-            Terminal.Event(text);
-            Rig.Haptic(true, 0.7f, 0.12f);
-            Rig.Haptic(false, 0.7f, 0.12f);
-        }
 
         /// <summary>One-shot save file to open when transitioning from hosted play to solo ("Go on alone with that world").</summary>
         public static string StartWithSave, StartWithSaveLabel;
@@ -494,7 +411,7 @@ namespace ImagineVR
             Sample();
             DarkRoomSound();
 
-            AutoFold();
+            _folding.Tick(Terminal, Rig, Conductor.Busy, World.IsDark);
             First.Tick(Rig.AltPressed && Rig.LeftGrabber.Held == null && Rig.RightGrabber.Held == null && !World.Vehicle.Riding);
 
             // X (or R): a tap recentres the terminal, and holding it down resets everything
@@ -570,8 +487,7 @@ namespace ImagineVR
             World.ResetEverything(1.5f);   // also lets go of whatever is in the hands
 
             Terminal.Clear();
-            _foldAt = -1f;
-            _foldChosen = false;
+            _folding.Reset();
             Terminal.SetCollapsed(false);
             Terminal.SetState(TerminalState.Ready);
             Terminal.SetMic(0f);

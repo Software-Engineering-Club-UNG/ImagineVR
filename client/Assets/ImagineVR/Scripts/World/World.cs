@@ -183,7 +183,7 @@ namespace ImagineVR
         }
 
         public void Note(string text) { if (Quiet) return; SessionLog.Write("note", "text", text); Noted?.Invoke(text); Tell("note", null, "text", text); }
-        public void Emit(string text) { if (Quiet) return; Happened?.Invoke(text); Tell("note", null, "text", text); }
+        public void Emit(string text) { if (Quiet) return; Happened?.Invoke(text); Tell("note", null, "text", text, "news", true); }
 
         /// <summary>A camera in that hand (true: the right one) was used. The picture is for whoever shows this world to them to take (Photos).</summary>
         public event Action<bool> Photographed;
