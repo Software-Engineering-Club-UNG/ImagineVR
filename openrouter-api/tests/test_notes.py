@@ -5,12 +5,16 @@ is asked is played: nothing here costs money.
 
 import asyncio
 import json
+import re
 import time
 import zipfile
+from pathlib import Path
 
 import pytest
 
-from imagine import budget, config, exporter, llm, notes, provider, retention, review, settings, spending
+import played_sessions
+from imagine import budget, claude, config, exporter, llm, notes, provider, retention, review, settings, spending, trouble
+from played_sessions import SID as PLAYED
 from desktop import until
 from headset import carrier
 from test_claude import BALL, Asked, Play, Raw, chosen, listening, mac  # noqa: F401 - the fixtures
@@ -118,13 +122,13 @@ def test_one_request_and_every_number_is_ours(tmp_path, monkeypatch):
     settings.change({"notes": True})
     data = laid_out(tmp_path)
     groups = notes.case(data, SID)["case"]["groups"]
-    asked = Model(monkeypatch, "```json\n" + answer(["g1"], ["g999"], ["g1", "nobody-1"], [], [groups[1]["examples"][0]]) + "\n```")
+    asked = Model(monkeypatch, "```json\n" + answer(["g1"], ["g999"], ["g1", "nobody-1"], [], [groups[1]["examples"][0]["id"]]) + "\n```")
     told = make(data)
     assert len(asked.asked) == 1 and asked.asked[0][2] == settings.now().notes_model and told["by"] == "openrouter" and told["why"] is None
     assert [note["title"] for note in sorted(told["notes"], key=lambda note: note["title"])] == ["trouble 0", "trouble 4"], "what names nothing, or what is not there, is dropped"
     first = next(note for note in told["notes"] if note["title"] == "trouble 0")
     assert first["times"] == groups[0]["times"] and first["area"] in notes.AREAS and first["weight"] in notes.WEIGHTS and (first["seen"], first["of"]) == (1, 1)
-    assert set(groups[0]["examples"]) <= set(first["evidence"]) and len(told["page"].splitlines()) <= notes.PAGE_LINES
+    assert {each["id"] for each in groups[0]["examples"]} <= set(first["evidence"]) and len(told["page"].splitlines()) <= notes.PAGE_LINES
     assert told["cost"] == 0.004 and spending.purse.notes.told()["requests"] == 1 and spending.purse.notes.told()["confirmed"] == 0.004 == spending.purse.money.told()["confirmed"]
     assert json.loads((data / "notes" / f"notes-{SID}.json").read_text())["keys"] and (data / "notes" / f"notes-{SID}.md").read_text() == told["page"]
 
@@ -308,5 +312,125 @@ def test_claude_writes_them_in_place_of_a_request_and_a_wish_goes_before(mac):
         assert job["kind"] == "wish" and job["player_said"] == "a ball", job
         await raw.ask("build", {"job": job["job"], "lines": [BALL], "done": True})
         assert (await turn.over())[-1]["outcome"] == "world_changed"
-        assert (await made(mac, SID))["why"] == "failed"
+        assert (await made(mac, SID))["why"] == "wish_first"
     asyncio.run(plays())
+
+
+# ---- what the case shows, and the page without an AI
+
+def of(tmp_path, played) -> dict:
+    return notes.case(played.write(tmp_path), PLAYED)
+
+
+def test_the_case_shows_that_something_was_seen_long_before_it_could_be_used(tmp_path):
+    made = of(tmp_path, played_sessions.door_seen_before_it_opens())
+    groups = {f"{g['kind']}:{g['code']}": g for g in made["case"]["groups"]}
+    assert set(groups) == {"usable:late", "acted:no_such", "confirmed:no_such"}
+    late = groups["usable:late"]["examples"][0]
+    assert groups["usable:late"]["took_ms"] == [4200, 4200]
+    around = {(line["kind"], line["ms"], line.get("same_wish", False)) for line in late["around"]}
+    assert ("first_shown", -4200, True) in around and {("acted", line[1]) for line in around if line[0] == "acted"}
+    assert [line["code"] for line in late["around"] if line["kind"] == "acted"].count("no_such") == 3
+    assert groups["acted:no_such"]["times"] == 3 and groups["confirmed:no_such"]["id"] in groups["acted:no_such"]["always_with"]
+    assert groups["acted:no_such"]["examples"][0]["details"] == {"do": "door", "code": "no_such"}
+    assert made["case"]["figures"]["wishes"]["attempted"] == 3 and made["case"]["figures"]["frames"]["per_second"] == 72
+
+
+def test_a_line_lost_every_minute_is_one_note_with_its_rhythm(tmp_path):
+    made = of(tmp_path, played_sessions.line_lost_every_minute())
+    link = next(g for g in made["case"]["groups"] if g["kind"] == "link")
+    assert link["times"] == 6 and 59_000 < link["every_ms"] < 61_000, "both ends saw each, and it was once"
+    assert link["weight"] == "hurts" and link["means"] == "The line between the headset and the Mac was lost"
+    figures = made["case"]["figures"]["breaks"]
+    assert figures["n"] == 6 and len(figures["recovery_ms"]) == 6
+    [note] = notes.plain(made)
+    assert note["title"] == link["means"] and note["times"] == 6
+    page = make(tmp_path, PLAYED)["page"]
+    assert link["took_ms"] == [3200, 3800] and "back after 3.2 to 3.8 s. 6 times" in page
+    assert "6 times, first after 1:00, last after 6:01, evenly every 1:00" in page and "seen in" not in page
+    assert page.count("**") == 2, "what only follows from it is not a note of its own"
+    line = next(line for line in page.splitlines() if line.startswith("What happened"))
+    assert line.endswith(")") and "\u2026" in line and PLAYED not in line, "the ids at the end, and short"
+
+
+def test_a_line_that_did_not_come_back_stopped_play(tmp_path):
+    played = played_sessions.Session()
+    played.begins()
+    played.add(30_000, "service", "link", what="closed", code=None)
+    played.add(30_010, "service", "room", state="suspended", why="closed")
+    played.add(90_000, "service", "room", state="ending", why="too_late")
+    assert [note["weight"] for note in notes.plain(of(tmp_path, played))] == ["stopped"]
+
+
+def test_slow_speech_is_trouble(tmp_path):
+    made = of(tmp_path, played_sessions.speech_takes_nine_seconds())
+    group = next(g for g in made["case"]["groups"] if g["kind"] == "transcribed")
+    [note] = notes.plain(made)
+    assert note["title"] == group["means"] and note["times"] == 4, "that they were slow to be seen only follows from it"
+    assert "It took 8.9 to 9.6 s. 4 times" in make(tmp_path, PLAYED)["page"]
+    assert (group["kind"], group["code"], group["times"], group["means"]) == ("transcribed", "slow", 4, "Turning speech into words took long")
+    assert made["case"]["figures"]["transcribed_ms"] == {"n": 4, "median_ms": 9200, "worst_ms": 9600}
+    assert [e["details"]["seconds"] for e in group["examples"]] == [8.9, 9.1, 9.6]
+
+
+def test_a_wish_that_failed_hurt_and_did_not_stop(tmp_path):
+    made = notes.case(laid_out(tmp_path), SID)
+    assert {g["weight"] for g in made["groups"] if g["kind"] == "turn_over"} == {"hurts"}
+    assert {g["weight"] for g in made["groups"] if g["kind"] == "saved" and g["code"] == "failed"} == {"stopped"}
+
+
+def test_what_was_next_to_it_goes_first_and_then_the_details(tmp_path, monkeypatch):
+    whole = of(tmp_path, played_sessions.door_seen_before_it_opens())["case"]["groups"]
+    examples = sum(len(g["examples"]) for g in whole)
+    assert sum("around" in e for g in whole for e in g["examples"]) == len(whole)
+
+    def kept(most: int) -> tuple[int, int, int]:
+        monkeypatch.setattr(notes, "MOST_CASE", most)
+        groups = notes.case(tmp_path, PLAYED)["case"]["groups"]
+        return tuple(sum(name in e for g in groups for e in g["examples"]) for name in ("id", "around", "details"))
+
+    full = len(notes.case(tmp_path, PLAYED)["text"])
+    assert kept(full) == (examples, len(whole), examples)
+    assert kept(full - 1) == (examples, len(whole) - 1, examples)
+    monkeypatch.setattr(notes, "MOST_CASE", 100_000)
+    without = json.loads(notes.case(tmp_path, PLAYED)["text"])
+    for group in without["groups"]:
+        for example in group["examples"]:
+            example.pop("around", None)
+    bare = len(json.dumps(without, ensure_ascii=False, separators=(",", ":")))
+    assert kept(bare) == (examples, 0, examples) and kept(bare - 1) == (examples, 0, examples - 1)
+
+
+# ---- a sentence for everything that can be trouble
+
+def test_everything_that_can_be_trouble_has_a_sentence():
+    root = Path(__file__).resolve().parents[2]
+    said = json.loads((root / "shared" / "hosted-trace.json").read_text(encoding="utf-8"))
+    missing = [event for event in said["events"] if event not in trouble.QUIET and event not in trouble.SENTENCES]
+    seen: set[tuple[str, str]] = set()
+
+    def walk(value):
+        if isinstance(value, dict):
+            if value.get("event") in said["events"] and isinstance(details := value.get("details"), dict):
+                event = value["event"]
+                name = {"room": "why", "link": "what", "saved": "what", "dropped": None, "transcribed": "outcome"}.get(event, "code")
+                if name and isinstance(code := details.get(name), str):
+                    seen.add((event, code))
+            for each in value.values():
+                walk(each)
+        elif isinstance(value, list):
+            if len(value) >= 3 and isinstance(value[1], str) and value[1] in said["events"] and isinstance(value[2], dict):
+                walk({"event": value[1], "details": value[2]})
+            for each in value:
+                walk(each)
+    walk(said)
+    # what never is trouble: that all went well, that the wearer left or has no headset on
+    fine = {("acted", "done"), ("confirmed", "done"), ("saved", "begun"), ("saved", "durable"), ("link", "open"), ("room", "left"), ("room", "new_world"), ("room", "not_ready"),
+            ("transcribed", "heard"), ("link", "spare"), ("link", "websocket")}
+    actions = set(re.findall(r'"([a-z_]+)"', " ".join(re.findall(r'(?:return|\?|:) "[a-z_]+"', (root / "client" / "Assets" / "ImagineVR" / "Scripts" / "Hosted" / "Authority.Actions.cs").read_text(encoding="utf-8")))))
+    assert {"too_far", "no_such", "locked", "held"} <= actions
+    seen |= {("acted", code) for code in actions - {"done"}} | {("turn_over", kind.name) for kind in provider.KINDS} | {("turn_over", kind) for kind in claude.SORRY}
+    seen |= {("effect", code) for code in re.findall(r'"code": "([a-z_]+)"', (root / "openrouter-api" / "imagine" / "effects.py").read_text(encoding="utf-8"))}
+    missing += sorted(f"{event}:{code}" for event, code in seen - fine if f"{event}:{code}" not in trouble.SENTENCES)
+    assert not missing
+    assert trouble.sentence("acted", "brand_new") == "acted: brand_new"

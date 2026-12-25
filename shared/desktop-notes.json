@@ -18,7 +18,7 @@
  "calm": {"session_id": "8f21c04b5a9d3e17", "state": "made", "by": "nobody", "model": null, "why": null, "began_utc_ms": 1798164000000, "ms": 600000, "build": "beta-1", "words": false, "cost": 0,
   "notes": [], "liked": 0, "page": "# Session of 2026-12-24 21:00, 10 minutes\n\nNothing went wrong and nothing was marked. Nobody was asked."},
  "without_ai": {"session_id": "8f21c04b5a9d3e17", "state": "made", "by": "nobody", "model": null, "why": "limit", "began_utc_ms": 1798164000000, "ms": 600000, "build": "beta-1", "words": false, "cost": 0,
-  "notes": [{"title": "acted: not_ready", "weight": "hurts", "area": "hands and use", "seen": 1, "of": 1, "what": null, "likely": null, "next": null, "evidence": ["host-9c1d-412"], "times": 1, "first_ms": 184000, "last_ms": 184000}],
+  "notes": [{"title": "Something done by hand was refused: it was not there any more", "weight": "hurts", "area": "hands and use", "seen": 1, "of": 1, "what": null, "likely": null, "next": null, "evidence": ["host-9c1d-412"], "times": 1, "first_ms": 184000, "last_ms": 184000, "every_ms": null, "measured": null}],
   "liked": 0, "page": "# Session of 2026-12-24 21:00, 10 minutes\n\nNo AI was asked: the spending limit is reached.\n\n..."},
  "areas": ["speech", "building", "provider", "hosting", "connection", "saves", "hands and use", "frame rate", "watching", "app"],
  "weights": ["stopped", "hurts", "odd"]

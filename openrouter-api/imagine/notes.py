@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path
 
 from . import budget, claude, config, leave, llm, private, provider, retention, review, settings, spending
+from . import trouble as words
+from .joined import clean_details
 
 log = logging.getLogger("imagine.notes")
 
@@ -28,6 +30,11 @@ MOST_WORD, MOST_SAID, PAGE_LINES = 200, 300, 40
 ANSWER_TOKENS = 900
 SETTLE = 4.0                # seconds after a session has ended: the last lines of it are still being written
 OF_LAST = 5                 # sessions that "seen in" looks at
+SLOW_SPEECH, SLOW_TO_USE = 4.0, 3_000       # seconds to turn speech into words; ms from being seen to being usable
+TOGETHER, NEAR_MS, CAME_BACK = 1_000, 20_000, 15_000     # ms: one moment; what is next to something; a line that was not gone for long
+NEIGHBOURS = 4                              # lines from each end, before and after
+# what only follows from another and is told with it: (this, that)
+FOLLOWS = (("room:closed", "link:closed"), ("room:silent", "link:closed"))
 AREAS = ("speech", "building", "provider", "hosting", "connection", "saves", "hands and use", "frame rate", "watching", "app")
 WEIGHTS = ("stopped", "hurts", "odd")
 TOLD = {"stopped": "stopped play", "hurts": "hurts play", "odd": "odd"}
@@ -54,14 +61,162 @@ class Refused(Exception):
 
 def _code(e: dict) -> str:
     said = e["details"]
-    return next((word for name in ("code", "outcome", "what", "state", "why") if isinstance(word := said.get(name), str) and word), "")
+    names = {"room": ("why", "state"), "saved": ("code", "what"), "link": ("what",)}.get(e["event"], ("code", "outcome", "what", "state", "why"))
+    if e["event"] == "saved" and said.get("what") == "failed":
+        names = ("what",)
+    return next((word for name in names if isinstance(word := said.get(name), str) and word), "")
 
 
-def _weight(e: dict, slow: bool) -> str:
-    kind, said = e["event"], e["details"]
-    if not slow and (kind in ("turn_over", "saved", "link", "room", "unclosed")):
+def _slow_code(e: dict) -> str:
+    if e["event"] != "sample":
+        return "slow"
+    said = e["details"]
+    if review._number(said.get("slow_frames")) and said["slow_frames"] >= review.SLOW_FRAMES:
+        return "slow_frames"
+    return "late" if review._number(said.get("late_ms")) and said["late_ms"] >= review.SLOW_LATE_MS else "waited"
+
+
+def _late(s) -> dict[str, str]:
+    """What a review does not call slow and a player feels: speech that took long, and what was seen long before it could be used."""
+    found = {e["event_id"]: "slow" for e in s.order if e["event"] == "transcribed" and review._number(e["details"].get("seconds")) and e["details"]["seconds"] >= SLOW_SPEECH}
+    for at in s.wishes.values():
+        took = s.game.here(at["first_shown"], at["usable"])
+        if took is not None and took >= SLOW_TO_USE:
+            found[at["usable"]["event_id"]] = "late"
+    return found
+
+
+def _trouble(s) -> dict[tuple[str, str], list[int]]:
+    """(event, code) -> the lines of it."""
+    slow, late = review._slow(s), _late(s)
+    found: dict[tuple[str, str], list[int]] = {}
+    for n, e in enumerate(s.order):
+        codes = [review._word(_code(e)) or ""] if review._is_error(e) else [_slow_code(e)] if e["event_id"] in slow else []
+        if code := late.get(e["event_id"]):
+            codes.append(code)
+        for code in codes:
+            found.setdefault((e["event"], code), []).append(n)
+    return found
+
+
+def _start(s, n: int) -> float | None:
+    when = s.whens[n]
+    return None if when is None else when[0] - s.begun
+
+
+def _moments(s, lines: list[int]) -> list[tuple[float | None, int]]:
+    """When it happened, as (ms since the session began, line). What two ends saw of one thing within a second is once."""
+    moments: list[tuple[float | None, int]] = []
+    seen_by: list[set[str]] = []
+    for n in sorted(lines, key=lambda n: (_start(s, n) is None, _start(s, n) or 0)):
+        at, role = _start(s, n), s.order[n]["device_role"]
+        if moments and at is not None and moments[-1][0] is not None and at - moments[-1][0] <= TOGETHER and role not in seen_by[-1]:
+            seen_by[-1].add(role)
+            continue
+        moments.append((at, n))
+        seen_by.append({role})
+    return moments
+
+
+def _times(s, moments: list) -> int:
+    said = (s.order[n]["details"].get("times") for _, n in moments)
+    return sum(times if type(times) is int and 0 < times <= 100_000 else 1 for times in said)
+
+
+def _even(at: list[float]) -> int | None:
+    """The distance, when it is the same between all of them, a tenth more or less."""
+    gaps = sorted(b - a for a, b in zip(at, at[1:]))
+    if len(gaps) < 2 or (middle := gaps[len(gaps) // 2]) < TOGETHER or gaps[0] < 0.9 * middle or gaps[-1] > 1.1 * middle:
+        return None
+    return round(middle)
+
+
+def _back(s, at: float) -> float | None:
+    """How long after it the headset was there again, if it was."""
+    for n, e in enumerate(s.order):
+        back = e["event"] == "room" and e["details"].get("state") == "active" or e["event"] == "link" and e["details"].get("what") == "open"
+        if back and (then := _start(s, n)) is not None and at < then:
+            return then - at
+    return None
+
+
+def _took(s, kind: str, code: str, moments: list) -> list[int] | None:
+    """The least and the most that it took, where that is what is wrong with it."""
+    found: list[float] = []
+    if kind == "transcribed" and code == "slow":
+        found = [s.order[n]["details"]["seconds"] * 1000 for _, n in moments]
+    elif kind == "usable" and code == "late":
+        wishes = {s.order[n].get("request_id") for _, n in moments}
+        found = [took for request, at in s.wishes.items() if request in wishes and (took := s.game.here(at["first_shown"], at["usable"])) is not None]
+    elif kind in ("link", "room"):
+        found = [took for at, _ in moments if at is not None and (took := _back(s, at)) is not None]
+    return [round(min(found)), round(max(found))] if found else None
+
+
+def _weight(s, kind: str, code: str, moments: list) -> str:
+    """Stopped: the session ended by it, or could not go on. What came back, and a wish that failed, hurt it."""
+    if kind == "unclosed" or (kind, code) == ("saved", "failed"):
+        return "stopped"
+    if kind in ("link", "room") and any(at is not None and ((took := _back(s, at)) is None or took > CAME_BACK) for at, _ in moments):
         return "stopped"
     return "odd" if kind in ("effect", "dropped") else "hurts"
+
+
+def _around(s, n: int) -> list[dict]:
+    """What stood next to a line at all three ends, and of its wish: kind, code and how far off."""
+    at = _start(s, n)
+    if at is None:
+        return []
+    request = s.order[n].get("request_id")
+    near: dict[tuple[str, bool], list[tuple[float, int]]] = {}
+    for m, e in enumerate(s.order):
+        then = _start(s, m)
+        if m == n or then is None or e["event"] in ("health", "clock") or e["event"] == "sample" and not review._number(e["details"].get("slow_frames")):
+            continue
+        if abs(then - at) <= NEAR_MS or request and e.get("request_id") == request:
+            near.setdefault((e["device_role"], then >= at), []).append((then - at, m))
+    chosen = set()
+    for (_, after), lines in near.items():
+        lines.sort(key=lambda each: abs(each[0]))
+        chosen.update(m for _, m in lines[:NEIGHBOURS])
+        chosen.update(m for _, m in lines if s.order[m]["event"] in ("first_shown", "usable", "first_placed", "turn_over", "asked") and request and s.order[m].get("request_id") == request)
+    return [{"from": e["device_role"], "kind": e["event"], **({"code": code} if (code := review._word(_code(e))) else {}), "ms": round(_start(s, m) - at),
+             **({"same_wish": True} if request and e.get("request_id") == request else {})} for m in sorted(chosen, key=lambda m: _start(s, m)) for e in [s.order[m]]]
+
+
+def _figures(s) -> dict:
+    """The session in short, with the names that a review uses. What nobody wrote down is left out."""
+    every = list(s.wishes.values())
+    about: dict = {}
+    if every:
+        wishes, generation = review._wishes(s), review._generation(s)
+        about["wishes"] = {"attempted": wishes["attempted"], "accepted": wishes["accepted"]["n"], "usable": wishes["usable"]["n"], "outcomes": wishes["outcomes"]}
+        for name in ("asked_to_first_token_ms", "asked_to_shown_ms", "asked_to_usable_ms", "turn_ms"):
+            if (measure := generation[name])["n"]:
+                about[name] = {"n": measure["n"], "median_ms": round(sum(measure["median_ms"]) / 2), "worst_ms": round(sum(measure["worst_ms"]) / 2)}
+    if spoken := [round(e["details"]["seconds"] * 1000) for e in s.order if e["event"] == "transcribed" and review._number(e["details"].get("seconds"))]:
+        about["transcribed_ms"] = {"n": len(spoken), "median_ms": round(review._middle(spoken)), "worst_ms": max(spoken)}
+    seconds = frames = slow = 0
+    rates = []
+    for e in s.order:
+        said = e["details"]
+        if e["device_role"] == "headset" and e["event"] in ("health", "sample") and review._number(said.get("frames")):
+            took = said.get("seconds") if review._number(said.get("seconds")) else 1
+            if took > 0:
+                seconds, frames = seconds + took, frames + said["frames"]
+                slow += said.get("slow_frames") if review._number(said.get("slow_frames")) else 0
+                rates.append(said["frames"] / took)
+    if seconds:
+        about["frames"] = {"per_second": round(frames / seconds), "worst_per_second": round(min(rates)), "slow_frames": round(slow)}
+    if away := s.report["away"]:
+        about["breaks"] = {"n": len(away), "recovered": sum(each["until"] in ("active", "connected") for each in away), "ended": sum(each["until"] == "ending" for each in away),
+                           "why": review._by(each["why"] for each in away), "recovery_ms": [round(each["ms"]) for each in away if each["ms"] is not None][:12]}
+    refused = review._actions(s)[1]
+    if refused["n"]:
+        about["refused_actions"] = {"n": refused["n"], "of": refused["of"], "by_code": refused["by_code"]}
+    if (saves := review._saves(s))["n"]:
+        about["saves"] = {name: saves[name] for name in ("n", "durable", "failed", "unknown")}
+    return about
 
 
 def case(data: Path, session_id: str) -> dict:
@@ -71,26 +226,26 @@ def case(data: Path, session_id: str) -> dict:
     """
     with review._reading:
         s = review._Session(data, session_id)
-        slow = review._slow(s)
-        found: dict[tuple[str, str], dict] = {}
-        for n, e in enumerate(s.order):
-            late = not review._is_error(e)
-            if late and e["event_id"] not in slow:
-                continue
-            key = (e["event"], "slow" if late else review._word(_code(e)) or "")
-            group = found.setdefault(key, {"key": ":".join(key), "kind": key[0], "code": key[1], "weight": _weight(e, late), "area": _AREA.get(e["event"], "app"),
-                                           "times": 0, "lines": [], "ids": [], "wishes": [], "first_ms": None, "last_ms": None})
-            times = e["details"].get("times")
-            group["times"] += times if type(times) is int and 0 < times <= 100_000 else 1
-            group["lines"].append(n)
-            group["ids"].append(review._id_of(n, e))
-            if (request := review._request(e.get("request_id"))) and request not in group["wishes"]:
-                group["wishes"].append(request)
-            if when := s.whens[n]:
-                at = round(when[0] - s.begun)
-                group["first_ms"] = at if group["first_ms"] is None else min(group["first_ms"], at)
-                group["last_ms"] = at if group["last_ms"] is None else max(group["last_ms"], at)
-        groups = sorted(found.values(), key=lambda g: (WEIGHTS.index(g["weight"]), -g["times"], g["key"]))[:MOST_GROUPS]
+        found = []
+        for (kind, code), lines in _trouble(s).items():
+            moments = _moments(s, lines)
+            at = [when for when, _ in moments if when is not None]
+            found.append({"key": f"{kind}:{code}", "kind": kind, "code": code, "means": words.sentence(kind, code), "weight": _weight(s, kind, code, moments),
+                          "area": _AREA.get(kind, "app"), "times": _times(s, moments), "moments": moments, "at": at, "lines": lines,
+                          "first_ms": round(at[0]) if at else None, "last_ms": round(at[-1]) if at else None, "every_ms": _even(at), "took_ms": _took(s, kind, code, moments),
+                          "wishes": list(dict.fromkeys(request for n in lines if (request := review._request(s.order[n].get("request_id")))))})
+        groups = sorted(found, key=lambda g: (WEIGHTS.index(g["weight"]), -g["times"], g["key"]))[:MOST_GROUPS]
+        for n, group in enumerate(groups, 1):
+            group["id"] = f"g{n}"
+            picked = [group["moments"][0], group["moments"][len(group["moments"]) // 2], group["moments"][-1]]
+            picked = list(dict.fromkeys(line for _, line in picked))[:MOST_EXAMPLES]
+            group["examples"] = [review._id_of(line, s.order[line]) for line in picked]
+            group["shown"] = [{"id": review._id_of(line, s.order[line]), "at_ms": None if _start(s, line) is None else round(_start(s, line)),
+                               "from": s.order[line]["device_role"], "details": clean_details(s.order[line]["details"])} for line in picked]
+            group["shown"][0]["around"] = _around(s, picked[0])
+        for group in groups:        # those that always come within a second of it
+            group["with"] = [other["id"] for other in groups if other is not group and group["at"]
+                             and all(any(abs(mine - its) <= TOGETHER for its in other["at"]) for mine in group["at"])]
         worded = any(folder == "research" for folder, _ in review._files(data, session_id))
         marks, liked = {}, 0
         for entry in s.feedback:
@@ -106,29 +261,40 @@ def case(data: Path, session_id: str) -> dict:
             for group in groups:
                 if near.intersection(group["lines"]):
                     group.setdefault("marks", []).append(mark["id"])
-        for n, group in enumerate(groups, 1):
-            group["id"] = f"g{n}"
-            group["examples"] = list(dict.fromkeys([group["ids"][0], group["ids"][len(group["ids"]) // 2], group["ids"][-1]]))[:MOST_EXAMPLES]
         wishes = {r for g in groups for r in g["wishes"][:MOST_EXAMPLES]} | {m["request"] for m in marks.values() if m["request"]}
-        words = {r: [{"event": line["event"], "text": line["text"][:MOST_WORD]} for line in lines] for r, lines in review._words(s, wishes).items()} if worded else {}
+        said = {r: [{"event": line["event"], "text": line["text"][:MOST_WORD]} for line in lines] for r, lines in review._words(s, wishes).items()} if worded else {}
         utc = min((at for e in s.order if (at := review._utc(e)) is not None), default=None)
         ends = [when[1] - s.begun for when in s.whens if when]
         about = {"began_utc_ms": None if utc is None else round(utc), "ms": round(max(ends)) if ends else None,
                  "build": next((b for e in s.order if isinstance(b := e.get("build_id"), str)), None)}
-    told = {"session_id": session_id, **about, "models": settings.now().models(),
-            "groups": [{"id": g["id"], "kind": g["kind"], "code": g["code"], "times": g["times"], "first_ms": g["first_ms"], "last_ms": g["last_ms"],
-                        "examples": g["examples"], "wishes": g["wishes"][:MOST_EXAMPLES], "marks": g.get("marks", [])[:MOST_EXAMPLES]} for g in groups],
-            "marks": list(marks.values()), **({"words": words} if words else {})}
+        figures = _figures(s)
+    told = {"session_id": session_id, **about, "figures": figures, "models": settings.now().models(),
+            "groups": [{"id": g["id"], "kind": g["kind"], "code": g["code"], "means": g["means"], "weight": g["weight"], "times": g["times"], "first_ms": g["first_ms"], "last_ms": g["last_ms"],
+                        **({"every_ms": g["every_ms"]} if g["every_ms"] else {}), **({"took_ms": g["took_ms"]} if g["took_ms"] else {}), **({"always_with": g["with"]} if g["with"] else {}),
+                        "examples": g["shown"], "wishes": g["wishes"][:MOST_EXAMPLES], "marks": g.get("marks", [])[:MOST_EXAMPLES]} for g in groups],
+            "marks": list(marks.values()), **({"words": said} if said else {})}
     text = _within(told)
     return {"case": told, "text": text, "groups": groups, "marks": marks, "liked": liked, "worded": worded and ("words" in told or any("note" in m for m in told["marks"])), **about}
 
 
 def _within(told: dict) -> str:
-    """No longer than MOST_CASE letters: words of the player go first, then examples, then the least of the groups and marks."""
+    """
+    No longer than MOST_CASE letters. What goes, in this order, the least of the trouble first: what stood next to it, the details, words of the
+    player, marks, all but one example, and at last groups.
+    """
     def text() -> str:
         return json.dumps(told, ensure_ascii=False, separators=(",", ":"))
 
-    while len(said := text()) > MOST_CASE:
+    def drop(name: str) -> bool:
+        for group in reversed(told["groups"]):
+            for example in group["examples"]:
+                if example.pop(name, None) is not None:
+                    return True
+        return False
+
+    while len(text()) > MOST_CASE:
+        if drop("around") or drop("details"):
+            continue
         if told.get("words"):
             told["words"].popitem()
         elif len(told["marks"]) > 8:
@@ -138,12 +304,13 @@ def _within(told: dict) -> str:
                 del g["examples"][1:], g["wishes"][1:]
         elif told["groups"]:
             told["groups"].pop()
+        elif told["marks"]:
+            told["marks"].pop()
         else:
             break
     if not told.get("words"):
         told.pop("words", None)
-        return text()
-    return said
+    return text()
 
 
 # ---------------------------------------------------------------------------- what comes of it
@@ -169,7 +336,7 @@ def answered(text: str) -> list:
 
 def checked(made: dict, said: list) -> list[dict]:
     """At most five, each of which names only what is in the case. Every number is ours."""
-    examples = {each: group for group in made["case"]["groups"] for each in group["examples"]}
+    examples = {each["id"]: group for group in made["case"]["groups"] for each in group["examples"]}
     there = {group["id"] for group in made["case"]["groups"]}
     by_id = {group["id"]: group for group in made["groups"] if group["id"] in there}        # not those for which there was no room
     of_example = {each: by_id[group["id"]] for each, group in examples.items()}
@@ -200,17 +367,72 @@ def _note(title: str, groups: list[dict], marks: list[dict], named: list[str], w
             "keys": [g["key"] for g in groups] or [f"mark:{mark['category']}" for mark in marks]}
 
 
+def _follows(later: dict, first: dict) -> bool:
+    """Whether the one is only what comes of the other: the same refusal seen at the other end, or what a lost line brings with it."""
+    if first["key"] == "transcribed:slow" and later["key"] in ("first_shown:slow", "usable:slow", "turn_over:slow"):
+        return bool(later["wishes"]) and set(later["wishes"]) <= set(first["wishes"])     # the same wishes, held up where they began
+    if (later["key"], first["key"]) not in FOLLOWS and not (later["kind"], first["kind"], later["code"]) == ("confirmed", "acted", first["code"]):
+        return False
+    return bool(later["at"]) and all(any(abs(mine - its) <= TOGETHER for its in first["at"]) for mine in later["at"])
+
+
 def plain(made: dict) -> list[dict]:
     """The groups themselves as notes, for when nobody could be asked."""
-    notes = [_note(f"{g['kind']}: {g['code']}" if g["code"] else g["kind"], [g], [], []) for g in made["groups"][:MOST_NOTES]]
+    notes, told = [], set()
+    for group in made["groups"]:
+        if group["id"] in told or any(_follows(group, other) for other in made["groups"] if other is not group):
+            continue
+        if len(notes) == MOST_NOTES:
+            break
+        after = [other for other in made["groups"] if _follows(other, group)]
+        told.update(each["id"] for each in (group, *after))
+        note = _note(group["means"], [group, *after], [], [])
+        note["times"], note["first_ms"], note["last_ms"] = group["times"], group["first_ms"], group["last_ms"]
+        notes.append(note | {"every_ms": group["every_ms"], "measured": _measured(group)})
     for mark in list(made["marks"].values())[:MOST_NOTES - len(notes)]:
-        notes.append(_note(f"marked: {mark['category']}", [], [mark], [], what=_line(mark.get("note"))))
+        notes.append(_note(f"Somebody marked a moment: {mark['category'].replace('_', ' ')}", [], [mark], [], what=_line(mark.get("note"))))
     return sorted(notes, key=lambda note: WEIGHTS.index(note["weight"]))
+
+
+def _measured(group: dict) -> str | None:
+    if not (took := group["took_ms"]):
+        return None
+    low, high = (f"{ms / 1000:.1f}" for ms in took)
+    span = f"{low} s" if low == high else f"{low} to {high} s"
+    return {"transcribed": f"It took {span}", "usable": f"{span} from being seen to being usable"}.get(group["kind"], f"The headset was back after {span}")
+
+
+def _clock(ms: float) -> str:
+    return f"{int(ms // 60_000)}:{int(ms // 1000) % 60:02d}"
+
+
+def _when(note: dict) -> str:
+    """As whoever played remembers it: how often, and how far into the session."""
+    often = "Once" if note["times"] == 1 else f"{note['times']} times"
+    first, last = note["first_ms"], note["last_ms"]
+    if first is None:
+        return often
+    if note["times"] == 1 or _clock(first) == _clock(last):
+        return f"{often}, after {_clock(first)}"
+    every = f", evenly every {_clock(note['every_ms'])}" if note.get("every_ms") else ""
+    return f"{often}, first after {_clock(first)}, last after {_clock(last)}{every}"
+
+
+def _short(ids: list[str]) -> dict[str, str]:
+    """Each id of an event as short as it stays one among those of the page."""
+    short = {}
+    for each in ids:
+        process, _, number = each.rpartition("-")
+        process = process.rpartition("-")[2]
+        others = [other for other in ids if other != each and other.rpartition("-")[2] == number]
+        long = next((n for n in range(0, len(process) + 1, 4) if not any(other.rpartition("-")[0].rpartition("-")[2][:n] == process[:n] for other in others)), None)
+        short[each] = each if not number.isdigit() or long is None else f"\u2026{process[:long]}-{number}"
+    return short
 
 
 WHY = {None: "", "off": "Notes by AI are switched off.", "no_key": "there is no key for OpenRouter", "limit": "the spending limit is reached",
        "price_unknown": "nobody knows what the chosen model costs, and there is a spending limit", "failed": "the request did not get through",
-       "bad_answer": "what came back could not be used", "claude_not_listening": "Claude was not waiting"}
+       "bad_answer": "what came back could not be used", "claude_not_listening": "Claude was not waiting", "wish_first": "a wish came in between, and goes first"}
 
 
 def page(made: dict, notes: list[dict], why: str | None) -> str:
@@ -222,10 +444,13 @@ def page(made: dict, notes: list[dict], why: str | None) -> str:
         lines.append("Nothing went wrong and nothing was marked. Nobody was asked.")
     elif why:
         lines += [f"No AI was asked: {WHY[why]}" if why in ("limit", "no_key", "price_unknown", "claude_not_listening") else f"Without an AI: {WHY[why]}", ""]
+    short = _short(list(dict.fromkeys(each for note in notes for each in note["evidence"][:3])))
     for note in notes:
-        ids = ", ".join(note["evidence"][:3])
-        lines += [f"**{note['title']}** · {TOLD[note['weight']]} · seen in {note['seen']} of the last {note['of']} sessions",
-                  f"What happened: {note['what'] or str(note['times']) + ' times'} ({ids})"]
+        ids = ", ".join(short[each] for each in note["evidence"][:3])
+        seen = f" \u00b7 seen in {note['seen']} of the last {note['of']} sessions" if note["of"] > 1 else ""
+        said = note["what"] or note.get("measured")
+        what = said.rstrip(". ") + ". " if said else ""
+        lines += [f"**{note['title']}** \u00b7 {TOLD[note['weight']]}{seen}", f"What happened: {what}{_when(note)} ({ids})"]
         if note["likely"]:
             lines.append(f"Likely (a guess): {note['likely']}")
         lines += [f"Look at: {note['area']}." + (f" Next: {note['next']}" if note["next"] else ""), ""]
@@ -341,7 +566,7 @@ async def _openrouter(text: str) -> tuple[str | None, str | None, str, float | N
 async def _claude(text: str) -> tuple[str | None, str | None]:
     """A connected Claude in place of the request (#325). What it writes are the notes, one object each."""
     if not claude.desk.listening or claude.desk.job is not None:       # a wish is not made to wait for this
-        return None, "claude_not_listening"
+        return None, "claude_not_listening" if not claude.desk.listening else "wish_first"
     job = claude.Job("notes", text, None, "", None, None)
     said = []
     try:
@@ -352,7 +577,7 @@ async def _claude(text: str) -> tuple[str | None, str | None]:
                 elif isinstance(piece, claude.Looked):
                     piece.told.set_result({"lines": [{"line": n, "became": "done"} for n in range(1, len(said) + 1)], "cannot_be_played": []})
     except claude.Failed as exc:
-        return None, "claude_not_listening" if exc.kind in ("claude_off", "not_listening", "busy") else "failed"
+        return None, {"claude_off": "claude_not_listening", "claude_not_listening": "claude_not_listening", "claude_busy": "wish_first"}.get(exc.kind, "failed")
     return "\n".join(said), None
 
 
