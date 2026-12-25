@@ -147,7 +147,7 @@ namespace ImagineVR
             string statusText = _hidden ? "View hidden. Simulation keeps running on this Mac."
                 : !active ? "Reconnecting… waiting for live world state."
                 : $"Watching · {(cam != null ? cam.Mode.ToString() : "Follow")}{(cam != null && cam.Paused ? " (paused)" : "")}{(cam != null && cam.Degraded ? " · reduced rate" : "")}";
-            Say(_status, statusText, Pad, 50f, 748f, 0f);
+            Say(_status, statusText, Pad, 60f, 748f, 0f);
 
             float sx = 804f, sy = 82f;
             Put(_follow, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Follow, width: 120f);
@@ -155,7 +155,7 @@ namespace ImagineVR
             sy += 50f;
             Put(_tabletop, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Tabletop);
             Put(_clean, sx + 148f, sy, width: 148f);
-            _clean.Label.text = "Clean view";
+            _clean.Label.text = "Clean";
             sy += 50f;
             Put(_return, sx, sy);
             sy += 50f;

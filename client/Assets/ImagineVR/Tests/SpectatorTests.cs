@@ -184,6 +184,7 @@ namespace ImagineVR.Tests
                 wearer.Yaw = 180f;
                 world.Authority.Posed(wearer, 1000);
 
+                new HostSettings(Path.Combine(ImagineApp.Data, "host.json")) { SkipOpening = true }.Keep();
                 HostApp.Made = () => new HostService { Without = "Nothing can be built here." };
                 host = new GameObject("Host").AddComponent<HostApp>();
                 host.Camera.targetTexture = window;
@@ -224,6 +225,7 @@ namespace ImagineVR.Tests
             finally
             {
                 HostApp.Made = made;
+                File.Delete(Path.Combine(ImagineApp.Data, "host.json"));
                 foreach (Texture2D each in taken) Object.DestroyImmediate(each);
                 if (host != null) { host.Camera.targetTexture = null; Object.DestroyImmediate(host.gameObject); }
                 if (world != null) world.End();

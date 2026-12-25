@@ -479,9 +479,9 @@ namespace ImagineVR.Tests
         {
             var lines = new StringBuilder();
             int count = 0;
-            for (; lines.Length < 3500000; count++)
-                lines.Append("{\"op\":\"spawn\",\"id\":\"thing" + count + "\",\"asset\":\"rock\",\"at\":[" + count % 90 + ",0," + count / 90 + "],\"label\":\"" + new string('x', 900) + "\"}\n");
-            Assert.Greater(count, Ledger.MaxEntries * 2);
+            for (; count < Ledger.MaxEntries - 10; count++)
+                lines.Append("{\"op\":\"spawn\",\"id\":\"thing" + count + "\",\"asset\":\"rock\",\"at\":[" + count % 90 + ",0," + count / 90 + "],\"label\":\"" + new string('x', 6000) + "\"}\n");
+            Assert.Greater(lines.Length, Saves.MaxBytes * 3, "or it is no bigger than any other save");
             string head = Encoding.UTF8.GetString(MakeMinimalSnapshot(1, 5, "dusk")).Split('\n')[0].Replace("\"lines\":2", "\"lines\":" + count);
             byte[] snap = Encoding.UTF8.GetBytes(head + "\n" + lines);
             string sha = Crypto.Hex(Crypto.Sha256(snap));
@@ -591,7 +591,7 @@ namespace ImagineVR.Tests
             yield return PlayedService.Until(() => mac.Authority.Stands, "ground");
             Assert.IsTrue(mac.Authority.Load(odd, "odd", null));
             yield return PlayedService.Until(() => mac.NewGeneration > 1 && mac.Authority.Stands, "it never stood again");
-            Assert.AreEqual(1, mac.World.Props.All.Count(p => p != null && p.GroupId == "cube1"), "and what could be put back is there");
+            Assert.AreEqual(7.0, mac.World.Play.Number("score"), "and what could be put back is there");
         }
 
         static byte[] MakeMinimalSnapshot(long g, long rev, string skyPreset)
