@@ -22,6 +22,7 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 5 | In **Scan desktop QR**, **Start scan**, refuse the access to spatial data once | It says that the permission is off, and **Nearby computers** still works |
 | 5a | **Try the microphone** on the first panel. Say something, and **Play it back**. Then whisper, shout, and say nothing | It says each time what was wrong, or that it was good, and you would say the same of what you hear |
 | 5b | Switch the microphone off in the headset's own Settings, and try it again | It says so, and where to switch it on is where it says |
+| 5c | **Play standalone**, and with empty hands click the left stick: once standing still, and a few times while you walk | Standing still it listens for three seconds and says how that was. While you walk nothing comes of it |
 | 6 | Take the headset off for half a minute, and put it on again (the Mac keeps your place for one minute) | It comes back by itself |
 
 ## B. The workshop (5 minutes, costs nothing)
