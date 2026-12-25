@@ -9,7 +9,7 @@ import pytest
 
 from building import built
 from hosting import settles
-from imagine import hosted, review, stt, wishes
+from imagine import config, hosted, review, stt, wishes
 from test_hosted_turns import Played, names, plays
 from test_hosted_wishes import recording
 
@@ -91,3 +91,9 @@ def test_the_recogniser_says_how_sure_it_is():
     model = types.SimpleNamespace(transcribe=lambda samples, **_: ([part, dropped], None))
     doubt: list[float] = []
     assert stt._hear(model, None, doubt=doubt) == "a red ball" and doubt == [-0.7] and -0.7 < stt.UNSURE < -0.3
+
+
+def test_building_it_costs_no_second_one_of_the_wishes_of_a_minute(monkeypatch):
+    monkeypatch.setattr(config, "TURNS_PER_MINUTE", 1)
+    case = SAID["service"][0]["steps"]
+    plays([*case[:8], {"at": 6, "do": "turn", "request": B, "want": {"answer": {"text": case[7]["text"]}}}], Played().step)
