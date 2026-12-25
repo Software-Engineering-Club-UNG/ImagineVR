@@ -300,6 +300,7 @@ namespace ImagineVR.Tests
                         yield return null;
                         if (!Page().Equals(typing)) continue;
                         var said = new object[] { null, null };
+                        ((IList)Field("_options").GetValue(lobby)).Clear();
                         choices.Invoke(lobby, said);
                         text = (string)said[1];
                         ((TMPro.TextMeshProUGUI)Field("_heading").GetValue(lobby)).text = (string)said[0];
@@ -369,6 +370,7 @@ namespace ImagineVR.Tests
                 // back, and nothing is sent; what is written is there the next time
                 Field("_menu").SetValue(lobby, true);
                 go.Invoke(lobby, new[] { typing });
+                yield return Frames(2);
                 yield return Taps("b");
                 InputSystem.QueueStateEvent(pad, new UnityEngine.InputSystem.LowLevel.GamepadState().WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.East));
                 yield return Frames(3);
