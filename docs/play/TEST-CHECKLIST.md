@@ -53,6 +53,7 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 17 | Stop it halfway | What is there stays, and no more comes |
 | 17a | "A gate with a button that only works when I have three coins, and the coins". Press it without them, then with them | "Locked" and a dull knock, felt lightly in the hand. Then it clicks and opens. It never says what is missing |
 | 17b | "Hide a treasure chest far behind that hill, and tell me to get to it". Look away from it, turn round, walk there | An arrow at the edge, then a mark over it with the metres. Neither sways when you move your head, or bothers your eyes. It is gone when you are there |
+| 17c | "A bowling alley that I can really play, with a score". Bowl a few frames | The board at the end of the lane faces you and can be read from where you throw. It counts right, and the ball comes back |
 | 18 | Get on a ride, drive, get off | You sit where you should, and stand on the ground after |
 | 18a | Ask for a tank to drive, and get on. Point with your right hand, and press **B** a few times | The turret follows your hand, and a ring shows where it will hit: amber while it turns, green once it is there. Each press is one shot that you hear and feel once |
 | 18b | Ask for somebody with a name who knows something. Look at them from two steps off, hold A and ask. Then turn your back on them and ask for a tree | They answer, and nothing is built. The tree is built, and they say nothing |
