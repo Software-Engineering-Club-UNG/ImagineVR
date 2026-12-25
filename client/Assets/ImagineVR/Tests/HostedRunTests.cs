@@ -568,6 +568,9 @@ namespace ImagineVR.Tests
             // both are in one scene, where the headset's would stand in the way of the Mac's
             foreach (ImagineVR.World world in UnityEngine.Object.FindObjectsByType<ImagineVR.World>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 if (_real == null || world != _real.World) foreach (Collider c in world.GetComponentsInChildren<Collider>(true)) c.enabled = false;
+            // and so would the Mac's image of whoever wears it: its hands are where theirs are, and would push them along for ever
+            if (_rig != null && _real != null && _real.Authority.Wearer != null)
+                foreach (Collider mine in _rig.GetComponentsInChildren<Collider>(true)) foreach (Collider its in _real.Authority.Wearer.GetComponentsInChildren<Collider>(true)) Physics.IgnoreCollision(mine, its);
             // (but for the toy car, which only a hand finds, and only here)
             if (_follower.Rover != null) _follower.Rover.Prop.GetComponent<Collider>().enabled = true;
         }

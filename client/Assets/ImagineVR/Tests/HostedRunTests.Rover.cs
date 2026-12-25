@@ -59,6 +59,7 @@ namespace ImagineVR.Tests
 
             IEnumerator Grips()
             {
+                Vector3 stood = _rig.transform.position;
                 PointsAt(Toy().Prop.transform.position + Vector3.up * 0.06f);
                 yield return Waits(0.4);
                 InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.E));
@@ -67,6 +68,7 @@ namespace ImagineVR.Tests
                 _rig.DesktopLookAt(0f, 0f);
                 yield return Waits(0.4);
                 Assert.AreSame(Toy().Prop, _rig.RightGrabber.Held);
+                Assert.Less(Vector3.Distance(stood, _rig.transform.position), 0.02f, "a car in the hand moves nobody");
                 Assert.Less(Vector3.Distance(Toy().Prop.transform.position, Car().At), 0.03f, "it is in the same place in that hand");
             }
 
