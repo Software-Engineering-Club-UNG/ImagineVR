@@ -17,7 +17,7 @@ namespace ImagineVR
         const float Width = 900f, Height = 720f;
         const float ScanSeconds = 25f;
 
-        enum Page { Home, Nearby, Known, Scan, Saves, Privacy, Feedback, Typing, Voice, Microphone, Connecting }
+        enum Page { Home, Nearby, Known, Scan, Saves, Older, Privacy, Feedback, Typing, Voice, Microphone, Connecting }
 
         readonly List<(string Label, Action Do)> _options = new List<(string, Action)>(Rows);
         readonly TextMeshProUGUI[] _labels = new TextMeshProUGUI[Rows];
@@ -119,6 +119,7 @@ namespace ImagineVR
             if (_looked && _point?.SavedUtc == _link.LastSavedUtc) return;
             _looked = true;
             _saves = _link.ListSoloSaves();
+            _withOlder = null;
             _pointFile = _link.PathOf(_point = _link.ReturnPoint);
             _olderFile = _link.PathOf(_older = _link.LastFromAMac);
         }
@@ -262,7 +263,7 @@ namespace ImagineVR
                         text = SavedStatusText() + (_saves.Count > 0 ? "  Choose a save to bring here." : "");
                         Option("Save current world", SaveCurrent);
                     }
-                    else text = _saves.Count == 0 ? "No saved worlds are on this headset yet." : "Choose a world to send to the Mac. Only the selected world is sent.";
+                    else text = _saveNotice ?? (_saves.Count == 0 ? "No saved worlds are on this headset yet." : "Choose a world to send to the Mac. Only the selected world is sent.");
                     List(_saves, save => save.Name, save =>
                     {
                         if (_link.BringWorld(save.Name) != null)
@@ -272,8 +273,10 @@ namespace ImagineVR
                             if (inWorld) _menu = false;
                         }
                     });
+                    if (WithOlder().Count > 0) Option("Older versions…", () => { _olderWorld = null; Go(Page.Older); });
                     Option("Back", () => Go(_savesFrom));
                     break;
+                case Page.Older: OfOlder(out title, out text); break;
                 case Page.Privacy:
                     title = "Watching & privacy";
                     // (there is room for three lines, and each choice says itself whether it is on. The last sentence is what they agree to: it is never the one to be shortened)
@@ -583,6 +586,7 @@ namespace ImagineVR
             if (_rig.AltPressed)
             {
                 if (_page == Page.Saves) Go(_savesFrom);
+                else if (_page == Page.Older) BackFromOlder();
                 else if (_page == Page.Privacy) Go(_privacyFrom);
                 else if (_page == Page.Feedback) Go(Page.Connecting);
                 else if (_page == Page.Voice) Go(Page.Connecting);

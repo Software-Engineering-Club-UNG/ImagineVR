@@ -78,6 +78,7 @@ In a game, a small mark can stand over what you are after, with the metres to it
 The worlds are kept on the headset. The Mac sends its world over by itself, at most every 30 seconds while something changes and before a new wish is built. The panel (X) says when the last one arrived.
 
 - **Saves**, then **Save current world**, keeps one under a name of its own.
+- When a save is written over ("save castle" a second time), what was there before is kept: up to 5 versions of each world, and fewer if all of them together pass 24 MB, the oldest going first. What the Mac sends by itself pushes none of them out. **Saves** (or **Bring a saved world**), then **Older versions…**, then the world, lists them with when each was saved. **Open as a copy** brings that one to the Mac as a save of its own ("castle copy") and leaves the newest as it is. Alone on the headset the versions are kept too, but there is no panel to open them from. Deleting a world deletes its versions; renaming keeps them.
 - If the connection breaks, the world on the Mac stands still and waits. The headset goes on trying by itself. Come back within the time that it shows, and you are where you were.
 - After that, or if the Mac app has closed: **Last world from a Mac** on the first panel opens the last one that arrived, on the headset alone. **Bring a saved world**, once you are connected, takes any of them to the Mac.
 - To end: **Disconnect** in the headset, or **End session** on the Mac. Both save first. Wait for "Saved" before you take the headset off for good.

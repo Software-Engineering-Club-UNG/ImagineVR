@@ -135,7 +135,8 @@ namespace ImagineVR
                     text.Append(Header(words, lines.Count + state.Count, write.Omitted)).Append('\n');
                     foreach (string line in lines) text.Append(line).Append('\n');
                     foreach (string line in state) text.Append(line).Append('\n');
-                    Put(folder, path, Utf8.GetBytes(text.ToString()));
+                    if (named) WriteOver(folder, path, Utf8.GetBytes(text.ToString()), Step);
+                    else Put(folder, path, Utf8.GetBytes(text.ToString()));
                     foreach (string old in outdated) Guard("outdated", () => Erase(old));
                 }
                 catch (Exception e) { write.Error = e; }
