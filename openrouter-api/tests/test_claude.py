@@ -6,15 +6,20 @@ asked anything, and whatever goes to OpenRouter is counted: nothing.
 import asyncio
 import contextlib
 import json
+import stat
+import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
+import httpx
 import pytest
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from desktop import LAUNCHER, Outside, until
+from desktop import LAUNCHER, SECRET, SERVER, until
+from imagine import claude as claude_desk
 from test_desktop_service import _turn, home, outside, start  # noqa: F401 - the fixtures
 
 BALL = '{"op":"spawn","id":"ball","asset":"beach_ball","at":[0,1,2]}'
@@ -23,13 +28,20 @@ SAY = '{"op":"say","text":"There is your ball."}'
 
 
 @pytest.fixture
-def mac(start, home, outside):  # noqa: F811
+def chosen(start, outside):  # noqa: F811
     """A service with a key, so that it could ask, with Claude chosen and switched on."""
-    app = start(stand_in={"provider": outside.url, "key": "sk-or-v1-scripted"})
-    assert app.post("settings", {"by": "claude"})["by"] == "claude"
-    app.post("claude", {"on": True})
-    yield app
+    def begin(limits: dict | None = None, key: str = "sk-or-v1-scripted"):
+        app = start(stand_in={"provider": outside.url, "key": key, "claude": {"BEAT": 0.3, **(limits or {})}})
+        assert app.post("settings", {"by": "claude"})["by"] == "claude"
+        app.post("claude", {"on": True})
+        return app
+    yield begin
     assert not outside.asked, "nothing goes to OpenRouter while Claude builds"
+
+
+@pytest.fixture
+def mac(chosen):
+    return chosen()
 
 
 @contextlib.asynccontextmanager
@@ -116,3 +128,266 @@ def test_a_wish_is_built_piece_by_piece_and_the_world_grows(mac, home):  # noqa:
             assert (await call("build", job="0" * 16, lines=[BALL]))["over"] == "no_such_job"
             assert (await call("next_job", wait_seconds=0))["job"] is None
     asyncio.run(plays())
+
+
+class Raw:
+    """A Claude's side of the door without the program between: it says nothing unless it is told to, so it can fall silent."""
+
+    def __init__(self, app, who: str = "0" * 24):
+        self.who = who
+        self.file = json.loads((app.data / "claude.json").read_text())
+
+    def post(self, what: str, said: dict | None = None, secret: str | None = None, header: str = "X-Claude-Pass") -> httpx.Response:
+        return httpx.post(f"http://127.0.0.1:{self.file['port']}/claude/{what}", json={"who": self.who, **(said or {})},
+                          headers={header: self.file["pass"] if secret is None else secret}, timeout=40, trust_env=False)
+
+    async def ask(self, what: str, said: dict | None = None) -> dict:
+        return (await asyncio.to_thread(self.post, what, said)).json()
+
+
+def failed(lines: list[dict]) -> str:
+    [error] = [line for line in lines if line["op"] == "error"]
+    assert error["retryable"] and lines[-1] == {"op": "done", "outcome": "failed"}, lines
+    assert error["message"] == claude_desk.SORRY.get(error["kind"], error["message"])
+    return error["kind"]
+
+
+async def taken(app, raw, who: str = "s", text: str = "a ball"):
+    """A wish that is asked for while that one waits, and the job that it takes."""
+    waits = asyncio.create_task(raw.ask("next", {"wait_seconds": 30}))
+    await listening(app)
+    turn = Asked(app, text, who=who)
+    return turn, (await waits)["job"]
+
+
+async def a_wish_works_raw(app, raw):
+    turn, job = await taken(app, raw, who="after")
+    assert (await raw.ask("build", {"job": job, "lines": [BALL], "done": True}))["done"]
+    assert (await turn.over())[-1]["outcome"] == "world_changed"
+
+
+async def a_wish_works(app, home):  # noqa: F811
+    async with claude(app, home) as call:
+        waits = asyncio.create_task(call("next_job", wait_seconds=30))
+        await listening(app)
+        turn = Asked(app, "a ball", who="after")
+        job = await waits
+        assert (await call("build", job=job["job"], lines=[BALL], done=True))["done"]
+        assert (await turn.over())[-1]["outcome"] == "world_changed"
+
+
+def test_with_nobody_there_it_is_said_at_once_and_the_next_wish_works(mac, home):  # noqa: F811
+    async def plays():
+        began = time.monotonic()
+        assert failed(await Asked(mac).over()) == "claude_not_listening" and time.monotonic() - began < 5
+        mac.post("claude", {"on": False})
+        assert failed(await Asked(mac, who="off").over()) == "claude_off"
+        mac.post("claude", {"on": True})
+        await a_wish_works(mac, home)
+    asyncio.run(plays())
+
+
+@pytest.mark.parametrize("key", ["sk-or-v1-scripted", ""], ids=["with a key", "with none"])
+def test_no_key_is_needed_and_one_that_is_there_is_not_used(chosen, home, key):  # noqa: F811
+    app = chosen(key=key)
+    asyncio.run(a_wish_works(app, home))
+    said = app.get("status")["generation"]
+    assert (said["by"], said["key"]) == ("claude", "set" if key else "none")
+    assert app.get("spending")["session"]["requests"] == 0
+
+
+def test_one_that_is_connected_and_does_not_take_it_and_one_that_is_busy(chosen):
+    app = chosen({"TAKE": 1.0})
+
+    async def plays():
+        raw = Raw(app)
+        await raw.ask("here")
+        assert app.get("claude")["state"] == "connected"
+        assert failed(await Asked(app).over()) == "claude_not_listening"
+        first, job = await taken(app, raw, who="one")
+        assert failed(await Asked(app, who="two").over()) == "claude_busy"
+        assert (await raw.ask("build", {"job": job, "lines": [BALL], "done": True}))["done"]
+        assert (await first.over())[-1]["outcome"] == "world_changed"
+        await a_wish_works_raw(app, raw)
+    asyncio.run(plays())
+
+
+@pytest.mark.parametrize("limits, pieces, kind, over", [
+    ({"FIRST": 1.0}, [], "claude_slow", "too_slow"),
+    ({"BETWEEN": 1.0}, [[BALL]], "claude_slow", "too_slow"),
+    ({"ALL": 2.0}, [[BALL]], "claude_slow", "too_slow"),
+    ({"ALIVE": 1.5}, [[BALL]], "claude_gone", "stopped"),
+], ids=["no first line", "nothing more", "too long in all", "it falls silent"])
+def test_a_job_that_takes_too_long_or_is_left_has_one_end(chosen, limits, pieces, kind, over):
+    app = chosen(limits)
+
+    async def plays():
+        raw = Raw(app)
+        turn, job = await taken(app, raw)
+        for piece in pieces:
+            assert "lines" in await raw.ask("build", {"job": job, "lines": piece})
+        ended = await turn.over()
+        assert failed(ended) == kind
+        assert not pieces or any(line.get("id") == "ball" for line in ended), "what was built stays"
+        assert (await raw.ask("build", {"job": job, "lines": [TREE]})) == {"over": over}
+    asyncio.run(plays())
+
+
+def test_given_up_switched_off_halfway_and_closed_by_claude(mac, home):  # noqa: F811
+    async def job_for(call, who):
+        waits = asyncio.create_task(call("next_job", wait_seconds=30))
+        await listening(mac)
+        turn = Asked(mac, who=who)
+        return turn, (await waits)["job"]
+
+    async def plays():
+        async with claude(mac, home) as call:
+            turn, job = await job_for(call, "a")
+            assert (await call("give_up", job=job, say="I can't build a working telephone here."))["over"] == "done"
+            lines = await turn.over()
+            assert failed(lines) == "claude_gave_up" and "working telephone" in lines[-2]["message"]
+
+            turn, job = await job_for(call, "b")
+            await call("build", job=job, lines=[BALL])
+            mac.post("claude", {"on": False})
+            assert failed(await turn.over()) == "claude_off"
+            with pytest.raises(RuntimeError, match="closed, or Claude is not switched on"):
+                await call("build", job=job, lines=[TREE])
+            mac.post("claude", {"on": True})
+
+            turn, job = await job_for(call, "c")          # the same Claude finds the new pass by itself
+            await call("build", job=job, lines=[BALL])
+        assert failed(await turn.over()) == "claude_gone"          # it has closed its end
+        await a_wish_works(mac, home)
+    asyncio.run(plays())
+
+
+def test_stop_ends_the_job_and_the_next_wish_works(mac):
+    async def plays():
+        raw = Raw(mac)
+        waits = asyncio.create_task(raw.ask("next", {"wait_seconds": 30}))
+        await listening(mac)
+        stop = threading.Event()
+
+        def asks():         # as the app does it: it stops reading, and hangs up
+            with mac.client.stream("POST", "/v1/turn", headers={"X-Session-Id": "stopped"}, json={"text": "a ball"}) as response:
+                for _ in response.iter_lines():
+                    if stop.is_set():
+                        break
+        thread = threading.Thread(target=asks, daemon=True)
+        thread.start()
+        job = (await waits)["job"]
+        await raw.ask("build", {"job": job, "lines": [BALL]})
+        stop.set()
+        await asyncio.to_thread(thread.join, 10)
+        await asyncio.to_thread(until, lambda: mac.get("claude")["state"] != "building", 10, "it is still building")
+        assert (await raw.ask("build", {"job": job, "lines": [TREE]})) == {"over": "stopped"}
+        await a_wish_works_raw(mac, raw)
+    asyncio.run(plays())
+
+
+def test_something_that_cannot_be_played_is_told_and_may_be_mended_once(mac):
+    async def plays():
+        raw = Raw(mac)
+        turn, job = await taken(mac, raw, text="a game of ducks")
+        broken = ['{"op":"spawn","id":"gate","asset":"castle_gate","at":[0,0,9]}', '{"op":"when","id":"end","event":"grab","target":"crown","do":[{"act":"win"}]}']
+        first = await raw.ask("build", {"job": job, "lines": broken, "done": True})
+        assert first["done"] is False and first["cannot_be_played"] and "Mend it" in first["mend"], first
+        assert not turn.done.is_set()
+        assert (await raw.ask("build", {"job": job, "lines": [], "done": True}))["done"] is True
+        await turn.over()
+    asyncio.run(plays())
+
+
+def test_a_story_that_calls_back_is_a_job_only_for_one_that_waits(mac):
+    async def plays():
+        quiet = await Asked(mac, event="a bell rang", who="story").over()
+        assert [line["op"] for line in quiet] == ["done"] and quiet[-1]["outcome"] == "ignored"
+        raw = Raw(mac)
+        waits = asyncio.create_task(raw.ask("next", {"wait_seconds": 30}))
+        await listening(mac)
+        turn = Asked(mac, event="a bell rang", who="another story")
+        job = await waits
+        assert job["kind"] == "event" and job["what_happened"] == "a bell rang" and "player_said" not in job and "a bell rang" not in job["world"]
+        await raw.ask("build", {"job": job["job"], "lines": ['{"op":"narrate","text":"Somebody is at the door."}'], "done": True})
+        assert any(line["op"] in ("narrate", "speak") for line in await turn.over())
+    asyncio.run(plays())
+
+
+def test_off_means_no_file_and_no_door_and_each_door_takes_its_own_pass(start, outside):  # noqa: F811
+    app = start(stand_in={"provider": outside.url})
+    file = app.data / "claude.json"
+    assert app.post("claude", {"on": True}, 409)["code"] == "not_chosen" and not file.exists()
+    assert app.post("settings", {"by": "nobody"}, 422)["problems"][0]["code"] == "unknown_builder"
+    app.post("settings", {"by": "claude"})
+    assert not file.exists() and app.post("claude", {"on": "yes"}, 422)["code"] == "not_understood"
+    assert app.client.post("/claude/here", json={"who": "0" * 24}).status_code == 401
+    assert app.post("claude", {"on": True})["state"] == "waiting" and stat.S_IMODE(file.stat().st_mode) == 0o600
+    raw = Raw(app)
+    assert raw.post("here").status_code == 200
+    assert raw.post("here", secret="x" * 43).status_code == 401
+    assert raw.post("here", secret=SECRET).status_code == 401 and raw.post("here", secret=SECRET, header="X-App-Token").status_code == 401
+    for path in ("control/status", "v1/health"):
+        for header in ("X-App-Token", "X-Claude-Pass"):
+            assert httpx.get(f"http://127.0.0.1:{raw.file['port']}/{path}", headers={header: raw.file["pass"]}, trust_env=False).status_code == 401
+    other = Raw(app, who="1" * 24).post("here")
+    assert other.status_code == 409 and "One at a time" in other.json()["message"]
+    assert app.post("claude", {"on": False})["state"] == "off" and not file.exists() and raw.post("here").status_code == 401
+
+    app.post("claude", {"on": True})
+    old = json.loads(file.read_text())["pass"]
+    app.close()
+    assert not file.exists(), "a service that is gone leaves no file"
+    file.write_text('{"port": 1, "pass": "left by one that was killed"}')
+    again = start(stand_in={"provider": outside.url})
+    new = json.loads(file.read_text())
+    assert again.get("claude")["on"] and new["pass"] != old and new["port"] == again.line["port"]
+    assert again.post("settings", {"by": "openrouter"})["by"] == "openrouter" and not file.exists()
+    again.post("settings", {"by": "claude"})
+    assert again.get("claude")["on"] is False and not file.exists()
+
+
+def test_the_answers_are_those_that_the_page_is_tested_against(start, outside):  # noqa: F811
+    said = json.loads((SERVER.parent / "shared" / "desktop-claude.json").read_text(encoding="utf-8"))
+    app = start(stand_in={"provider": outside.url})
+
+    def same(state: str) -> None:
+        want, got, status = said["states"][state], app.get("claude"), app.get("status")
+        names = ("by", "on", "state", "say", "move_first")          # where the program lies is that of an installation
+        assert got["bundle"] is None and set(got) == set(want["claude"]) and {name: got[name] for name in names} == {name: want["claude"][name] for name in names}
+        assert "builder" not in want or status["builder"] == want["builder"]
+        assert "generation" not in want or {name: status["generation"][name] for name in want["generation"]} == want["generation"]
+
+    same("openrouter")
+    app.post("settings", {"by": "claude"})
+    same("off")
+    app.post("claude", {"on": True})
+    same("waiting")
+    Raw(app).post("here")
+    same("connected")
+
+
+def test_the_line_for_claude_code_runs_in_a_shell_as_it_is(tmp_path, monkeypatch):
+    program = "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service"
+    monkeypatch.setattr(claude_desk.sys, "executable", program)
+    monkeypatch.setattr(claude_desk.sys, "frozen", True, raising=False)
+    told = claude_desk.Desk().told()
+    wanted = json.loads((SERVER.parent / "shared" / "desktop-claude.json").read_text(encoding="utf-8"))["states"]["off"]["claude"]
+    assert told["command"] == wanted["command"] and told["line"] == wanted["line"]
+    stand_in = tmp_path / "claude"
+    stand_in.write_text('#!/bin/sh\nfor each in "$@"; do echo "$each"; done > "$0.got"\n')
+    stand_in.chmod(0o755)
+    subprocess.run(["sh", "-c", told["line"]], env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, check=True)
+    assert (tmp_path / "claude.got").read_text().splitlines() == ["mcp", "add", "imaginevr", "--", program, "mcp"]
+
+    monkeypatch.setattr(claude_desk.sys, "executable", "/private/var/folders/x/AppTranslocation/1/d/" + program[1:])
+    moved = claude_desk.Desk().told()
+    assert (moved["move_first"], moved["command"], moved["line"], moved["bundle"]) == (True, None, None, None)
+
+
+def test_a_door_that_cannot_be_opened_stays_shut(tmp_path):
+    desk = claude_desk.Desk()
+    desk.data = tmp_path / "not there"
+    with pytest.raises(OSError):
+        desk.switch(True)
+    assert not desk.on and desk.state() == "off"
