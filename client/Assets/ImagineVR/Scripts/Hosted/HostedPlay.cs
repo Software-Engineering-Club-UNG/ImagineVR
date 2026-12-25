@@ -43,6 +43,7 @@ namespace ImagineVR
         readonly bool[] _took = new bool[2];        // the trigger of that hand was pulled at the card
         readonly Worn _worn = new Worn();
         HeardCard _card;
+        Photos _photos;
         HostedDraft _over, _rang;       // the one that was before them as they began to speak; and the last that was heard to come
         Rig _rig;
         Vehicle _walk;
@@ -98,6 +99,8 @@ namespace ImagineVR
                 if (once.Text("act") == "haptic") rig.Haptic(once.Text("hand") == "r", s.Num("strength", 0.5f), s.Num("seconds", 0.05f));
             };
             gameObject.AddComponent<PressHint>().Init(rig, right => _ride == null && HandReady(right));
+            _photos = gameObject.AddComponent<Photos>();
+            _photos.Init(rig, Terminal, () => Follower.World);
             Play(false);
         }
 
@@ -111,6 +114,7 @@ namespace ImagineVR
             world.Music = new Music(world);
             world.Sent += Goes;
             world.Noted += Terminal.Note;
+            world.Photographed += _photos.Take;
             return world;
         }
 
@@ -367,7 +371,7 @@ namespace ImagineVR
         void Play(bool plays)
         {
             _plays = plays;
-            if (!plays) Voice.Cancel();
+            if (!plays) { Voice.Cancel(); _photos.Away(); }
             Voice.enabled = _box.enabled = plays;
             Terminal.gameObject.SetActive(plays);
             if (!plays) return;

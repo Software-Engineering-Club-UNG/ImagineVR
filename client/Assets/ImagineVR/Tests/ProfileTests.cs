@@ -150,11 +150,17 @@ namespace ImagineVR.Tests
                 ImagineApp.Instance.StartCoroutine(ImagineApp.Instance.WatchServer());      // as one that is not quiet does
                 Prop camera = null;
                 yield return Until(() => (camera = world.Props.All.FirstOrDefault(p => p != null && p.GroupId == "cam")) != null, "the camera");
-                string said = null;
-                world.Happened += what => { if (what.StartsWith("Camera photo: ")) said = what.Substring(14); };
-                for (int i = 0; i < 6; i++) { camera.GetComponent<HeldItemRuntime>().Use(true, true, camera.transform.position, Vector3.forward); yield return new WaitForSeconds(0.3f); }
-                Assert.IsNotNull(said, "a photo was taken");
-                StringAssert.StartsWith(profile, said);
+                var said = new List<string>();
+                world.Happened += said.Add;
+                world.Noted += said.Add;
+                for (int i = 0; i < 6; i++)
+                {
+                    typeof(Grabber).GetMethod("Grab", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(ImagineApp.Instance.Rig.RightGrabber, new object[] { camera, "test" });
+                    camera.GetComponent<HeldItemRuntime>().Use(true, true, camera.transform.position, Vector3.forward);
+                    yield return new WaitForSeconds(0.4f);
+                }
+                yield return Until(() => Directory.GetFiles(profile, "ImagineVR-photo-*.png", SearchOption.AllDirectories).Length == 5, "the newest five photos");
+                foreach (string each in said) StringAssert.DoesNotContain("photo", each);
                 if (time == 0) Assert.IsNull(_exit, "it is still under way");
                 else
                 {
@@ -162,7 +168,11 @@ namespace ImagineVR.Tests
                     Assert.AreEqual(time == 1 ? 1 : 0, _exit);
                     Assert.IsNotEmpty(Directory.GetFiles(profile, "w-castle.ndjson", SearchOption.AllDirectories), "the script's save");
                 }
+                string log = SessionLog.Path;
                 Stop();
+                string written = File.ReadAllText(log);
+                StringAssert.Contains("\"kind\":\"photo\"", written);
+                StringAssert.DoesNotContain("ImagineVR-photo", written, "where the photos are is no line of a log");
                 Untouched(_app, "after run " + time);
             }
             foreach (string file in Directory.GetFiles(_out, "*", SearchOption.AllDirectories)) StringAssert.DoesNotContain(_app.Secret, File.ReadAllText(file), file);

@@ -156,7 +156,7 @@ namespace ImagineVR
                 case "extinguish": return "Hold trigger for a cooling spray; nearby loose props stop moving.";
                 case "bubbles": return "Hold trigger to blow bubbles.";
                 case "confetti": return "Trigger launches a confetti burst.";
-                case "camera": return "Trigger saves a game screenshot, rotating through five local slots.";
+                case "camera": return "Trigger takes a photo of what it points at; the newest five are kept.";
                 case "grapple": return "Trigger pulls the player to a nearby safe ground landing.";
                 case "teleport": return "Trigger relocates the player to a nearby safe ground landing.";
                 case "music": return "Trigger plays a chime and sparkles.";
@@ -185,6 +185,7 @@ namespace ImagineVR
                 mb => HeldMesh(mb, id, model, accent, variant, size)).Hold().Solid(0.35f, 0.15f);
             def.Held = profile;
             if (model == "tool" || model == "rod" || model == "gadget" || model == "gun") def.AsTool();
+            if (action == "camera") def.Lens = V(0, 0.12f, 0.085f);
             if (action == "wand") def.Does("wand");
             if (action == "bubbles") def.Does("bubbles");
             if (action == "confetti") def.Does("confetti");

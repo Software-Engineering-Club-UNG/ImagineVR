@@ -1,6 +1,6 @@
 {
   "language_version": 3,
-  "catalog_version": "1.416.1f600467",
+  "catalog_version": "1.416.de3e6181",
   "limits": {
     "max_spawned": 140,
     "max_scatter_count": 300,
@@ -3063,7 +3063,7 @@
     },
     {
       "id": "camera",
-      "desc": "camera. Trigger saves a game screenshot, rotating through five local slots.",
+      "desc": "camera. Trigger takes a photo of what it points at; the newest five are kept.",
       "tags": ["held", "gadgets", "camera"],
       "aliases": ["camera"],
       "category": "gadgets",
@@ -3071,7 +3071,7 @@
       "holdable": true,
       "prop": true,
       "held_action": "camera",
-      "use": "camera. Trigger saves a game screenshot, rotating through five local slots."
+      "use": "camera. Trigger takes a photo of what it points at; the newest five are kept."
     },
     {
       "id": "grappling_launcher",

@@ -21,7 +21,6 @@ namespace ImagineVR
         Material lineMaterial;
         GameObject bobber;
         Mesh bobberMesh;
-        static int photoSlot;
         static readonly RaycastHit[] Hits = new RaycastHit[48];
         static readonly Collider[] LandingHits = new Collider[32];
         /// <summary>The reaches, in metres, and a drink's servings. The code here and the help label (HeldHelp) read these same numbers.</summary>
@@ -130,9 +129,9 @@ namespace ImagineVR
                     Fx.Burst(tip, profile.Color, Color.white, 4, 0.8f, 0.025f, 0.4f, 0, false);
                     if (TargetProp(TouchReach, out Prop painted)) painted.SetTint(profile.Color); break;
                 case "camera":
-                    string path = System.IO.Path.Combine(ImagineApp.Data, "ImagineVR-photo-" + (photoSlot++ % 5) + ".png");
-                    System.IO.Directory.CreateDirectory(ImagineApp.Data);
-                    ScreenCapture.CaptureScreenshot(path); Sfx.Play("tap", tip, 0.6f); World.Emit("Camera photo: " + path); break;
+                    Sfx.Play("tap", tip, 0.6f);
+                    if (prop.Holder != null) World.Photograph(prop.Holder.Right);
+                    break;
                 case "grapple": case "teleport":
                     if (Ray(tip, aim, profile.Action == "grapple" ? GrappleReach : TeleportReach, out RaycastHit landing) && World.Vehicle != null && landing.normal.y > 0.65f && landing.collider.attachedRigidbody == null)
                     {

@@ -246,6 +246,7 @@ namespace ImagineVR
                     case "fade": World.Play.Fade(s.Num("seconds", 1f), Of("color")); break;
                     case "shake": World.Play.Shake(s.Num("amount")); break;
                     case "speak": World.Play.Speak(s.Str("id"), s.Str("text"), s.Str("voice"), s.Str("audio")); break;
+                    case "photo": World.Photograph(once.Text("hand") == "r"); break;
                     case "note": World.Note(s.Str("text", "")); break;
                     case "hurt": if (World.Play.Hud != null) World.Play.Hud.Hurt(at); happened?.Invoke(once); break;
                     default: happened?.Invoke(once); break;

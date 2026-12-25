@@ -325,6 +325,8 @@ A commit is everything that changed for good in one tick. W numbers them, S take
 
 Somebody who speaks is `{"act":"speak","id":"rosa","text":"…","voice":"warm","audio":"…/v1/audio/<name>"}`, `audio` only if the voice was made with the answer. What W itself has to tell the wearer ("no room for the tree") is `{"act":"note","text":"…"}`. A commit may have events and no changes.
 
+A camera that is used is `{"act":"photo","hand":"r"}`, and nothing else is said of it. **H takes the picture**, of what the camera in that hand sees and without anything that the app puts before the wearer's eyes, and keeps the newest five among its own files. If it holds no camera there any more, there is no photo. W and S take none and write none, and a file's place is in no note, no event and no log, in solo play either: it has the name of whoever owns the computer in it.
+
 A commit has to fit into a message. What does not goes on in the next one, with the same `tick`: a wood is a `put` and as many `scenery` as it takes.
 
 ### A gap
