@@ -259,7 +259,7 @@ namespace ImagineVR
             {
                 _rightHead.text = _selectedId != null ? "Overview · " + _selectedId : "Overview";
                 _detail.gameObject.SetActive(true);
-                _detail.text = Terminal.Plain(FormatOverview(_overview));
+                _detail.text = PlainLines(FormatOverview(_overview));
             }
 
             Put(_back, Pad, y + 382f);

@@ -139,7 +139,7 @@ namespace ImagineVR
             Put(_hide, sx, sy, width: 296f);
             sy += 54f;
 
-            Say(_legend, "WASD/QE move · Arrows turn · R reframe · C clean view.\nPermission is controlled on the headset only.", sx, sy, 296f, 0f);
+            SayLines(_legend, "WASD/QE move · Arrows turn · R reframe · C clean view.\nPermission is controlled on the headset only.", sx, sy, 296f, 0f);
             Put(_back, sx, 462f);
             return 504f;
         }

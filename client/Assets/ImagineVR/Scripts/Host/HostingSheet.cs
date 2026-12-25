@@ -281,7 +281,7 @@ namespace ImagineVR
                 : state == "ending" ? "Saving the world to the headset before closing…" + (saveLine != null ? "\n" + saveLine : "")
                 : Seated(state) ? "Host only" + (label == null ? "" : " · Headset " + label) + (_room.Number("left_ms") is double left ? $" · {Mathf.CeilToInt((float)left / 1000f)} s left" : "") + (saveLine != null ? "\n" + saveLine : "") + (researchLine != null ? "\n" + researchLine : "")
                 : Service.Runs ? null : NotUp;
-            y = Say(_network, about, Pad, y, Main, 14f);
+            y = SayLines(_network, about, Pad, y, Main, 14f);
             y = Say(_notice, _ending || _closing ? "This will disconnect the headset and end its current session." : _deletingResearch ? "Delete research records for this session from this Mac? This cannot be undone." : _error ?? _researchNote, Pad, y, Main, 10f);
 
             if (_showDevices) y = LayDevices(y);

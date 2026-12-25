@@ -99,6 +99,23 @@ namespace ImagineVR
             if (leads) First = button;
         }
 
+        /// <summary>Says multi-line text while neutralizing TMP rich-text tags without flattening newlines.</summary>
+        protected static string PlainLines(string text) =>
+            string.IsNullOrEmpty(text) ? "" : text.Replace('<', '[').Replace('>', ']').Replace("\r", "");
+
+        /// <summary>Says multi-line text there, preserving explicit line breaks, and answers where the next thing may begin.</summary>
+        protected static float SayLines(TextMeshProUGUI text, string words, float x, float y, float width, float gap)
+        {
+            bool there = !string.IsNullOrEmpty(words);
+            text.gameObject.SetActive(there);
+            if (!there) return y;
+            text.text = PlainLines(words);
+            HostLook.Move(text.rectTransform, x, y, width, 0f);
+            float high = HostLook.Needs(text);
+            text.rectTransform.sizeDelta = new Vector2(width, high);
+            return y + high + gap;
+        }
+
         /// <summary>Says it there, and answers where the next thing may begin.</summary>
         protected static float Say(TextMeshProUGUI text, string words, float x, float y, float width, float gap)
         {
