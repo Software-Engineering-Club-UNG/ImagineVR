@@ -329,10 +329,12 @@ Made of what is on the disk of this Mac: the traces (`docs/hosted-play.md`, "Tra
 | `actions`, `refused_actions` | `total` and `by_do`, so that `undo`, `redo` and `reset` are each under their own name; those that were not done, `by_code`. Since traces of version 2 an action is written only around trouble (`docs/hosted-play.md`, "What is written"): the total is what each minute counted, and `unavailable` is of the actions that are written |
 | `answered` | from the wearer's hand to the answer, at the headset: `median_ms`, `worst_ms`. Of version 2 the middle is that of the minutes' middles. Null where nothing says |
 | `saves` | `n`, `durable`, `failed`, `unknown`, `durable_ms` |
-| `breaks` | `n`, `recovered`, `ended`, `open`, `why`, `recovery_ms` |
+| `breaks` | `n`, `recovered`, `ended`, `open`, `why`, `recovery_ms`, `never_came_back`, `app_left_ms` |
 | `feedback` | `markers`, `by_category`, `by_source`, `rated`, `ratings` (how many gave which number: only the wearer's own), `notes` (how many have one, not what it says), `partial` (markers around which not all is there) |
 | `costs` | `wishes` (of how many the cost is written), `requests`, `confirmed`, `calculated`, `estimated`, `unpriced_requests`, `beside`, and `by_outcome` with the same for those that ended each way. The sums are of the wishes whose cost is written and are null where there is none. What the three words mean, and `beside`: "Traces" |
 | `missing` | `sources` (who wrote nothing), `unclosed` (by role, processes that ended without closing: their last minute is read from what they left, `docs/hosted-play.md`), `lost` (lines that are not there, by role), `dropped` (left out, by why), `unreadable_lines`, `unknown_versions` (lines of a newer build, by its `schema_version`), `unread_files` (too long, or not a plain file), `clock_unknown` |
+
+A break after which the headset was never there again, at which it was only left (its app put away, taken off, or a goodbye), is how somebody stopped playing and not a break: it is in none of these figures, and `app_left_ms` says how far into the session it was. Any other that was never mended counts, and `never_came_back` says so. The session's notes judge it by the same function.
 
 Nothing of this is a judgement. An undo, a stop or leaving early is counted as what was seen; only a number that the wearer gave is a rating.
 

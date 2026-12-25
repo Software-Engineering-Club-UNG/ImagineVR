@@ -54,6 +54,8 @@ def renamed(stmt: dict, own: Named, ref: Named, make: Named, asset: Named) -> di
             out[key] = ref(out[key])
     if op == "arrange":
         out["ids"] = [ref(name) for name in out["ids"]]
+    if op in ("hud", "stage") and isinstance(out.get("at"), str):      # what an objective is about; anywhere else `at` is a position
+        out["at"] = ref(out["at"])
     for key in ("test", "if"):
         if out.get(key):
             out[key] = expr.renamed(out[key], ref)
@@ -89,7 +91,7 @@ def in_world(world) -> tuple[set[str], set[str]]:
     def noted(found: set[str]) -> Named:
         return lambda name: found.add(name) or name
 
-    for stmt in [*world.things.values(), *world.rules.values(), *world.extras.values()]:
+    for stmt in [*world.things.values(), *world.rules.values(), *world.extras.values(), *filter(None, [world.globals.get("hud")])]:
         renamed(stmt, noted(given), noted(spoken), str, str)
     if world.structure:
         given.add(world.structure["id"])

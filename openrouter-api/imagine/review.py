@@ -21,11 +21,11 @@ from . import held, private, retention
 from .joined import JUMP, ROLES, Game, _event, _key, _number, _utc, _word, clean_details, read
 from .markers import CATEGORIES, SOURCES
 from .traces import SPENT
-from .wishes import DRAFTS
 from .windows import AFTER_MS, BEFORE_MS, recovered
 from .wishes import DRAFTS
 
 PAGE = 200
+LEAVING = 60_000                # so near the break the headset has said that it was put away, or was taken off
 MOST_SESSIONS = 100             # that are listed
 MOST_WORDS = 40                 # lines of one wish
 SHOW = ("", "errors", "slow", "feedback", "world")
@@ -331,12 +331,64 @@ def _saves(s: _Session) -> dict:
             "durable_ms": _measure([[save["ms"]] * 2 if save["ms"] is not None else "not_written" for save in saves if save["outcome"] == "durable"])}
 
 
+def start(s: _Session, n: int) -> float | None:
+    """When that line was, in ms since the session began."""
+    when = s.whens[n]
+    return None if when is None else when[0] - s.begun
+
+
+def back(s: _Session, at: float) -> float | None:
+    """How long after it the headset was there again, if it was."""
+    for n, e in enumerate(s.order):
+        there = e["event"] == "room" and e["details"].get("state") == "active" or e["event"] == "link" and e["details"].get("what") == "open"
+        if there and (then := start(s, n)) is not None and at < then:
+            return then - at
+    return None
+
+
+def left(s: _Session, at: float) -> bool:
+    """
+    Whether a break that was not mended is only how somebody stopped playing: the headset says that its app was put away (`away`,
+    held.py), it was taken off about then, or the wearer said goodbye. Read by the review and by the session's notes (notes.py).
+    """
+    for n, e in enumerate(s.order):
+        if (when := start(s, n)) is None or when < at - LEAVING:
+            continue
+        said = e["details"]
+        if e["event"] == "unclosed" and e["device_role"] == "headset" and said.get("code") == "away":
+            return True
+        if e["event"] == "room" and said.get("why") == "not_ready" and when <= at + LEAVING:
+            return True
+        if e["event"] == "link" and said.get("code") == "left":
+            return True
+    return False
+
+
+def _lost_for_good(s: _Session) -> float | None:
+    """When the break began after which the headset was never there again."""
+    lost = None
+    for n, e in enumerate(s.order):
+        if e["event"] != "room" or e["device_role"] != "service":
+            continue
+        if e["details"].get("state") == "suspended":
+            lost = n if lost is None else lost
+        elif e["details"].get("state") in ("active", "connected"):
+            lost = None
+    return None if lost is None else start(s, lost)
+
+
 def _breaks(s: _Session) -> dict:
-    away = s.report["away"]
-    back = [each for each in away if each["until"] in ("active", "connected")]
-    return {"n": len(away) if "service" in s.roles else None, "recovered": len(back), "ended": sum(1 for each in away if each["until"] == "ending"),
+    """One that was never mended and is how somebody stopped playing is none: every session would have it."""
+    away, gone_at = s.report["away"], _lost_for_good(s)
+    never = [each for each in away if each["until"] in ("ending", None)]
+    app_left = bool(never) and gone_at is not None and left(s, gone_at)
+    if app_left:
+        away = [each for each in away if each["until"] not in ("ending", None)]
+    mended = [each for each in away if each["until"] in ("active", "connected")]
+    return {"n": len(away) if "service" in s.roles else None, "recovered": len(mended), "ended": sum(1 for each in away if each["until"] == "ending"),
             "open": sum(1 for each in away if each["until"] is None), "why": _by(each["why"] for each in away),
-            "recovery_ms": _measure([[each["ms"]] * 2 if each["ms"] is not None else "not_comparable" for each in back])}
+            "never_came_back": (0 if app_left else len(never)) if "service" in s.roles else None, "app_left_ms": round(gone_at) if app_left else None,
+            "recovery_ms": _measure([[each["ms"]] * 2 if each["ms"] is not None else "not_comparable" for each in mended])}
 
 
 def _rating(entry: dict) -> int | None:
