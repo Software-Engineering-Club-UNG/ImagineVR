@@ -1,0 +1,61 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace ImagineVR.Tests
+{
+    public sealed partial class HostedRunTests
+    {
+        [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
+        [Timeout(300000)]
+        public IEnumerator ARelativeBuildUsesThePlaceWhereTheWearerAsked([Values(false, true)] bool spare, [Values(false, true)] bool check)
+        {
+            Dictionary<string, object> fixture = Hosted.Shared("hosted-context");
+            Statement scene = Statement.Wrap(fixture);
+            yield return Meets(spare, fixture.Each("world").Select(each => MiniJson.Serialize(each)).ToArray());
+            _provider.Auto = request =>
+            {
+                if (request.Path == "/chat/completions") request.Answer(200, Writes(MiniJson.Serialize(fixture.Under("answer"))));
+                else request.Answer(404, "{}");
+            };
+
+            Vector3 spoken = scene.Vec("speaking", Vector3.zero);
+            float yaw = scene.Num("yaw");
+            Vector2 Map(Vector3 at) => new Vector2(at.x, at.z);
+            IEnumerator Here(Vector3 at) => Until(() => Vector2.Distance(Map(_real.Authority.Wearer.Head.position), Map(at)) < 0.1f &&
+                Mathf.Abs(Mathf.DeltaAngle(_real.Authority.Wearer.Head.eulerAngles.y, yaw)) < 1f, "the Mac did not see the wearer arrive and turn");
+            _rig.transform.position = spoken;
+            _rig.DesktopLookAt(yaw, 0f);
+            yield return Here(spoken);
+
+            if (check)
+            {
+                _link.ChecksWords = true;
+                _play.Say(Voice.EncodeWav(new float[16000], 1, 16000));
+                yield return Until(() => _link.Draft != null, "the recording was not shown");
+                Vector3 approval = scene.Vec("approval", Vector3.zero);
+                yield return Until(() =>
+                {
+                    _rig.transform.position = Vector3.MoveTowards(_rig.transform.position, approval, Mathf.Min(Time.unscaledDeltaTime * 3f, 0.08f));
+                    return _rig.transform.position == approval;
+                }, "the wearer did not walk");
+                yield return Here(approval);
+                Assert.IsNotNull(_link.Build(_link.Draft), "the draft could not be approved");
+            }
+            else Assert.IsTrue(_play.Type(fixture.Text("says")));
+
+            string id = fixture.Under("answer").Text("id");
+            yield return Until(() => _real.World.Objects.Get(id)?.Items.Count == 1 && _follower.World.Objects.Get(id)?.Items.Count == 1,
+                "the tree did not reach both worlds", 40.0);
+            Vector2 expected = Map(scene.Vec("lands", Vector3.zero));
+            foreach (ImagineVR.World world in new[] { _real.World, _follower.World })
+            {
+                Vector2 placed = Map(world.Objects.Get(id).Items.Single().Position);
+                Assert.Less(Vector2.Distance(placed, expected), 0.25f, $"tree at {placed}, expected {expected} from {fixture.Text("pose")}");
+            }
+        }
+    }
+}

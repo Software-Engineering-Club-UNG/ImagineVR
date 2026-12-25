@@ -483,6 +483,19 @@ A headset may have what was said made out and shown before anything is asked or 
 
 S tells W `{"k":"wish","request":"…","to":"rosa"}`, `to` null for the builder. W puts it into the queue that it has, and asks for it when its turn has come and it holds a lease: `POST /v1/turn` with the headers of today, `X-Request-Id` the `request`, and `{"wish":true}` for a body. S puts the words, the preferences and what both H and W can play in their places.
 
+The context contract below is in progress. The Mac supplies the same context as solo play. `shared/hosted-context.json` gives an example of a request made away from the middle of the world.
+
+| Header | What the Mac knows |
+|---|---|
+| `X-User-Pose` | The last tracked position and facing when W receives the wish, as `x,z,yaw` in world coordinates. `home` is the unbuilt room. |
+| `X-User-State` | What the wearer holds and rides, and their surroundings when the request is sent. |
+| `X-Play-State` | The counters, stage and player condition at sending. |
+| `X-History` | How many changes can be undone and redone. |
+| `X-Outcomes` | What landed or changed from earlier numbered requests. |
+| `X-Session-Expected` | `yes` when the Mac has statements the builder should know. |
+
+For **Build it** and **Tell**, S includes `checked` in `wish`, with the original request ID. W keeps the original place where it heard the words. If the world was replaced, the wearer was repositioned, or their ride changed, W takes the current tracked pose when it asks. A lost pose is omitted. The headset sends poses separately, so at the time a wish reaches W it can use the newest sample it has received. The context is for the turn and stays out of ordinary logs.
+
 - **It has begun when the answer is a 200**, and it begins once. Before that S looks: the wish is of the wearer who is here, it has not begun, it is not over, and the room is `active`. Else a 403 with `not_now` (W asks again when it holds a lease), `begun` or `unknown` (W lets go of it).
 - If W closes the answer or loses it before its `done`, S breaks off what is out, as today, and W says how it ended.
 - **No wish hangs.** When it is W's move (the wish is the oldest, none is in hand and W has not asked for it; or its answer is over and W has not said `over`), S waits for a word from W about it: `/v1/turn`, `/v1/session/restore` with its `X-Request-Id`, or `played`. After 30 s without one, counted only while the room is `active`, S ends it as `failed`, `broke`, and tells W `stop`. S also says `stop` when W speaks of one as going on that is over, or that S does not know.

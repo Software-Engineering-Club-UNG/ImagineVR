@@ -1,0 +1,14 @@
+{
+  "_comment": "A relative build in docs/hosted-play.md. Approval comes from another position, after a continuous walk in the same world.",
+  "world": [
+    {"op": "sky", "preset": "morning", "t": 0.1},
+    {"op": "terrain", "type": "flat", "material": "grass", "t": 0.1}
+  ],
+  "says": "put a pine tree four metres in front of me",
+  "speaking": [12, 0, 7],
+  "approval": [12, 0, 10],
+  "yaw": 90,
+  "pose": "12.00,7.00,90.0",
+  "answer": {"op": "spawn", "id": "pine", "asset": "pine_tree", "at": [0, 0, 4], "t": 0.2},
+  "lands": [16, 0, 7]
+}
