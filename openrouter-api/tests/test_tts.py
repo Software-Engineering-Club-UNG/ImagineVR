@@ -445,21 +445,31 @@ def test_say_does_not_outlive_whoever_waits(monkeypatch, by_mac, tmp_path):
     monkeypatch.setattr(tts, "SAY", str(stands_in))
     monkeypatch.setattr(tts, "_mac_voices", {})
 
+    def pids() -> list[str]:
+        return seen.read_text().split() if seen.exists() else []
+
     async def run():
         monkeypatch.setattr(tts, "_MAC_SECONDS", 0.5)
         assert await tts.fetch(tts.start("Halt!")) is None
         monkeypatch.setattr(tts, "_MAC_SECONDS", 30)
-        lines = [tts.start(f"Halt {i}!") for i in range(4)]
-        await settles(lambda: len(seen.read_text().split()) == 3)
+        lines, before = [tts.start(f"Halt {i}!") for i in range(4)], len(pids())       # (none, if this computer has so much to do that it never began)
+        await settles(lambda: len(pids()) == before + 2, seconds=20)
         assert len(list(by_mac.iterdir())) == 2, "two at a time"
         tasks = [tts._clips[line][1] for line in lines]
         tts.forget()
         await asyncio.gather(*tasks, return_exceptions=True)
 
     asyncio.run(run())
-    pids = seen.read_text().split()
-    assert len(pids) == 3 and list(by_mac.iterdir()) == []
-    for pid in pids:
+    assert 2 <= len(pids()) <= 3 and list(by_mac.iterdir()) == []
+
+    async def is_closed():
+        tts.start("Halt again!")
+        await asyncio.sleep(0)
+
+    for _ in range(20):
+        asyncio.run(is_closed())        # the app is closed just as somebody begins to speak
+    assert list(by_mac.iterdir()) == []
+    for pid in pids():
         with pytest.raises(ProcessLookupError):
             os.kill(int(pid), 0)
 

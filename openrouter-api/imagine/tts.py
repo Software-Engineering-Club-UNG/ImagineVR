@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -259,20 +260,35 @@ def _sayable(text: str) -> str:
     return text if any(letter.isalnum() for letter in text) else ""
 
 
-async def _say(*how: str, text: str = "") -> bytes:
-    """What `say` writes to its output. The words go in by its input, where nobody who lists the processes sees them. It does not outlive whoever waits for it."""
-    about = {name: os.environ[name] for name in ("HOME", "USER", "TMPDIR") if name in os.environ}
-    process = await asyncio.create_subprocess_exec(SAY, *how, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                                                   env={**about, "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"})
-    try:
-        async with asyncio.timeout(_MAC_SECONDS):
-            out, _ = await process.communicate(text.encode())
-    finally:
-        if process.returncode is None:
+def _runs(process: subprocess.Popen, text: str) -> tuple[int, bytes]:
+    """In a thread: until it is over, or its time is. It is gone after that, and its pipes too."""
+    with process:
+        try:
+            out, _ = process.communicate(text.encode(), timeout=_MAC_SECONDS)
+        except BaseException:
             process.kill()
-            await process.wait()
-    if process.returncode:
-        raise RuntimeError(f"say ended with {process.returncode}")
+            raise
+    return process.returncode, out
+
+
+async def _say(*how: str, text: str = "") -> bytes:
+    """
+    What `say` writes to its output. The words go in by its input, where nobody who lists the processes sees them. It does not outlive whoever
+    waits for it. (Not by asyncio's own processes: called off while one is only just being started, along with all else, they are waited for without end.)
+    """
+    about = {name: os.environ[name] for name in ("HOME", "USER", "TMPDIR") if name in os.environ}
+    process = subprocess.Popen([SAY, *how], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               env={**about, "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"})
+    said = asyncio.get_running_loop().run_in_executor(None, _runs, process, text)
+    try:
+        await asyncio.wait({said})
+    finally:
+        if not said.done():
+            process.kill()
+            await asyncio.wait({said})
+    code, out = said.result()
+    if code:
+        raise RuntimeError(f"say ended with {code}")
     return out
 
 
