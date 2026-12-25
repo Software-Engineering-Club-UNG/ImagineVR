@@ -97,6 +97,7 @@ namespace ImagineVR
                 Statement s = Statement.Wrap(once);
                 if (once.Text("act") == "haptic") rig.Haptic(once.Text("hand") == "r", s.Num("strength", 0.5f), s.Num("seconds", 0.05f));
             };
+            gameObject.AddComponent<PressHint>().Init(rig, right => _ride == null && HandReady(right));
             Play(false);
         }
 

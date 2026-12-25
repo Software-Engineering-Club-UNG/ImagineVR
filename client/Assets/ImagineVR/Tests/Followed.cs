@@ -22,6 +22,8 @@ namespace ImagineVR.Tests
         public readonly List<(Vector3 Feet, float Yaw)> Sent = new List<(Vector3, float)>();
         /// <summary>The Mac may go on while the headset is in it.</summary>
         public bool Goes = true;
+        /// <summary>The line has broken: nothing that the Mac says arrives, and what it said by the time that they enter again is in the baseline alone.</summary>
+        public bool Away { get; private set; }
         public int Asked, Came, Worlds;
 
         readonly System.Random _chance;
@@ -75,6 +77,12 @@ namespace ImagineVR.Tests
             Link.Seat.Enter();
         }
 
+        public void Breaks()
+        {
+            Away = true;
+            Link.Seat.Lost(null, Link.Now);
+        }
+
         /// <summary>What the service and the headset's app do in each frame. To be called when the frame's own updates are done.</summary>
         public void Frame(float dt)
         {
@@ -86,7 +94,7 @@ namespace ImagineVR.Tests
             Link.Reads();
             foreach (Dictionary<string, object> heard in Link.Heard.ToList()) Service(heard);
             Link.Heard.Clear();
-            if (_active)
+            if (_active && !Away)
             {
                 while (_said < Mac.Commits.Count) { long rev = ++_said; Carries(6, () => Says(rev)); }
                 foreach (var each in _under.Where(each => each.At <= _frame).ToList()) { _under.Remove(each); each.Does(); }
@@ -112,7 +120,7 @@ namespace ImagineVR.Tests
             switch (heard.Text("k"))
             {
                 case "enter":
-                    Mac.HasLease = _active = false;
+                    Mac.HasLease = _active = Away = false;
                     _under.Clear();
                     byte[] all = Snapshot();
                     Link.Says("k", "snapshot", "id", "00112233aabb" + (++_pictures).ToString("x4"), "g", Mac.Authority.Generation, "rev", Mac.Authority.Revision, "tick", Mac.Authority.Tick,

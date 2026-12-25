@@ -240,5 +240,40 @@ namespace ImagineVR.Tests
             Assert.IsTrue(door.WantsOpen);
             yield return null;
         }
+
+        /// <summary>One that is locked has been pressed all the same, so nothing was refused. It sounds dull and is felt, and doesn't click.</summary>
+        [UnityTest]
+        public IEnumerator ASwitchThatDoesNotWorkNowIsFeltAndDoesNotClick()
+        {
+            foreach (string line in new[] { "{'op':'terrain','type':'flat','t':0.1}", "{'op':'var','name':'coins','value':0}", "{'op':'var','name':'opened','value':0}", "{'op':'spawn','id':'gate','asset':'push_button','at':[0,0,4]}",
+                "{'op':'when','id':'opens','event':'press','target':'gate','if':'coins >= 1','do':[{'act':'add','var':'opened'}]}" })
+            {
+                while (!_mac.Authority.Stands) yield return null;
+                _mac.Play(line);
+            }
+            while (!_mac.Authority.Stands || _mac.World.Terrain.Settling) yield return null;
+            Hittable gate = Hittable.All.Single(each => each.Group == "gate");
+            Vector3 aim = gate.GetComponent<Collider>().bounds.center, from = aim + new Vector3(0f, 0.3f, -0.8f);
+            Quaternion look = Quaternion.LookRotation(aim - from);
+            _wearer.Right.At = from - _wearer.Rig;
+            _mac.Authority.Posed(_wearer, 1000);
+            string Pressed(long a) => _mac.Authority.Acted(new Dictionary<string, object>
+            {
+                ["k"] = "act", ["g"] = 1.0, ["e"] = 1.0, ["n"] = (double)a, ["a"] = (double)a, ["do"] = "press", ["hand"] = "r", ["i"] = (double)gate.Number,
+                ["at"] = HostedState.Numbers(from.x, from.y, from.z, look.x, look.y, look.z, look.w), ["in"] = 0.0, ["jump"] = (double)_wearer.Jump
+            }).Text("code");
+            int before = _mac.Commits.Count;
+            Assert.AreEqual("done", Pressed(1));
+            Assert.AreEqual(0.0, _mac.World.Play.Number("opened"));
+            CollectionAssert.AreEqual(new[] { "thud" }, _mac.Events("sound", before).Select(each => each.Text("name")));
+            Assert.AreEqual("r", _mac.Events("haptic", before).Single().Text("hand"));
+
+            _mac.World.Play.Set("coins", 1.0);
+            before = _mac.Commits.Count;
+            Assert.AreEqual("done", Pressed(2));
+            Assert.AreEqual(1.0, _mac.World.Play.Number("opened"));
+            CollectionAssert.AreEqual(new[] { "click" }, _mac.Events("sound", before).Select(each => each.Text("name")));
+            Assert.IsEmpty(_mac.Events("haptic", before));
+        }
     }
 }

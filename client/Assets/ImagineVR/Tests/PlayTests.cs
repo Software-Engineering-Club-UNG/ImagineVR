@@ -71,6 +71,23 @@ namespace ImagineVR.Tests
             }
         }
 
+        /// <summary>Whether something can be true is known before the dice are thrown, as far as it doesn't hang on them.</summary>
+        [Test]
+        public void WhatIsLeftToChanceIsOpenAndNothingElseIs()
+        {
+            var host = new Table { Vars = new Dictionary<string, object> { ["coins"] = 2.0 } };
+            foreach ((string text, bool chance, bool may) in new[]
+                {
+                    ("coins >= 3", false, false), ("coins >= 2", false, true), ("rand(0,1) < 0", true, true), ("not rand(0,1) >= 0", true, true), ("coins >= 3 and rand() < 0.5", true, false),
+                    ("coins >= 2 and (rand() < 0.5 or coins > 9)", true, true), ("coins >= 3 or rand() < 0.5", true, true), ("coins >= 3 or rand() < 0.5 and coins > 5", true, false),
+                    ("max(1, floor(rand(0, 6))) == 7", true, true), ("coins >= 3 +", false, false)
+                })
+            {
+                Expr e = Expr.Of(text);
+                Assert.AreEqual((chance, may), (e.Chance, e.May(host)), text);
+            }
+        }
+
         [Test]
         public void CountersRulesAndBanners()
         {

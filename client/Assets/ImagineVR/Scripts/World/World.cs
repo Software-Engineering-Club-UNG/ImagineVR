@@ -627,35 +627,49 @@ namespace ImagineVR
         /// <summary>
         /// An empty hand pointed at something and the trigger pulled: `press`. A lever, a button, a
         /// chest, a planet in a museum. Only things a `press` rule is about answer; anything else is
-        /// left to the next use of the trigger (getting into a car, opening a door).
+        /// left to the next use of the trigger (getting into a car, opening a door). One that doesn't work
+        /// now has been pressed all the same: it gives a dull sound, and nothing else happens.
         /// </summary>
-        public bool TryPress(Transform hand, int? expected = null, float allowance = 0f)
+        public bool TryPress(Transform hand, int? expected = null, float allowance = 0f) => Press(hand, expected, allowance) != Rules.Press.None;
+
+        /// <summary>The same, and what it came to.</summary>
+        public Rules.Press Press(Transform hand, int? expected = null, float allowance = 0f)
         {
-            if (!PointedSwitch(hand, out Rules.Subject subject, out Vector3 at, allowance)) return false;
-            if (expected.HasValue && expected.Value != NumberOf(subject)) return false;
-            Rules.Fire("press", subject);
-            Sfx.Play("click", at, 0.6f);
-            return true;
+            Rules.Press now = PointedPress(hand, out Rules.Subject subject, out RaycastHit hit, allowance);
+            if (now == Rules.Press.None || expected.HasValue && expected.Value != NumberOf(subject)) return Rules.Press.None;
+            if (now == Rules.Press.Works)
+            {
+                Rules.Fire("press", subject);
+                Sfx.Play("click", hit.point, 0.6f);
+            }
+            else
+            {
+                SessionLog.Write("press_nothing", "id", subject.Group, "why", now.ToString().ToLowerInvariant());
+                Sfx.Play("thud", hit.point, 0.35f, 1.7f);
+            }
+            return now;
         }
 
-        internal int PointedSwitch(Transform hand) => PointedSwitch(hand, out Rules.Subject subject, out _) ? NumberOf(subject) : 0;
+        internal int PointedSwitch(Transform hand) => PointedPress(hand, out Rules.Subject subject, out _) != Rules.Press.None ? NumberOf(subject) : 0;
 
-        static int NumberOf(in Rules.Subject subject) => subject.Prop?.Number ?? subject.Creature?.Number ?? subject.Hit?.Number ?? 0;
+        internal static int NumberOf(in Rules.Subject subject) => subject.Prop?.Number ?? subject.Creature?.Number ?? subject.Hit?.Number ?? 0;
 
-        bool PointedSwitch(Transform hand, out Rules.Subject subject, out Vector3 at, float allowance = 0f)
+        /// <summary>What a hand points at within its reach, with nothing before it, that a rule about a press is about; and what pressing it would come to. It only looks.</summary>
+        internal Rules.Press PointedPress(Transform hand, out Rules.Subject subject, out RaycastHit hit, float allowance = 0f, bool named = false)
         {
-            (subject, at) = (default, default);
-            if (hand == null || Rules.Count == 0) return false;
-            if (!Physics.SphereCast(hand.position, 0.06f, hand.forward, out RaycastHit hit, 3.5f + allowance, ~0, QueryTriggerInteraction.Ignore)) return false;
-            at = hit.point;
+            (subject, hit) = (default, default);
+            if (hand == null || Rules.Count == 0) return Rules.Press.None;
+            if (!Physics.SphereCast(hand.position, 0.06f, hand.forward, out hit, 3.5f + allowance, ~0, QueryTriggerInteraction.Ignore)) return Rules.Press.None;
             Prop prop = hit.collider.GetComponentInParent<Prop>();
             Creature creature = hit.collider.GetComponentInParent<Creature>();
             Hittable h = hit.collider.GetComponentInParent<Hittable>();
             if (prop != null && !prop.Held) subject = Rules.Of(prop);
             else if (creature != null) subject = Rules.Of(creature);
             else if (h != null) subject = Rules.Of(h);
-            else return false;
-            return Rules.Handles("press", subject);
+            else return Rules.Press.None;
+            Rules.Press now = Rules.PressOf(subject, named);
+            // (a cart whose rule doesn't fire now can still be got into)
+            return now != Rules.Press.None && now != Rules.Press.Works && PointedRide(hand, out _, out _, out _, allowance) != 0 ? Rules.Press.None : now;
         }
 
         static readonly int RealId = Shader.PropertyToID("_ImReal");

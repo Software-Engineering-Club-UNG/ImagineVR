@@ -33,6 +33,7 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 8 | Throw it | It leaves the hand as you threw it, without a jump |
 | 9 | Take something by pointing at it, on the ground a few metres off | It comes. Try near ones too |
 | 10 | Let go and grip again quickly, several times | It never sticks to the hand, or vanishes from it |
+| 10a | Point at the switch with an empty hand, then away | It says what to press, and you can read it without stepping closer. It is gone when you point away |
 | 11 | Press the switch, and undo | The light changes, and changes back |
 
 ## C. Your own world (20 minutes, costs money: set a limit first)
@@ -49,6 +50,7 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 15 | "Make it red", "take that away", undo, redo | Only that changes |
 | 16 | X, **Type a request**, write a short one and send it | The letters are easy to hit. It is built like one that was said |
 | 17 | Stop it halfway | What is there stays, and no more comes |
+| 17a | "A gate with a button that only works when I have three coins, and the coins". Press it without them, then with them | "Locked" and a dull knock, felt lightly in the hand. Then it clicks and opens. It never says what is missing |
 | 18 | Get on a ride, drive, get off | You sit where you should, and stand on the ground after |
 | 19 | Minimise the app on the Mac, play for ten minutes | It goes on as before |
 
