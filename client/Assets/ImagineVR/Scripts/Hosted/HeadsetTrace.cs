@@ -12,6 +12,7 @@ namespace ImagineVR
     /// <summary>
     /// The headset's part of a game's trace, one event a line, beside the session log: docs/hosted-play.md, "Traces". Only what is named here is
     /// written: no words, no places, nothing that lets anybody in. What is not is counted. Writing never waits for the disk and never fails.
+    /// Which of the lines are worth a place in the file says its keeper (TraceKeeper); what a crash would leave of the others is in HeldFiles.
     /// </summary>
     public sealed class HeadsetTrace : IDisposable
     {
@@ -19,30 +20,34 @@ namespace ImagineVR
         const long MostOfAll = 250000000, MostOfOne = 50000000;
 
         static readonly Regex Code = new Regex(@"\A[a-z0-9_]{1,24}\z", RegexOptions.CultureInvariant), Id = new Regex(@"\A[0-9a-f]{16}\z", RegexOptions.CultureInvariant);
-        static readonly Regex File = new Regex(@"\Atrace-([0-9a-f]{16})-(?:headset|host)-[0-9a-f]{16}\.ndjson\z", RegexOptions.CultureInvariant);
+        static readonly Regex File = new Regex(@"\A(?:trace|held)-([0-9a-f]{16})-(?:headset|host)-[0-9a-f]{16}(?:-[ab])?\.ndjson\z", RegexOptions.CultureInvariant);
 
         /// <summary>The headset's events, with their category and what each may say.</summary>
         public static readonly IReadOnlyDictionary<string, (string Category, string[] Details)> Events = new Dictionary<string, (string, string[])>
         {
             ["link"] = ("session", new[] { "what", "code" }), ["clock"] = ("session", new[] { "low_ms", "high_ms", "to" }),
-            ["input"] = ("action", new[] { "do", "code" }), ["confirmed"] = ("action", new[] { "do", "code" }), ["applied"] = ("action", new[] { "changes", "bytes" }),
-            ["asked"] = ("turn", new string[0]), ["first_shown"] = ("turn", new string[0]), ["usable"] = ("turn", new string[0]), ["saved"] = ("save", new[] { "what" }),
-            ["sample"] = ("health", new[] { "frames", "slow_frames", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms" }), ["dropped"] = ("health", new[] { "count", "why" })
+            ["input"] = ("action", new[] { "do", "code" }), ["confirmed"] = ("action", new[] { "do", "code", "times" }), ["applied"] = ("action", new[] { "changes", "bytes" }),
+            ["asked"] = ("turn", new string[0]), ["first_shown"] = ("turn", new string[0]), ["usable"] = ("turn", new string[0]), ["saved"] = ("save", new[] { "what", "ms" }),
+            ["sample"] = ("health", new[] { "frames", "slow_frames", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms" }), ["dropped"] = ("health", new[] { "count", "why" }),
+            ["health"] = ("health", new[] { "seconds", "frames", "slow_frames", "poses", "motions", "commits", "acts", "waiting", "waiting_worst", "waited_ms", "waited_ms_worst", "late_ms", "late_ms_worst", "did", "answered_ms", "answered_ms_worst" }), ["sparing"] = ("health", new[] { "lines" })
         };
 
         /// <summary>The Mac world's (`host`) events, with their category and allowed detail fields (docs/hosted-play.md, "Traces").</summary>
         public static readonly IReadOnlyDictionary<string, (string Category, string[] Details)> HostEvents = new Dictionary<string, (string, string[])>
         {
             ["clock"] = ("session", new[] { "low_ms", "high_ms", "to" }),
-            ["acted"] = ("action", new[] { "do", "code" }),
+            ["acted"] = ("action", new[] { "do", "code", "times" }),
             ["committed"] = ("action", new[] { "changes", "bytes" }),
             ["first_placed"] = ("turn", new string[0]),
             ["sample"] = ("health", new[] { "frames", "slow_frames", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms" }),
-            ["dropped"] = ("health", new[] { "count", "why" })
+            ["dropped"] = ("health", new[] { "count", "why" }),
+            ["health"] = ("health", new[] { "seconds", "frames", "slow_frames", "poses", "motions", "commits", "acts", "waiting", "waiting_worst", "waited_ms", "waited_ms_worst", "late_ms", "late_ms_worst", "did", "answered_ms", "answered_ms_worst" }),
+            ["sparing"] = ("health", new[] { "lines" })
         };
         static readonly string[] Codes = { "what", "code", "do", "why" };       // `to` is an id, and the others are numbers
 
-        sealed class Line { public string Trace, Event, Text, Why; public long Count; }
+        /// <summary>One line for the disk; or, with `Held` and nothing else, that those files are to be brought up to date, or `Over`, taken away.</summary>
+        sealed class Line { public string Trace, Event, Text, Why; public long Count; public HeldFiles Held; public bool Over; }
 
         readonly string _folder, _build, _role;
         readonly IReadOnlyDictionary<string, (string Category, string[] Details)> _events;
@@ -53,7 +58,9 @@ namespace ImagineVR
         readonly Dictionary<string, long> _lost = new Dictionary<string, long>();
         Thread _thread;
         string _trace;
-        bool _over;
+        TraceKeeper _keeper;        // of this game, and what a kill would leave of it
+        HeldFiles _held;
+        bool _over, _flushes;
 
         /// <summary>16 hex, new with every start of the app.</summary>
         public readonly string Process = Crypto.Hex(Crypto.Random(8));
@@ -69,7 +76,16 @@ namespace ImagineVR
         }
 
         /// <summary>From now on it is about this game. Before there is one there is nothing to be told.</summary>
-        public void Game(string trace) { lock (_gate) _trace = trace != null && Id.IsMatch(trace) ? trace : null; }
+        public void Game(string trace)
+        {
+            lock (_gate)
+            {
+                trace = trace != null && Id.IsMatch(trace) ? trace : null;
+                if (trace == _trace || _over) return;
+                Ends();
+                if ((_trace = trace) != null) (_keeper, _held) = (new TraceKeeper(), new HeldFiles(_folder, _trace, _role, Process));
+            }
+        }
 
         /// <summary>`details` are name, value, name, value.</summary>
         public void Write(string what, long epoch, long g, long? rev, long? action, params object[] details) =>
@@ -90,37 +106,110 @@ namespace ImagineVR
                     else if (!Fits(name, details[i + 1])) Loses("bad_value", 1);
                     else said[name] = details[i + 1];
                 }
+                if (requestId != null && !Id.IsMatch(requestId))
+                {
+                    requestId = null;
+                    Loses("bad_value", 1);
+                }
+                var line = new TraceLine
+                {
+                    Event = what, Category = known.Category, At = Ms, Utc = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
+                    Epoch = epoch, G = g, Rev = g > 0 ? rev : null, Action = action, Request = requestId, Details = said,
+                    Severity = what == "dropped" || said.Text("code") != null || said.Text("why") != null ? "warning" : "info"
+                };
+                line.Json = Json(line);
+                Sends(_keeper.Takes(line));
+                _held.Told(line.At, line.Json);
+            }
+        }
+
+        double Ms => Math.Round(_clock() * 1000.0, 1);
+
+        /// <summary>Trouble that is not a line of this process, as the service says with `keep`: what is held is written.</summary>
+        public void Keep() { lock (_gate) if (_trace != null && !_over) Sends(_keeper.Keep(Ms)); }
+
+        /// <summary>About once a second, also when nothing happens: what is due by now is written, and what a crash would leave is brought up to date.</summary>
+        public void Tick()
+        {
+            lock (_gate)
+            {
+                if (_trace == null || _over) return;
+                Sends(_keeper.Tick(Ms));
+                Flushes();
+            }
+        }
+
+        /// <summary>The app is put away and may never be woken: that is no crash.</summary>
+        public void Away()
+        {
+            lock (_gate)
+            {
+                if (_trace == null || _over) return;
+                _held.Away();
+                Flushes();
+            }
+        }
+
+        /// <summary>The game is closed: all it had is written, and then what a crash would have left is not wanted.</summary>
+        void Ends()
+        {
+            if (_trace == null) return;
+            Sends(_keeper.Close(Ms));
+            if (_thread != null) Queues(new Line { Held = _held, Over = true });
+            (_trace, _keeper, _held) = (null, null, null);
+        }
+
+        void Flushes()
+        {
+            if (_flushes) return;           // one that waits will do for this as well
+            _flushes = true;
+            Queues(new Line { Held = _held });
+        }
+
+        /// <summary>What the keeper gave back goes to the disk, each with its number.</summary>
+        void Sends(List<TraceLine> lines)
+        {
+            foreach (TraceLine line in lines)
+            {
+                if (line.Event == "health") _held.Summed();
                 _numbers.TryGetValue(_trace, out long n);
                 _numbers[_trace] = ++n;
-                var line = new Dictionary<string, object>
-                {
-                    ["schema_version"] = 1, ["build_id"] = _build, ["session_id"] = _trace, ["device_role"] = _role, ["process_id"] = Process, ["sequence"] = n, ["event_id"] = _trace + "-" + Process + "-" + n,
-                    ["timestamp_utc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture), ["monotonic_ms"] = Math.Round(_clock() * 1000.0, 1)
-                };
-                if (epoch > 0) line["epoch"] = epoch;
-                if (g > 0) line["world_generation"] = g;
-                if (g > 0 && rev.HasValue) line["revision"] = rev.Value;
-                if (action.HasValue) line["action"] = action.Value;
-                if (requestId != null)
-                {
-                    if (Id.IsMatch(requestId)) line["request_id"] = requestId;
-                    else Loses("bad_value", 1);
-                }
-                line["category"] = known.Category;
-                line["event"] = what;
-                line["severity"] = what == "dropped" || said.Text("code") != null || said.Text("why") != null ? "warning" : "info";
-                line["details"] = said;
-                var made = new Line { Trace = _trace, Event = what, Text = MiniJson.Serialize(line) + "\n" };
-                if (what == "dropped") (made.Why, made.Count) = (said.Text("why"), Convert.ToInt64(said.Get("count") ?? 0L));
-                if (_queue.Count >= (what == "sample" ? SamplesWait : Waits)) { NotWritten(made, "busy"); return; }
-                _queue.Enqueue(made);
-                if (_thread == null)
-                {
-                    _thread = new Thread(Run) { IsBackground = true, Name = "trace" };
-                    _thread.Start();
-                }
-                Monitor.PulseAll(_gate);
+                string json = line.Json ?? Json(line);
+                var made = new Line { Trace = _trace, Event = line.Event, Text = json.Substring(0, json.Length - 1) + ",\"sequence\":" + n + ",\"event_id\":\"" + _trace + "-" + Process + "-" + n + "\"}\n" };
+                if (line.Event == "dropped") (made.Why, made.Count) = (line.Text("why"), (long)(line.Number("count") ?? 0.0));
+                if (_queue.Count >= (line.Event == "sample" ? SamplesWait : Waits)) NotWritten(made, "busy");
+                else Queues(made);
             }
+        }
+
+        void Queues(Line line)
+        {
+            _queue.Enqueue(line);
+            if (_thread == null)
+            {
+                _thread = new Thread(Run) { IsBackground = true, Name = "trace" };
+                _thread.Start();
+            }
+            Monitor.PulseAll(_gate);
+        }
+
+        /// <summary>All of it but its number, which it gets when it is written.</summary>
+        string Json(TraceLine of)
+        {
+            var line = new Dictionary<string, object>
+            {
+                ["schema_version"] = 2, ["build_id"] = _build, ["session_id"] = _trace, ["device_role"] = _role, ["process_id"] = Process, ["timestamp_utc"] = of.Utc, ["monotonic_ms"] = of.At
+            };
+            if (of.Epoch > 0) line["epoch"] = of.Epoch;
+            if (of.G > 0) line["world_generation"] = of.G;
+            if (of.Rev.HasValue) line["revision"] = of.Rev.Value;
+            if (of.Action.HasValue) line["action"] = of.Action.Value;
+            if (of.Request != null) line["request_id"] = of.Request;
+            line["category"] = of.Category;
+            line["event"] = of.Event;
+            line["severity"] = of.Severity;
+            line["details"] = of.Details;
+            return MiniJson.Serialize(line);
         }
 
         static bool Fits(string name, object value)
@@ -161,6 +250,7 @@ namespace ImagineVR
             Thread thread;
             lock (_gate)
             {
+                Ends();
                 _over = true;
                 thread = _thread;
                 Monitor.PulseAll(_gate);
@@ -182,6 +272,13 @@ namespace ImagineVR
                     while (_queue.Count == 0 && !_over) Monitor.Wait(_gate);
                     if (_queue.Count == 0) break;
                     line = _queue.Dequeue();
+                    if (line.Held != null && !line.Over) _flushes = false;
+                }
+                if (line.Held != null)
+                {
+                    if (line.Over) line.Held.Remove();
+                    else line.Held.Flush();
+                    continue;
                 }
                 try
                 {
@@ -213,7 +310,7 @@ namespace ImagineVR
         /// <summary>The oldest games go first. Nothing else in the folder is touched.</summary>
         void MakeRoom(string but)
         {
-            var games = new DirectoryInfo(_folder).GetFiles("trace-*.ndjson").Where(each => File.IsMatch(each.Name)).GroupBy(each => File.Match(each.Name).Groups[1].Value)
+            var games = new DirectoryInfo(_folder).GetFiles("*.ndjson").Where(each => File.IsMatch(each.Name)).GroupBy(each => File.Match(each.Name).Groups[1].Value)
                 .Where(game => game.Key != but).OrderBy(game => game.Max(each => each.LastWriteTimeUtc)).Select(game => game.ToArray()).ToList();
             long size = games.Sum(game => game.Sum(each => each.Length));
             while (games.Count > 0 && (games.Count >= MostGames || size > MostOfAll - MostOfOne))

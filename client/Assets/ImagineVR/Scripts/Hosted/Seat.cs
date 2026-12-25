@@ -401,6 +401,7 @@ namespace ImagineVR
                     WatchVersion = (long)(said.Number("version") ?? 0);
                     WatchGeneration = (long)(said.Number("g") ?? 0);
                     break;
+                case "keep": _trace?.Keep(); break;
                 case "told":
                     string toldReq = Wire.Word(said, "request");
                     Dictionary<string, object> toldStmt = said.Under("s");

@@ -664,6 +664,7 @@ namespace ImagineVR
                     {
                         _seat.Sample(_frames, _slow, 1000.0 * late);
                         if (_seat.Connected) _trace?.TellLost(0);
+                        _trace?.Tick();
                         _frames = _slow = 0;
                         late = 0.0;
                         sampled = now;
@@ -690,6 +691,9 @@ namespace ImagineVR
                 catch (Exception e) { SessionLog.Write("hosted", "what", "failed", "type", Kinds(e)); }
             }
         }
+
+        /// <summary>The app is put away, and may be ended there without a word.</summary>
+        public void Away() => _trace?.Away();
 
         public void Dispose()
         {

@@ -333,6 +333,7 @@ namespace ImagineVR
                         "frames", _sampleFrames, "slow_frames", _sampleSlow, "poses", _samplePoses, "motions", _sampleMotions,
                         "commits", _sampleCommits, "acts", _sampleActs, "waiting", _kept.Count, "waited_ms", 0.0, "late_ms", Math.Round(_lateMs, 1));
                     _trace.TellLost(_e);
+                    _trace.Tick();
                     _sampleFrames = _sampleSlow = _samplePoses = _sampleMotions = _sampleCommits = _sampleActs = 0;
                     _lateMs = 0;
                     _sampledAt = now;
@@ -380,6 +381,7 @@ namespace ImagineVR
                     Has(said);
                     break;
                 case "prepare": _prepare = said; break;
+                case "keep": _trace?.Keep(); break;
                 case "save": AskForCheckpoint(said); break;
                 case "safe": Safe(said); break;
                 case "load": LoadCheckpoint(said); break;

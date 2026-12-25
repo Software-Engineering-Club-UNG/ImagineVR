@@ -40,6 +40,7 @@ namespace ImagineVR.Tests
             using (var trace = new HeadsetTrace(_folder, "1.0.0-test", () => now, "host"))
             {
                 trace.Game(sid);
+                trace.Keep();           // (for a while all of it is written)
                 trace.Write("clock", 1, 0, null, null, "low_ms", 10.0, "high_ms", 12.0, "to", "cccccccccccccccc");
                 trace.Write("acted", 1, 1, 1, 1, "do", "grab", "code", "done");
                 trace.Write("committed", 1, 1, 1, null, "changes", 2L, "bytes", 190L);

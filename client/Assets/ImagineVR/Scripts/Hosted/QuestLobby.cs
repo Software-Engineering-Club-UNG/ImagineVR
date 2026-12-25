@@ -755,6 +755,7 @@ namespace ImagineVR
             {
                 if (_scanning) StopScan("The scan was paused. Choose Start scan when you're ready.");
                 _link.Tick(Wearing());
+                _link.Away();
             }
         }
 
