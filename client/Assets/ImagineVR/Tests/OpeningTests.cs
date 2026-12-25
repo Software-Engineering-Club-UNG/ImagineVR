@@ -231,9 +231,18 @@ namespace ImagineVR.Tests
                     ball.Body.position = ball.transform.position = gate.TransformPoint(new Vector3(side, 0f, -4f)) + Vector3.up * 0.15f;
                     ball.Body.linearVelocity = gate.forward * speed;
                     float most = float.MinValue;
-                    for (float t = 0f; t < 2f; t += Frame) { most = Mathf.Max(most, gate.InverseTransformPoint(ball.transform.position).z); yield return null; }
-                    if (Mathf.Abs(side) < 1f) Assert.Greater(most, 1f, "through it: " + side + " from the middle at " + speed);
-                    else Assert.Less(most, 0f, "off a leg: " + side + " from the middle at " + speed);
+                    // (once in some dozen whole runs one of them has stopped short, and never when asked to: so it says where it went)
+                    var went = new System.Text.StringBuilder(" It went, as the gate has it:");
+                    int frame = 0;
+                    for (float t = 0f; t < 2f; t += Frame)
+                    {
+                        Vector3 at = gate.InverseTransformPoint(ball.transform.position);
+                        most = Mathf.Max(most, at.z);
+                        if (frame++ % 9 == 0) went.Append(" ").Append(at.ToString("0.00")).Append(" at ").Append(ball.Body.linearVelocity.magnitude.ToString("0.0")).Append(" m/s, drag ").Append(ball.Body.linearDamping.ToString("0.00")).Append(";");
+                        yield return null;
+                    }
+                    if (Mathf.Abs(side) < 1f) Assert.Greater(most, 1f, "through it: " + side + " from the middle at " + speed + went);
+                    else Assert.Less(most, 0f, "off a leg: " + side + " from the middle at " + speed + went);
                 }
         }
     }
