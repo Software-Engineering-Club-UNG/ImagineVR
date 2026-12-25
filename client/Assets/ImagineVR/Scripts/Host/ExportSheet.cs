@@ -168,12 +168,12 @@ namespace ImagineVR
             Put(_includeNotes, Pad + 324f, y, width: 316f);
             y += 52f;
 
-            string preview = _preview == null ? "No preview available yet."
+            string preview = _preview == null || string.IsNullOrEmpty(_preview.Text("export_mode")) ? "No preview available yet."
                 : $"Mode: {_preview.Text("export_mode")} · {(_preview.Yes("mac_only") ? "Mac-only (no headset trace)" : "Headset + Mac")} · ~{_preview.Number("estimated_bytes") ?? 0:0} B\n"
                   + "Included: " + string.Join(", ", (_preview.Get("included_files") as List<object> ?? new List<object>()).OfType<string>().Take(8)) + "\n"
                   + "Excluded: " + string.Join(", ", (_preview.Get("excluded_categories") as List<object> ?? new List<object>()).OfType<string>());
-            y = Say(_previewText, preview, Pad, y, Main, 10f);
-            y = Say(_createdText, _createdSummary, Pad, y, Main, 10f);
+            y = SayLines(_previewText, preview, Pad, y, Main, 10f);
+            y = SayLines(_createdText, _createdSummary, Pad, y, Main, 10f);
 
             Put(_create, Pad, y, true, width: 200f);
             Put(_refresh, Pad + 210f, y, width: 216f);

@@ -125,7 +125,7 @@ namespace ImagineVR
             {
                 int col = i % 2, row = i / 2;
                 _catButtons[i].Label.text = (Categories[i].Id == _category ? "[x] " : "[ ] ") + Categories[i].Label;
-                Put(_catButtons[i], Pad + col * 326f, y + row * 44f, Categories[i].Id == _category, 314f);
+                Put(_catButtons[i], Pad + col * 326f, y + row * 44f, false, 314f);
             }
             y += 228f;
 

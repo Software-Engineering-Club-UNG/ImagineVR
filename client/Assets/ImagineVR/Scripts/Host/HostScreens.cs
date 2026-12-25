@@ -95,9 +95,9 @@ namespace ImagineVR
             _fixed[HostPage.Home] = new[]
             {
                 Host, Lesser("Settings", 282f, () => Go(HostPage.Settings)), Lesser("Connection help", 350f, () => Go(HostPage.Help)),
-                HostButton.Make(rest, "Review", Left, 418f, 140f, 54f, 18f, () => Go(HostPage.Review)),
-                HostButton.Make(rest, "Feedback", Left + 154f, 418f, 140f, 54f, 18f, () => Go(HostPage.Feedback)),
-                HostButton.Make(rest, "Export", Left + 308f, 418f, 140f, 54f, 18f, () => Go(HostPage.Export)),
+                HostButton.Make(rest, "Review", Left, 418f, 140f, 54f, 16f, () => Go(HostPage.Review), false, true),
+                HostButton.Make(rest, "Feedback", Left + 154f, 418f, 140f, 54f, 16f, () => Go(HostPage.Feedback), false, true),
+                HostButton.Make(rest, "Export", Left + 308f, 418f, 140f, 54f, 16f, () => Go(HostPage.Export), false, true),
                 Lesser("Quit", 486f, quit)
             };
 

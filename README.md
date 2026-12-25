@@ -209,11 +209,11 @@ must stay squeezed to hold any item; release drops or throws it. Trigger uses he
 
 A build for the Mac opens as the **host**, which is no player: it has no world, hands, microphone or saves of its own, and none of the keys above do
 anything in it (`Startup.cs` decides what a run is, `HostApp.cs` is what opens). It goes on at full speed when its window is minimised. It begins with an opening of three
-seconds at most, which a click, Enter, Space or Esc skips, and goes on to its home screen. There it says what is ready, each part by itself. Hosting is not in this version.
+seconds at most, which a click, Enter, Space or Esc skips, and goes on to its home screen. There it says what is ready, each part by itself, opens **Host a session** (with pairing, live view, research deletion, review, feedback and export), and keeps **Review**, **Feedback** and **Export** reachable without starting a room.
 What is chosen in its settings (skip the opening, reduce motion; it also does as the Mac's own setting says) is in `host.json` in the app's folder.
 
 The host starts the server by itself, as a process of its own that ends with it ([the contract](docs/desktop-service.md)). It is started from two places and no other: the one that is packed
-in the app (nothing is packed yet), or the one that a developer names. So, with the app from `scripts/check.sh build host` and the server out of this repository:
+in the app (`scripts/check.sh app` packs both together into `client/Builds/mac/ImagineVR Beta.app`), or the one that a developer names. So, with the app from `scripts/check.sh build host` and the server out of this repository:
 
 ```
 "client/Builds/ImagineVRCheck.app/Contents/MacOS/ImagineVR Check" -imagineService "$PWD/scripts/service.sh"
@@ -420,15 +420,16 @@ client/Assets/ImagineVR/Scripts/
   App/       Startup (what a run is: a player, pictures or the host), ImagineApp (builds everything of a player), Rig (head, hands, input, Grabber),
              Vehicle (ride), Conductor (plays statements at a readable pace), Hints,
              SessionLog, SnapshotRunner (pictures, in the editor or a built player)
-  Host/      HostApp (the Mac app that hosts), Opening and Clearing (what it begins with, drawn in code),
+  Host/      HostApp (the Mac app that hosts), Opening and Clearing (what it begins with, drawn in code), HostWorld (the hosted Unity world and spectator lifecycle),
+             SpectatorCamera (read-only Follow/Free/Tabletop camera with zero colliders/triggers/tags),
              HostScreens (Home, settings, help), Readiness (what Home is told of the service),
-             HostSetup (the key, speech), HostChoices (quality, models, spending): each a HostSheet, made of what is in HostLook, HostField and HostList,
+             HostSetup (the key, speech), HostChoices (quality, models, spending), HostingSheet, WatchSheet, ReviewSheet, FeedbackSheet, ExportSheet: each a HostSheet, made of what is in HostLook, HostField and HostList,
              HostService (starts the service, watches it and ends it; what is asked of it is in .Key and .Asks), ServiceProcess and ServiceDoor (its process, and the way to ask it),
              MacKeychain (where the key is remembered),
              MacSystem (asks the Mac whether it wants less motion, and not to slow the host down)
-  Hosted/    the headset's end of the line to a Mac (docs/hosted-play.md): MacLink (all that a screen asks for), Nearby (finds Macs), Knock and Passkey (pairing),
-             Carrier and SpareCarrier (TLS held to one certificate), Seat (the room, its order and its times), Wire (what is said, and its limits),
-             IReplica (what the world is told), HostedKeep (what is remembered of a Mac), Trouble (what went wrong, and the next step), HeadsetTrace
+  Hosted/    the headset's end of the line to a Mac and the Mac's hosted authority (docs/hosted-play.md): MacLink, QuestLobby, HostedPlay, Nearby, Knock and Passkey,
+             Carrier and SpareCarrier (TLS held to one certificate), Seat, HostedSaves (headset save shelf & return point), HostedWorld (+ Checkpoints), Authority (+ Actions, Load), Follower, Wire,
+             IReplica, HostedKeep, Trouble, HeadsetTrace (headset and host allowlisted traces)
   Core/      MiniJson, Statement
   Net/       TurnClient (POST, streamed NDJSON reply), ImagineSettings
   Voice/     push-to-talk

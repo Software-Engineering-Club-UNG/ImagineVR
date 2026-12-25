@@ -167,6 +167,10 @@ namespace ImagineVR
             new Setup("spending-limit-near", HostPage.Spending, p => p.Spent = Money + "\"ceiling\":0.25,\"left\":0.0372"),
             new Setup("spending-limit-reached", HostPage.Spending, p => p.Spent = Money + "\"ceiling\":0.2,\"left\":0"),
             new Setup("spending-refused", HostPage.Spending, p => { p.Spent = Money + "\"ceiling\":null,\"left\":null"; p.Refused = "{\"field\":\"ceiling\",\"code\":\"not_an_amount\",\"message\":\"The limit is an amount in US dollars, at most 10000, or none.\"}"; }, Types("20000"), Presses("Set the limit")),
+            new Setup("review-empty", HostPage.Review, Keyed),
+            new Setup("feedback-ready", HostPage.Feedback, Keyed),
+            new Setup("export-empty", HostPage.Export, Keyed),
+            new Setup("watch-host-only", HostPage.Watch, Keyed),
         };
 
         /// <summary>Every state in the smallest window, and one of each page in the others.</summary>
