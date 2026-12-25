@@ -937,7 +937,8 @@
     ], "out": [
       [0, "link", {"what": "open"}],
       [1500, "input", {"do": "grab"}],
-      [3000, "health", {"seconds": 3, "frames": 214, "slow_frames": 1, "poses": 216, "waited_ms": 2, "waited_ms_worst": 5, "late_ms": 0, "late_ms_worst": 2, "did": {"grab": 1, "release": 1}}]
+      [1600, "confirmed", {"code": "done"}],
+      [3000, "health", {"answered_ms": 60, "answered_ms_worst": 100, "seconds": 3, "frames": 214, "slow_frames": 1, "poses": 216, "waited_ms": 2, "waited_ms_worst": 5, "late_ms": 0, "late_ms_worst": 2, "did": {"grab": 1, "release": 1}}]
     ]},
     {"why": "trouble writes what was held of the last minute, and for 15 s all", "in": [
       [0, "sample", {"poses": 72, "waited_ms": 1, "late_ms": 0}],
@@ -948,11 +949,11 @@
       [96000, "applied", {"changes": 4, "bytes": 40}],
       ["close", 97000]
     ], "out": [
+      [0, "health", {"seconds": 1}],
       [30000, "applied", {"changes": 1}],
       [70000, "applied", {"changes": 2}],
       [80000, "room", {}],
-      [90000, "applied", {"changes": 3}],
-      [0, "health", {"seconds": 1}]
+      [90000, "applied", {"changes": 3}]
     ]},
     {"why": "a mark does the same", "in": [
       [1000, "committed", {"changes": 1, "bytes": 10}],
@@ -1003,6 +1004,7 @@
       ["tick", 31000]
     ], "out": [
       [500, "saved", {"what": "durable", "ms": 500}],
+      [0, "saved", {"what": "begun"}],
       [20000, "saved", {"what": "begun"}]
     ]},
     {"why": "a slow save brings its beginning", "in": [
@@ -1053,6 +1055,29 @@
       [0, "effect", {"what": "ducks"}],
       [100, "effect", {"code": "stale_grant"}],
       [300, "effect", {"code": "stale_grant", "times": 2}]
+    ]},
+    {"why": "the budget: the newest of what trouble brings out, a line that says it is sparing now, and from then on the last 5 s, once a minute and at the end", "in": [
+      ["many", 0, 400, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 500],
+      ["many", 1000, 300, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 20000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 21000],
+      ["many", 30000, 3, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 31000],
+      ["many", 80000, 30, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 80100],
+      ["many", 91000, 30, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 91100],
+      ["many", 100000, 2, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 100010],
+      ["close", 101000]
+    ], "out": [
+      ["many", 0, 400, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 1000, 200, "applied", {"changes": 1, "bytes": 1}],
+      [1200, "sparing", {"lines": 600}],
+      ["many", 80010, 20, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 91012, 18, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 100000, 2, "applied", {"changes": 1, "bytes": 1}]
     ]}
   ]
 }
