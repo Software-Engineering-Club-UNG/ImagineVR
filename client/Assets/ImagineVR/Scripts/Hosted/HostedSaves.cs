@@ -489,7 +489,8 @@ namespace ImagineVR
             byte[] encoded = Utf8.GetBytes(sb.ToString());
             try
             {
-                Saves.WriteBytesAtomic(_folder, path, encoded, Step, keepBefore: true);
+                if (isBack) Saves.WriteBytesAtomic(_folder, path, encoded, Step, keepBefore: true);
+                else Saves.WriteOver(_folder, path, encoded, Step);      // a save by name, whose versions are kept
                 byte[] check = File.ReadAllBytes(path);
                 if (check.Length != encoded.Length || !Crypto.Same(Crypto.Sha256(check), Crypto.Sha256(encoded)))
                     return "not_whole";

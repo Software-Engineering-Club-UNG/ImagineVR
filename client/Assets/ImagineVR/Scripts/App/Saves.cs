@@ -896,7 +896,15 @@ namespace ImagineVR
             return result;
         }
 
-        internal static string PathForHostedName(string folder, string name) => Path.Combine(folder, FileName(Key(name)) + Extension);
+        /// <summary>The file of the save of this name, or a free one for it. A renamed save keeps its file, so the name in a file counts and not the file's own.</summary>
+        internal static string PathForHostedName(string folder, string name)
+        {
+            string key = Key(name), path = Path.Combine(folder, FileName(key) + Extension);
+            if (There(path) && Key(NameIn(path)) == key) return path;
+            foreach ((string at, string called) in ListSaved(folder))
+                if (Key(called) == key) return at;
+            return There(path) ? FreePathForHosted(folder, name) : path;
+        }
 
         internal static string FreePathForHosted(string folder, string name)
         {
