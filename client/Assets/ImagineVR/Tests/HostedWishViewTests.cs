@@ -37,6 +37,15 @@ namespace ImagineVR.Tests
             view.Apply(new WishNotice { Request = "req4", State = "not_sent", MayHaveCost = false });
             Assert.AreEqual("Nothing was sent or billed.", view.Current.CostNote);
 
+            // Claude builds, and has not taken it yet: nobody is told that something is being built
+            view.Apply(new WishNotice { Request = "req5", State = "waiting" });
+            Assert.AreEqual("Waiting for Claude…", HostedWishView.StatusLabel(view.Current));
+            view.Apply(new WishNotice { Request = "req5", State = "failed", Code = "claude_not_listening", MayHaveCost = false });
+            Assert.AreEqual("On the Mac, tell Claude to build for ImagineVR, then ask again.", view.Current.Message);
+            Assert.AreEqual("Nothing was billed.", view.Current.CostNote);
+            foreach (Dictionary<string, object> error in Hosted.Shared("desktop-claude").Each("wish_errors"))
+                Assert.AreNotEqual(HostedWishView.Guidance("no such code"), HostedWishView.Guidance(error.Text("kind")), error.Text("kind"));
+
             view.Clear();
             Assert.IsNull(view.Current);
             Assert.IsNull(view.Find("req1"));

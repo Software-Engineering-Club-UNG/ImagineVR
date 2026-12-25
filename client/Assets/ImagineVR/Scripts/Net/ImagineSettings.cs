@@ -16,6 +16,8 @@ namespace ImagineVR
         public float LineTimeout = 15f;
         [Tooltip("Give up on a turn after this long in total.")]
         public float TotalTimeout = 90f;
+        [Tooltip("Where the server says how long the turn may take at most, give up on it this long after that, and not after the total above.")]
+        public float AfterItsTime = 30f;
 
         /// <summary>
         /// A file on the device that overrides the built-in address and token, so the real token never

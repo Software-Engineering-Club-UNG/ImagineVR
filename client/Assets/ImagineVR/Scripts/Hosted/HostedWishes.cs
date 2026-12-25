@@ -16,7 +16,7 @@ namespace ImagineVR
     public sealed class HostedWishes
     {
         const int MostPending = 8, MostReceipts = 32;
-        static readonly string[] Progress = { "heard", "transcribing", "asking", "building" };
+        static readonly string[] Progress = { "heard", "transcribing", "waiting", "asking", "building" };
 
         public sealed class Upload
         {
