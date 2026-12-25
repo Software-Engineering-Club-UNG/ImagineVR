@@ -234,6 +234,8 @@ namespace ImagineVR.Tests
                 float reaches = on ? Vector3.Dot(hit.point - hat.Rim, up) / hat.Wide : float.NaN, slopes = on ? Vector3.Angle(hit.normal, up) : float.NaN;
                 Debug.Log("HAT " + Wear[j] + " reaches in " + reaches.ToString("0.00") + ", leans " + Vector3.Angle(up, Vector3.up).ToString("0") + ", off by " + slopes.ToString("0"));
                 if (!(reaches >= 0f && reaches <= 0.85f)) wrong.Add(Wear[j] + " reaches " + reaches.ToString("0.00") + " into its hat");
+                Vector3 aside = (Vector3.right * 1.5f + Vector3.back + Vector3.up * 0.7f) * (hat.Wide * 4f);
+                Photo("sits-" + Wear[j], _world, hat.Rim + aside, hat.Rim, 60f, 500, 400);
             }
             CollectionAssert.IsEmpty(wrong);
             along.Dispose();

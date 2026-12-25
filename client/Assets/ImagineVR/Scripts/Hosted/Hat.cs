@@ -290,6 +290,7 @@ namespace ImagineVR
                 for (int k = 0; k < Across * Across; k++)
                 {
                     (int i, int j) = (k % Across - Reach, k / Across - Reach);
+                    if (faces && i != 0) continue;     // (a head is the same on both sides, and between its ears)
                     if (i * i + j * j > 16 || float.IsNaN(Ground[k]) || Vector3.Dot(middle + x * (i * wide / 4f) + z * (j * wide / 4f), Vector3.forward) < front) continue;
                     float much = 0f;
                     for (int di = -2; di <= 2; di++) for (int dj = -2; dj <= 2; dj++) if (di * di + dj * dj <= 5) much += Mathf.Clamp(High(i + di, j + dj) / wide, -1f, 0f);
