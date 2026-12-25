@@ -1,0 +1,623 @@
+{
+ "_comment": "Check my words first (#185): docs/hosted-play.md, 'Words that are shown first'. 'service': steps as in hosted-turns.json, with 'check' and 'checked' for the two headers of a wish.",
+ "can": "check-v1",
+ "headers": {
+  "check": "X-Check",
+  "checked": "X-Checked"
+ },
+ "check": [
+  "always",
+  "unsure"
+ ],
+ "keep_seconds": 600,
+ "messages": {
+  "check": "Build it, say it again, or never mind.",
+  "unsure": "I'm not sure that I heard that right.",
+  "stale": "That was not built: too much has happened since. Say it again."
+ },
+ "service": [
+  {
+   "why": "Words that are shown first are built once, when the wearer says so",
+   "steps": [
+    {
+     "at": 1,
+     "do": "wish",
+     "request": "aaaaaaaaaaaaaaaa",
+     "sound": "fifteen trees",
+     "check": "always",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    },
+    {
+     "at": 1.1,
+     "do": "turn",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 1.2,
+     "do": "goes",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.0,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "transcript",
+      "text": "put fifteen trees by the door"
+     }
+    },
+    {
+     "at": 2.1,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "say",
+      "text": "Build it, say it again, or never mind.",
+      "kind": "check"
+     },
+     "want": {
+      "gets": {
+       "op": "say"
+      }
+     }
+    },
+    {
+     "at": 2.2,
+     "do": "end",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.3,
+     "do": "played",
+     "request": "aaaaaaaaaaaaaaaa",
+     "line": 2,
+     "over": "done",
+     "want": {
+      "to_h": [
+       {
+        "k": "turn",
+        "request": "aaaaaaaaaaaaaaaa",
+        "state": "stopped",
+        "code": "check",
+        "message": "Build it, say it again, or never mind.",
+        "asked": 0,
+        "landed": 0
+       }
+      ],
+      "to_w": []
+     }
+    },
+    {
+     "at": 5,
+     "do": "wish",
+     "request": "bbbbbbbbbbbbbbbb",
+     "text": "put fifteen trees by the door",
+     "checked": "aaaaaaaaaaaaaaaa",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    },
+    {
+     "at": 5.1,
+     "do": "wish",
+     "request": "bbbbbbbbbbbbbbbb",
+     "text": "put fifteen trees by the door",
+     "checked": "aaaaaaaaaaaaaaaa",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    },
+    {
+     "at": 6,
+     "do": "wish",
+     "request": "cccccccccccccccc",
+     "text": "put fifteen trees by the door",
+     "checked": "aaaaaaaaaaaaaaaa",
+     "want": {
+      "refused": "stale"
+     }
+    }
+   ]
+  },
+  {
+   "why": "Words that the recogniser was unsure of are built as they were shown",
+   "steps": [
+    {
+     "at": 1,
+     "do": "wish",
+     "request": "aaaaaaaaaaaaaaaa",
+     "sound": "fifteen trees",
+     "check": "unsure",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    },
+    {
+     "at": 1.1,
+     "do": "turn",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 1.2,
+     "do": "goes",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.0,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "transcript",
+      "text": "put fifteen trees by the door"
+     }
+    },
+    {
+     "at": 2.1,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "say",
+      "text": "I'm not sure that I heard that right.",
+      "kind": "unsure"
+     },
+     "want": {
+      "gets": {
+       "op": "say"
+      }
+     }
+    },
+    {
+     "at": 2.2,
+     "do": "end",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.3,
+     "do": "played",
+     "request": "aaaaaaaaaaaaaaaa",
+     "line": 2,
+     "over": "done",
+     "want": {
+      "to_h": [
+       {
+        "k": "turn",
+        "request": "aaaaaaaaaaaaaaaa",
+        "state": "stopped",
+        "code": "unsure",
+        "message": "I'm not sure that I heard that right.",
+        "asked": 0,
+        "landed": 0
+       }
+      ],
+      "to_w": []
+     }
+    },
+    {
+     "at": 5,
+     "do": "wish",
+     "request": "bbbbbbbbbbbbbbbb",
+     "text": "put fifteen trees by the door",
+     "checked": "aaaaaaaaaaaaaaaa",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "why": "Another world has taken the place: what was shown is not built",
+   "steps": [
+    {
+     "at": 1,
+     "do": "wish",
+     "request": "aaaaaaaaaaaaaaaa",
+     "sound": "fifteen trees",
+     "check": "always",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    },
+    {
+     "at": 1.1,
+     "do": "turn",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 1.2,
+     "do": "goes",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.0,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "transcript",
+      "text": "put fifteen trees by the door"
+     }
+    },
+    {
+     "at": 2.1,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "say",
+      "text": "Build it, say it again, or never mind.",
+      "kind": "check"
+     },
+     "want": {
+      "gets": {
+       "op": "say"
+      }
+     }
+    },
+    {
+     "at": 2.2,
+     "do": "end",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.3,
+     "do": "played",
+     "request": "aaaaaaaaaaaaaaaa",
+     "line": 2,
+     "over": "done",
+     "want": {
+      "to_h": [
+       {
+        "k": "turn",
+        "request": "aaaaaaaaaaaaaaaa",
+        "state": "stopped",
+        "code": "check",
+        "message": "Build it, say it again, or never mind.",
+        "asked": 0,
+        "landed": 0
+       }
+      ],
+      "to_w": []
+     }
+    },
+    {
+     "at": 3,
+     "do": "world",
+     "request": null
+    },
+    {
+     "at": 4,
+     "do": "back"
+    },
+    {
+     "at": 5,
+     "do": "wish",
+     "request": "bbbbbbbbbbbbbbbb",
+     "text": "put fifteen trees by the door",
+     "checked": "aaaaaaaaaaaaaaaa",
+     "want": {
+      "refused": "stale"
+     }
+    }
+   ]
+  },
+  {
+   "why": "The line was lost in between: what was shown is not built",
+   "steps": [
+    {
+     "at": 1,
+     "do": "wish",
+     "request": "aaaaaaaaaaaaaaaa",
+     "sound": "fifteen trees",
+     "check": "always",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    },
+    {
+     "at": 1.1,
+     "do": "turn",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 1.2,
+     "do": "goes",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.0,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "transcript",
+      "text": "put fifteen trees by the door"
+     }
+    },
+    {
+     "at": 2.1,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "say",
+      "text": "Build it, say it again, or never mind.",
+      "kind": "check"
+     },
+     "want": {
+      "gets": {
+       "op": "say"
+      }
+     }
+    },
+    {
+     "at": 2.2,
+     "do": "end",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.3,
+     "do": "played",
+     "request": "aaaaaaaaaaaaaaaa",
+     "line": 2,
+     "over": "done",
+     "want": {
+      "to_h": [
+       {
+        "k": "turn",
+        "request": "aaaaaaaaaaaaaaaa",
+        "state": "stopped",
+        "code": "check",
+        "message": "Build it, say it again, or never mind.",
+        "asked": 0,
+        "landed": 0
+       }
+      ],
+      "to_w": []
+     }
+    },
+    {
+     "at": 3,
+     "do": "lost"
+    },
+    {
+     "at": 4,
+     "do": "back"
+    },
+    {
+     "at": 5,
+     "do": "wish",
+     "request": "bbbbbbbbbbbbbbbb",
+     "text": "put fifteen trees by the door",
+     "checked": "aaaaaaaaaaaaaaaa",
+     "want": {
+      "refused": "stale"
+     }
+    }
+   ]
+  },
+  {
+   "why": "Ten minutes later it is not built unsaid",
+   "steps": [
+    {
+     "at": 1,
+     "do": "wish",
+     "request": "aaaaaaaaaaaaaaaa",
+     "sound": "fifteen trees",
+     "check": "always",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    },
+    {
+     "at": 1.1,
+     "do": "turn",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 1.2,
+     "do": "goes",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.0,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "transcript",
+      "text": "put fifteen trees by the door"
+     }
+    },
+    {
+     "at": 2.1,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "say",
+      "text": "Build it, say it again, or never mind.",
+      "kind": "check"
+     },
+     "want": {
+      "gets": {
+       "op": "say"
+      }
+     }
+    },
+    {
+     "at": 2.2,
+     "do": "end",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.3,
+     "do": "played",
+     "request": "aaaaaaaaaaaaaaaa",
+     "line": 2,
+     "over": "done",
+     "want": {
+      "to_h": [
+       {
+        "k": "turn",
+        "request": "aaaaaaaaaaaaaaaa",
+        "state": "stopped",
+        "code": "check",
+        "message": "Build it, say it again, or never mind.",
+        "asked": 0,
+        "landed": 0
+       }
+      ],
+      "to_w": []
+     }
+    },
+    {
+     "at": 603,
+     "do": "wish",
+     "request": "bbbbbbbbbbbbbbbb",
+     "text": "put fifteen trees by the door",
+     "checked": "aaaaaaaaaaaaaaaa",
+     "want": {
+      "refused": "stale"
+     }
+    }
+   ]
+  },
+  {
+   "why": "Just under ten minutes it still is",
+   "steps": [
+    {
+     "at": 1,
+     "do": "wish",
+     "request": "aaaaaaaaaaaaaaaa",
+     "sound": "fifteen trees",
+     "check": "always",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    },
+    {
+     "at": 1.1,
+     "do": "turn",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 1.2,
+     "do": "goes",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.0,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "transcript",
+      "text": "put fifteen trees by the door"
+     }
+    },
+    {
+     "at": 2.1,
+     "do": "line",
+     "request": "aaaaaaaaaaaaaaaa",
+     "s": {
+      "op": "say",
+      "text": "Build it, say it again, or never mind.",
+      "kind": "check"
+     },
+     "want": {
+      "gets": {
+       "op": "say"
+      }
+     }
+    },
+    {
+     "at": 2.2,
+     "do": "end",
+     "request": "aaaaaaaaaaaaaaaa"
+    },
+    {
+     "at": 2.3,
+     "do": "played",
+     "request": "aaaaaaaaaaaaaaaa",
+     "line": 2,
+     "over": "done",
+     "want": {
+      "to_h": [
+       {
+        "k": "turn",
+        "request": "aaaaaaaaaaaaaaaa",
+        "state": "stopped",
+        "code": "check",
+        "message": "Build it, say it again, or never mind.",
+        "asked": 0,
+        "landed": 0
+       }
+      ],
+      "to_w": []
+     }
+    },
+    {
+     "at": 600,
+     "do": "wish",
+     "request": "bbbbbbbbbbbbbbbb",
+     "text": "put fifteen trees by the door",
+     "checked": "aaaaaaaaaaaaaaaa",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "why": "Only what was shown can be built so",
+   "steps": [
+    {
+     "at": 1,
+     "do": "wish",
+     "request": "bbbbbbbbbbbbbbbb",
+     "text": "put fifteen trees by the door",
+     "checked": "aaaaaaaaaaaaaaaa",
+     "want": {
+      "refused": "stale"
+     }
+    },
+    {
+     "at": 2,
+     "do": "wish",
+     "request": "aaaaaaaaaaaaaaaa",
+     "text": "put fifteen trees by the door",
+     "want": {
+      "answer": {
+       "state": "heard"
+      }
+     }
+    },
+    {
+     "at": 3,
+     "do": "wish",
+     "request": "cccccccccccccccc",
+     "text": "put fifteen trees by the door",
+     "checked": "aaaaaaaaaaaaaaaa",
+     "want": {
+      "refused": "stale"
+     }
+    }
+   ]
+  }
+ ]
+}

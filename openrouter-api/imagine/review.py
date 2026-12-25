@@ -21,7 +21,9 @@ from . import held, private, retention
 from .joined import JUMP, ROLES, Game, _event, _key, _number, _utc, _word, clean_details, read
 from .markers import CATEGORIES, SOURCES
 from .traces import SPENT
+from .wishes import DRAFTS
 from .windows import AFTER_MS, BEFORE_MS, recovered
+from .wishes import DRAFTS
 
 PAGE = 200
 MOST_SESSIONS = 100             # that are listed
@@ -205,7 +207,8 @@ def _outcome(at: dict) -> str:
 
 def _wishes(s: _Session) -> dict:
     """What was asked for, and how far each got. A wish that was tried again is one."""
-    every = list(s.wishes.values())
+    # words that were only shown (#185) are no wish: the one that builds them is
+    every = [at for at in s.wishes.values() if not (at["turn_over"] and at["turn_over"]["details"].get("code") in DRAFTS)]
     accepted = [at for at in every if _outcome(at) == "done" or at["first_placed"] or at["first_shown"] or at["usable"]]
     unknown = sum(1 for at in every if at not in accepted and _outcome(at) == "unknown")
     outcomes = Counter(_outcome(at) for at in every)

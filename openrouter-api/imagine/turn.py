@@ -44,6 +44,7 @@ from .prompts import Prompts
 from .router import modules_for, styles
 from .session import Session
 from .statements import Statements, Turn
+from .wishes import WORDS as WISH_WORDS
 
 log = logging.getLogger("imagine.turn")
 
@@ -358,14 +359,14 @@ async def _craft_lines(brief: str, depth: int, ask: Ask, request: Request) -> As
             yield raw
 
 
-async def _transcribe(audio: bytes, hint: str, deadline: Deadline, replying: bool = False) -> str:
+async def _transcribe(audio: bytes, hint: str, deadline: Deadline, replying: bool = False, doubt: list[float] | None = None) -> str:
     """
     What was said. The recogniser runs in a thread, which cannot be stopped: it keeps its slot until it
     has really ended, whoever has given up waiting for it, or the next turn's would run beside it.
     """
     slots = _stt_slots
     await deadline.wait(slots.acquire())
-    job = asyncio.create_task(stt.transcribe(audio, hint, replying))
+    job = asyncio.create_task(stt.transcribe(audio, hint, replying, *(() if doubt is None else (doubt,))))
     _stt_jobs.add(job)      # the loop alone does not keep a task alive
 
     def over(done: asyncio.Task) -> None:
@@ -459,10 +460,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
                     audio: bytes | None = None, base_url: str = "", frame: list | None = None,
                     user_state: str = "", capabilities: str = "", play_state: str = "", talk_to: str = "",
                     event: str = "", playbook: Playbook | None = None, preferences: str = "", wanted: str = "", history_kept: str = "",
-                    previewed: bool = False) -> AsyncIterator[dict]:
+                    previewed: bool = False, check: str = "") -> AsyncIterator[dict]:
     """
     Everything a turn sends but its `done`: `end` is that, and says it failed until it is known not to have. `previewed`: it is not
-    sent, and `session` is a copy. `chosen` is what was chosen as the turn began, and holds for all of it.
+    sent, and `session` is a copy. `chosen` is what was chosen as the turn began, and holds for all of it. `check`: of what was said,
+    "always" shows it first, "unsure" does that when the recogniser is (#185). Then nothing is asked and nothing changes.
     """
     started = time.perf_counter()
     caps = Caps(capabilities)
@@ -474,7 +476,8 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
         return
     if audio is not None:
         try:
-            text = await _transcribe(audio, heard_here(session), deadline, talking)
+            doubt: list[float] | None = [] if check == "unsure" else None
+            text = await _transcribe(audio, heard_here(session), deadline, talking, doubt)
         except Exception as exc:  # noqa: BLE001
             late = isinstance(exc, asyncio.TimeoutError)
             log.warning("turn %.8s ran out of time before it was known what was said", session.id) if late else log.error("transcription failed: %s", private.failure(exc))
@@ -487,6 +490,11 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
             end["outcome"] = "not_understood"
             return
         ledger.mark("transcribed")
+        if check == "always" or doubt and min(doubt) < stt.UNSURE:
+            why = "check" if check == "always" else "unsure"
+            yield {"op": "say", "text": WISH_WORDS[why], "kind": why}
+            end["outcome"] = "answered"
+            return
 
     text = (event or text or "").strip()[:600]
     preferring = caps.prefs and not event and not talking and prefs.asks(text)

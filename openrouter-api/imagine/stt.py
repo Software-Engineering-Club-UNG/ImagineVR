@@ -32,6 +32,10 @@ _REPLIES = {"thank you", "thanks", "bye", "okay", "ok"}
 # samples and nothing else, and what is said in it. Not a .wav: those are in Git LFS here, and a checkout without that would have none.
 _KNOWN, _KNOWN_WORDS = Path(__file__).with_name("known.pcm"), "your country can do for you"
 _SURELY = 0.4       # the most a reply's no_speech_prob may be; 0.7 for anything else
+# Below this the recogniser is unsure of a part of what it made out (its own mean log probability of the words of that part), and whoever can
+# show it asks once (#185). Measured with base.en on 160 recordings that this Mac's `say` spoke, clean, in noise, faint and cut short: of 47 with
+# a word wrong 8 were below it, of 113 right ones 2. It is a weak sign: "fifteen" for "fifty" is made out as surely as anything.
+UNSURE = -0.5
 
 # Bias the decoder towards the words people actually say here.
 _PROMPT = ("ImagineVR voice commands: put me in a city at night. Give me a new gun. Put a ray gun in front of my face. "
@@ -147,11 +151,11 @@ def _bare(text: str) -> str:
     return text.lower().strip(" .!?")
 
 
-def _transcribe_local(wav: bytes, hint: str = "", replying: bool = False) -> str:
-    return _hear(_load_model(), wav_to_samples(wav), hint, replying)
+def _transcribe_local(wav: bytes, hint: str = "", replying: bool = False, doubt: list[float] | None = None) -> str:
+    return _hear(_load_model(), wav_to_samples(wav), hint, replying, doubt)
 
 
-def _hear(model, samples, hint: str = "", replying: bool = False) -> str:
+def _hear(model, samples, hint: str = "", replying: bool = False, doubt: list[float] | None = None) -> str:
     segments, _info = model.transcribe(
         samples,
         language="en",
@@ -162,21 +166,25 @@ def _hear(model, samples, hint: str = "", replying: bool = False) -> str:
         condition_on_previous_text=False,
         without_timestamps=True,
     )
-    parts = [s.text.strip() for s in segments if s.no_speech_prob < (_SURELY if replying and _bare(s.text) in _REPLIES else 0.7)]
+    kept = [s for s in segments if s.no_speech_prob < (_SURELY if replying and _bare(s.text) in _REPLIES else 0.7)]
+    if doubt is not None:
+        doubt.extend(s.avg_logprob for s in kept)
+    parts = [s.text.strip() for s in kept]
     return " ".join(p for p in parts if p).strip()
 
 
-async def transcribe(wav: bytes, hint: str = "", replying: bool = False) -> str:
+async def transcribe(wav: bytes, hint: str = "", replying: bool = False, doubt: list[float] | None = None) -> str:
     """Return what was said, or an empty string when nothing intelligible was heard.
 
     `hint` is a sentence naming what the user is likely to talk about (what is in their world):
     Whisper leans towards words it has just read, so "the cheap" comes out as "the sheep".
     `replying`: it is said to a character, who is told an "OK" or a "thanks" that the builder is spared.
+    `doubt`: is given how sure the recogniser was of each part (see UNSURE).
     """
     started = time.perf_counter()
     if config.STT != "local":
         raise RuntimeError("Only local Whisper transcription is supported")
-    text = await asyncio.to_thread(_transcribe_local, wav, hint, replying)
+    text = await asyncio.to_thread(_transcribe_local, wav, hint, replying, *(() if doubt is None else (doubt,)))
     log.info("transcribed %.1fs of audio in %.2fs", wav_seconds(wav), time.perf_counter() - started)
     if _bare(text) in _HALLUCINATIONS and not (replying and _bare(text) in _REPLIES):
         return ""

@@ -170,7 +170,7 @@ class HostedTurns:
         self._sessions.add(_head(scope, b"x-session-id"))
         kind, data = (words.kind, words.data) if words else ("application/json", json.dumps({"event": event}).encode())
         both = sorted(set(caps).intersection(Caps(_head(scope, b"x-client-capabilities")).names))
-        theirs = {b"content-type": kind, b"content-length": str(len(data)), b"x-client-capabilities": ",".join(both), b"x-talk-to": words.to if words else "", b"x-preferences": words.preferences if words else ""}
+        theirs = {b"content-type": kind, b"content-length": str(len(data)), b"x-client-capabilities": ",".join(both), b"x-talk-to": words.to if words else "", b"x-preferences": words.preferences if words else "", b"x-check": words.check if words else ""}
         inner = {**scope, "headers": [(name, value) for name, value in scope["headers"] if name not in theirs] + [(name, value.encode("latin-1")) for name, value in theirs.items() if value]}
         app = workshop.answer if words and words.workshop else self._app
         await self._answered(app, request, going, inner, data, receive, send)
