@@ -5,6 +5,7 @@ is asked is played: nothing here costs money.
 
 import asyncio
 import json
+import time
 import zipfile
 
 import pytest
@@ -299,7 +300,10 @@ def test_claude_writes_them_in_place_of_a_request_and_a_wish_goes_before(mac):
         waits = asyncio.create_task(raw.ask("next", {"wait_seconds": 30}))
         turn = Asked(mac, "a ball", who="before-the-notes")
         job = await waits
-        while job.get("job") == notes_job["job"]:
+        began = time.monotonic()
+        while job.get("job") == notes_job["job"]:             # the notes' job again, until it is put aside
+            assert time.monotonic() - began < 15, "the wish waits for the notes"
+            await asyncio.sleep(0.2)
             job = await raw.ask("next", {"wait_seconds": 30})
         assert job["kind"] == "wish" and job["player_said"] == "a ball", job
         await raw.ask("build", {"job": job["job"], "lines": [BALL], "done": True})
