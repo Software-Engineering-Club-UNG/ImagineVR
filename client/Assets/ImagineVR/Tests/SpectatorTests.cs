@@ -122,6 +122,120 @@ namespace ImagineVR.Tests
             }
         }
 
+        static SpectatorCamera.ViewMode Eyes()
+        {
+            Assert.IsTrue(Enum.TryParse("Eyes", out SpectatorCamera.ViewMode mode), "Through their eyes is missing");
+            return mode;
+        }
+
+        // Move the camera on a fixed clock so the smoothing assertions do not depend on editor frame times.
+        static void Step(SpectatorCamera camera, float seconds)
+        {
+            typeof(SpectatorCamera).GetMethod("StepPose", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(camera, new object[] { seconds });
+        }
+
+        [Test]
+        public void TheEyesFilterShakesAndFollowATurnWithoutRollingOrOvershooting()
+        {
+            using var mac = new OwnWorld();
+            Proxy proxy = mac.Authority.Wearer;
+            SpectatorCamera camera = SpectatorCamera.Of(mac.World.transform, mac.World, proxy);
+            Wearer pose = Hosted.Wearing();
+            pose.Rig = new Vector3(2f, 0f, 5f);
+            proxy.Posed(pose, 1);
+            camera.SetMode(Eyes());
+            camera.SetVisible(true);
+            Assert.That(Vector3.Distance(camera.transform.position, proxy.Head.position), Is.LessThan(0.001f));
+            Assert.That(camera.Camera.fieldOfView, Is.GreaterThan(70f));
+
+            float furthest = 0f, swing = 0f;
+            for (int i = 0; i < 20; i++)
+            {
+                float side = i % 2 == 0 ? 1f : -1f;
+                pose.Head.x = 0.025f * side;
+                pose.Turn = Quaternion.Euler(0f, 3f * side, 12f * side);
+                proxy.Posed(pose, 1);
+                Step(camera, 1f / 60f);
+                furthest = Mathf.Max(furthest, Mathf.Abs(camera.transform.position.x - pose.Rig.x));
+                swing = Mathf.Max(swing, Vector3.Angle(Vector3.forward, camera.transform.forward));
+                Assert.That(Mathf.Abs(camera.transform.right.y), Is.LessThan(0.001f), "the horizon rolled");
+            }
+            Assert.That(furthest, Is.LessThan(0.01f));
+            Assert.That(swing, Is.LessThan(1.2f));
+
+            pose.Turn = Quaternion.Euler(16f, 65f, 25f);
+            proxy.Posed(pose, 1);
+            float left = 65f;
+            for (int i = 0; i < 18; i++)
+            {
+                Step(camera, 1f / 60f);
+                float remains = Mathf.DeltaAngle(camera.transform.eulerAngles.y, 65f);
+                Assert.That(remains, Is.InRange(0f, left), "the turn overshot or went the wrong way");
+                left = remains;
+            }
+            Assert.That(left, Is.LessThan(2.5f), "it took too long to follow a turn");
+            Assert.That(Vector3.Angle(camera.transform.forward, proxy.Head.forward), Is.LessThan(2.5f));
+            Assert.That(Mathf.Abs(camera.transform.right.y), Is.LessThan(0.001f));
+        }
+
+        [Test]
+        public void TheEyesCutAcrossJumpsAndRideFramesAndWaitForTracking()
+        {
+            using var mac = new OwnWorld();
+            Proxy proxy = mac.Authority.Wearer;
+            SpectatorCamera camera = SpectatorCamera.Of(mac.World.transform, mac.World, proxy);
+            Wearer pose = Hosted.Wearing();
+            proxy.Posed(pose, 1);
+            camera.SetMode(Eyes());
+            camera.SetVisible(true);
+
+            pose.Jump++;
+            pose.Rig = new Vector3(12f, 0f, -8f);
+            pose.Yaw = 90f;
+            proxy.Posed(pose, 2);
+            Step(camera, 1f / 60f);
+            AtHead("snap turn and relocation");
+
+            proxy.Goes(new Vector3(-3f, 0f, 5f), 15f);
+            Step(camera, 1f / 60f);
+            AtHead("the world moved the player before the next pose");
+
+            mac.World.Vehicle.Board(Library.FindAsset("golf_cart"), Color.white, new Vector3(9f, 0f, 4f), 40f, 42);
+            Step(camera, 1f / 60f);
+            AtHead("first frame in a ride");
+            pose.In = 42;
+            pose.Jump++;
+            pose.Turn = Quaternion.Euler(0f, -12f, 20f);
+            proxy.Posed(pose, 3);
+            Step(camera, 1f / 60f);
+            AtHead("first tracked pose in a ride");
+            mac.World.Vehicle.Dismount(true);
+            Step(camera, 1f / 60f);
+            AtHead("stepping out of the ride");
+
+            Vector3 held = camera.transform.position;
+            Quaternion facing = camera.transform.rotation;
+            pose.In = 0;
+            pose.Tracked = false;
+            pose.Rig = new Vector3(30f, 0f, 10f);
+            proxy.Posed(pose, 3);
+            Step(camera, 0.1f);
+            Assert.AreEqual(held, camera.transform.position);
+            Assert.AreEqual(facing, camera.transform.rotation);
+
+            pose.Tracked = true; // even if the resumed sample happens to carry the same jump number
+            proxy.Posed(pose, 3);
+            Step(camera, 1f / 60f);
+            AtHead("tracking came back");
+
+            void AtHead(string when)
+            {
+                Assert.That(Vector3.Distance(camera.transform.position, proxy.Head.position), Is.LessThan(0.001f), when);
+                Assert.That(Vector3.Angle(camera.transform.forward, proxy.Head.forward), Is.LessThan(0.1f), when);
+            }
+        }
+
         /// <summary>Leave to go on, and nobody who hears of it.</summary>
         sealed class Quiet : IUplink
         {
@@ -195,7 +309,8 @@ namespace ImagineVR.Tests
                 host.Screens.Go(HostPage.Watch);
                 IEnumerator Settles() { for (float until = Time.realtimeSinceStartup + 2f; Time.realtimeSinceStartup < until;) { world.Authority.Posed(wearer, (long)(Time.realtimeSinceStartup * 1000f)); yield return null; } }
 
-                foreach (SpectatorCamera.ViewMode mode in new[] { SpectatorCamera.ViewMode.Follow, SpectatorCamera.ViewMode.Free, SpectatorCamera.ViewMode.Tabletop })
+                Assert.AreEqual(Eyes(), world.Spectator.Mode, "choose the wearer's view on first open");
+                foreach (SpectatorCamera.ViewMode mode in new[] { Eyes(), SpectatorCamera.ViewMode.Follow, SpectatorCamera.ViewMode.Free, SpectatorCamera.ViewMode.Tabletop })
                 {
                     world.Spectator.SetMode(mode);
                     yield return Settles();
