@@ -132,7 +132,7 @@ namespace ImagineVR
             foreach (float s in new[] { -1f, 1f }) mb.Col(of[1]).Sphere(V(s * 0.098f, 0.2f, -0.03f), V(0.026f, 0.062f, 0.11f), 0);
             mb.Col(of[2]).Rod(V(0f, 0.215f, 0.08f), V(0f, 0.325f, 0.116f), 0.05f, 0.038f, 6).Sphere(V(0f, 0.352f, 0.125f), V(0.056f, 0.055f, 0.063f), 1);
             if (which == 1) mb.Col("#FFFFFF").Cyl(V(0f, 0.262f, 0.097f), 0.047f, 0.046f, 0.016f, 6);
-            Face(mb, V(0f, 0.352f, 0.125f), 0.058f, of[3], 1f, 0.38f);
+            Face(mb, V(0f, 0.352f, 0.125f), 0.06f, of[3], 1f, 0.1f);
             return mb;
         }
 

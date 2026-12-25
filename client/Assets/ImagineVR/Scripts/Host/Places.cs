@@ -118,7 +118,14 @@ namespace ImagineVR
         {
             float best = float.MaxValue;
             int n = Physics.RaycastNonAlloc(ray, Hits, Mathf.Min(most, 90f), ~0, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < n; i++) if (Hits[i].distance < best && _world.Structures.Owns(Hits[i].collider)) best = Hits[i].distance;
+            for (int i = 0; i < n; i++)
+            {
+                RaycastHit hit = Hits[i];
+                if (hit.distance >= best || !_world.Structures.Owns(hit.collider)) continue;
+                // the floor of a room is a part of the house as well, and is ground
+                if (hit.normal.y > 0.7f && Mathf.Abs(Sight.Floor(_world, hit.point + Vector3.up * 0.1f, out _) - hit.point.y) < 0.12f) continue;
+                best = hit.distance;
+            }
             return best;
         }
 
@@ -204,7 +211,8 @@ namespace ImagineVR
             if (thing.Prop != null && thing.Prop.Floating) return "waits";
             if (hats != null && hats(thing.I)) return "has_one";
             if (Controls(thing)) return "control";
-            if (thing.Group != null && thing.Group.Extras.Exists(e => e != null && e.GetComponentInChildren<ReadableLabel>() != null)) return "read";
+            // (this Mac writes no letters in its world: only the statement knows of them)
+            if (thing.Of != null && _world.Objects.SourceOf(thing.Of) is Statement source && (source.Has("label") || source.Has("sign"))) return "read";
             Vector3 size = Vector3.Scale(thing.Def != null ? thing.Def.Bounds.size : thing.Mesh.bounds.size, thing.Scale);
             float most = Mathf.Max(size.x, size.y, size.z);
             if (most < 0.1f) return "small";

@@ -242,6 +242,7 @@ namespace ImagineVR.Tests
         World _world;
         HostWorld _real;
         Follower _follower;
+        PlayAlong _along;       // what the headset shows of a friend's
         Nearby _nearby;
         readonly ConcurrentQueue<Action> _main = new ConcurrentQueue<Action>();
 
@@ -272,6 +273,7 @@ namespace ImagineVR.Tests
             _nearby = null;
             _world = null;
             _follower = null;
+            _along = null;
             _real = null;
             _service = null;
         }
@@ -301,6 +303,7 @@ namespace ImagineVR.Tests
                 if (_follower != null && _follower.World != null) _follower.World.Shows();
                 _link?.Tick(_wearer);
                 if (_follower != null) Follows();
+                _along?.Tick(PlayAlong.Passed);
                 if (done()) yield break;
                 Assert.Less(Time.realtimeSinceStartupAsDouble, until, what + ". The link is " + _link?.State + ", " + _link?.Trouble?.Code);
                 yield return null;
@@ -869,6 +872,113 @@ namespace ImagineVR.Tests
                 Assert.AreEqual(1, Cups(world), "once-only prize must not duplicate");
             }
             Note("save -> disconnect -> reconnect -> load passed on " + _link.Carrier.By + " at gen " + _real.Authority.Generation);
+        }
+
+        [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
+        [Timeout(300000)]
+        public IEnumerator WhatAFriendAtTheMacSendsIsSeenInBothAndTheWearerEndsIt([Values(false, true)] bool spare)
+        {
+            yield return Begins(small: false);
+            _real = HostWorld.Of(null, _service.Speaks);
+            yield return Until(() => _real.Connected && _real.RoomState == "waiting", "the world is not let in");
+            _follower = new Follower(Make);
+            Opens(_folder, null, spare, _follower);
+            yield return Asks("/control/pairing/open", "{}");
+            string code = _said.Text("code");
+            _link.Choose(_mac);
+            yield return Until(LinkState.WantsCode);
+            _link.Type(code);
+            yield return Until(LinkState.Lobby);
+            _link.Enter();
+            yield return Until(LinkState.Playing);
+            Assert.AreEqual(spare ? CarrierKind.Spare : CarrierKind.WebSocket, _link.Carrier.By);
+            int line = 0;
+            foreach (string each in new[]
+            {
+                "{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'flat','material':'grass','t':0.1}", "{'op':'spawn','id':'man','asset':'snowman','at':[-2,0,5]}",
+                "{'op':'spawn','id':'ball','asset':'basketball','at':[3,0,5],'physics':true}"
+            })
+            {
+                yield return Until(() => _real.Authority.Stands, "the ground is not made");
+                Assert.IsTrue(Statement.TryParse(each.Replace('\'', '"'), out Statement s), each);
+                _real.Authority.Play(s, OwnWorld.Wish, ++line);
+            }
+            yield return Same("when it is built");
+            _along = new PlayAlong(_follower.World);
+            _link.Sent += _along.Hears;
+            Offers offers = _real.Offers;
+            Assert.AreEqual("watch_off", offers.No(Effect.Ducks), "nobody has allowed anything");
+            _link.SetWatch(true, true, true);
+            yield return Until(() => offers.No(Effect.Ducks) == null && offers.No(Effect.Fireflies) == null, "the leave did not come");
+
+            string Where(string kind, float x, float z, out Effect effect)
+            {
+                Places.Choice choice = _real.Places.Under(kind, new Ray(new Vector3(x, 6f, z), Vector3.down), 7);
+                effect = new Effect { Kind = kind, Seed = 7, Ms = 15000, I = choice.I };
+                effect.Points.AddRange(choice.Points);
+                return choice.No;
+            }
+            IEnumerator Sends(string kind, float x, float z)
+            {
+                yield return Until(() => offers.Wait <= 0.0 && _real.Authority.Wearer.Here, "it never may");
+                Assert.IsNull(Where(kind, x, z, out Effect effect), kind);
+                Assert.IsNotNull(offers.Ask(effect, _real.Authority.Generation), kind);
+                yield return Until(() => _real.Along.Count == 1 && _along.Count == 1, kind + " is not on show in both: " + offers.Last.State + " " + offers.Last.Why);
+                (Effect here, Effect there) = (_real.Along.At(0), _along.At(0));
+                Assert.AreEqual(MiniJson.Serialize(here.Said()), MiniJson.Serialize(there.Said()));
+                float apart = Mathf.Abs(_real.Along.Left(here.Id) - _along.Left(there.Id));
+                Note(kind + " on " + _link.Carrier.By + ": in both, " + Math.Round(apart * 1000) + " ms apart");
+                Assert.Less(apart, 0.35f);
+            }
+            IEnumerator Ends(string why)
+            {
+                yield return Until(() => _real.Along.Count == 0 && _along.Count == 0, "it is still there");
+                Assert.AreEqual((Offers.Stands.Over, why), (offers.Last.State, offers.Last.Why));
+            }
+
+            long rev = _real.Authority.Revision;
+            yield return Sends(Effect.Hat, -2f, 5f);
+            Assert.AreEqual("cooldown", offers.No(Effect.Ducks));
+            _link.Dismiss();
+            yield return Until(() => _along.Count == 0, "they press it away", 0.1);
+            yield return Ends("dismissed");
+
+            yield return Sends(Effect.Ducks, 0f, 3.5f);
+            _link.SetWatch(true, true, false);
+            yield return Ends("revoked");
+            Assert.AreEqual("mischief_off", offers.No(Effect.Ducks));
+            yield return Sends(Effect.Fireflies, 1f, 9f);
+            Assert.AreEqual(rev, _real.Authority.Revision, "none of it is anything that happened in the world");
+            yield return Same("with fireflies in it");
+            _link.SetWatch(false);
+            yield return Ends("revoked");
+
+            _link.SetWatch(true, true, true);
+            yield return Until(() => offers.No(Effect.Hat) is null or "cooldown", "the leave did not come again");
+            Prop ball = _real.World.Props.All.Single(p => p.GroupId == "ball");
+            yield return Sends(Effect.Hat, ball.transform.position.x, ball.transform.position.z);
+            _wearer.Rig = new Vector3(ball.transform.position.x, 0f, ball.transform.position.z);
+            _wearer.Right.At = ball.transform.position - _wearer.Rig + Vector3.up * 0.06f;
+            _wearer.Jump++;
+            yield return Until(() => _real.Authority.Wearer.Is.Jump == _wearer.Jump, "the Mac did not hear the reach");
+            Vector3 at = _wearer.Rig + _wearer.Right.At;
+            HostedAct grab = _link.Act("grab", new Dictionary<string, object>
+            {
+                ["hand"] = "r", ["i"] = (double)ball.Number, ["how"] = "touch", ["in"] = 0.0, ["jump"] = (double)_wearer.Jump, ["at"] = HostedState.Numbers(at.x, at.y, at.z, 0, 0, 0, 1)
+            });
+            Assert.IsNotNull(grab);
+            yield return Until(() => grab.Code != null, "no grab outcome");
+            Assert.AreEqual("done", grab.Code);
+            yield return Ends("held");
+
+            yield return Sends(Effect.Ducks, 0f, 9f);
+            HostedAct reset = _link.Act("reset", null);
+            Assert.IsNotNull(reset);
+            yield return Until(() => _real.Along.Count == 0 && _along.Count == 0, "it is still there in the new world");
+            Assert.AreEqual((Offers.Stands.Over, "new_world"), (offers.Last.State, offers.Last.Why));
+            yield return Until(() => _real.Authority.Generation == 2 && _link.State == LinkState.Playing, "no new world");
+            Assert.AreEqual("watch_off", offers.No(Effect.Ducks), "a new world begins with nothing allowed");
+            Note("dismissed, revoked twice, taken in a hand and a new world: each over in both on " + _link.Carrier.By);
         }
     }
 }

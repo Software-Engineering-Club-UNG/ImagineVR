@@ -156,7 +156,7 @@ namespace ImagineVR.Tests
                 string[] privacyLabels = Labels();
                 Assert.LessOrEqual(privacyLabels.Length, 8, "Privacy exceeded 8 rows: " + string.Join(", ", privacyLabels));
                 CollectionAssert.Contains(privacyLabels, "Delete session research");
-                Assert.IsFalse(privacyLabels.Any(each => each.StartsWith("Help") || each.StartsWith("Mischief")), "nothing on the Mac uses that leave yet");
+                CollectionAssert.IsSubsetOf(new[] { "Watch on Mac: On", "Help from Mac: On", "Mischief from Mac: On" }, privacyLabels, "each leave is seen, and has a switch of its own");
                 CollectionAssert.Contains(privacyLabels, "Return to Host only");
                 CollectionAssert.Contains(privacyLabels, "Back");
 

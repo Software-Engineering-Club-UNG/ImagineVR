@@ -45,14 +45,14 @@ namespace ImagineVR
             _view.color = Color.white;
             _view.gameObject.SetActive(false);
 
-            _eyes = Button("Through their eyes", 296f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Eyes), 40f);
-            _follow = Button("Follow", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Follow), 40f);
-            _free = Button("Free flight", 296f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Free), 40f);
-            _tabletop = Button("Tabletop", 144f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Tabletop), 40f);
-            _return = Button("Return to player", 296f, () => ActiveWorld?.Spectator?.ReturnToPlayer(), 40f);
-            _pause = Button("Pause", 144f, TogglePause, 40f);
+            _eyes = Button("Through their eyes", 296f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Eyes), 36f);
+            _follow = Button("Follow", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Follow), 36f);
+            _free = Button("Free flight", 168f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Free), 36f);
+            _tabletop = Button("Tabletop", 144f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Tabletop), 36f);
+            _return = Button("Return", 120f, () => ActiveWorld?.Spectator?.ReturnToPlayer(), 36f);
+            _pause = Button("Pause", 144f, TogglePause, 36f);
             _clean = Button("Clean view", 144f, () => { _cleanView = !_cleanView; Again(); }, 40f);
-            _hide = Button("Hide", 144f, () => { _hidden = !_hidden; SyncVisibility(); Again(); }, 40f);
+            _hide = Button("Hide", 144f, () => { _hidden = !_hidden; SyncVisibility(); Again(); }, 36f);
             _back = Button("Back", 136f, Host.Back, 40f);
 
             _title = Text("Send title", 14.5f, HostLook.Dim);
@@ -272,12 +272,12 @@ namespace ImagineVR
                 card.Says(side, color);
                 card.Label.alpha = no is "help_off" or "mischief_off" or "not_playing" or "watch_off" ? 0.55f : 1f;
             }
-            int news = offers.News * 8 + (Aiming ? 1 + Array.FindIndex(_cards, card => card.Kind == _tray.Kind) : 0);
+            int news = offers.News * 16 + (_byKeys ? 8 : 0) + (Aiming ? 1 + Array.FindIndex(_cards, card => card.Kind == _tray.Kind) : 0);
             if (news == _toldNews) return;
             _toldNews = news;
             bool none = offers.No(Effect.Fireflies) == "help_off" && offers.No(Effect.Ducks) == "mischief_off";
             _title.text = "Send them something · keys 1 2 3";
-            _said.text = Aiming ? _tray.Kind switch
+            _said.text = Aiming && _byKeys ? "Arrows aim, Enter sends it.\nEsc lets it be." : Aiming ? _tray.Kind switch
                 {
                     Effect.Fireflies => "Click where the way should lead.\nEsc lets it be.",
                     Effect.Ducks => "Click clear ground they can see.\nEsc lets it be.",
@@ -385,16 +385,16 @@ namespace ImagineVR
             Put(_follow, sx, sy += row, mode == SpectatorCamera.ViewMode.Follow, width: 144f);
             Put(_tabletop, sx + 152f, sy, mode == SpectatorCamera.ViewMode.Tabletop);
             Put(_free, sx, sy += row, mode == SpectatorCamera.ViewMode.Free);
-            Put(_return, sx + 152f, sy);
+            Put(_return, sx + 176f, sy);
             _pause.Label.text = cam != null && cam.Paused ? "Resume" : "Pause";
             Put(_pause, sx, sy += row);
             _hide.Label.text = _hidden ? "Show" : "Hide";
             Put(_hide, sx + 152f, sy);
 
-            sy += row + 6f;
+            sy += row + 1f;
             _title.gameObject.SetActive(true);
             HostLook.Move(_title.rectTransform, sx, sy, 296f, 20f);
-            sy += 22f;
+            sy += 26f;
             foreach (Card card in _cards) { Put(card, sx, sy); sy += 38f; }
             HostLook.Move(_said.rectTransform, sx, sy + 4f, 296f, 38f);
             _said.gameObject.SetActive(true);
@@ -405,9 +405,10 @@ namespace ImagineVR
                 SpectatorCamera.ViewMode.Eyes => "They aim this view: nothing to drag or scroll.",
                 SpectatorCamera.ViewMode.Follow => "Scroll to set the distance.",
                 SpectatorCamera.ViewMode.Tabletop => "Drag to turn. Shift-drag to pan. Scroll to zoom.",
-                _ => "Drag to look, shift-drag to move, scroll to travel.\nWASD and QE move, IJKL turn."
+                _ => "Drag to look, shift-drag to move, scroll to travel.\nWASD QE move, IJKL turn,"
             };
-            SayLines(_legend, controls + (mode == SpectatorCamera.ViewMode.Free ? " " : "\n") + "R reframes. C hides the controls.", 352f, 26f, 428f, 0f);
+            bool free = mode is null or SpectatorCamera.ViewMode.Free;
+            SayLines(_legend, controls + (free ? " R returns, C cleans up." : "\nR returns to them. C hides the controls."), 352f, 26f, 428f, 0f);
             Put(_clean, sx, 462f);
             _clean.Label.text = "Clean";
             Put(_back, sx + 152f, 462f, width: 144f);

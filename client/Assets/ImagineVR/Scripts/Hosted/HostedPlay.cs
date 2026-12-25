@@ -46,6 +46,8 @@ namespace ImagineVR
         bool _plays, _told, _stood, _workshopHinted, _workshopDone;
         GameObject _workshopRing;
         TextMeshPro _workshopLabel, _watchBadge;
+        Transform _watchPlate;
+        Material _watchPanel;
 
         public static HostedPlay Of(Transform parent, Rig rig)
         {
@@ -553,7 +555,7 @@ namespace ImagineVR
                 string one = Along.At(i).Kind switch { Effect.Fireflies => "fireflies", Effect.Ducks => "ducks", _ => "a silly hat" };
                 if (!what.Contains(one)) what += (what.Length > 0 ? " and " : "") + one;
             }
-            return "\n" + char.ToUpperInvariant(what[0]) + what.Substring(1) + " from the Mac" + (_plays ? " · " + Controls.Alt.Name(_rig.XrActive) + " sends that away" : "");
+            return char.ToUpperInvariant(what[0]) + what.Substring(1) + " from the Mac" + (_plays ? " · " + Controls.Alt.Name(_rig.XrActive) + " sends that away" : "") + "\n";
         }
 
         void UpdateWatchBadge()
@@ -573,20 +575,41 @@ namespace ImagineVR
                 _watchBadge.font = _font;
                 _watchBadge.fontSize = 0.28f;
                 _watchBadge.color = Pal.Hex(Terminal.Yellow);
-                _watchBadge.alignment = TextAlignmentOptions.TopLeft;
+                _watchBadge.alignment = TextAlignmentOptions.BottomLeft;       // what is sent stands over the rest: below it the terminal begins
                 _watchBadge.rectTransform.sizeDelta = new Vector2(0.8f, 0.14f);
                 _watchBadge.textWrappingMode = TextWrappingModes.NoWrap;
+                GameObject plate = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                plate.name = "Back";
+                DestroyImmediate(plate.GetComponent<Collider>());
+                _watchPlate = plate.transform;
+                _watchPlate.SetParent(go.transform, false);
+                _watchPanel = new Material(Shader.Find("ImagineVR/Panel")) { name = "Watch indicator" };
+                _watchPanel.SetColor("_Color", new Color(0.035f, 0.04f, 0.055f, 0.8f));
+                _watchPanel.SetFloat("_TitleHeight", 0f);
+                _watchPanel.SetFloat("_Radius", 0.012f);
+                _watchPanel.SetFloat("_Border", 0f);
+                var back = plate.GetComponent<MeshRenderer>();
+                back.sharedMaterial = _watchPanel;
+                back.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
             if (_watchBadge != null)
             {
                 _watchBadge.gameObject.SetActive(true);
-                _watchBadge.text = WatchLabel + FromTheMac();
+                string said = FromTheMac() + WatchLabel;
+                if (_watchBadge.text == said) return;
+                _watchBadge.text = said;
+                // dark behind it, or nobody reads it before a bright sky
+                Vector2 size = _watchBadge.GetPreferredValues(said) + new Vector2(0.028f, 0.018f), room = _watchBadge.rectTransform.sizeDelta;
+                _watchPlate.localPosition = new Vector3((size.x - room.x) * 0.5f - 0.014f, (size.y - room.y) * 0.5f - 0.009f, 0.004f);
+                _watchPlate.localScale = new Vector3(size.x, size.y, 1f);
+                _watchPanel.SetVector("_Size", new Vector4(size.x, size.y, 0f, 0f));
             }
         }
 
         void OnDestroy()
         {
             if (_watchBadge != null) Destroy(_watchBadge.gameObject);
+            if (_watchPanel != null) Destroy(_watchPanel);
             if (_workshopRing != null)
             {
                 Renderer r = _workshopRing.GetComponent<Renderer>();

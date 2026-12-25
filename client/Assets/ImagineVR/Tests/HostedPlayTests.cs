@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
@@ -246,6 +247,114 @@ namespace ImagineVR.Tests
             yield return Grips(false);
             Assert.AreEqual("release", acts.Last().Do);
             Assert.AreEqual(4, acts.Count);
+        }
+
+        static Effect Sent(string kind, int i = 0, params Vector3[] points)
+        {
+            var effect = new Effect { Id = Guid.NewGuid().ToString("N").Substring(0, 16), Kind = kind, G = 1, Seed = 7, Ms = 15000, I = i };
+            effect.Points.AddRange(points);
+            return effect;
+        }
+
+        /// <summary>What they have before their eyes, left in $CHECK_OUT/play-along to be looked at.</summary>
+        void Photo(string name)
+        {
+            var eye = new RenderTexture(1280, 1100, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
+            (float wide, RenderTexture was) = (_rig.Cam.fieldOfView, RenderTexture.active);
+            _rig.Cam.fieldOfView = 84f;
+            _rig.Cam.targetTexture = eye;
+            _rig.Cam.Render();
+            RenderTexture.active = eye;
+            var into = new Texture2D(eye.width, eye.height, TextureFormat.RGB24, false);
+            into.ReadPixels(new Rect(0, 0, eye.width, eye.height), 0, 0);
+            into.Apply();
+            RenderTexture.active = was;
+            _rig.Cam.targetTexture = null;
+            _rig.Cam.fieldOfView = wide;
+            if (Environment.GetEnvironmentVariable("CHECK_OUT") is string kept)
+            {
+                Directory.CreateDirectory(Path.Combine(kept, "play-along"));
+                File.WriteAllBytes(Path.Combine(kept, "play-along", "wearer-" + name + ".png"), into.EncodeToPNG());
+            }
+            Object.DestroyImmediate(into);
+            Object.DestroyImmediate(eye);
+        }
+
+        [UnityTest]
+        public IEnumerator WhatAFriendSendsIsNamedAndOnePressSendsAllOfItAwayAndDoesNothingElse()
+        {
+            yield return Enters("{'op':'sky','preset':'clear_noon','t':0.1}", "{'op':'terrain','type':'flat','material':'grass','t':0.1}", "{'op':'give','id':'brush','asset':'paintbrush'}",
+                "{'op':'spawn','id':'man','asset':'snowman','at':[-1.6,0,5]}", "{'op':'spawn','id':'dog','asset':'dog','at':[2,0,5]}");
+            void Keys(params Key[] down) => InputSystem.QueueStateEvent(_keys, new KeyboardState(down));
+            IEnumerator PressesB(bool plays = true)
+            {
+                Keys(Key.E, Key.B);
+                yield return Frames(2, plays);
+                Keys(Key.E);
+                yield return Frames(2, plays);
+            }
+            int away = 0;
+            var acts = new List<HostedAct>();
+            _play.SendsAway = () => away++;
+            _play.Acts = (what, fields) => { acts.Add(new HostedAct { Do = what, G = 1, Number = acts.Count + 1 }); return acts.Last(); };
+            _play.WatchLabel = "MAC WATCH + MISCHIEF";
+            yield return Press(Key.C);      // the terminal is tucked away, as by whoever plays
+            for (float until = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < until;) yield return Frames(1);
+            string Badge() => _rig.Head.GetComponentsInChildren<TextMeshPro>().Single(each => each.name == "Watch indicator").text;
+            Assert.AreEqual("MAC WATCH + MISCHIEF", Badge());
+
+            Prop brush = _play.Follower.World.Props.All.Single(p => p.GroupId == "brush");
+            Assert.AreEqual("paint", brush.Def.Behavior);
+            _play.Wearing(true, true, true, true, true);
+            Keys(Key.E);
+            yield return Frames(3);
+            Commit("c", "set", "i", (double)brush.Number, "held", "r");
+            yield return PlayedService.Until(() => { _play.Tick(Time.deltaTime, true); return _rig.RightGrabber.Held == brush; }, "the brush is in the hand");
+
+            PlayAlong along = _play.Along;
+            _play.Sees(Sent(Effect.Ducks, 0, new Vector3(-1.4f, 0f, 3.4f), new Vector3(2.6f, 0f, 3.4f)), 6.5f, null);
+            yield return Frames(3);
+            Assert.AreEqual("Ducks from the Mac · B sends that away\nMAC WATCH + MISCHIEF", Badge());
+            Photo("ducks");
+            int man = _play.Follower.World.Objects.Get("man").Items[0].Number;
+            _play.Sees(Sent(Effect.Hat, man), 0f, null);
+            for (float until = Time.realtimeSinceStartup + 2f; Time.realtimeSinceStartup < until;) yield return Frames(1);
+            Assert.AreEqual("Ducks and a silly hat from the Mac · B sends that away\nMAC WATCH + MISCHIEF", Badge());
+            Photo("ducks-and-hat");
+
+            // while the panel is open the button is the panel's
+            yield return PressesB(false);
+            Assert.AreEqual((2, 0), (along.Count, away));
+            yield return Frames(2);
+
+            acts.Clear();
+            yield return PressesB();
+            Assert.AreEqual((0, 1, 0), (along.Count, away, acts.Count), "all of it is gone at once, and the brush keeps its paint");
+            Assert.AreEqual("MAC WATCH + MISCHIEF", Badge());
+            yield return PressesB();
+            Assert.AreEqual((1, 1), (away, acts.Count), "with nothing to send away it is the brush's again");
+            Assert.AreEqual("colour", acts[0].Do);
+
+            // by day and by night, a way and a light
+            _play.Sees(Sent(Effect.Fireflies, 0, new Vector3(0.1f, 0f, 1f), new Vector3(0.4f, 0f, 4f), new Vector3(-0.6f, 0f, 9f)), 4f, null);
+            yield return Frames(3);
+            Photo("fireflies");
+            _play.Sees(null, 0f, null);
+            Assert.AreEqual(0, along.Count);
+            _play.Sees(Sent(Effect.Fireflies, 0, new Vector3(0.5f, 0f, 9f)), 4f, null);
+            yield return Frames(3);
+            Photo("light");
+
+            // another world, and none
+            yield return Enters("{'op':'terrain','type':'flat','t':0.1}");
+            yield return Frames(2);
+            Assert.AreNotSame(along, _play.Along);
+            Assert.AreEqual(0, _play.Along.Count, "nothing of it comes along into another world");
+            _play.Sees(Sent(Effect.Ducks, 0, new Vector3(-1.4f, 0f, 3.4f), new Vector3(2.6f, 0f, 3.4f)), 0f, null);
+            _play.Follower.Gone();
+            yield return Frames(2, false);
+            Assert.IsNull(_play.Along);
+            _play.Sees(Sent(Effect.Ducks, 0, new Vector3(-1.4f, 0f, 3.4f), new Vector3(2.6f, 0f, 3.4f)), 0f, null);
         }
 
         static string Stands(Rig rig) => new Vector3(rig.Head.position.x, rig.transform.position.y, rig.Head.position.z).ToString("F1") + " " + rig.transform.eulerAngles.y.ToString("F0");

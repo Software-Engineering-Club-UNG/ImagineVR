@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -94,6 +95,109 @@ namespace ImagineVR.Tests
             var e = new Effect { Id = Guid.NewGuid().ToString("N").Substring(0, 16), Kind = kind, G = 1, Seed = seed, Ms = ms, I = i };
             e.Points.AddRange(points);
             return e;
+        }
+
+        static Effect[] OneOfEach(World world, int wears) => new[]
+        {
+            Sends(Effect.Ducks, 7, 15000, 0, new Vector3(-7.5f, 0f, -6f), new Vector3(-4f, 0f, -6f)),      // right across the way of the ball
+            Sends(Effect.Hat, 9, 15000, wears),
+            Sends(Effect.Fireflies, 81321, 14000, 0, new Vector3(-6f, 0f, -3f), new Vector3(-6f, 0f, -9f)),
+            Sends(Effect.Fireflies, 5, 12000, 0, new Vector3(2f, 0f, 4f)),
+        };
+
+        [UnityTest]
+        public IEnumerator ThereIsNothingOfThemInTheWorldButWhatIsSeen()
+        {
+            using var mac = new OwnWorld();
+            mac.HasLease = true;
+            yield return Stands(mac, OwnWorld.Goal);
+            yield return Later(mac, 1.5f);
+            Prop ball = mac.Only("ball");
+            var along = new PlayAlong(mac.World);
+            int colliders = Object.FindObjectsByType<Collider>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length, kept = mac.Commits.Count;
+            long rev = mac.Authority.Revision;
+            string Saved() => string.Join("\n", System.Text.Encoding.UTF8.GetString(mac.Authority.Snapshot()).Split('\n').Skip(1).Where(line => !line.Contains("\"k\":\"now\"")));
+            string save = Saved(), statements = mac.Authority.Statements(), chance = JsonUtility.ToJson(UnityEngine.Random.state);
+            foreach (Effect each in OneOfEach(mac.World, ball.Number)) along.Show(each);
+            Assert.AreEqual(4, along.Count);
+            for (int i = 0; i < 31; i++) along.Tick(0.4f);
+            Assert.AreEqual(3, along.Count, "the light was for 12 s");
+            Assert.AreEqual(chance, JsonUtility.ToJson(UnityEngine.Random.state), "what happens by chance in the world would happen otherwise");
+            yield return Later(mac, 0.5f);
+            Transform root = mac.World.transform.Find("Play along");
+            CollectionAssert.IsSubsetOf(root.GetComponentsInChildren<Component>(true).Select(each => each.GetType()).Distinct(), new[] { typeof(Transform), typeof(MeshFilter), typeof(MeshRenderer) });
+            Assert.AreEqual(colliders, Object.FindObjectsByType<Collider>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length);
+            Assert.AreEqual((rev, kept), (mac.Authority.Revision, mac.Commits.Count), "it is nothing that has happened");
+            Assert.AreEqual(save, Saved(), "it is in the save");
+            Assert.AreEqual(statements, mac.Authority.Statements(), "the builder would hear of it");
+            for (int i = 0; i < 30; i++) along.Tick(0.4f);
+            Assert.AreEqual(0, along.Count);
+            yield return null;
+            Assert.AreEqual(0, root.childCount, "something is left of it");
+            along.Dispose();
+        }
+
+        static IEnumerator Stands(OwnWorld mac, IEnumerable<string> lines)
+        {
+            foreach (string line in lines)
+            {
+                yield return PlayedService.Until(() => { mac.World.Shows(); return mac.Authority.Stands && !mac.World.Terrain.Settling; }, "the ground is there");
+                mac.Play(line);
+            }
+            yield return PlayedService.Until(() => { mac.World.Shows(); return mac.Authority.Stands && !mac.World.Terrain.Settling; }, "all of it is there");
+        }
+
+        static IEnumerator Later(OwnWorld mac, float seconds)
+        {
+            for (float until = Time.realtimeSinceStartup + seconds; Time.realtimeSinceStartup < until;) { mac.World.Shows(); yield return null; }
+        }
+
+        [UnityTest, Timeout(240000)]
+        public IEnumerator AGameEndsTheSameWithAndWithoutThem()
+        {
+            var ends = new List<(string Save, string Score, string Changes)>();
+            foreach (bool sent in new[] { false, true })
+            {
+                using var mac = new OwnWorld();
+                mac.HasLease = true;
+                // (ground that nobody gave a seed gets one by chance)
+                yield return Stands(mac, OwnWorld.Goal.Select(line => line.Replace("'type':'flat',", "'type':'flat','seed':5,")));
+                yield return Later(mac, 1.5f);
+                var along = new PlayAlong(mac.World);
+                Prop ball = mac.Only("ball");
+                if (sent) foreach (Effect each in OneOfEach(mac.World, ball.Number)) along.Show(each);
+                int before = mac.Commits.Count;
+                mac.Kick("ball", new Vector3(0f, 0.4f, -7.5f));
+                string saved = null;
+                for (float until = Time.realtimeSinceStartup + 20f; mac.World.Objects.Get("cup") == null && !mac.World.Props.All.Any(p => p != null && p.GroupId == "cup");)
+                {
+                    Assert.Less(Time.realtimeSinceStartup, until, "the ball did not get there" + (sent ? ": the ducks are in its way" : ""));
+                    along.Tick(PlayAlong.Passed);
+                    mac.World.Shows();
+                    yield return null;
+                }
+                for (float until = Time.realtimeSinceStartup + 2.5f; Time.realtimeSinceStartup < until;) { along.Tick(PlayAlong.Passed); mac.World.Shows(); yield return null; }
+                Assert.AreEqual(sent ? 4 : 0, along.Count, "they were to be there all the while");
+                // where a ball lies in the end is a matter of the frames that the engine had
+                ball.Body.linearVelocity = ball.Body.angularVelocity = Vector3.zero;
+                ball.transform.SetPositionAndRotation(new Vector3(-6f, 0.5f, -9f), Quaternion.identity);
+                ball.Park();
+                yield return Later(mac, 0.3f);
+                saved = string.Join("\n", System.Text.Encoding.UTF8.GetString(mac.Authority.Snapshot()).Split('\n').Skip(1).Where(line => !line.Contains("\"k\":\"now\"") && !line.Contains("\"ball\"")));
+                // (things are numbered on and on, in one world after the other)
+                var numbers = new List<string>();
+                saved = Regex.Replace(saved, "\\b\\d{9}\\b", m => { if (!numbers.Contains(m.Value)) numbers.Add(m.Value); return "#" + numbers.IndexOf(m.Value); });
+                string score = MiniJson.Serialize(mac.World.Play.Progress().Under("vars"));
+                string changes = string.Join(" ", mac.Changes(null, before).Select(each => each.Text("c")).Where(c => c != "set").Concat(mac.Events(null, before).Select(each => each.Text("act"))));
+                ends.Add((saved, score, changes));
+                along.Dispose();
+                Library.ForgetMade();
+                yield return null;
+            }
+            StringAssert.Contains("score", ends[0].Score);
+            Assert.AreEqual(ends[0].Score, ends[1].Score);
+            Assert.AreEqual(ends[0].Changes, ends[1].Changes);
+            Assert.AreEqual(ends[0].Save, ends[1].Save);
         }
 
         [UnityTest]
