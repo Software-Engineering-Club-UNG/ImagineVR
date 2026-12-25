@@ -620,7 +620,9 @@ namespace ImagineVR.Tests
             // somebody tries their microphone (#186): what they said goes all the way through the Mac's world, comes back as words, and leaves nothing there
             var tried = new List<WishNotice>();
             _link.Tried += tried.Add;
+            yield return Until(() => _link.CanTry, "the microphone panel is not ready", 20.0);
             string test = _link.Try(Spoken("Build a small red boat."));
+            Assert.IsNotNull(test, "the microphone trial was not sent");
             yield return Until(() => tried.Any(each => each.Request == test && each.Final), "the Mac never said what it heard", 30.0);
             string heard = tried.Select(each => each.Line.Text("text")).LastOrDefault(each => !string.IsNullOrEmpty(each));
             Note("tried the microphone: " + tried.Last().State + ", " + tried.Last().Code + ", " + heard);
@@ -638,13 +640,17 @@ namespace ImagineVR.Tests
             _link.ChecksWords = true;
             foreach (bool yes in new[] { false, true })
             {
+                yield return Until(() => _link.CanTry, "the room is not ready for checked speech", 20.0);
                 string said = _link.Wish(Spoken("Build a small red boat."));
+                Assert.IsNotNull(said, "the recording was not sent");
                 yield return Until(() => told.Any(each => each.Request == said && each.Final), "the Mac never said what it heard", 30.0);
-                Note("said to be shown first: " + told.Last().State + ", " + told.Last().Code + ", " + _link.Draft?.Text);
-                Assert.AreEqual(false, told.Last().MayHaveCost);
-                if (told.Last().Code == "speech_not_ready") break;
+                WishNotice end = told.Single(each => each.Request == said && each.Final);
+                Note("said to be shown first: " + end.State + ", " + end.Code + ", " + _link.Draft?.Text);
+                Assert.AreEqual(false, end.MayHaveCost);
+                if (end.Code == "speech_not_ready") break;
                 HostedDraft draft = _link.Draft;
-                Assert.AreEqual((said, "check", false), (draft.Request, told.Last().Code, draft.Unsure));
+                Assert.IsNotNull(draft, "the checked recording ended without a draft");
+                Assert.AreEqual((said, "check", false), (draft.Request, end.Code, draft.Unsure));
                 StringAssert.Contains("red boat", draft.Text);
                 if (!yes)
                 {
