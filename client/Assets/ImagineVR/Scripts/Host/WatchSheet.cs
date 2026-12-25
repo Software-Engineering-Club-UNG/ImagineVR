@@ -31,12 +31,12 @@ namespace ImagineVR
             _view.color = Color.white;
             _view.gameObject.SetActive(false);
 
-            _eyes = Button("Through their eyes", 144f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Eyes), 40f);
+            _eyes = Button("Through their eyes", 296f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Eyes), 40f);
             _follow = Button("Follow", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Follow), 40f);
-            _free = Button("Free flight", 172f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Free), 40f);
-            _tabletop = Button("Tabletop", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Tabletop), 40f);
+            _free = Button("Free flight", 296f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Free), 40f);
+            _tabletop = Button("Tabletop", 144f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Tabletop), 40f);
             _return = Button("Return to player", 296f, () => ActiveWorld?.Spectator?.ReturnToPlayer(), 40f);
-            _pause = Button("Pause camera", 296f, TogglePause, 40f);
+            _pause = Button("Pause", 144f, TogglePause, 40f);
             _clean = Button("Clean view", 144f, () => { _cleanView = !_cleanView; Again(); }, 40f);
             _hide = Button("Hide view", 144f, () => { _hidden = !_hidden; SyncVisibility(); Again(); }, 40f);
             _back = Button("Back", 136f, Host.Back, 40f);
@@ -161,25 +161,25 @@ namespace ImagineVR
 
             float sx = 804f, sy = 82f;
             Put(_eyes, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Eyes);
-            Put(_follow, sx + 152f, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Follow, width: 144f);
             sy += 50f;
-            Put(_free, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Free, width: 144f);
-            Put(_tabletop, sx + 152f, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Tabletop, width: 144f);
+            Put(_follow, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Follow, width: 144f);
+            Put(_tabletop, sx + 152f, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Tabletop);
+            sy += 50f;
+            Put(_free, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Free);
             sy += 50f;
             Put(_return, sx, sy);
             sy += 50f;
-            _pause.Label.text = cam != null && cam.Paused ? "Resume camera" : "Pause camera";
+            _pause.Label.text = cam != null && cam.Paused ? "Resume" : "Pause";
             Put(_pause, sx, sy);
-            sy += 50f;
             _hide.Label.text = _hidden ? "Show view" : "Hide view";
-            Put(_hide, sx, sy, width: 296f);
+            Put(_hide, sx + 152f, sy);
             sy += 54f;
 
             string controls = cam?.Mode == SpectatorCamera.ViewMode.Eyes ? "The wearer aims this view. Dragging and scrolling are off."
                 : "Drag to turn, with Shift to move. Scroll to zoom. Free flight: WASD and QE move, IJKL turn.";
             SayLines(_legend, controls + "\nR reframes. C hides the controls.", sx, sy, 296f, 0f);
             Put(_clean, sx, 462f);
-            _clean.Label.text = "Clean view";
+            _clean.Label.text = "Clean";
             Put(_back, sx + 152f, 462f, width: 144f);
             return 504f;
         }

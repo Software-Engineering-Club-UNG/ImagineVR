@@ -24,8 +24,7 @@ namespace ImagineVR
         RenderTexture _target;
         World _world;
         Proxy _wearer;
-        GameObject _proxyRoot;
-        Material _proxyMat;
+        SpectatorFigure _figure;
         ViewMode _mode = ViewMode.Eyes;
         bool _eyesReady;
         uint _eyesCut;
@@ -76,36 +75,8 @@ namespace ImagineVR
             _cam.farClipPlane = 3000f;
             _cam.allowHDR = false;
             Lens();
-            BuildProxy();
+            _figure = new SpectatorFigure(transform);
             ReturnToPlayer();
-        }
-
-        void BuildProxy()
-        {
-            if (_proxyRoot != null) return;
-            _proxyRoot = new GameObject("Spectator wearer proxy");
-            _proxyRoot.transform.SetParent(transform.parent, false);
-            Shader sh = Shader.Find("ImagineVR/Unlit");
-            if (sh != null)
-            {
-                _proxyMat = new Material(sh) { color = Pal.Hex("#58B6FF") };
-            }
-            MakePart("Head", PrimitiveType.Sphere, new Vector3(0.22f, 0.24f, 0.24f));
-            MakePart("LeftHand", PrimitiveType.Sphere, new Vector3(0.09f, 0.09f, 0.12f));
-            MakePart("RightHand", PrimitiveType.Sphere, new Vector3(0.09f, 0.09f, 0.12f));
-            _proxyRoot.SetActive(false);
-        }
-
-        void MakePart(string name, PrimitiveType kind, Vector3 scale)
-        {
-            GameObject part = GameObject.CreatePrimitive(kind);
-            part.name = name;
-            part.transform.SetParent(_proxyRoot.transform, false);
-            part.transform.localScale = scale;
-            Collider col = part.GetComponent<Collider>();
-            if (col != null) DestroyImmediate(col);
-            Renderer r = part.GetComponent<Renderer>();
-            if (r != null && _proxyMat != null) r.sharedMaterial = _proxyMat;
         }
 
         public void SetMode(ViewMode mode)
@@ -119,7 +90,7 @@ namespace ImagineVR
                 _eyesReady = false;
                 if (Tracking) _lastFocus = _wearer.Head.position;
                 PositionImmediate();
-                UpdateProxy();
+                PlaceFigure(0f);
             }
         }
 
@@ -138,16 +109,15 @@ namespace ImagineVR
             if (!visible)
             {
                 ReleaseTarget();
-                if (_proxyRoot != null) _proxyRoot.SetActive(false);
+                _figure.Hide();
                 if (_cam != null) { _cam.targetTexture = null; _cam.enabled = false; }
                 return;
             }
             EnsureTarget();
             _nextRender = 0f;
-            if (_proxyRoot != null) _proxyRoot.SetActive(true);
             _eyesReady = false;
             PositionImmediate();
-            UpdateProxy();
+            PlaceFigure(0f);
         }
 
         public void ReturnToPlayer()
@@ -247,27 +217,10 @@ namespace ImagineVR
             _tabletopSpan = Mathf.Clamp(maxDim * 1.15f, MinTabletop, MaxTabletop);
         }
 
-        void UpdateProxy()
+        void PlaceFigure(float dt)
         {
-            if (_proxyRoot == null || _wearer == null) return;
-            bool show = _visible && Tracking;
-            _proxyRoot.SetActive(show);
-            if (!show) return;
-            Transform head = _proxyRoot.transform.Find("Head");
-            Transform left = _proxyRoot.transform.Find("LeftHand");
-            Transform right = _proxyRoot.transform.Find("RightHand");
-            head.gameObject.SetActive(_mode != ViewMode.Eyes);
-            head.SetPositionAndRotation(_wearer.Head.position, _wearer.Head.rotation);
-            if (left != null && _wearer.LeftHand != null)
-            {
-                left.gameObject.SetActive(_wearer.Is.Left.Tracked);
-                left.SetPositionAndRotation(_wearer.LeftHand.position, _wearer.LeftHand.rotation);
-            }
-            if (right != null && _wearer.RightHand != null)
-            {
-                right.gameObject.SetActive(_wearer.Is.Right.Tracked);
-                right.SetPositionAndRotation(_wearer.RightHand.position, _wearer.RightHand.rotation);
-            }
+            if (_visible && Tracking) _figure.Place(_wearer, _mode == ViewMode.Eyes, dt);
+            else _figure.Hide();
         }
 
         void LateUpdate()
@@ -281,12 +234,12 @@ namespace ImagineVR
                 if (_mode == ViewMode.Free) ReadFreeKeys(dt);
                 StepPose(dt);
             }
-            UpdateProxy();
+            PlaceFigure(dt);
             float now = Time.unscaledTime;
             if (now >= _nextRender)
             {
                 _nextRender = now + (_degraded ? SlowInterval : FastInterval);
-                _cam.Render();
+                _figure.Draw(_cam);
             }
         }
 
@@ -397,8 +350,7 @@ namespace ImagineVR
         void OnDestroy()
         {
             ReleaseTarget();
-            if (_proxyMat != null) Destroy(_proxyMat);
-            if (_proxyRoot != null) Destroy(_proxyRoot);
+            _figure?.Release();
         }
     }
 }

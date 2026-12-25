@@ -51,7 +51,7 @@ The worlds are kept on the headset. The Mac sends its world over by itself, at m
 ## 5. Somebody at the Mac
 
 Nobody can watch unless you allow it, each time anew. X, then **Watching & privacy**, then **Watch on Mac: Off** turns it on. You see a small note in the corner for as long as it is on, and **Return to Host only** ends it at once.
-On the Mac, **Live view** opens **Through their eyes**, which follows where the wearer looks. Choose **Follow** to see them from behind, **Free flight** to go anywhere, or **Tabletop** to look down on the world. In those three views, drag to turn, hold Shift to move, or scroll to zoom. **Pause camera** holds the framing, **R** reframes, and **C** hides the controls. **Hide view** puts the picture away while play continues.
+On the Mac, **Live view** opens **Through their eyes**, which follows where the wearer looks and shows their hands and what they hold. The other views show a small figure for the wearer. Choose **Follow** to see them from behind, **Free flight** to go anywhere, or **Tabletop** to look down on the world. In those three views, drag to turn, hold Shift to move, or scroll to zoom. **Pause** holds the framing, **R** reframes, and **C** hides the controls. **Hide view** puts the picture away while play continues.
 
 ## 6. Tell us how it went
 

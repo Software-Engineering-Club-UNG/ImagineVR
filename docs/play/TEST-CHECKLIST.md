@@ -67,7 +67,8 @@ Stack three things. Hit something with something. Open a door with your hand and
 | | What to do | Good if |
 |---|---|---|
 | 24 | Before allowing it, look at **Live view** on the Mac | Nothing can be seen |
-| 25 | Allow it, let somebody follow you, fly about and drag the view | You notice nothing, but for the note in the corner |
+| 25 | Allow it. Turn your head, raise something you are holding, and get onto a ride | **Through their eyes** shows your hands and the held item. It turns smoothly when you look around and cuts when you snap-turn or change rides |
+| 25a | Have the watcher switch to **Follow**, **Free flight**, and **Tabletop**. Try the keyboard and trackpad | The wearer figure and the world stay in the right places. You notice nothing in VR but the note in the corner |
 | 26 | End it while they are looking | The picture is gone at once |
 
 ## F. Tell it (5 minutes)

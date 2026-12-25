@@ -245,6 +245,8 @@ namespace ImagineVR
             col.radius = 0.05f;
             col.sharedMaterial = PropSystem.Bouncy(0.1f);
 
+            visual = null;
+            if (Remote) return go.transform;    // the Mac draws the wearer's hands in Live view
             visual = new GameObject("Visual");
             visual.transform.SetParent(go.transform, false);
             var mb = new MeshBuilder();
