@@ -13,7 +13,8 @@ namespace ImagineVR
         public enum ViewMode { Follow, Free, Tabletop }
 
         public const int DefaultWidth = 960, DefaultHeight = 540;
-        const float FollowDistance = 4.2f, FollowHeight = 2.0f, FollowSmooth = 7f, ProbeRadius = 0.25f;
+        const float FollowDistance = 4.2f, FollowHeight = 2.0f, FollowSmooth = 7f, FollowTurn = 1.5f, ProbeRadius = 0.25f;
+        const float Nearest = 0.35f, Furthest = 4f;     // how much of that distance somebody can choose
         const float MinTabletop = 3f, MaxTabletop = 180f;
         const float FastInterval = 1f / 30f, SlowInterval = 1f / 15f;
         const float SpikeThreshold = 0.045f, RecoverThreshold = 0.025f;
@@ -30,6 +31,7 @@ namespace ImagineVR
         Vector3 _tabletopCenter = Vector3.zero;
         Vector3 _lastFocus = new Vector3(0f, 1.4f, 0f);
         bool _visible, _paused, _degraded;
+        float _followYaw, _followScale = 1f;
         float _nextRender, _slowTime, _goodTime;
 
         public ViewMode Mode => _mode;
@@ -55,10 +57,13 @@ namespace ImagineVR
             // Strictly non-interactive camera: untagged, no AudioListener, no Collider/Rigidbody.
             _cam = gameObject.AddComponent<Camera>();
             _cam.enabled = false;
-            _cam.clearFlags = CameraClearFlags.SolidColor;
-            _cam.backgroundColor = Pal.Hex("#0B0D12");
+            // The world as the headset draws it, sky and all, and nothing of the app's own screens, which stand in the same space.
+            _cam.clearFlags = CameraClearFlags.Skybox;
+            _cam.backgroundColor = Color.black;
+            _cam.cullingMask = ~(1 << HostLook.Layer);
             _cam.nearClipPlane = 0.1f;
-            _cam.farClipPlane = 400f;
+            _cam.farClipPlane = 3000f;
+            _cam.allowHDR = false;
             _cam.fieldOfView = 62f;
             BuildProxy();
             ReturnToPlayer();
@@ -160,8 +165,7 @@ namespace ImagineVR
             }
             else
             {
-                Vector3 move = transform.right * delta.x + transform.forward * delta.y;
-                _freePos += move;
+                _freePos += transform.right * delta.x + transform.up * delta.y;
             }
         }
 
@@ -170,6 +174,8 @@ namespace ImagineVR
             if (_paused || !_visible) return;
             if (_mode == ViewMode.Tabletop)
                 _tabletopSpan = Mathf.Clamp(_tabletopSpan * (1f - delta * 0.1f), MinTabletop, MaxTabletop);
+            else if (_mode == ViewMode.Follow)
+                _followScale = Mathf.Clamp(_followScale * (1f - delta * 0.1f), Nearest, Furthest);
             else
                 _freePos += transform.forward * (delta * 0.6f);
         }
@@ -197,16 +203,16 @@ namespace ImagineVR
 
         void FrameTabletop()
         {
-            Bounds bounds = new Bounds(_lastFocus, Vector3.one * 8f);
-            bool any = false;
+            // what was built, and whoever plays in it: the ground and what grows on it by itself go on for hundreds of metres, and say nothing of where to look
+            var bounds = new Bounds(_lastFocus, Vector3.one * 8f);
             if (_world != null)
             {
-                foreach (Renderer r in _world.GetComponentsInChildren<Renderer>())
+                foreach (Group g in _world.Objects.Groups)
                 {
-                    if (!r.enabled) continue;
-                    if (!any) { bounds = r.bounds; any = true; }
-                    else bounds.Encapsulate(r.bounds);
+                    if (g.Id != null && g.Id.StartsWith(World.Cover)) continue;
+                    foreach (MeshRenderer r in g.Renderers) if (r != null && r.enabled) bounds.Encapsulate(r.bounds);
                 }
+                foreach (Prop p in _world.Props.All) if (p != null) bounds.Encapsulate(p.transform.position);
             }
             _tabletopCenter = bounds.center;
             float maxDim = Mathf.Max(bounds.size.x, bounds.size.z, 1f);
@@ -286,10 +292,11 @@ namespace ImagineVR
             if (kb.qKey.isPressed) move -= Vector3.up;
             _freePos += move * speed;
             float turn = 75f * dt;
-            if (kb.leftArrowKey.isPressed) _freeYaw -= turn;
-            if (kb.rightArrowKey.isPressed) _freeYaw += turn;
-            if (kb.upArrowKey.isPressed) _freePitch = Mathf.Clamp(_freePitch - turn, -80f, 80f);
-            if (kb.downArrowKey.isPressed) _freePitch = Mathf.Clamp(_freePitch + turn, -80f, 80f);
+            // (not the arrows: they go from one button of the screens to the next)
+            if (kb.jKey.isPressed) _freeYaw -= turn;
+            if (kb.lKey.isPressed) _freeYaw += turn;
+            if (kb.iKey.isPressed) _freePitch = Mathf.Clamp(_freePitch - turn, -80f, 80f);
+            if (kb.kKey.isPressed) _freePitch = Mathf.Clamp(_freePitch + turn, -80f, 80f);
         }
 
         void PositionImmediate() => StepPose(10f);
@@ -301,8 +308,10 @@ namespace ImagineVR
                 if (_wearer != null && _wearer.Here && _wearer.Head != null)
                     _lastFocus = _wearer.Head.position;
                 float yaw = _wearer != null && _wearer.Head != null ? _wearer.Head.eulerAngles.y : _freeYaw;
-                Vector3 back = Quaternion.Euler(0f, yaw, 0f) * Vector3.back;
-                Vector3 wanted = _lastFocus + back * FollowDistance + Vector3.up * FollowHeight;
+                // whoever wears it looks about all the time, and a picture that swung round with each look could not be watched
+                _followYaw = Mathf.LerpAngle(_followYaw, yaw, Mathf.Clamp01(dt * FollowTurn));
+                Vector3 back = Quaternion.Euler(0f, _followYaw, 0f) * Vector3.back;
+                Vector3 wanted = _lastFocus + (back * FollowDistance + Vector3.up * FollowHeight) * _followScale;
                 Vector3 dir = wanted - _lastFocus;
                 float dist = dir.magnitude;
                 if (dist > 0.05f && Physics.SphereCast(_lastFocus, ProbeRadius, dir / dist, out RaycastHit hit, dist, ~0, QueryTriggerInteraction.Ignore))

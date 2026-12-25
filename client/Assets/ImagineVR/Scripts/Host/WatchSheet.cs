@@ -15,7 +15,7 @@ namespace ImagineVR
         readonly RawImage _view;
         readonly TextMeshProUGUI _status, _legend;
         readonly HostButton _follow, _free, _tabletop, _return, _pause, _clean, _hide, _back;
-        bool _cleanView, _hidden;
+        bool _cleanView, _hidden, _dragging;
 
         HostWorld ActiveWorld => Host.World?.Invoke();
 
@@ -68,8 +68,31 @@ namespace ImagineVR
                 if (kb.cKey.wasPressedThisFrame) { _cleanView = !_cleanView; Again(); }
                 if (kb.rKey.wasPressedThisFrame) ActiveWorld?.Spectator?.ReturnToPlayer();
             }
+            Handles(Mouse.current);
             bool showing = SyncVisibility();
             if (showing != _view.gameObject.activeSelf) Again();
+        }
+
+        /// <summary>Dragging over the picture turns it, with shift or the other button it moves, and two fingers or the wheel come nearer.</summary>
+        void Handles(Mouse mouse)
+        {
+            SpectatorCamera cam = ActiveWorld?.Spectator;
+            if (mouse == null || cam == null || !cam.Visible) { _dragging = false; return; }
+            Vector2 at = mouse.position.ReadValue();
+            bool over = RectTransformUtility.RectangleContainsScreenPoint(_view.rectTransform, at, _view.canvas != null ? _view.canvas.worldCamera : null);
+            bool left = mouse.leftButton.isPressed, other = mouse.rightButton.isPressed;
+            if (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) _dragging = over;
+            if (!left && !other) _dragging = false;
+            if (_dragging) Dragged(cam, mouse.delta.ReadValue(), other || Keyboard.current != null && Keyboard.current.shiftKey.isPressed);
+            float wheel = mouse.scroll.ReadValue().y;
+            if (over && wheel != 0f) cam.Zoom(Mathf.Clamp(wheel, -3f, 3f));
+        }
+
+        /// <param name="by">In pixels, as the mouse went: what is under it goes along.</param>
+        public static void Dragged(SpectatorCamera cam, Vector2 by, bool moves)
+        {
+            if (moves) cam.Pan(by * -0.02f);
+            else cam.Orbit(by * 0.2f);
         }
 
         bool SyncVisibility()
@@ -143,7 +166,7 @@ namespace ImagineVR
             Put(_hide, sx, sy, width: 296f);
             sy += 54f;
 
-            SayLines(_legend, "WASD/QE move · Arrows turn · R reframe · C clean view.\nPermission is controlled on the headset only.", sx, sy, 296f, 0f);
+            SayLines(_legend, "Drag to turn, with shift to move. Scroll to come nearer. Free flight: WASD and QE move, IJKL turn. R reframes, C is clean view.\nPermission is controlled on the headset only.", sx, sy, 296f, 0f);
             Put(_back, sx, 462f);
             return 504f;
         }

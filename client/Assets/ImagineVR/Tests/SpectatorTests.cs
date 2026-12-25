@@ -1,6 +1,12 @@
+using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
 
 namespace ImagineVR.Tests
 {
@@ -114,6 +120,117 @@ namespace ImagineVR.Tests
             {
                 Object.DestroyImmediate(root);
             }
+        }
+
+        /// <summary>Leave to go on, and nobody who hears of it.</summary>
+        sealed class Quiet : IUplink
+        {
+            public bool HasLease => true;
+            public void Tick() { }
+            public void Commit(long rev, string commit) { }
+            public void Moves(HostedMotion moves) { }
+            public void NewWorld(long generation, string why, string id = null, string request = null) { }
+        }
+
+        static Texture2D Read(RenderTexture from, string name)
+        {
+            RenderTexture was = RenderTexture.active;
+            RenderTexture.active = from;
+            var into = new Texture2D(from.width, from.height, TextureFormat.RGB24, false);
+            into.ReadPixels(new Rect(0, 0, from.width, from.height), 0, 0);
+            into.Apply();
+            RenderTexture.active = was;
+            if (Environment.GetEnvironmentVariable("CHECK_OUT") is string kept)
+            {
+                Directory.CreateDirectory(Path.Combine(kept, "live-view"));
+                File.WriteAllBytes(Path.Combine(kept, "live-view", name + ".png"), into.EncodeToPNG());
+            }
+            return into;
+        }
+
+        /// <summary>How light a part of the picture is, from 0 to 1, measured from its lower left corner.</summary>
+        static float Light(Texture2D picture, float x, float y, float width, float height)
+        {
+            Color[] all = picture.GetPixels((int)(x * picture.width), (int)(y * picture.height), (int)(width * picture.width), (int)(height * picture.height));
+            float sum = 0f;
+            foreach (Color c in all) sum += c.grayscale;
+            return sum / all.Length;
+        }
+
+        /// <summary>The page as a friend at the Mac has it, over a world with somebody in it. The pictures are left in $CHECK_OUT/live-view, to be looked at.</summary>
+        [UnityTest]
+        public IEnumerator TheLiveViewShowsTheWorldUnderItsSky()
+        {
+            const BindingFlags Inst = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+            HostedWorld up = null;
+            Func<HostService> made = HostApp.Made;
+            HostWorld world = null;
+            HostApp host = null;
+            var window = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var taken = new List<Texture2D>();
+            try
+            {
+                world = HostWorld.Of(null, authority => up = new HostedWorld(1, 1, "token", authority, capabilities: "none"));
+                world.Authority.Speaks(new Quiet());        // what the room is, the test says
+                int line = 0;
+                foreach (string each in OwnWorld.Goal)
+                {
+                    for (int i = 0; i < 2000 && !world.Authority.Stands; i++) yield return null;
+                    Assert.IsTrue(Statement.TryParse(each.Replace("morning", "clear_noon").Replace('\'', '"'), out Statement s), each);
+                    world.Authority.Play(s, OwnWorld.Wish, ++line);
+                }
+                Wearer wearer = Hosted.Wearing();
+                wearer.Rig = new Vector3(-6f, 0f, 1f);
+                wearer.Yaw = 180f;
+                world.Authority.Posed(wearer, 1000);
+
+                HostApp.Made = () => new HostService { Without = "Nothing can be built here." };
+                host = new GameObject("Host").AddComponent<HostApp>();
+                host.Camera.targetTexture = window;
+                host.Screens.World = () => world;
+                typeof(HostedWorld).GetProperty("RoomState").GetSetMethod(true).Invoke(up, new object[] { "active" });
+                typeof(HostedWorld).GetMethod("SetWatch", Inst).Invoke(up, new object[] { new WatchGrant(true, false, false, 1, 1) });
+                Assert.IsNotNull(world.Spectator);
+                host.Screens.Go(HostPage.Watch);
+                IEnumerator Settles() { for (float until = Time.realtimeSinceStartup + 2f; Time.realtimeSinceStartup < until;) { world.Authority.Posed(wearer, (long)(Time.realtimeSinceStartup * 1000f)); yield return null; } }
+
+                foreach (SpectatorCamera.ViewMode mode in new[] { SpectatorCamera.ViewMode.Follow, SpectatorCamera.ViewMode.Free, SpectatorCamera.ViewMode.Tabletop })
+                {
+                    world.Spectator.SetMode(mode);
+                    yield return Settles();
+                    Assert.IsNotNull(world.Spectator.Texture, mode + ": nothing is shown");
+                    Texture2D view = Read(world.Spectator.Texture, mode.ToString().ToLowerInvariant());
+                    taken.Add(view);
+                    taken.Add(Read(window, "page-" + mode.ToString().ToLowerInvariant()));
+                    Assert.Greater(Light(view, 0f, 0f, 1f, 1f), 0.15f, mode + ": it is a picture of the dark");
+                    if (mode != SpectatorCamera.ViewMode.Tabletop) Assert.Greater(Light(view, 0f, 0.93f, 1f, 0.06f), 0.3f, mode + ": there is no sky at noon");
+                }
+                Assert.AreEqual(0, world.Spectator.Camera.cullingMask & 1 << HostLook.Layer, "the app's own screens stand in the picture");
+
+                // what the page does with a mouse or a trackpad
+                Vector3 seen = world.Spectator.transform.position;
+                WatchSheet.Dragged(world.Spectator, new Vector2(200f, 0f), true);
+                yield return Settles();
+                Assert.Greater(Vector3.Distance(seen, world.Spectator.transform.position), 0.5f, "dragged, and it stayed");
+                Quaternion turned = world.Spectator.transform.rotation;
+                WatchSheet.Dragged(world.Spectator, new Vector2(300f, 0f), false);
+                yield return Settles();
+                Assert.Greater(Quaternion.Angle(turned, world.Spectator.transform.rotation), 20f);
+                float high = world.Spectator.transform.position.y;
+                world.Spectator.Zoom(3f);
+                yield return Settles();
+                Assert.Less(world.Spectator.transform.position.y, high * 0.85f, "it came no nearer");
+            }
+            finally
+            {
+                HostApp.Made = made;
+                foreach (Texture2D each in taken) Object.DestroyImmediate(each);
+                if (host != null) { host.Camera.targetTexture = null; Object.DestroyImmediate(host.gameObject); }
+                if (world != null) world.End();
+                window.Release();
+                Object.DestroyImmediate(window);
+            }
+            yield return null;
         }
     }
 }
