@@ -277,6 +277,7 @@ namespace ImagineVR
             _stood.Clear();
             _hurt.Clear();
             _doors.Clear();
+            _unready.Clear();
             _joints.Clear();
             _game.Clear();
             _vars.Clear();
@@ -300,6 +301,7 @@ namespace ImagineVR
             Scenery();
             Loose(true);
             Rest();
+            Presses();
             Game();
             _puts.Clear();
             _changes.Clear();
@@ -367,6 +369,7 @@ namespace ImagineVR
             Loose(stand);
             Ride();
             Rest();
+            Presses();
             Game();
             _puts.RemoveAll(put => put == null);
             _puts.AddRange(_changes);
@@ -578,6 +581,19 @@ namespace ImagineVR
             foreach (string id in new List<string>(_joints.Keys)) if (!joints.ContainsKey(id)) { _joints.Remove(id); Change("joint", "id", id, "holds", new List<object>()); }
         }
 
+        /// <summary>Which switches would not work now. The headset says so before one is pressed.</summary>
+        void Presses()
+        {
+            _world.Rules.Unready(_unreadyNow);
+            Dictionary<string, object> changed = null;
+            foreach (var each in _unreadyNow) if (!_unready.TryGetValue(each.Key, out string was) || was != each.Value) (changed ??= new Dictionary<string, object>())[each.Key] = each.Value;
+            foreach (string id in _unready.Keys) if (!_unreadyNow.ContainsKey(id)) (changed ??= new Dictionary<string, object>())[id] = null;
+            if (changed == null) return;
+            Change("press", "rules", changed);
+            (_unready, _unreadyNow) = (_unreadyNow, _unready);
+        }
+        Dictionary<string, string> _unready = new Dictionary<string, string>(), _unreadyNow = new Dictionary<string, string>();
+
         static string Words(object value) => MiniJson.Serialize(new Dictionary<string, object> { ["v"] = value });
 
         /// <summary>
@@ -697,6 +713,12 @@ namespace ImagineVR
             var locked = new List<object>();
             _world.Structures.LeftDoors(open, locked);
             Line("doors", new Dictionary<string, object> { ["open"] = open, ["locked"] = locked });
+            if (_unready.Count > 0)
+            {
+                var rules = new Dictionary<string, object>();
+                foreach (var each in _unready) rules[each.Key] = each.Value;
+                Line("press", new Dictionary<string, object> { ["rules"] = rules });
+            }
             List<float[]> dug = _world.Terrain.Changes;
             if (dug.Count > 0) Line("ground", new Dictionary<string, object> { ["edits"] = dug.ConvertAll(edit => (object)HostedState.Numbers(edit)) });
             foreach (Group g in _world.Objects.Groups)

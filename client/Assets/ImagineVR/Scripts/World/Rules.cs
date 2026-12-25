@@ -24,6 +24,7 @@ namespace ImagineVR
             public float Seconds, Radius, Next, Cooldown, LastFired = -999f;
             public int Times, Fired;
             public bool Once, Spent, Inside, WasTrue, Disabled;
+            public Press Told = Press.Works;        // in a headset: what the Mac says of it
             public Subject Reached;     // `near`: what they last came near, and the number of the last thing made by then
             public int Since;
             public Pose Frame = Pose.identity;
@@ -99,6 +100,7 @@ namespace ImagineVR
             if (was != null) { rule.Spent = was.Spent; rule.Fired = was.Fired; rule.LastFired = was.LastFired; rule.Disabled = was.Disabled; }
             // a test already true when the rule arrives fires only once it has been false: "when all pins are down" must not fire on an empty lane
             if (rule.Test != null) rule.WasTrue = rule.Test.Truth(_world.Play);
+            if (_world.Follows && _said.TryGetValue(id, out Press press)) rule.Told = press;
             _rules.Add(rule);
             SessionLog.Write("rule", "id", id, "event", rule.Event, "target", rule.Target, "zone", rule.Zone, "actions", rule.Do.Count,
                 "test", rule.Test != null ? rule.Test.Source : null, "valid", rule.Test == null || rule.Test.Valid);
@@ -122,6 +124,67 @@ namespace ImagineVR
         {
             foreach (Rule r in _rules) if (r.Id == id || r.Id.StartsWith(id + "_", System.StringComparison.Ordinal)) r.Disabled = !on;
         }
+
+        /// <summary>What a press on something would come to now. Of several rules about it the one that comes to most counts.</summary>
+        public enum Press
+        {
+            /// <summary>No rule is about it.</summary>
+            None,
+            /// <summary>It has gone off as often as it may.</summary>
+            Used,
+            /// <summary>What it needs is not so.</summary>
+            Locked,
+            /// <summary>It has just gone off.</summary>
+            Soon,
+            Works
+        }
+
+        /// <summary>
+        /// What pressing it would come to. It asks what firing asks, and nothing is used up by asking. `named`: only what a rule names is meant, and not
+        /// everything there is because one is about `any`.
+        /// </summary>
+        public Press PressOf(in Subject subject, bool named = false)
+        {
+            Press most = Press.None;
+            foreach (Rule r in _rules)
+            {
+                if (r.Event != "press" || r.Disabled || named && (string.IsNullOrEmpty(r.Target) || r.Target == "any") || !Names(r.Target, subject) || r.Stage != null && r.Stage != _world.Play.Stage) continue;
+                Press now = PressOf(r);
+                if (now > most) most = now;
+            }
+            return most;
+        }
+
+        Press PressOf(Rule r)
+        {
+            if (_world.Follows) return r.Told;
+            if (r.Spent || Exhausted(r)) return Press.Used;
+            if (!Met(r)) return Press.Locked;
+            return Cools(r) ? Press.Soon : Press.Works;
+        }
+
+        static readonly Dictionary<string, Press> Codes = new Dictionary<string, Press> { ["used"] = Press.Used, ["locked"] = Press.Locked, ["soon"] = Press.Soon, ["off"] = Press.None };
+
+        /// <summary>The rules about a press that would not fire now, by their names, and why: for a headset, which runs none (docs/hosted-play.md, "Commits").</summary>
+        public void Unready(Dictionary<string, string> into)
+        {
+            into.Clear();
+            foreach (Rule r in _rules)
+            {
+                if (r.Event != "press") continue;
+                Press now = r.Disabled ? Press.None : PressOf(r);
+                if (now != Press.Works) into[r.Id] = now == Press.Used ? "used" : now == Press.Locked ? "locked" : now == Press.Soon ? "soon" : "off";
+            }
+        }
+
+        /// <summary>In a headset: what the Mac says of them. What it has a word for that is not known here would fire, for all that is known.</summary>
+        public void Hear(Dictionary<string, object> said)
+        {
+            if (said == null) return;
+            foreach (var each in said) _said[each.Key] = each.Value is string code && Codes.TryGetValue(code, out Press press) ? press : Press.Works;
+            foreach (Rule r in _rules) if (_said.TryGetValue(r.Id, out Press press)) r.Told = press;
+        }
+        readonly Dictionary<string, Press> _said = new Dictionary<string, Press>();
 
         /// <summary>Would anything happen if this event happened to this thing? (A press is only taken when it would.)</summary>
         public bool Handles(string ev, in Subject subject)
@@ -218,11 +281,22 @@ namespace ImagineVR
         {
             if (_world.Restoring) return false;
             if (rule.Stage != null && rule.Stage != _world.Play.Stage) return false;
-            if (rule.Cooldown > 0f && Time.time - rule.LastFired < rule.Cooldown) return false;
-            if (rule.Times > 0 && rule.Fired >= rule.Times) return false;
-            if (rule.If != null && !rule.If.Truth(_world.Play)) return false;
-            return true;
+            return !Cools(rule) && !Exhausted(rule) && Met(rule);
         }
+
+        static bool Cools(Rule rule) => rule.Cooldown > 0f && Time.time - rule.LastFired < rule.Cooldown;
+        static bool Exhausted(Rule rule) => rule.Times > 0 && rule.Fired >= rule.Times;
+
+        /// <summary>Its condition. One about a press for which everything that it would do has a condition of its own needs one of these too: pressing it would come to nothing.</summary>
+        bool Met(Rule rule)
+        {
+            if (rule.If != null && !rule.If.Truth(_world.Play)) return false;
+            if (rule.Event != "press" || rule.Do.Count == 0) return true;
+            foreach (Dictionary<string, object> action in rule.Do) if (Allowed(Statement.Wrap(action))) return true;
+            return false;
+        }
+
+        bool Allowed(Statement action) => !action.Has("if") || Expr.Of(action.Str("if")).Truth(_world.Play);
 
         bool Run(Rule rule, in Subject subject)
         {
@@ -236,8 +310,7 @@ namespace ImagineVR
             var allowed = new bool[rule.Do.Count];
             for (int i = 0; i < rule.Do.Count; i++)
             {
-                Statement a = Statement.Wrap(rule.Do[i]);
-                allowed[i] = !a.Has("if") || Expr.Of(a.Str("if")).Truth(_world.Play);
+                allowed[i] = Allowed(Statement.Wrap(rule.Do[i]));
             }
             int cleared = _cleared;
             for (int i = 0; i < rule.Do.Count && cleared == _cleared; i++)      // (what it did may have cleared the place it was a rule of)

@@ -557,7 +557,7 @@ namespace ImagineVR
                 if (_rig.XrActive && World.Instance != null && World.Instance.Structures.TryInteract(transform, trig && !_triggerDown))
                 { _triggerDown = trig; return; }
                 // pointing an empty hand at a lever, a button, a chest a rule is about, and pulling the trigger, presses it
-                if (_held == null && trig && !_triggerDown && World.Instance != null && World.Instance.TryPress(transform)) { _triggerDown = trig; return; }
+                if (_held == null && trig && !_triggerDown && World.Instance != null && Presses(World.Instance) != Rules.Press.None) { _triggerDown = trig; return; }
                 // pointing an empty hand at something to ride and pulling the trigger gets in or on it
                 if (_held == null && trig && !_triggerDown && World.Instance != null && World.Instance.TryBoard(transform)) { _triggerDown = trig; return; }
                 if (_held == null) { Reach(); climber?.Feel(_right); }
@@ -579,6 +579,14 @@ namespace ImagineVR
             {
                 Colour();
             }
+        }
+
+        /// <summary>Presses what it points at, if a rule is about that. One that doesn't give is felt.</summary>
+        internal Rules.Press Presses(World world, int? expected = null, float allowance = 0f)
+        {
+            Rules.Press came = world.Press(transform, expected, allowance);
+            if (came != Rules.Press.None && came != Rules.Press.Works) _rig.Haptic(_right, 0.25f, 0.03f);
+            return came;
         }
 
         /// <summary>

@@ -11,7 +11,7 @@ namespace ImagineVR
         const int MaxSnapshotBytes = 4 * 1024 * 1024, MaxSnapshotLines = 20000;
         static readonly HashSet<string> ValidStateKinds = new HashSet<string>
         {
-            "thing", "game", "player", "ride", "joints", "doors", "ground", "scenery", "hurt", "now", "later", "user"
+            "thing", "game", "player", "ride", "joints", "doors", "press", "ground", "scenery", "hurt", "now", "later", "user"
         };
 
         sealed class ParsedSnapshot
