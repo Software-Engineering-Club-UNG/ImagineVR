@@ -42,6 +42,8 @@ namespace ImagineVR
 
         /// <summary>A turn finished. True when it changed the world.</summary>
         public event System.Action<bool> TurnEnded;
+        /// <summary>A statement of a turn has changed the world.</summary>
+        public event System.Action<Statement> Landed;
         /// <summary>The reply has something to read or watch: a plan, a tool call, words. Not raised for talk that was not meant for us.</summary>
         public event System.Action Showing;
 
@@ -310,7 +312,11 @@ namespace ImagineVR
             bool vain = s.Op == "remove" && Saves != null && !Saves.Ledger.Names(s.Str("id")) && World.Objects.Targets(s.Str("id")).Count == 0 && s.Str("id") != World.Structures.Id;
             World.Apply(s);
             bool landed = over || !vain && !World.Outcomes.Idle;
-            if (landed) _landed++;
+            if (landed)
+            {
+                _landed++;
+                Landed?.Invoke(s);
+            }
             _recap?.After(s, landed);
             if (Saves != null) Saves.Record(s);
         }

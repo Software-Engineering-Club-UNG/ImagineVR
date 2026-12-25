@@ -175,7 +175,7 @@ namespace ImagineVR.Tests
                 // (one more than there is room for, and only while they are watched: the last is one step up from the first, and the foot says how many there are)
                 Assert.LessOrEqual(pauseLabels.Length, 9, "Pause menu exceeded 9 rows: " + string.Join(", ", pauseLabels));
                 Assert.AreEqual("Disconnect", pauseLabels.Last());
-                CollectionAssert.Contains(pauseLabels, "Try the microphone");
+                CollectionAssert.Contains(pauseLabels, "Help & voice");
                 CollectionAssert.Contains(pauseLabels, "Disconnect");
                 CollectionAssert.Contains(pauseLabels, "Return to Host only");
                 CollectionAssert.Contains(pauseLabels, "Watching & privacy");

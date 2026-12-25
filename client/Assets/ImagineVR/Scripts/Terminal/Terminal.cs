@@ -386,6 +386,14 @@ namespace ImagineVR
         /// <summary>A note that may have to say something else later. Returns a handle for that.</summary>
         public object OpenNote(string text) => AddWrapped("  " + Tag(Faint, Elbow) + " ", 4, Dim, text, 300f);
 
+        /// <summary>One of a few things to do after one another: which it is, what, and how.</summary>
+        public void Step(string count, string what, string how)
+        {
+            Blank();
+            AddWrapped(Tag(Accent, count) + " ", count.Length + 1, Bright, what, 200f);
+            AddWrapped("  ", 2, Text, how, 200f);
+        }
+
         public void Error(string text)
         {
             AddWrapped(Tag(Red, Cross) + " ", 2, Red, text, 200f);

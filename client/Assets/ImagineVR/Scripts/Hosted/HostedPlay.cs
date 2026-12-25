@@ -38,6 +38,12 @@ namespace ImagineVR
         public Hud Hud { get; private set; }
         /// <summary>What is heard of what somebody says there, and of what the builder does.</summary>
         public Lines Lines { get; private set; }
+        /// <summary>What a newcomer is shown, once by itself and again when they ask for it (#165).</summary>
+        public FirstBuild First { get; private set; }
+        const string Costs = "This goes to the AI set up on your Mac, which may cost something.";
+        /// <summary>So long whoever has just come in may have come for something else.</summary>
+        const float Settled = 1.5f;
+        float _firstAt = -1f;
 
         readonly HostedWishView _view = new HostedWishView();
         readonly Dictionary<string, object> _open = new Dictionary<string, object>();       // what has had no end yet, and its place in the terminal
@@ -105,6 +111,12 @@ namespace ImagineVR
                 Terminal.Note(action.Code == "no_such" && action.Do is "undo" or "redo" ? "There is nothing to " + action.Do + "." : Refusal(action.Code));
             };
             Follower.Shown += Shows;
+            First = new FirstBuild(Terminal, rig, () => Follower.World, true)
+            {
+                Again = () => "To see it again: " + Controls.Menu.Name(_rig.XrActive) + ", then Help & voice."
+            };
+            First.Went += () => { Voice.Idea = First.Idea; if (!Voice.Recording) Terminal.SetHint(Voice.HintText()); };
+            Follower.Built += First.Built;
             Follower.Happened += once =>
             {
                 Statement s = Statement.Wrap(once);
@@ -321,6 +333,7 @@ namespace ImagineVR
                 Along.Clear();
                 SendsAway();
             }
+            Firsts(plays);
             UpdateWatchBadge();
             if (!plays)
             {
@@ -426,6 +439,7 @@ namespace ImagineVR
             Terminal.Recenter(true);
             if (_told) return;
             _told = true;
+            if (!FirstBuild.Known) _firstAt = Time.unscaledTime + Settled;
             bool xr = _rig.XrActive;
             Terminal.Note(Controls.Halt.Name(xr) + " stops what is being built. " + Controls.Menu.Name(xr) + " opens the panel, where you can type instead of speaking, save, or leave.");
         }
@@ -441,6 +455,8 @@ namespace ImagineVR
             Lines.Hush();
             _told = _stood = _workshopHinted = _workshopDone = false;
             Workshop = false;
+            _firstAt = -1f;
+            First.End();
             HideWorkshopGuides();
             Terminal.Clear();
             Terminal.SetState(TerminalState.Ready);
@@ -448,12 +464,37 @@ namespace ImagineVR
 
         public void ShowFirstRequestGuide()
         {
-            bool xr = _rig.XrActive;
             Terminal.gameObject.SetActive(true);
             Terminal.Recenter(true);
-            Terminal.SetCollapsed(false);
-            Terminal.Note("To make your own world, " + (xr ? "hold " + Controls.Talk.Name(true) + " and speak" : "press " + Controls.Type.Name(false) + " to type or hold " + Controls.Talk.Name(false) + " to speak") + ". Your first world request sends text to the AI provider set up on your Mac and may incur a charge.");
+            _firstAt = -1f;
+            First.Begin(Costs);
         }
+
+        /// <summary>
+        /// The first build goes on, or begins: by itself only for who has never been through it, comes to a place with nothing in it, and does nothing else yet.
+        /// B is for that when it is for nothing else.
+        /// </summary>
+        void Firsts(bool plays)
+        {
+            if (Workshop) First.End();      // (its own signs show the way)
+            if (!plays) return;
+            if (_firstAt >= 0f && Time.unscaledTime > _firstAt)
+            {
+                _firstAt = -1f;
+                if (!Workshop && _open.Count == 0 && _drafted.Count == 0 && Follower.World != null && Follower.World.Unbuilt) First.Begin(Costs);
+            }
+            bool free = _sentAway != Time.frameCount && _card.Shown == null && !_ride.HasValue && _rig.LeftGrabber.Held == null && _rig.RightGrabber.Held == null;
+            if (First.Tick(free && _rig.AltPressed)) _sentAway = Time.frameCount;
+        }
+
+        /// <summary>What helps a newcomer when that has gone wrong. The Mac's own words are there already.</summary>
+        string Helps(string code) => code switch
+        {
+            "not_heard" or "not_made_out" => "Hold " + Controls.Talk.Name(_rig.XrActive) + " as long as you speak. Whether it hears you: " + Controls.Menu.Name(_rig.XrActive) + ", Help & voice, Try the microphone.",
+            "no_key" or "key_rejected" or "out_of_credit" or "model_unavailable" or "spending_limit" or "price_unknown" or "claude_off" or "claude_not_listening"
+                => "Until then the local workshop is there, and free: " + Controls.Menu.Name(_rig.XrActive) + ", Start over, Try local workshop.",
+            _ => First.Once
+        };
 
         void UpdateWorkshopGuides(World world, bool plays)
         {
@@ -669,6 +710,7 @@ namespace ImagineVR
             if (wrong) Terminal.Error(status);
             else if (entry.State == "stopped") Terminal.Note(status);
             if (entry.CostNote != null && entry.CostNote != status) Terminal.Note(entry.CostNote);
+            First.Ended(wrong ? Helps(entry.Code) : entry.State == "stopped" ? "" : null);
             Now(wrong ? status : null);
         }
 

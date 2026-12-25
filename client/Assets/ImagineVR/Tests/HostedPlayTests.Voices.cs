@@ -17,7 +17,7 @@ namespace ImagineVR.Tests
         const string Guide = "{'op':'spawn','id':'guide','asset':'knight','name':'Guide','behavior':'still','at':[-2,0,5]}",
             Bess = "{'op':'spawn','id':'bess','asset':'knight','name':'Bess','behavior':'still','at':[2,0,5]}";
 
-        readonly List<(string Text, string Voice, Action<string> Says)> _asked = new List<(string, string, Action<string>)>();
+        readonly List<(string Text, string Voice, Action<string> Says)> _spoken = new List<(string, string, Action<string>)>();
         readonly List<(string Url, Func<bool> Wanted, Action<AudioClip> Got)> _fetched = new List<(string, Func<bool>, Action<AudioClip>)>();
         readonly List<(string Name, Vector3 At, AudioSource Source)> _voices = new List<(string, Vector3, AudioSource)>();
 
@@ -25,10 +25,10 @@ namespace ImagineVR.Tests
         void Speaking()
         {
             ImagineApp.Quiet = false;
-            _asked.Clear();
+            _spoken.Clear();
             _fetched.Clear();
             _voices.Clear();
-            _play.Lines.Asks = (text, voice, says) => { _asked.Add((text, voice, says)); return Nothing(); };
+            _play.Lines.Asks = (text, voice, says) => { _spoken.Add((text, voice, says)); return Nothing(); };
             _play.Lines.Gets = (url, seconds, wanted, got) => { _fetched.Add((url, wanted, got)); return Nothing(); };
             _play.StartCoroutine(Listening());
         }
@@ -58,7 +58,7 @@ namespace ImagineVR.Tests
         /// <summary>The voice of that line is there.</summary>
         void Comes(string text, float seconds = 0.3f)
         {
-            _asked.Single(each => each.Text == text).Says("/v1/audio/" + text);
+            _spoken.Single(each => each.Text == text).Says("/v1/audio/" + text);
             _fetched.Single(each => each.Url.EndsWith(text)).Got(Sounds(text, seconds));
         }
 
@@ -80,7 +80,7 @@ namespace ImagineVR.Tests
             Once("act", "speak", "id", "guide", "text", "What has roots?", "voice", "old");
             Once("act", "speak", "id", "bess", "text", "A mountain!", "voice", "warm");
             Once("act", "speak", "text", "Said nobody.", "voice", "narrator", "audio", "http://mac/v1/audio/Said nobody.");
-            CollectionAssert.AreEqual(new[] { ("What has roots?", "old"), ("A mountain!", "warm") }, _asked.Select(each => (each.Text, each.Voice)), "each is asked for once, and not what was made with the answer");
+            CollectionAssert.AreEqual(new[] { ("What has roots?", "old"), ("A mountain!", "warm") }, _spoken.Select(each => (each.Text, each.Voice)), "each is asked for once, and not what was made with the answer");
             yield return Frames(2);
             Assert.IsTrue(Bubble("What has roots?") && Bubble("A mountain!"), "the words are up at once");
 
@@ -104,7 +104,7 @@ namespace ImagineVR.Tests
 
             // and where nothing can speak there is a babble, from where they stand
             int babbles = Babbles();
-            _asked.Single(each => each.Text == "One more.").Says(null);
+            _spoken.Single(each => each.Text == "One more.").Says(null);
             yield return Hears(() => Babbles() > babbles, "nothing is heard at all");
         }
 
@@ -123,7 +123,7 @@ namespace ImagineVR.Tests
 
             // the same world is fetched once more: what was still to be heard is
             yield return Enters(Place, Guide, Bess);
-            Assert.AreEqual(2, _asked.Count, "something is asked for again");
+            Assert.AreEqual(2, _spoken.Count, "something is asked for again");
             Comes("Second.");
             yield return Hears(() => _voices.Count == 2, "the second is lost");
             Assert.AreEqual("First., Second.", Order);
@@ -139,7 +139,7 @@ namespace ImagineVR.Tests
             Assert.IsFalse(_voices[2].Source != null && _voices[2].Source.isPlaying, "it is still heard");
             yield return Frames(2);
             Assert.IsFalse(_voices[2].Source, "the old source was left in the scene");
-            _asked.Single(each => each.Text == "Fourth.").Says("/v1/audio/Fourth.");
+            _spoken.Single(each => each.Text == "Fourth.").Says("/v1/audio/Fourth.");
             Assert.AreEqual(3, _fetched.Count, "a voice is fetched that nobody will hear");
             yield return Waits(0.4f);
             Assert.AreEqual(3, _voices.Count);

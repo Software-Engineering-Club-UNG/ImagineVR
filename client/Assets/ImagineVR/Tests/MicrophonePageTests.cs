@@ -290,7 +290,7 @@ namespace ImagineVR.Tests
             Assert.IsTrue(voice.enabled);
             yield return OpensTheMenu();
             Seen("9-pause-menu");
-            yield return Chooses("Voice");
+            yield return Chooses("Help & voice");
             yield return Chooses("Try the microphone");
             Assert.AreEqual((true, false), (_ear.IsOpen, voice.enabled));
             yield return Hears(1f, FakeEar.Speech());
@@ -363,11 +363,11 @@ namespace ImagineVR.Tests
 
             yield return OpensTheMenu();
             CollectionAssert.DoesNotContain(Rows, "Try the microphone", "it is on the page of the voice");
-            yield return Chooses("Voice");
-            CollectionAssert.AreEqual(new[] { "Try the microphone", "Check my words first: Off", "Back" }, Rows);
+            yield return Chooses("Help & voice");
+            CollectionAssert.AreEqual(new[] { "First build, step by step", "Try the microphone", "Check my words first: Off", "Back" }, Rows);
             Seen("14-voice");
             yield return Chooses("Check my words first: Off");
-            CollectionAssert.AreEqual(new[] { "Try the microphone", "Check my words first: On", "Back" }, Rows);
+            CollectionAssert.AreEqual(new[] { "First build, step by step", "Try the microphone", "Check my words first: On", "Back" }, Rows);
             Seen("15-voice-checks");
             yield return Press(GamepadButton.East);
             Assert.AreEqual((true, "Connecting"), (Of<bool>("_menu"), Page), "back where they came from");
@@ -461,6 +461,7 @@ namespace ImagineVR.Tests
         {
             yield return InAWorld(false);
             yield return OpensTheMenu();
+            yield return Chooses("Help & voice");
             yield return Chooses("Try the microphone");
             yield return Hears(plays ? 3.5f : 1f, FakeEar.Speech());
             CollectionAssert.DoesNotContain(Rows, "What did the Mac hear?");

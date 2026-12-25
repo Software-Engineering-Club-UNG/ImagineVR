@@ -661,10 +661,10 @@ namespace ImagineVR.Tests
                 string built = _link.Build(draft);
                 Assert.IsNull(_link.Build(draft), "pressed twice");
                 yield return Until(() => told.Any(each => each.Request == built && each.Final), "what they said yes to has no end", 30.0);
-                WishNotice end = told.Last(each => each.Request == built);
-                Note("they said yes: " + end.State + ", " + end.Code);
-                Assert.AreNotEqual("stale", end.Code, "the Mac doesn't know it any more");
-                Assert.AreEqual(false, end.MayHaveCost, "there is no key here, and nobody is asked");
+                WishNotice ended = told.Last(each => each.Request == built);
+                Note("they said yes: " + ended.State + ", " + ended.Code);
+                Assert.AreNotEqual("stale", ended.Code, "the Mac doesn't know it any more");
+                Assert.AreEqual(false, ended.MayHaveCost, "there is no key here, and nobody is asked");
                 Assert.IsNull(_link.Draft);
             }
             _link.ChecksWords = false;
