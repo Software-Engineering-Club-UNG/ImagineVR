@@ -237,7 +237,7 @@ OpenRouter with a key of one's own, or the Claude that somebody already uses on 
  "say": "Build for ImagineVR: …"}
 ```
 
-- `command` is what an MCP client starts, `line` the same as one line for Claude Code, quoted as a shell needs it. `bundle` is the file that **Add to the Claude app** opens; `null` when there is none (run from source): offer no button then. `say` is what to tell Claude, to be copied as it is. The service changes no settings of Claude's.
+- `command` is what an MCP client starts, `line` the same as one line for Claude Code, quoted as a shell needs it (the packed program's path has spaces). `bundle` is the file that **Add to the Claude app** opens, `ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb`, made by `scripts/pack_app.py`; `null` when there is none (run from source): offer no button then. The bundle holds no program: it starts the one of the app in `/Applications` or `~/Applications`. `say` is what to tell Claude, to be copied as it is. The service changes no settings of Claude's.
 - `move_first`: macOS runs the app from a passing place (`/AppTranslocation/`), so there is no lasting address: `command`, `line` and `bundle` are null, say that the app has to be moved to Applications first. `on: true` is a 409 `move_first` then.
 - `on: true` while `by` is `openrouter` is a 409 `not_chosen`. A door that cannot be opened (its file cannot be written) is a 500 `cannot_write`, and it stays off. What is not `{"on": true|false}` is a 422 `not_understood`.
 
@@ -262,7 +262,7 @@ OpenRouter with a key of one's own, or the Claude that somebody already uses on 
 
 ### Claude's door
 
-On the same port on the loopback address, under `/claude/`. It takes its own pass and nothing else: not the app's token, and the pass opens no other route. While it is on, `claude.json` in the data folder (mode 0600: port, pass, instance) is how `imaginevr-service mcp` finds it; switched off, stopping or gone, there is no file and every `/claude/` route is refused. A file that a service which was killed left behind is removed at the next start. One Claude at a time: a second is told that there is one. The routes are between the service and its own `mcp` side; what Claude sees are the tools of `docs/beta/claude.md`.
+On the same port on the loopback address, under `/claude/`. It takes its own pass and nothing else: not the app's token, and the pass opens no other route. While it is on, `claude.json` in the data folder (mode 0600: port, pass, instance) is how the program started with `mcp` finds it (with `--data <folder>`, which `command` has when the folder is not one it would find itself: `ImagineVR*/service` in `~/Library/Application Support`, or one level below); switched off, stopping or gone, there is no file and every `/claude/` route is refused. A file that a service which was killed left behind is removed at the next start. One Claude at a time: a second is told that there is one. The routes are between the service and its own `mcp` side; what Claude sees are the tools of `docs/beta/claude.md`.
 
 The words of a wish come to Claude as `"player_said"`, apart from anything that tells it what to do.
 
@@ -270,8 +270,20 @@ The words of a wish come to Claude as `"player_said"`, apart from anything that 
 
 It is a turn like any other: the same lines to the world, the same checker, repairs, saves and undo, Stop and a new world end it as ever. One job at a time. Besides:
 
-- While it lasts, the turn sends `{"op": "status", "state": "thinking", "by": "claude", "at_most": 600}` (`state` becomes `building` with the first line) every 5 s, so that nothing that is quiet is taken for hung. **The app must let such a turn take `at_most` seconds and 30 more**, not the 90 of `TotalTimeout`.
-- The limits (to be measured with a real Claude; these are to begin with): 20 s for a listening or connected Claude to take the job, 120 s from then to its first line, 180 s between two `build` calls, 600 s in all.
+- While it lasts, the turn sends `{"op": "status", "state": "waiting", "by": "claude", "at_most": 600}` every 5 s until Claude takes the job (**say that Claude is being waited for, not that something is built**), then the same with `thinking`, and with `building` once the first line is there. With a headset the same is the `state` of `turn` (`docs/hosted-play.md`).
+- The limits (to be measured with a real Claude; these are to begin with): 45 s for a listening or connected Claude to take the job, 180 s from then to its first line, 180 s between two `build` calls, 600 s in all. They stand still while the world does.
+- Somebody stands there and watches, which is worth more than any limit: `how_to_build` and the prompt say to hand in the ground, the sky and the first few big things at once in a small `build`, then to go on in pieces of some 10 to 20 lines.
+
+**The other clocks along the way of a wish**, and which give way:
+
+| Clock | Where | For a turn that Claude builds |
+|---|---|---|
+| `TotalTimeout`, 90 s | the app, `TurnClient` | **gives way**: `at_most` seconds and 30 more, as soon as a `status` line has `at_most` |
+| `LineTimeout`, 15 s | the app, `TurnClient` | stays: a `status` comes every 5 s |
+| `TURN_SECONDS`, 70 s | the service, `deadline.py` | gives way to the limits above (the service's work) |
+| no word from the world about a wish, 30 s | the service, `wishes.py` | stays: the world says `played` at least every 10 s for the wish whose turn it is |
+| the lease, 1 s | the world | stays: it is about the room, not the turn. The limits stand still while the room is not `active` |
+| the headset | `Seat`, `HostedPlay` | has none for a wish. It shows the `state` it is given, and needs words for `waiting` |
 - A character's words are a job as well. A world's own event is one only if Claude is listening at that moment; else it is left out without a word.
 
 How it can end badly. Each is an `error` of the turn with this `kind`; `retryable` is true. The sentence is what the wearer reads:
@@ -279,8 +291,8 @@ How it can end badly. Each is an `error` of the turn with this `kind`; `retryabl
 | `kind` | When | `message` |
 |---|---|---|
 | `claude_off` | switched off, before or during | Claude is switched off on the Mac. Switch it on there, then ask again. |
-| `claude_not_listening` | no Claude is connected (at once), or it did not take the job in 20 s | Claude isn't waiting for wishes. On the Mac, tell Claude to build for ImagineVR, then ask again. |
-| `claude_busy` | a job is still being built after 20 s of waiting | Claude is still building the last one. Ask again when it is done. |
+| `claude_not_listening` | no Claude is connected (at once), or it did not take the job in 45 s | Claude isn't waiting for wishes. On the Mac, tell Claude to build for ImagineVR, then ask again. |
+| `claude_busy` | a job is still being built after 45 s of waiting | Claude is still building the last one. Ask again when it is done. |
 | `claude_gone` | it went away with the job | Claude went away. What's built so far stays; ask again. |
 | `claude_slow` | a limit of time | Claude took too long, so I stopped waiting. What's built so far stays; ask again. |
 | `claude_gave_up` | `give_up` | Claude's own sentence, 200 characters at most |

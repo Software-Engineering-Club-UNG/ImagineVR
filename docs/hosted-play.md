@@ -485,6 +485,7 @@ Once a world has said `hello` in this `instance`, nothing but this gets through 
 |---|---|
 | `heard` | S has the words. It waits for its turn |
 | `transcribing` | what was said is being made out |
+| `waiting` | the builder is Claude (`docs/desktop-service.md`, "Who builds") and it has not taken the job yet: H says that Claude is being waited for |
 | `asking` | the words are there (`told` has them, if they were spoken), and the builder is at work |
 | `building` | the first of it has landed |
 | `done` | all of it has been played. `landed` may be 0: a question was answered |
