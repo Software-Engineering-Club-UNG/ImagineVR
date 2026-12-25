@@ -236,12 +236,13 @@ Made of what is on the disk of this Mac: the traces (`docs/hosted-play.md`, "Tra
 | `retries` | `asked_again`: the world asked for its turn once more. `provider_again`: within one turn a provider was asked once more for the same job. Not told of shapes, voices and pictures (`craft`, `voice`, `picture`): a turn asks for several of them |
 | `first_use` | `first_action_ms`, `first_usable_ms`: from first standing in the world |
 | `stops`, `failures` | counts of wishes, with `by_code`; `no_code` is one that has none (the wearer's own stop) |
-| `actions`, `refused_actions` | `total` and `by_do`, so that `undo`, `redo` and `reset` are each under their own name; those that were not done, `by_code` |
+| `actions`, `refused_actions` | `total` and `by_do`, so that `undo`, `redo` and `reset` are each under their own name; those that were not done, `by_code`. Since traces of version 2 an action is written only around trouble (`docs/hosted-play.md`, "What is written"): the total is what each minute counted, and `unavailable` is of the actions that are written |
+| `answered` | from the wearer's hand to the answer, at the headset: `median_ms`, `worst_ms`. Of version 2 the middle is that of the minutes' middles. Null where nothing says |
 | `saves` | `n`, `durable`, `failed`, `unknown`, `durable_ms` |
 | `breaks` | `n`, `recovered`, `ended`, `open`, `why`, `recovery_ms` |
 | `feedback` | `markers`, `by_category`, `by_source`, `rated`, `ratings` (how many gave which number: only the wearer's own), `notes` (how many have one, not what it says), `partial` (markers around which not all is there) |
 | `costs` | `wishes` (of how many the cost is written), `requests`, `confirmed`, `calculated`, `estimated`, `unpriced_requests`, `beside`, and `by_outcome` with the same for those that ended each way. The sums are of the wishes whose cost is written and are null where there is none. What the three words mean, and `beside`: "Traces" |
-| `missing` | `sources` (who wrote nothing), `lost` (lines that are not there, by role), `dropped` (left out, by why), `unreadable_lines`, `unknown_versions` (lines of a newer build, by its `schema_version`), `unread_files` (too long, or not a plain file), `clock_unknown` |
+| `missing` | `sources` (who wrote nothing), `unclosed` (by role, processes that ended without closing: their last minute is read from what they left, `docs/hosted-play.md`), `lost` (lines that are not there, by role), `dropped` (left out, by why), `unreadable_lines`, `unknown_versions` (lines of a newer build, by its `schema_version`), `unread_files` (too long, or not a plain file), `clock_unknown` |
 
 Nothing of this is a judgement. An undo, a stop or leaving early is counted as what was seen; only a number that the wearer gave is a rating.
 
@@ -250,7 +251,7 @@ Nothing of this is a judgement. An undo, a stop or leaving early is counted as w
 | `show` | |
 |---|---|
 | nothing | all there is |
-| `errors` | a wish that `failed` or was `not_heard`; an action that was not `done`; a save that `failed`; a link that broke without a `bye`; a room that was `suspended`; lines that were `dropped` |
+| `errors` | a wish that `failed` or was `not_heard`; an action that was not `done`; a save that `failed`; a link that broke without a `bye`; a room that was `suspended`, but not for a headset that was lifted (`not_ready`); an effect that the Mac's world should not have asked for; lines that were `dropped` |
 | `slow` | the line with which something long ended: an action confirmed after over 250 ms; a first word over 5 s after a provider was asked; a first thing shown over 10 s, or usable over 30 s, after the asking; a turn of over 30 s; a save that took over 2 s; a second in which a process was 100 ms late, something waited 250 ms, or 8 pictures or more were slow |
 | `feedback` | the markers alone |
 | `world` | `committed`, `applied`, `first_placed`, `first_shown`, `usable` |
@@ -281,7 +282,7 @@ is the contract between the headset, the service and the app's world. "What the 
 ## What it writes
 
 In `data`: `settings.json` (what was chosen), `models.json` (the list), `service.lock` and `service.json` (which process has the folder; the lock is given back by the system however the process ends),
-`logs/service.log` (at most 3 MB, two old ones included) and `logs/crash.log` (since the last start), `speech/` (the weights, 148 MB, and one unfinished download), `trace/` (what became of the last 20 games with a headset, 250 MB at most: `docs/hosted-play.md`, "Traces"; the app writes its own there too), `feedback/` (markers and optional notes), `research/` (opt-in session text, cleared when deleted), `exports/` (user-created diagnostic ZIPs), and `hosted/`, which only this user may read: `host.pem` (the key of the headset's door), `devices.json` (the remembered headsets) and `name.json`. The logs quote nothing that was said or written, and have no key and no secret.
+`logs/service.log` (at most 3 MB, two old ones included; warnings, errors, and what tells of starting and stopping, with no line for what went well) and `logs/crash.log` (since the last start), `speech/` (the weights, 148 MB, and one unfinished download), `trace/` (what became of the last 20 games with a headset, 250 MB at most: `docs/hosted-play.md`, "Traces"; the app writes its own there too), `feedback/` (markers and optional notes), `research/` (opt-in session text, cleared when deleted), `exports/` (user-created diagnostic ZIPs), and `hosted/`, which only this user may read: `host.pem` (the key of the headset's door), `devices.json` (the remembered headsets) and `name.json`. The logs quote nothing that was said or written, and have no key and no secret.
 The file `settings.json` has no key either. Everything here may be put into a report by the user, but leave out `speech/`, and **never put in anything from `hosted/`**: with `host.pem` somebody can pass for this Mac.
 
 ## Packing it

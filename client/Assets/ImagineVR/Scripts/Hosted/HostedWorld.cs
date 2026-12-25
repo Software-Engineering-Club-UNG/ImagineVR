@@ -198,6 +198,8 @@ namespace ImagineVR
         /// <summary>Whether the world may be stepped at this moment.</summary>
         public bool HasLease => !_disposed && RoomState == "active" && _lease.Holds(_clock());
 
+        /// <summary>The Mac's world makes 60 frames a second, and a third of them take a little more than 16.7 ms. One that was missed makes it 33.</summary>
+        const double Missed = 25.0;
         readonly HeadsetTrace _trace;
         readonly ClockBounds _clocks = new ClockBounds();
         readonly Dictionary<long, long> _renewSent = new Dictionary<long, long>();
@@ -326,7 +328,7 @@ namespace ImagineVR
                 if (!double.IsNaN(_lastTick))
                 {
                     double gap = now - _lastTick;
-                    if (gap > 16.7) _sampleSlow++;
+                    if (gap > Missed) _sampleSlow++;
                     if (gap > 20.0) _lateMs = Math.Max(_lateMs, gap - 20.0);
                 }
                 _lastTick = now;
@@ -337,6 +339,7 @@ namespace ImagineVR
                         "frames", _sampleFrames, "slow_frames", _sampleSlow, "poses", _samplePoses, "motions", _sampleMotions,
                         "commits", _sampleCommits, "acts", _sampleActs, "waiting", _kept.Count, "waited_ms", 0.0, "late_ms", Math.Round(_lateMs, 1));
                     _trace.TellLost(_e);
+                    _trace.Tick();
                     _sampleFrames = _sampleSlow = _samplePoses = _sampleMotions = _sampleCommits = _sampleActs = 0;
                     _lateMs = 0;
                     _sampledAt = now;
@@ -388,6 +391,7 @@ namespace ImagineVR
                     Has(said);
                     break;
                 case "prepare": _prepare = said; break;
+                case "keep": _trace?.Keep(); break;
                 case "save": AskForCheckpoint(said); break;
                 case "safe": Safe(said); break;
                 case "load": LoadCheckpoint(said); break;

@@ -419,6 +419,7 @@ namespace ImagineVR
                     WatchVersion = (long)(said.Number("version") ?? 0);
                     WatchGeneration = (long)(said.Number("g") ?? 0);
                     break;
+                case "keep": _trace?.Keep(); break;
                 case "effect":
                     Effect effect = Effect.Read(said);
                     // nothing that the wearer has not allowed, and nothing for another world than the one that they see

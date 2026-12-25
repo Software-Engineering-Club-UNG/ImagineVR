@@ -99,11 +99,13 @@ namespace ImagineVR.Tests
                 reach.Address = "127.0.0.1";
                 if (by == CarrierKind.WebSocket && _breaks?.Invoke(reach) is Exception fails) return Task.FromException<ICarrier>(WebSocketCarrier.Why(reach, fails));
                 Task<ICarrier> opens = by == CarrierKind.WebSocket ? WebSocketCarrier.Open(reach) : SpareCarrier.Open(reach, main.Enqueue);
+                _opens = opens;
                 return _after == null ? opens : opens.ContinueWith(done => { _after(reach); return done.Result; });
             }, _disk);
         }
 
         System.Collections.Concurrent.ConcurrentQueue<Action> _main;
+        volatile Task _opens;       // the last try
 
         void Frame()
         {
@@ -520,6 +522,22 @@ namespace ImagineVR.Tests
             Assert.AreEqual((1, 1), (_disk.Written, _mac.Said("saved")));
         }
 
+        // ------------------------------------------------------------------ what a crash would leave (#323)
+
+        [UnityTest]
+        public IEnumerator WhileItPlaysAllOfTheLastMinuteIsOnTheDiskAndClosedNoneOfItIs()
+        {
+            yield return Plays();
+            string[] Held() => Directory.Exists(Path.Combine(_folder, "logs")) ? Directory.GetFiles(Path.Combine(_folder, "logs"), "held-*-headset-" + _trace.Process + "-a.ndjson") : new string[0];
+            string Left() => Held().Length == 1 ? string.Join("\n", Hosted.Peeks(Held()[0])) : "";
+            yield return Until(() => Left().Contains("\"event\":\"sample\""), "nobody looks after it once a second");
+            StringAssert.DoesNotContain("away", Left());
+            _link.Away();
+            yield return Until(() => Left().EndsWith("\"away\":true}"), "it does not say that it was put away");
+            _link.Dispose();
+            Assert.IsEmpty(Held(), "it was closed");
+        }
+
         // ------------------------------------------------------------------ the spare
 
         [UnityTest]
@@ -626,7 +644,8 @@ namespace ImagineVR.Tests
             _breaks = _ => new AuthenticationException("no");
             SpareCarrier.Taken.Note("127.0.0.1:" + _mac.Port, Crypto.Random(32));
             _link.Choose(_mac.Found);
-            yield return Until(() => { _shift += 0.05; return _link.State == LinkState.Idle; }, "it goes on for ever");
+            // only the pauses are hurried through: a try has five seconds, and they are a hundred frames then
+            yield return Until(() => { if (_opens?.IsCompleted == true) _shift += 0.05; return _link.State == LinkState.Idle; }, "it goes on for ever");
             Assert.AreEqual("two_macs", _link.Trouble.Code);
             Assert.AreEqual(5, _opened.Count(each => each == CarrierKind.Spare));
             Assert.AreEqual(0, _mac.Said("pair"));

@@ -16,6 +16,7 @@ MOST_SESSIONS, MOST_BYTES, MOST_OF_ONE = 20, 250_000_000, 50_000_000
 _ID = re.compile(r"[0-9a-f]{16}")
 _DIAGNOSTICS = (
     ("trace", re.compile(r"trace-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}\.ndjson")),
+    ("trace", re.compile(r"held-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}-[ab]\.ndjson")),       # what a killed process leaves (#323)
     ("research", re.compile(r"research-([0-9a-f]{16})\.ndjson")),
     ("feedback", re.compile(r"(?:markers|notes)-([0-9a-f]{16})\.ndjson")),
 )

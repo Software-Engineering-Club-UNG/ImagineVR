@@ -207,6 +207,7 @@ Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose`
 | `effect_end` | W→S | ordered | `id`, `why` |
 | `effect_over` | S→H and W | ordered | `id`, `why` |
 | `dismiss` | H→S | ordered | no fields. All effects are over |
+| `keep` | S→H and W | ordered | no fields: write what you hold, see Traces |
 | `research` | H→S | ordered | `enabled` boolean, an explicit choice by the current wearer |
 | `research_state` | S→H, S→W | ordered | `enabled`, `version` for the current seat |
 | `research_delete` | H→S | ordered | no fields. Deletes service research for the current seat only |
@@ -936,24 +937,24 @@ Beside the session log that there is, each of the three writes a trace of its ow
 
 | Field | |
 |---|---|
-| `schema_version`, `build_id` | 1, and the build |
+| `schema_version`, `build_id` | 2, and the build. 1 is what was written before "What is written" (#323); it is still read |
 | `session_id` | `trace`. The same on all three, over reconnects, new builder sessions and new worlds; another for another participant |
 | `device_role` | `headset`, `host` (W), `service` |
-| `process_id`, `sequence` | 16 hex, new with every start of the process (S: `instance`); 1, 2, 3 … in this file, so that what is missing can be counted. An event that was left out had a number too |
+| `process_id`, `sequence` | 16 hex, new with every start of the process (S: `instance`); 1, 2, 3 … in this file, given as the line is written, so that what is missing can be counted. A line that was held back and thrown away never had one; one that was written and lost had. So lines are not in the order of their numbers: inside one process the order is that of `monotonic_ms`, and of `sequence` for two of the same |
 | `event_id` | `<trace>-<process_id>-<sequence>`. The same event twice is one |
 | `timestamp_utc`, `monotonic_ms` | the time of day, for showing only; and ms with one decimal, for every duration, by **the clock whose time the process sends as `t` or `at`** |
 | `epoch`, `world_generation`, `revision`, `action`, `request_id`, `attempt`, `object_id` | where there is one |
-| `category`, `event`, `severity`, `details` | `details` has the fields named here for each event, and no others |
+| `category`, `event`, `severity`, `details` | `severity` is `warning` for `dropped`, and for what has a `why` or a `code` other than `done`; else `info`. `details` has the fields named here for each event, and no others |
 
 | `event` | By | `details` |
 |---|---|---|
 | `room` | S | `state`, `why` |
 | `link` | H, S | `what`: `open`, `closed`; `code` of the `bye`, or null when it just broke. From H also `websocket` or `spare`, whichever carries it, with why it is the spare |
 | `paired` | S | `way`. Whoever is turned away has no game and so no trace |
-| `effect` | S | `what`: the kind, when one is taken. No places and no seed |
+| `effect` | S | `what`: the kind, when one is taken. One that is refused is written only if W should have known not to ask (`code`: `wrong_scope`, `stale_grant`, `replayed`, `bad_effect`), with `times` when it stands for more than one. No places and no seed |
 | `clock` | H, W | `low_ms`, `high_ms`, `to`: the `process_id` of S |
-| `input`, `confirmed` | H | `do`, `code`: an action sent, its outcome seen |
-| `acted` | W | `do`, `code` |
+| `input`, `confirmed` | H | `do`, `code`: an action sent, its outcome seen. `times` on a `confirmed` that stands for more than one |
+| `acted` | W | `do`, `code`, `times` |
 | `committed`, `applied` | W, H | `changes`, `bytes`. `committed` has the `action` too, if it was one |
 | `asked` | H | the wearer has said it all, or typed it |
 | `transcribed` | S | `seconds`, `outcome`: `heard`, or `not_heard`; why it was not says the `code` of `turn_over` |
@@ -961,20 +962,80 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `turn_over` | S | `seconds`, `outcome`: how it ended, `code`, `calls`: how many there were; and what they cost: `requests`, `confirmed`, `calculated`, `estimated`, `unpriced`, `beside` |
 | `spent` | S | `requests`, `confirmed`, `calculated`, `estimated`, `unpriced`, `beside`: what a turn cost that was not over when its `turn_over` was written |
 | `first_placed`, `first_shown`, `usable` | W, H, H | |
-| `saved` | H, S | `what`: `begun`, `durable`, `failed`. From S, for which it has begun when H is told of it and is durable when H has said so, also the `code` of why not |
-| `sample` | all, once a second | of that second: `frames`, `slow_frames`, `poses` and `motions` (how many, never where), `commits`, `acts`; `waiting` in the queue to the other end and `waited_ms`, the longest that one did; `late_ms`, the latest that the process was itself. The service records `headset_queue` and `world_queue` with UTF-8 payload bytes and oldest queued age in ms for ordered, presence and motion traffic. Transport buffers are outside these counts. What a process does not know it leaves out |
+| `saved` | H, S | `what`: `begun`, `durable`, `failed`; with the last two `ms`, how long after `begun`. From S, for which it has begun when H is told of it and is durable when H has said so, also the `code` of why not |
+| `sample` | all, once a second | of that second: `frames`; `slow_frames`, those that took longer than one that was not missed (H, which draws 72 a second or more: over 16.7 ms; W, which makes 60: over 25 ms); `poses` and `motions` (how many, never where), `commits`, `acts`; `waiting` in the queue to the other end and `waited_ms`, the longest that one did; `late_ms`, the latest that the process was itself. The service records `headset_queue` and `world_queue` with UTF-8 payload bytes and oldest queued age in ms for ordered, presence and motion traffic. Transport buffers are outside these counts. What a process does not know it leaves out |
+| `health` | all, once a minute | the `sample` lines of that minute as one. `seconds`: how many there were; the sums `frames`, `slow_frames`, `poses`, `motions`, `commits`, `acts`; the middle one of `waiting`, `waited_ms`, `late_ms`, and the worst as `waiting_worst`, `waited_ms_worst`, `late_ms_worst`; of `headset_queue` and `world_queue` the worst of each number. From H (of `input`) and W (of `acted`) also `did`: how many of each `do`. From H also `answered_ms` and `answered_ms_worst`: the middle and the worst of the time from an `input` to its `confirmed`, over every one answered in that time |
+| `sparing` | all | `lines`: the budget, which is spent. From here on this game's file tells less of what came before trouble |
 | `dropped` | all | `count`, `why`: `unknown_event`, `unknown_field`, `bad_value`, `busy` (the disk did not keep up; samples go first), `storage`, `full` |
 
 `code`, `do`, `outcome`, `state`, `way`, `what`, `who` and `why` are codes: 1 to 24 of `a-z 0-9 _`. `to` is 16 hex and all others are numbers. Anything else is left out and counted, also when the other end has sent it. `events` in `shared/hosted-trace.json` is this table.
+
+### What is written (#323)
+
+A line is written only if it helps to say what broke, for whom, how badly, or what came just before. Each writer does this inside itself: whoever writes a trace goes on telling its writer all of the above, and the writer decides. All times are the line's `monotonic_ms`.
+
+**At once:** `room`, `link`, `paired`, `effect`, `asked`, `transcribed`, `turn_over`, `spent`, `first_placed`, `first_shown`, `usable`, `dropped`, and `saved` that is `durable` or `failed`. Besides:
+
+- `input` whose `do` is `undo`, `redo` or `reset`, and the first `input` of a game;
+- `dispatched`: the first of each `who` in a wish, each further one of a `who` other than `craft`, `voice` and `picture` (that is asking again), and each that has no request;
+- `first_token`: the first of a wish.
+
+**Held,** for 60 s, and written only around trouble: `sample`, `input`, `acted`, `confirmed`, `committed`, `applied`, `saved` that is `begun`, and the rest of `dispatched` and `first_token`.
+
+**Trouble** is one list, that of review:
+
+| errors | slow |
+|---|---|
+| `turn_over` `failed`; `transcribed` `not_heard` | `turn_over` over 30 s |
+| `acted` or `confirmed` with a `code` but `done` | `first_token` over 5 s after its `dispatched` |
+| `saved` `failed`; a process that ended without closing (`unclosed`, made by whoever reads) | `first_shown` over 10 s, or `usable` over 30 s, after `asked` |
+| `link` `closed` without a `code` | `confirmed` over 250 ms after its `input`; none for 5 s |
+| `room` `suspended`, but not for `not_ready` | a save over 2 s, or one that has not ended after 10 s |
+| `effect` with a `code`; `dropped` | `sample` with `late_ms` 100, `waited_ms` 250 or `slow_frames` 8, or more |
+
+At trouble, and at a mark, what is held of the last 60 s is written, the oldest first and before the line that was the trouble, and for 15 s from then nothing is held. S also tells the other two, `{"k":"keep"}` (at most once in 5 s), and they do the same from when they hear it: S hears of refused actions and lost lines, and of the marks that are made at the Mac.
+
+**The budget.** Trouble every minute would bring everything out again, so each writer has, for each game, 600 held lines that trouble brings out in full: those from before it and those of its 15 s. One trouble takes a third at most: the newest 150 from before it, and 200 with those after it; what comes beyond that is held as if there had been none, and a trouble line of a held kind is then written once in 10 s for each event, `do` and `code`. Trouble that comes while the 15 s still run is the same trouble: the 15 s begin again, the 200 do not. When a trouble would take more than is left of the 600, the newest that fit are written; when they are spent, or too many are asked for at once, a `sparing` line is written (its `monotonic_ms` is that moment) and the writer is sparing for the rest of the game:
+
+- trouble brings out what is held of the 5 s before it, the newest 20 at most, and nothing after it (the rest stays held);
+- that is written at once if the last time something was brought out is a minute old or more; else it is put by, the newest 20, and written when the writer is closed, so that the first trouble and the last are both told;
+- the line of a trouble of a held kind (a bad `sample`, a late `confirmed`, an `input` without an answer) is written once in 10 s for each event, `do` and `code`; further ones are put by with the rest.
+
+Lines that are written at once are written as ever.
+
+**Memory.** A writer holds at most 600 lines and 500,000 bytes (each as long as it would be written); the oldest goes first. It remembers at most 256 inputs without an answer, saves without an end and requests, the oldest forgotten.
+
+**When time is looked at.** Before anything a writer is told (a line, a mark, `keep`, a tick, closing) it does what is due at that moment's `monotonic_ms`, in this order: the refusals whose 10 s are over, the inputs without an answer for 5 s, the saves not ended for 10 s, the `health` whose first sample is 60 s old. A writer also gets a tick about once a second, so that a silent game is looked at too. Of two middle values, the lower is the middle.
+
+**The same refusal again.** `acted`, `confirmed` or `effect` with the same `do` or `what` and the same `code` within 10 s of one that was written is counted and not written. When the 10 s are over (or the writer is closed) the last of them is written once, with `times`: how many it stands for.
+
+**`health`.** The samples of a game are added up and written when 60 s have passed since the first of them, and when the writer is closed; its `monotonic_ms` and the rest of the line are those of the last sample. `did` counts every `input` or `acted`, written or not.
+
+**`clock`** is written when the last one written is 60 s old, or its `low_ms` or `high_ms` differ from it by 20 ms or more; and the latest one just before an `asked`, `first_placed`, `first_shown` or `usable` if the last written is over 10 s old.
+
+A calm half hour is at most 500 lines and 200 KB for all three together. The cases that each writer is tested against are `keeping` in `shared/hosted-trace.json`.
 `asked` to `usable` have the `request_id`, and S's the `attempt` too: the one that began, and there is only ever one. So they are joined by the request alone, and H and W need not know the `attempt`. They come with the turns (#282), `saved` with the saves (#283). Where H and S both tell of a save, H's lines count: only H knows when it was on its disk. `revision` in `turn_over` is that of the last commit that came of it.
 
 **What a wish cost.** From the turn's own record, numbers only. `requests` is how many a provider took or may have; `confirmed` is what the provider said they cost, `calculated` what follows from its count of tokens and its prices, `estimated` what was worked out because nobody counted, all in US dollars; `unpriced` is how many of the `requests` have no known price. `beside` is how many pictures and voices the turn had made, of which no cost is written (speech is made out on this Mac). A wish for which nothing was asked has all six at 0. Where the turn is still out when the wish ends (it was stopped, or whoever it was for has gone), `turn_over` has none of them, and S writes `spent` when the turn is over. A wish with neither, as in an older trace, cost an unknown sum, not nothing.
 
 **Keeping them.** Writing waits for a thread of its own and never for the game. When S begins a trace it keeps the 19 games before it, or fewer if they have more than 200 MB, and deletes the older ones whole, W's files too. One file ends at 50 MB. H does the same with its own.
 
+**If a process ends without closing.** What a writer holds is gone with the process, and a crash is when it is wanted most. So while a game runs, all that a writer is told is also on its disk, for a minute or two:
+
+- Two files beside its trace, `held-<game>-<role>-<process>-a.ndjson` and `-b`. Every line that the writer is **told** goes to the current one, written or not, as `{"h": n, "line": {…}}`: the line without `sequence` and `event_id`, and `h` counting 1, 2, 3 … through both files. `a` is the first.
+- When a line is told and the first line of the current file is 60 s older than it, or the file has reached 1,000,000 bytes, the other file is emptied and is the current one.
+- When the writer makes a `health` line, `{"h": n, "summed": true}` is added first: what was told before it is counted.
+- What is added reaches the disk within 5 s, and the current file's time of change is made new at least that often, also when there is nothing to add. It is only added to, and no more is done to have it on the disk than handing it to the system.
+- A writer that is put away and may never be woken (the headset's app paused) adds `{"h": n, "away": true}`.
+- Closed, the writer removes both, after all that it had to write. It removes none but its own: a writer that starts again has another process id, and what an earlier one left stays until its game is removed with the others.
+
+Writing them is never waited for and a failure costs only them. The cases that each writer is tested against are `held` in `shared/hosted-trace.json`.
+
+**Reading them.** Held files whose newest was changed over 30 s ago were left behind: the process ended without closing. Review, the archive and the script then take in every line of them that is not in the trace already (the same event, `monotonic_ms`, `action`, `request_id` and details, `times` and `ms` apart), number them after the process's last, make one `health` of what was told after the last `summed`, and add one line, `unclosed` with the role, at the time of the last line: an error, unless the last thing in the files is `away`. Files that are still being changed are left alone.
+
 **Joining them.** `scripts/hosted_trace.py` does it. Nobody's time of day is believed.
 
-- Inside one process, order is `sequence` and time is `monotonic_ms`. A duration is only ever taken from one process. A stage that nobody wrote is *unknown*, not 0.
+- Inside one process, order and time are `monotonic_ms` (in the old version the order is `sequence`). A duration is only ever taken from one process. A stage that nobody wrote is *unknown*, not 0.
 - Between two, order comes from what cannot be otherwise: `input`, `acted`, `committed`, `applied`, `confirmed` have the same `action` or `revision`, and what was sent is before what was received.
 - For the clocks, each beat answered is a bound. H sent it at `t`, S read it at `at`, H had the answer at `r`: S's clock less H's is between `at − r` and `at − t`, whichever way was the slower one. H keeps the narrowest that all beats of the last minute allow, wider by 1 ms because all three are rounded and by 0.1 ms for each second of age, and writes it as `clock` every 10 s and when it changes by more than 5 ms. W does the same with `renew` and `lease`.
 - What is said about two devices is therefore a range: "the Mac did it 18 ms later, ± 6". It is cut off at 0 where one caused the other. With no `clock` for that process it is unknown.

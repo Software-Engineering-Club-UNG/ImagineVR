@@ -41,6 +41,13 @@ namespace ImagineVR.Tests
             return null;
         }
 
+        /// <summary>What is in a file that is being written. (File.ReadAllText would keep the writer out for as long as it reads: they are in one process here, and never in the apps.)</summary>
+        public static string[] Peeks(string path)
+        {
+            using (var open = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reads = new StreamReader(open)) return reads.ReadToEnd().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        }
+
         /// <summary>Somebody who wears the headset and stands there.</summary>
         public static Wearer Wearing(bool ready = true, bool tracked = true) => new Wearer
         {

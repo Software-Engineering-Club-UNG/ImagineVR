@@ -16,6 +16,8 @@ import re
 from bisect import bisect_right
 from collections import Counter
 
+from .windows import order
+
 ROLES = ("headset", "host", "service")
 DRIFT = 0.0001              # so much may two clocks move apart: 0.1 ms in a second
 JUMP = 1000.0               # ms by which the time of day has moved against the clock that only goes on
@@ -34,7 +36,7 @@ def _event(raw: str) -> dict | None:
     """One that can be placed, or None. Anybody may have written the file."""
     try:
         e = json.loads(raw)
-        good = (e["schema_version"] == 1 and all(_ID.fullmatch(e[name]) for name in ("session_id", "process_id")) and e["device_role"] in ROLES and type(e["sequence"]) is int and e["sequence"] > 0
+        good = (e["schema_version"] in (1, 2) and all(_ID.fullmatch(e[name]) for name in ("session_id", "process_id")) and e["device_role"] in ROLES and type(e["sequence"]) is int and e["sequence"] > 0
                 and isinstance(e["event_id"], str) and _number(e["monotonic_ms"]) and _WORD.fullmatch(e["event"]) and isinstance(e.setdefault("details", {}), dict))
     except (ValueError, KeyError, TypeError, RecursionError):
         return None
@@ -102,7 +104,7 @@ class _Bounds:
 class Game:
     def __init__(self, events: list[dict]):
         self.processes: dict[str, list[dict]] = {}
-        for e in sorted(events, key=lambda e: e["sequence"]):
+        for e in sorted(events, key=order):
             self.processes.setdefault(e["process_id"], []).append(e)
         self._role = {process: its[0]["device_role"] for process, its in self.processes.items()}
         self._clocks: dict[str, list[tuple[float, float, float]]] = {}
@@ -130,7 +132,7 @@ class Game:
 
     def here(self, a: dict | None, b: dict | None) -> float | None:
         """How long from the one to the other, if one process saw both."""
-        if a is None or b is None or a["process_id"] != b["process_id"] or b["sequence"] < a["sequence"] or b["monotonic_ms"] < a["monotonic_ms"]:
+        if a is None or b is None or a["process_id"] != b["process_id"] or order(b) < order(a) or b["monotonic_ms"] < a["monotonic_ms"]:
             return None
         return round(b["monotonic_ms"] - a["monotonic_ms"], 1)
 
@@ -238,7 +240,7 @@ class Game:
         for e in its:
             if e["event"] == "dropped" and type(e["details"].get("count")) is int:
                 dropped[_word(e["details"].get("why"))] += e["details"]["count"]
-        return {"process": its[0]["process_id"], "role": its[0]["device_role"], "build": str(its[0].get("build_id"))[:64], "events": len(its), "missing": its[-1]["sequence"] - len(its),
+        return {"process": its[0]["process_id"], "role": its[0]["device_role"], "build": str(its[0].get("build_id"))[:64], "events": len(its), "missing": max(e["sequence"] for e in its) - len(its),
                 "dropped": dict(dropped), "clock_moved": jumps, "clock_known": its[0]["process_id"] == self.reference or its[0]["process_id"] in self._clocks}
 
     def report(self) -> dict:
@@ -292,7 +294,8 @@ class Game:
                     saves.append({"outcome": None, "ms": None})
                 begun_ = e
             else:
-                saves.append({"outcome": _word(e["details"].get("what")), "ms": self.here(begun_, e)})
+                took = e["details"].get("ms")          # since version 2 it says so itself: its beginning is only written around trouble
+                saves.append({"outcome": _word(e["details"].get("what")), "ms": took if _number(took) else self.here(begun_, e)})
                 begun_ = None
         if begun_ is not None:
             saves.append({"outcome": None, "ms": None})
@@ -315,6 +318,8 @@ def clean_details(details) -> dict:
             clean[key] = value
         elif isinstance(value, str) and (_WORD.fullmatch(value) or (key == "to" and _ID.fullmatch(value))):
             clean[key] = value
+        elif key == "did" and isinstance(value, dict) and all(isinstance(k, str) and _WORD.fullmatch(k) and type(v) is int and v >= 0 for k, v in value.items()):
+            clean[key] = dict(value)
         elif key in ("headset_queue", "world_queue") and isinstance(value, dict) and set(value) == _PRESSURE and all(_number(v) and v >= 0 for v in value.values()):
             clean[key] = dict(value)
     return clean

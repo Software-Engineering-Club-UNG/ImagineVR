@@ -40,6 +40,7 @@ namespace ImagineVR.Tests
             using (var trace = new HeadsetTrace(_folder, "1.0.0-test", () => now, "host"))
             {
                 trace.Game(sid);
+                trace.Keep();           // (for a while all of it is written)
                 trace.Write("clock", 1, 0, null, null, "low_ms", 10.0, "high_ms", 12.0, "to", "cccccccccccccccc");
                 trace.Write("acted", 1, 1, 1, 1, "do", "grab", "code", "done");
                 trace.Write("committed", 1, 1, 1, null, "changes", 2L, "bytes", 190L);
@@ -54,7 +55,8 @@ namespace ImagineVR.Tests
             string[] files = Directory.GetFiles(_folder, "trace-" + sid + "-host-*.ndjson");
             Assert.AreEqual(1, files.Length);
             var lines = File.ReadAllLines(files[0], Encoding.UTF8).Select(MiniJson.ParseObject).ToList();
-            Assert.AreEqual(5, lines.Count);
+            Assert.AreEqual(6, lines.Count);
+            Assert.AreEqual("health", lines[5].Text("event"), "closed, it tells of the last minute as one");
             Assert.AreEqual("host", lines[0].Text("device_role"));
             Assert.AreEqual("clock", lines[0].Text("event"));
             Assert.AreEqual("acted", lines[1].Text("event"));

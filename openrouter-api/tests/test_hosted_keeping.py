@@ -400,7 +400,8 @@ def test_a_headset_without_space(tmp_path):
         it.mac.hosting.traces.close()
         [path] = (tmp_path / "trace").glob("trace-*.ndjson")
         lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-        assert [(line["category"], line["world_generation"], line["revision"], *line["details"].values()) for line in lines if line["event"] == "saved"] == \
+        lines.sort(key=lambda line: (line.get("revision") or 0, line["details"].get("what") != "begun"))      # a beginning is written late, when its end is trouble, and the clock here stands
+        assert [(line["category"], line["world_generation"], line["revision"], line["details"]["what"], line["details"].get("code")) for line in lines if line["event"] == "saved"] == \
             [("save", 1, 6, "begun", None), ("save", 1, 6, "durable", None), ("save", 1, 7, "begun", None), ("save", 1, 7, "failed", "no_space")]
     saved(tmp_path, test)
 

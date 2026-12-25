@@ -4,10 +4,13 @@ docs/hosted-play.md, "Traces" (#305).
 
 Only what is named here is written: no words, no places, nothing that lets anybody in. What is not is counted. The writing has a thread
 of its own, so that a disk that is slow or full costs a line and never the game.
+
+Not all that is told is written: keep.py says what is, for each game (#323).
 """
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import logging
@@ -23,6 +26,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import retention
+from .held import Held
+from .keep import Keeper
 from .windows import MarkerWindows
 
 log = logging.getLogger("imagine.hosted")
@@ -39,13 +44,17 @@ SPENT = ("requests", "confirmed", "calculated", "estimated", "unpriced", "beside
 # the service's events, by their category, and what each may say
 EVENTS = {
     "room": ("session", ("state", "why")), "link": ("session", ("what", "code")), "paired": ("session", ("way",)),
-    "effect": ("session", ("what",)),
+    "effect": ("session", ("what", "code", "times")),
     "transcribed": ("turn", ("seconds", "outcome")), "dispatched": ("turn", ("call", "who")), "first_token": ("turn", ("call", "who")), "turn_over": ("turn", ("seconds", "outcome", "code", "calls", *SPENT)),
     "spent": ("turn", SPENT),
-    "saved": ("save", ("what", "code")),
+    "saved": ("save", ("what", "code", "ms")),
     "sample": ("health", ("poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "headset_queue", "world_queue")), "dropped": ("health", ("count", "why")),
+    # what the keeper makes: nobody tells it these
+    "health": ("health", ("seconds", "poses", "motions", "commits", "acts", "waiting", "waiting_worst", "waited_ms", "waited_ms_worst", "late_ms", "late_ms_worst", "headset_queue", "world_queue")),
+    "sparing": ("health", ("lines",)),
 }
-NUMBERS = ("seconds", "call", "calls", *SPENT, "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "count")       # the others are codes
+NUMBERS = ("seconds", "call", "calls", *SPENT, "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms", "count",
+           "times", "ms", "lines", "waiting_worst", "waited_ms_worst", "late_ms_worst")       # the others are codes
 _PRESSURE = {f"{category}_{measure}" for category in ("ordered", "presence", "motion") for measure in ("bytes", "ms")}
 
 
@@ -64,7 +73,7 @@ class Traces:
         """`now`: the clock whose time goes out as `at`."""
         self._data, self._folder, self._process, self._build, self._now, self._utc = data, data / "trace", process, build, now, utc
         self.windows = MarkerWindows(data, now, utc)
-        self._n: dict[str, int] = {}            # the last number, by trace. Only the last few can still come
+        self._games: dict[str, list] = {}       # by trace: what keeps its lines, the last number written, and what a kill would leave. Only the last few can still come
         self._lost: Counter = Counter()
         self._counting = threading.Lock()
         self._markers: deque = deque()
@@ -89,45 +98,100 @@ class Traces:
         if request is not None and not (isinstance(request, str) and _ID.fullmatch(request)):
             request = None
             self._loses("bad_value")
-        self._n[trace] = n = self._n.pop(trace, 0) + 1
-        if len(self._n) > 8:
-            del self._n[next(iter(self._n))]
         monotonic_ms = round(self._now() * 1000, 1)
-        event_id = f"{trace}-{self._process}-{n}"
         said = {
-            "schema_version": 1, "build_id": self._build, "session_id": trace, "device_role": "service", "process_id": self._process, "sequence": n, "event_id": event_id,
+            "schema_version": 2, "build_id": self._build, "session_id": trace, "device_role": "service", "process_id": self._process, "sequence": 0, "event_id": "",
             "timestamp_utc": datetime.datetime.fromtimestamp(self._utc(), datetime.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"), "monotonic_ms": monotonic_ms,
             "epoch": epoch or None, "world_generation": g or None, "revision": rev if g else None, "action": action, "request_id": request, "attempt": attempt,
             "category": category, "event": event, "severity": "warning" if event == "dropped" or details.get("code") or details.get("why") else "info",
         }
         line = {name: value for name, value in said.items() if value is not None} | {"details": details}
+        game = self._game(trace)
+        lines = game[0].takes(line)
+        self._summed(game, lines)
+        game[2].told(line)
+        self._start()
+        self._send(trace, lines)
+
+    def keep(self, trace: str | None) -> None:
+        """Trouble that is not a line of this process: what is held is written."""
+        if trace is not None:
+            self._send(trace, self._game(trace)[0].keep(self._ms()))
+
+    def troubled(self, trace: str | None) -> bool:
+        """Whether there has been trouble or a mark in this game since this was last asked."""
+        game = self._games.get(trace)
+        if game is None or not game[0].troubled:
+            return False
+        game[0].troubled = False
+        return True
+
+    def _game(self, trace: str) -> list:
+        game = self._games.pop(trace, None) or [Keeper(), 0, Held(self._folder, trace, "service", self._process)]
+        self._games[trace] = game
+        while len(self._games) > 8:
+            old = next(iter(self._games))
+            self._ends(old)
+            del self._games[old]
+        return game
+
+    def _summed(self, game: list, lines: list[dict]) -> None:
+        if any(line["event"] == "health" for line in lines):
+            game[2].summed()
+
+    def _ends(self, trace: str) -> None:
+        """The game is closed: all it had is written, and then what a kill would have left is not wanted."""
+        game = self._games[trace]
+        self._send(trace, game[0].close(self._ms()))
+        if self._thread is not None:
+            with contextlib.suppress(queue.Full):
+                self._queue.put(game[2], timeout=0.5)
+
+    def _ms(self) -> float:
+        return round(self._now() * 1000, 1)
+
+    def _start(self) -> None:
         if self._thread is None:
             self._thread = threading.Thread(target=self._writes, name="traces", daemon=True)
             self._thread.start()
-        try:
-            if event == "sample" and self._queue.qsize() >= WAITING_SAMPLES:
-                raise queue.Full
-            self._queue.put_nowait((trace, event, details, json.dumps(line, separators=(",", ":")).encode() + b"\n", monotonic_ms, event_id))
-        except queue.Full:
-            self._not_written(event, details, "busy")
+
+    def _send(self, trace: str, lines: list[dict]) -> None:
+        """What the keeper gave back goes to the thread, each with its number."""
+        for line in lines:
+            self._start()
+            game = self._games[trace]
+            game[1] += 1
+            event_id = f"{trace}-{self._process}-{game[1]}"
+            line = {**line, "sequence": game[1], "event_id": event_id}
+            event, details = line["event"], line["details"]
+            try:
+                if event == "sample" and self._queue.qsize() >= WAITING_SAMPLES:
+                    raise queue.Full
+                self._queue.put_nowait((trace, event, details, json.dumps(line, separators=(",", ":")).encode() + b"\n", line["monotonic_ms"], event_id))
+            except queue.Full:
+                self._not_written(event, details, "busy")
 
     def mark(self, trace: str | None, marker_id: str, *, at_ms: float | None = None, revision: int | None = None, request: str | None = None) -> None:
         """Capture the rolling 60 s / 15 s context around a marker without blocking the caller."""
         if trace is None:
             return
-        stamp = round(self._now() * 1000, 1) if at_ms is None else round(float(at_ms), 1)
+        stamp = self._ms() if at_ms is None else round(float(at_ms), 1)
+        if trace in self._games:            # what is held goes to the file first, so that the window has it
+            self._send(trace, self._games[trace][0].keep(stamp))
         with self._counting:
             self._markers.append((trace, marker_id, stamp, revision, request))
-        if self._thread is None:
-            self._thread = threading.Thread(target=self._writes, name="traces", daemon=True)
-            self._thread.start()
+        self._start()
         try:
             self._queue.put_nowait(_WAKE)
         except queue.Full:
             pass
 
     def tick(self) -> None:
-        """Close expired marker trailing windows on the writer thread even during quiet periods."""
+        """About once a second: what is due by now is written, and expired marker windows are closed on the writer thread."""
+        for trace, game in list(self._games.items()):
+            lines = game[0].tick(self._ms())
+            self._summed(game, lines)
+            self._send(trace, lines)
         if self._thread is None:
             return
         try:
@@ -154,6 +218,9 @@ class Traces:
 
     def close(self) -> None:
         """All that waits is written, if that takes no more than a second."""
+        for trace in list(self._games):
+            self._ends(trace)
+        self._games.clear()
         if self._thread is not None:
             try:
                 self._queue.put(None, timeout=0.5)
@@ -177,8 +244,13 @@ class Traces:
                 self._drain_markers()
                 continue
             if said is _TICK:
+                for game in list(self._games.values()):
+                    game[2].flush()
                 self._drain_markers()
                 self.windows.tick()
+                continue
+            if isinstance(said, Held):
+                said.remove()
                 continue
             trace, event, details, line, monotonic_ms, event_id = said
             self.windows.observe(trace, event, event_id, monotonic_ms, line)

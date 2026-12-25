@@ -14,10 +14,12 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "openrouter-api"))     # the reading and joining are the server's too
 
+from imagine import held  # noqa: E402
 from imagine.joined import _ID, _WORD, Game, _event, _number, _word, join, read  # noqa: E402, F401 - the tests take them from here
 
 # ---------------------------------------------------------------------------- for people
@@ -51,7 +53,7 @@ def tell(joined: dict, texts, everything: bool = False) -> list[str]:
         out.append("  what happened, in seconds on the service's clock")
         for each in game["timeline"]:
             e = events[each["id"]]
-            if e["event"] in ("sample", "clock") and not everything:
+            if e["event"] in ("sample", "health", "clock") and not everything:
                 continue
             when = "        ?       " if each["ms"] is None else f"{sum(each['ms']) / 2000:9.3f}" + (f" ±{(each['ms'][1] - each['ms'][0]) / 2000:.3f}" if each["ms"][1] - each["ms"][0] >= 1 else "       ")
             out.append(f"    {when:16} {e['device_role']:8} {e['event']}  {_about(e)}")
@@ -77,6 +79,11 @@ def main() -> None:
     if not files:
         sys.exit("there is no trace in it")
     texts = [file.read_text(encoding="utf-8", errors="replace") for file in files]
+    left = [file for each in map(Path, wants) if each.is_dir() for file in sorted(each.glob("held-*.ndjson"))]          # of a process that was killed
+    found = [(file.name, file.read_text(encoding="utf-8", errors="replace"), file.stat().st_mtime) for file in left]
+    if fresh := [name for name, _, changed in found if time.time() - changed < held.LEFT_AFTER]:
+        print(f"{len(fresh)} held files were changed in the last {held.LEFT_AFTER:.0f} s and are left alone: their game may still be running. Ask again.", file=sys.stderr)
+    texts += held.taken_in(texts, found, time.time()).values()
     joined = join(texts)
     print(json.dumps(joined, indent=1) if "--json" in args else "\n".join(tell(joined, texts, "--all" in args)))
 

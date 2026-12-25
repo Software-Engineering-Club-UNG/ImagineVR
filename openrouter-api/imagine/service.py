@@ -202,9 +202,15 @@ class _Plain(logging.Formatter):
         return private.redacted(super().format(record))
 
 
+def _worth_keeping(record: logging.LogRecord) -> bool:
+    """Warnings, errors, and what tells of starting and stopping (#323): no line for what went well."""
+    return record.levelno >= logging.WARNING or record.name in ("imagine.service", "imagine.host", "imagine.account")
+
+
 def _log_to(folder: Path) -> None:
     handler = RotatingFileHandler(folder / "service.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")
     handler.setFormatter(_Plain("%(asctime)s %(name)s %(levelname)s %(message)s"))
+    handler.addFilter(_worth_keeping)
     logging.root.handlers[:] = [handler]
     logging.getLogger("httpx").setLevel(logging.WARNING)        # it writes down every address in full, and those of a download are signed
     sys.excepthook = lambda kind, exc, trace: log.critical("it broke: %s", private.failure(exc))

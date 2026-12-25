@@ -97,7 +97,7 @@
    "{\"schema_version\":1,\"build_id\":\"1.0.0-test\",\"session_id\":\"5e551000000000a1\",\"device_role\":\"service\",\"process_id\":\"cccccccccccccccc\",\"sequence\":33,\"event_id\":\"5e551000000000a1-cccccccccccccccc-33\",\"timestamp_utc\":\"2026-12-20T10:02:00.000Z\",\"monotonic_ms\":220000,\"category\":\"health\",\"event\":\"sample\",\"severity\":\"info\",\"details\":{\"poses\":30,\"late_ms\":150}}",
    "{\"schema_version\":1,\"build_id\":\"1.0.0-test\",\"session_id\":\"5e551000000000a1\",\"device_role\":\"service\",\"process_id\":\"cccccccccccccccc\",\"sequence\":34,\"event_id\":\"5e551000000000a1-cccccccccccccccc-34\",\"timestamp_utc\":\"2026-12-20T10:02:01.000Z\",\"monotonic_ms\":221000,\"category\":\"health\",\"event\":\"sample\",\"severity\":\"info\",\"details\":{\"poses\":30,\"late_ms\":1.2}}",
    "{\"schema_version\":1,\"build_id\":\"1.0.0-test\",\"session_id\":\"5e551000000000a1\",\"device_role\":\"service\",\"process_id\":\"cccccccccccccccc\",\"sequence\":35,\"event_id\":\"5e551000000000a1-cccccccccccccccc-35\",\"timestamp_utc\":\"2026-12-20T10:02:20.000Z\",\"monotonic_ms\":240000,\"category\":\"session\",\"event\":\"room\",\"severity\":\"info\",\"details\":{\"state\":\"ending\",\"why\":\"ended\"}}",
-   "{\"schema_version\":2,\"session_id\":\"5e551000000000a1\",\"event\":\"something_new\"}",
+   "{\"schema_version\":3,\"session_id\":\"5e551000000000a1\",\"event\":\"something_new\"}",
    "{\"schema_version\":1,\"session_id\":\"5e551000000000a1"
   ],
   "trace-07e4000000000b02-service-cccccccccccccccc.ndjson": [
@@ -364,6 +364,10 @@
     "undo": 1
    }
   },
+  "answered": {
+   "median_ms": 100.0,
+   "worst_ms": 300
+  },
   "refused_actions": {
    "n": 1,
    "of": 3,
@@ -496,9 +500,10 @@
    "dropped": {
     "busy": 3
    },
+   "unclosed": {},
    "unreadable_lines": 1,
    "unknown_versions": {
-    "2": 1
+    "3": 1
    },
    "unread_files": 0,
    "clock_unknown": []
@@ -524,12 +529,13 @@
   "stops": "wish 4, without a code",
   "failures": "wish 2, busy",
   "actions": "actions 1 and 3 grab, 2 undo",
+  "answered": "from the hand to the answer at the headset: action 1 took 100, action 3 took 300, action 2 (an undo) 100. Since version 2 it is what each minute says",
   "refused_actions": "action 3 was too_far",
   "saves": "begun and durable 2500 apart, begun and failed",
   "breaks": "suspended at 200000, active at 204500",
   "feedback": "three lines of notes: liked 5 (headset, with a note), incorrect_generation 2 (headset), bug (host, no number). The window of the bug was cut short",
   "costs": "written for 1 and 2 and 3 in turn_over and for 4 in spent, not for 5. Requests 1+2+1+1. Estimated 0.004 of wish 2 and 0.001 of wish 4. Unpriced: one of wish 2. Beside: the voice of wish 1, and the voice of a rule that is no wish's (in the whole, in no outcome)",
-  "missing": "service line 29 is not there, the headset says 3 were busy, one line is cut off, one has schema_version 2"
+  "missing": "service line 29 is not there, the headset says 3 were busy, one line is cut off, one has schema_version 3"
  },
  "show": {
   "errors": {
