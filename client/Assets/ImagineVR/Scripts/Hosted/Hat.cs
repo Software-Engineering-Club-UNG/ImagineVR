@@ -50,9 +50,10 @@ namespace ImagineVR
 
         /// <summary>Whether there is a hat to be seen: not while the thing is not there, or in a hand.</summary>
         public bool On => _looks.enabled;
-        /// <summary>The middle of its rim in the world, how wide it is there, and which way is up on it.</summary>
+        /// <summary>The middle of its rim in the world, how wide it is there, and which way it stands up, but for being askew.</summary>
         public Vector3 Rim { get; private set; }
         public float Wide { get; private set; }
+        public Vector3 Upright { get; private set; }
 
         public override void Show(float t, float length)
         {
@@ -110,7 +111,7 @@ namespace ImagineVR
             _mesh.bounds = box;
             _looks.transform.SetPositionAndRotation(thing.At, thing.Turn);
             _looks.transform.localScale = thing.Scale;
-            (Rim, Wide) = (thing.At + thing.Turn * at, wide);
+            (Rim, Wide, Upright) = (thing.At + thing.Turn * at, wide, thing.Turn * _crown.Up);
             thing.Moves(_props);
             _props.SetColor(TintId, Color.white);
             _looks.SetPropertyBlock(_props);
@@ -281,17 +282,107 @@ namespace ImagineVR
                     wide = Mathf.Clamp(across * 1.15f, all * 0.11f, Mathf.Max(all * share, 0.05f));
                     deep = wide * 0.7f;
                 }
+                // what sticks up may be ears or horns with the head lower between them: it sits on what is under its own middle, and those stick out beside it
                 middle += up * (top - Vector3.Dot(middle, up));
-                // down over what is narrower than the hat: as deep as where the thing is nearly as wide as that
-                float sinks = wide * 0.6f;
-                foreach (int k in Tris)
+                Under(scale, middle, x, z, up, wide, front);
+                // the middle of the head, which is not always the middle of what is highest: where most of it is up there
+                (float best, int spot) = (float.MinValue, -1);
+                for (int k = 0; k < Across * Across; k++)
                 {
-                    Vector3 off = Vector3.Scale(Verts[k], scale) - middle;
-                    float down = -Vector3.Dot(off, up);
-                    if (down < sinks && off.z + middle.z >= front && (off + up * down).magnitude >= wide * 0.8f) sinks = Mathf.Max(down, 0f);
+                    (int i, int j) = (k % Across - Reach, k / Across - Reach);
+                    if (i * i + j * j > 16 || float.IsNaN(Ground[k]) || Vector3.Dot(middle + x * (i * wide / 4f) + z * (j * wide / 4f), Vector3.forward) < front) continue;
+                    float much = 0f;
+                    for (int di = -2; di <= 2; di++) for (int dj = -2; dj <= 2; dj++) if (di * di + dj * dj <= 5) much += Mathf.Clamp(High(i + di, j + dj) / wide, -1f, 0f);
+                    much -= 0.05f * (i * i + j * j);
+                    if (much > best + 0.001f) (best, spot) = (much, k);
                 }
+                if (spot < 0) return new Crown { At = middle - up * (wide * 0.1f), Up = up, Wide = wide * 1.1f, Sway = sway };
+                middle += x * ((spot % Across - Reach) * wide / 4f) + z * ((spot / Across - Reach) * wide / 4f);
+                Under(scale, middle, x, z, up, wide, front);
+                float on = float.IsNaN(Ground[Middle]) ? 0f : Ground[Middle];
+                for (int k = 0; k < Below.Length; k++)
+                {
+                    Vector2 there = Spot(k, wide) * (4f / wide);
+                    Below[k] = High(Mathf.RoundToInt(there.x), Mathf.RoundToInt(there.y));
+                }
+                // it leans with what it sits on, as far as both sides tell the same slope
+                float xx = 0.3f, xz = 0f, zz = 0.3f, gx = 0f, gz = 0f;
+                for (int k = 1; k < Below.Length; k++)
+                {
+                    if ((k - 1) % 8 >= 4) continue;
+                    Vector2 there = Spot(k, wide);
+                    float far = there.magnitude, one = Below[k] - on, other = Below[k + 4] - on;
+                    if (!(Mathf.Abs(one) <= far && Mathf.Abs(other) <= far)) continue;     // (nor where there is nothing)
+                    Vector2 way = there / far;
+                    float slope = (one - other) / (2f * far);
+                    (xx, xz, zz) = (xx + way.x * way.x, xz + way.x * way.y, zz + way.y * way.y);
+                    (gx, gz) = (gx + slope * way.x, gz + slope * way.y);
+                }
+                float det = xx * zz - xz * xz;
+                Vector2 lean = Vector2.ClampMagnitude(new Vector2(zz * gx - xz * gz, xx * gz - xz * gx) / det, Leans);
+                // and goes down over what is narrower than it is, until the rim is on it all round, more or less
+                int sides = 0;
+                for (int k = 9; k < Below.Length; k++)
+                {
+                    float down = float.IsNegativeInfinity(Below[k]) ? wide : on + Vector2.Dot(lean, Spot(k, wide)) - Below[k];
+                    if (down >= wide * -0.35f) Downs[sides++] = Mathf.Clamp(down, 0f, wide * 0.6f);     // (else it is an ear)
+                }
+                System.Array.Sort(Downs, 0, sides);
+                // three sides of it carry a hat
+                float sinks = 0f;
+                for (int k = 0; k < Mathf.Min(sides, 3); k++) sinks += Downs[k] / Mathf.Min(sides, 3);
+                Vector3 upright = (up - x * lean.x - z * lean.y).normalized;
                 // (it sits askew, and the side that is up is not to show what is under it)
-                return new Crown { At = middle - up * (sinks + wide * 0.1f), Up = up, Wide = wide * 1.1f, Sway = sway };
+                return new Crown { At = middle + up * on - upright * (sinks + wide * 0.16f), Up = upright, Wide = wide * 1.1f, Sway = sway };
+            }
+
+            /// <summary>How steep it may lean, as a slope.</summary>
+            const float Leans = 0.5f;
+            /// <summary>How high the thing is under and round a hat, from the middle's own height, in steps of a quarter of its width. NaN where nothing is.</summary>
+            const int Reach = 7, Across = Reach * 2 + 1, Middle = Reach * Across + Reach;
+            static readonly float[] Ground = new float[Across * Across];
+            /// <summary>The same under the middle, at eight spots halfway to the rim, and at eight at the rim.</summary>
+            static readonly float[] Below = new float[17], Downs = new float[8];
+
+            static float High(int i, int j)
+            {
+                if (Mathf.Abs(i) > Reach || Mathf.Abs(j) > Reach) return float.NegativeInfinity;
+                float high = Ground[(j + Reach) * Across + i + Reach];
+                return float.IsNaN(high) ? float.NegativeInfinity : high;
+            }
+
+            static Vector2 Spot(int k, float wide)
+            {
+                if (k == 0) return Vector2.zero;
+                float a = (k - 1) % 8 * Mathf.PI / 4f, r = wide * (k < 9 ? 0.5f : 1f);
+                return new Vector2(Mathf.Round(Mathf.Cos(a) * r * 4f / wide), Mathf.Round(Mathf.Sin(a) * r * 4f / wide)) * (wide / 4f);
+            }
+
+            static void Under(Vector3 scale, Vector3 middle, Vector3 x, Vector3 z, Vector3 up, float wide, float front)
+            {
+                for (int k = 0; k < Ground.Length; k++) Ground[k] = float.NaN;
+                float step = wide / 4f;
+                for (int t = 0; t + 2 < Tris.Count; t += 3)
+                {
+                    Vector3 a = Vector3.Scale(Verts[Tris[t]], scale), b = Vector3.Scale(Verts[Tris[t + 1]], scale), c = Vector3.Scale(Verts[Tris[t + 2]], scale);
+                    if (a.z < front && b.z < front && c.z < front) continue;
+                    (a, b, c) = ((a - middle) / step, (b - middle) / step, (c - middle) / step);
+                    float ax = Vector3.Dot(a, x), az = Vector3.Dot(a, z), bx = Vector3.Dot(b, x), bz = Vector3.Dot(b, z), cx = Vector3.Dot(c, x), cz = Vector3.Dot(c, z);
+                    int i0 = Mathf.Max(-Reach, Mathf.CeilToInt(Mathf.Min(ax, Mathf.Min(bx, cx)) - 0.001f)), i1 = Mathf.Min(Reach, Mathf.FloorToInt(Mathf.Max(ax, Mathf.Max(bx, cx)) + 0.001f));
+                    int j0 = Mathf.Max(-Reach, Mathf.CeilToInt(Mathf.Min(az, Mathf.Min(bz, cz)) - 0.001f)), j1 = Mathf.Min(Reach, Mathf.FloorToInt(Mathf.Max(az, Mathf.Max(bz, cz)) + 0.001f));
+                    float area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+                    if (i0 > i1 || j0 > j1 || Mathf.Abs(area) < 1e-7f) continue;     // (it stands upright)
+                    float ah = Vector3.Dot(a, up) * step, bh = Vector3.Dot(b, up) * step, ch = Vector3.Dot(c, up) * step;
+                    for (int j = j0; j <= j1; j++)
+                        for (int i = i0; i <= i1; i++)
+                        {
+                            float v = ((i - ax) * (cz - az) - (cx - ax) * (j - az)) / area, w = ((bx - ax) * (j - az) - (i - ax) * (bz - az)) / area;
+                            if (v < -0.001f || w < -0.001f || v + w > 1.001f) continue;
+                            int k = (j + Reach) * Across + i + Reach;
+                            float high = ah + (bh - ah) * v + (ch - ah) * w;
+                            if (!(Ground[k] >= high)) Ground[k] = high;
+                        }
+                }
             }
         }
 

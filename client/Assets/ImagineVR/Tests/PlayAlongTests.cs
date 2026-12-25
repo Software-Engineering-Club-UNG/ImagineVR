@@ -200,11 +200,49 @@ namespace ImagineVR.Tests
             Assert.AreEqual(ends[0].Save, ends[1].Save);
         }
 
+        static readonly string[] Wear = { "horse", "dog", "cat", "chicken", "oak_tree", "pine_tree", "car", "street_lamp", "table", "boulder", "snowman", "barrel", "cow", "giraffe", "person", "rabbit", "elephant", "mailbox" };
+
+        /// <summary>One of each, in rows of six.</summary>
+        static IEnumerable<string> Yard => Wear.Select((asset, k) => "{'op':'spawn','id':'w" + k + "','asset':'" + asset + "','at':["
+            + ((k % 6 - 2.5f) * 3.2f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + ",0," + (8 + k / 6 * 8) + "]}");
+
+        [UnityTest]
+        public IEnumerator AHatSitsOnWhatWearsItAndLeansWithIt()
+        {
+            yield return Build(Field.Concat(Yard));
+            var along = new PlayAlong(_world);
+            var finder = new Hat.Finder(_world);
+            var wrong = new List<string>();
+            var probe = new GameObject("Probe").AddComponent<MeshCollider>();
+            probe.transform.SetParent(_world.transform, false);
+            for (int j = 0; j < Wear.Length; j++)
+            {
+                Group g = _world.Objects.Get("w" + j);
+                int number = g != null && g.Items.Count > 0 ? g.Items[0].Number : Creature.All.First(c => c.GroupId == "w" + j).Number;
+                Effect sent = Sends(Effect.Hat, 9, 15000, number);
+                along.Show(sent);
+                var hat = (Hat)along.LooksOf(sent.Id);
+                hat.Show(3f, 15f);
+                Assert.IsTrue(finder.Find(number, out Hat.Thing thing), Wear[j]);
+                // the engine's own ray, down through the middle of the hat, onto the thing's own faces
+                probe.sharedMesh = thing.Mesh;
+                probe.transform.SetPositionAndRotation(thing.At, thing.Turn);
+                probe.transform.localScale = thing.Scale;
+                Physics.SyncTransforms();
+                Vector3 up = hat.Upright;
+                bool on = probe.Raycast(new Ray(hat.Rim + up * (hat.Wide * 3f), -up), out RaycastHit hit, hat.Wide * 6f);
+                float reaches = on ? Vector3.Dot(hit.point - hat.Rim, up) / hat.Wide : float.NaN, slopes = on ? Vector3.Angle(hit.normal, up) : float.NaN;
+                Debug.Log("HAT " + Wear[j] + " reaches in " + reaches.ToString("0.00") + ", leans " + Vector3.Angle(up, Vector3.up).ToString("0") + ", off by " + slopes.ToString("0"));
+                if (!(reaches >= 0f && reaches <= 0.85f)) wrong.Add(Wear[j] + " reaches " + reaches.ToString("0.00") + " into its hat");
+            }
+            CollectionAssert.IsEmpty(wrong);
+            along.Dispose();
+        }
+
         [UnityTest]
         public IEnumerator PicturesOfEachOfThem()
         {
-            string[] wear = { "horse", "dog", "cat", "chicken", "oak_tree", "pine_tree", "car", "street_lamp", "table", "boulder", "snowman", "barrel", "cow", "giraffe", "person", "rabbit", "elephant", "mailbox" };
-            yield return Build(Field.Concat(wear.Select((asset, k) => "{'op':'spawn','id':'w" + k + "','asset':'" + asset + "','at':[" + ((k % 6 - 2.5f) * 3.2f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + ",0," + (8 + k / 6 * 8) + "]" + "}")));
+            yield return Build(Field.Concat(Yard));
             var along = new PlayAlong(_world);
             var log = new List<string>();
             Effect parade = Sends(Effect.Ducks, 7, 15000, 0, new Vector3(-2.2f, 0f, 3f), new Vector3(2.2f, 0f, 3f));
@@ -228,7 +266,7 @@ namespace ImagineVR.Tests
                 while (Hat.KindOf(seed) != Hat.Kinds[k]) seed++;
                 var hats = new List<Effect>();
                 var here = new List<Vector3>();
-                for (int j = 0; j < wear.Length; j++)
+                for (int j = 0; j < Wear.Length; j++)
                 {
                     int number = 0;
                     Group g = _world.Objects.Get("w" + j);
