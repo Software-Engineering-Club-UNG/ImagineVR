@@ -5,7 +5,7 @@ namespace ImagineVR
 {
     /// <summary>
     /// Says what the things in the hands do, when asked: H at a desktop, a click of the left thumbstick in a headset, which
-    /// does nothing else. The label is made from the item's own action and its state at that moment (see <see cref="Words"/>),
+    /// does nothing else but try the microphone when they hold nothing (VoiceTrial). The label is made from the item's own action and its state at that moment (see <see cref="Words"/>),
     /// and changes as they change. Asking again puts it away, and it goes when the item leaves that hand. Nothing is asked of the server, and nothing is kept.
     /// </summary>
     public sealed class HeldHelp : MonoBehaviour

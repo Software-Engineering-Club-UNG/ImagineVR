@@ -204,9 +204,9 @@ For the beta pairing flow, open **Host a session** on the Mac, then **Open to ne
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
 Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw
 (while you type, letters are only letters: what you hold stays in your hand, and is put down when you are done if you let go of the key),
-click uses what is in the right hand and **Z** what is in the left, **H** says what each thing in your hands does (press it again to put it away), **C** folds the terminal, **F12** starts over, **Esc** stops what is being built, **U** (or hold **Esc**) undoes the last change and **Y** redoes it. Headset: hold **A** to speak,
+click uses what is in the right hand and **Z** what is in the left, **H** says what each thing in your hands does (press it again to put it away) and with empty hands tries your microphone, **C** folds the terminal, **F12** starts over, **Esc** stops what is being built, **U** (or hold **Esc**) undoes the last change and **Y** redoes it. Headset: hold **A** to speak,
 **Y** folds the terminal, **X** recentres it, hold **X** two seconds to start over, press **menu** (on the left
-controller) to stop what is being built, hold it to undo the last change (and press **B** while you hold it to redo), click the left thumbstick to be told what the things in your hands do, grip
+controller) to stop what is being built, hold it to undo the last change (and press **B** while you hold it to redo), click the left thumbstick to be told what the things in your hands do, or with empty hands and standing still to try your microphone, grip
 must stay squeezed to hold any item; release drops or throws it. Trigger uses held items, left stick moves/strafes, and right stick turns 45 degrees. What drives goes by its own controls, and a label says which as you get on: a car by the right trigger, with the left trigger to brake and the left stick to steer. Touch and trigger alone do not grab. Grip a ladder or anything made climbable and pull to climb, hand over hand (desktop: hold E or Q at it, then WASD). Point an empty hand at a nearby door and press trigger to open it (desktop: look and press F). See [explorable interiors](INTERIORS.md).
 
 A build for the Mac opens as the **host**, which is no player: it has no world, hands, microphone or saves of its own, and none of the keys above do
@@ -438,7 +438,7 @@ client/Assets/ImagineVR/Scripts/
              IReplica, HostedKeep, Trouble, HeadsetTrace (headset and host allowlisted traces; TraceKeeper says which lines are worth writing, HeldFiles has what a crash would leave)
   Core/      MiniJson, Statement
   Net/       TurnClient (POST, streamed NDJSON reply), ImagineSettings
-  Voice/     push-to-talk
+  Voice/     push-to-talk; Ear (the microphone, which a test can replace), SoundCheck (tries it, in memory only) and VoiceTrial (the same while playing alone)
   Terminal/  the terminal
   World/     World (dispatches statements), SkySystem, TerrainSystem, WeatherSystem,
              ObjectSystem (spawn, scatter, and how scenery is drawn), Maker (`make`),

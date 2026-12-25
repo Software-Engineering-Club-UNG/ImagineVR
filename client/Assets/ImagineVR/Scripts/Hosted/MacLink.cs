@@ -385,6 +385,58 @@ namespace ImagineVR
             return request;
         }
 
+        // Trying the microphone (#186): what the Mac makes out of a recording, and no more. It is a wish whose words are only shown (docs/hosted-play.md, "Words
+        // that are shown first"), so nothing is built and nobody is asked for anything. It has no part in the order of the others and is sent once: if the line breaks
+        // it is gone, and so it is when nobody waits for it any more.
+
+        readonly HashSet<string> _tried = new HashSet<string>();
+
+        /// <summary>The Mac can be asked just now what it hears.</summary>
+        public bool CanTry { get { lock (_gate) return _leavingSince == null && _seat.State == "active" && _seat.Can("check-v1"); } }
+
+        /// <summary>What becomes of that, on the main thread. None of it comes to `WishChanged`.</summary>
+        public event Action<WishNotice> Tried;
+
+        /// <summary>Gives the name of that request, or null: not just now.</summary>
+        public string Try(byte[] wav)
+        {
+            if (wav == null || !CanTry) return null;
+            var wish = new HostedWishes.Upload { Request = Guid.NewGuid().ToString("N").Substring(0, 16), ContentType = "audio/wav", Body = wav };
+            Attempt attempt;
+            lock (_gate)
+            {
+                attempt = _now;
+                (wish.Participant, wish.Pass) = (_seat.Participant, _seat.Pass);
+                _tried.Add(wish.Request);
+            }
+            Tries(attempt, wish);
+            return wish.Request;
+        }
+
+        async void Tries(Attempt attempt, HostedWishes.Upload wish)
+        {
+            int status = 0;
+            Dictionary<string, object> answer = null;
+            try
+            {
+                var response = await Task.Run(() => attempt.Carrier.Post(wish, "always")).ConfigureAwait(false);
+                status = response.Status;
+                if (response.Body != null) answer = MiniJson.ParseObject(System.Text.Encoding.UTF8.GetString(response.Body));
+            }
+            catch (Exception e) { SessionLog.Write("hosted", "what", "try_not_answered", "type", Kinds(e)); }
+            // (what becomes of one that was taken is told as of every wish)
+            WishNotice notice = status == 200 ? new WishNotice { Request = wish.Request, State = "heard" }
+                : new WishNotice { Request = wish.Request, State = "failed", Code = answer.Text("code") ?? "broke_off", Message = answer.Text("message"), MayHaveCost = false };
+            _main.Enqueue(() => Tried?.Invoke(notice));
+        }
+
+        /// <summary>Nobody waits for that one any more.</summary>
+        public void Drop(string request)
+        {
+            lock (_gate) if (_seat.Connected) _seat.Wishes.Orders.Enqueue(new Dictionary<string, object> { ["k"] = "stop", ["request"] = request });
+            _wake.Set();
+        }
+
         public bool ResearchEnabled { get { lock (_gate) return _seat.ResearchEnabled; } }
         public long ResearchVersion { get { lock (_gate) return _seat.ResearchVersion; } }
         public bool? ResearchDeleted { get { lock (_gate) return _seat.ResearchDeleted; } }
@@ -592,7 +644,7 @@ namespace ImagineVR
                     _replica.Came(act);
                     break;
                 case WishNotice wish:
-                    WishChanged?.Invoke(wish);
+                    (_tried.Contains(wish.Request) ? Tried : WishChanged)?.Invoke(wish);
                     break;
                 case HostedSnapshot whole:
                     _building = whole;
