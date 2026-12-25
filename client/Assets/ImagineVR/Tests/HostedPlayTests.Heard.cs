@@ -58,6 +58,9 @@ namespace ImagineVR.Tests
 
         IEnumerator Waits(float seconds) { for (float until = Time.unscaledTime + seconds; Time.unscaledTime < until;) yield return Frames(1); }
 
+        /// <summary>Until all is there that has been told so far.</summary>
+        IEnumerator Printing() => PlayedService.Until(() => { _play.Tick(Time.deltaTime, true); return !_play.Terminal.Printing; }, "all is printed");
+
         Transform Card => _play.Terminal.transform.Find("What was heard");
         bool Asked => Card.gameObject.activeInHierarchy;
         string OnCard(string name) => Card.GetComponentsInChildren<TextMeshProUGUI>(true).First(each => each.name == name).text;
@@ -117,6 +120,7 @@ namespace ImagineVR.Tests
             yield return Pulls(false);
             Assert.IsEmpty(_did, "that pull was for something else");
             Assert.AreEqual(TerminalState.Ready, _play.Terminal.State, "nothing is going on");
+            yield return Printing();
             StringAssert.DoesNotContain("Stopped", Printed());
             StringAssert.DoesNotContain("billed", Printed());
 
@@ -307,6 +311,7 @@ namespace ImagineVR.Tests
             yield return Frames(2);
             Assert.IsFalse(Asked);
             yield return Reads("That was not built: too much has happened since. Say it again.");
+            yield return Printing();
             StringAssert.DoesNotContain("billed", Printed());
 
             // nor is it before them while the panel is
