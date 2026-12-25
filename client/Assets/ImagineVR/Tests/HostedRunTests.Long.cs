@@ -104,6 +104,7 @@ namespace ImagineVR.Tests
 
             IEnumerator Anew(Action does, string what)
             {
+                yield return Until(() => _link.State == LinkState.Playing && _real.Authority.Wearer.Here && _real.Authority.Stands, "the Mac does not see them");
                 long g = _real.Authority.Generation;
                 does();
                 yield return Until(() => _real.Authority.Generation > g && _link.State == LinkState.Playing && _real.Authority.Stands && _real.Authority.Wearer.Here && _follower.World != null, what, 40.0);
