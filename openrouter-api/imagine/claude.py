@@ -32,6 +32,7 @@ ALIVE, LINGER, BEAT, TICK = 15.0, 20.0, 5.0, 0.1
 WAIT, MOST_WAIT = 50.0, 110.0
 ANSWERS = 60.0                  # how long `build` waits to hear what became of its lines
 MOST_BODY, MOST_LINES = 400_000, 400
+PART = 45_000                   # Claude Code puts a longer answer of a tool into a file, which this Claude would not read
 FILE, ON = "claude.json", "claude-on"
 
 SORRY = {
@@ -78,17 +79,17 @@ class Job:
         self.pieces: asyncio.Queue = asyncio.Queue()
         self.busy: Looked | None = None         # the piece that is being played
         self.became: list[dict] = []
-        self.numbers: dict[int, int] = {}       # id(line) -> its number in the piece
+        self.numbers: dict[int, dict] = {}      # id(statement) -> which line of the piece it was, and which of that line if it had several
         self.warned = False
 
     def saw(self, raw: dict, played: list[dict], waits: set[str], remark: str | None) -> None:
         """What became of one of its lines."""
-        number = self.numbers.pop(id(raw), None)
-        if number is None:
+        where = self.numbers.pop(id(raw), None)
+        if where is None:
             return
         notes = [stmt["text"] for stmt in played if stmt["op"] == "note"]
         stands = [stmt for stmt in played if stmt["op"] not in ("note", "status")]
-        said: dict = {"line": number}
+        said: dict = dict(where)
         asset = raw.get("asset")
         if not stands and isinstance(asset, str) and asset in waits:
             said |= {"became": "waits_for", "asset": asset, "why": "there is no such asset: take another (find_assets) or define it with make"}
@@ -113,7 +114,8 @@ class Desk:
         self.port, self.instance = 0, ""
         self.on, self.secret = False, ""
         self.since = clock()
-        self._holder, self._heard, self._waited = "", float("-inf"), float("-inf")
+        self._seen: dict[str, float] = {}       # everybody who beats, and when last
+        self._holder, self._waited = "", float("-inf")          # and the one that was told to build: it asked for a job
         self._waiting = 0
         self.job: Job | None = None
         self._ended: OrderedDict[str, str] = OrderedDict()
@@ -149,7 +151,8 @@ class Desk:
                 self.secret = secrets.token_urlsafe(32)
             self.on, self.since = True, self._clock()
         elif not on:
-            self.on, self.secret, self._holder, self._heard, self._waited = False, "", "", float("-inf"), float("-inf")
+            self.on, self.secret, self._holder, self._waited = False, "", "", float("-inf")
+            self._seen = {}
             self.since = self._clock()
             self._unfile()
             if keep and self.data is not None:
@@ -169,11 +172,15 @@ class Desk:
 
     @property
     def connected(self) -> bool:
-        return self.on and self._clock() - self._heard < ALIVE
+        return self.on and any(self._clock() - when < ALIVE for when in self._seen.values())
+
+    def _there(self) -> bool:
+        """Whether the one that has the seat is still heard."""
+        return self.on and self._clock() - self._seen.get(self._holder, float("-inf")) < ALIVE
 
     @property
     def listening(self) -> bool:
-        return self.connected and (self._waiting > 0 or self._clock() - self._waited < LINGER)
+        return self._there() and (self._waiting > 0 or self._clock() - self._waited < LINGER)
 
     def state(self) -> str:
         state = "off" if not self.on else "building" if self.job is not None and self.job.taken else "listening" if self.listening else "connected" if self.connected else "waiting"
@@ -190,7 +197,7 @@ class Desk:
         command = None if move else [*program, "mcp", *([] if self.data is None or found(self.data) else ["--data", str(self.data)])]
         bundle = Path(sys.executable).parents[4] / "Resources" / "ImagineVR.mcpb" if frozen and len(Path(sys.executable).parents) > 4 else None
         return {"by": "claude" if config.BY_CLAUDE else "openrouter", "on": self.on, "state": state, "seconds": int(self._clock() - self.since), "command": command,
-                "line": "claude mcp add imaginevr -- " + shlex.join(command) if command else None,
+                "line": "claude mcp add --scope user imaginevr -- " + shlex.join(command) if command else None,
                 "bundle": str(bundle) if not move and bundle is not None and bundle.is_file() else None, "move_first": move, "say": SAY}
 
     def generation(self) -> dict:
@@ -213,7 +220,7 @@ class Desk:
         def check() -> None:
             if not self.on:
                 raise Failed("claude_off")
-            if mine and job.taken and not self.connected:
+            if mine and job.taken and not self._there():
                 raise Failed("claude_gone")
             if whole.passed or job.taken and stage.passed:
                 raise Failed("claude_slow")
@@ -230,7 +237,8 @@ class Desk:
                 raise Failed("claude_off")
             if not self.connected:
                 raise Failed("claude_not_listening")
-            yield due("waiting")
+            if said := due("waiting"):
+                yield said
             while self.job is not None:         # one job at a time
                 check()
                 if stage.passed:
@@ -264,11 +272,11 @@ class Desk:
                     raise Failed("claude_gave_up", what)
                 lines, looked, done = what
                 job.busy = looked
-                for number, stmt in lines:
+                for where, stmt in lines:
                     if first and loop_of is not None:
                         loop_of.answers(1, "claude")
                     first, state = False, "building"
-                    job.numbers[id(stmt)] = number
+                    job.numbers[id(stmt)] = where
                     yield stmt
                 yield looked
                 told = await whole.wait(asyncio.shield(looked.told))
@@ -301,26 +309,37 @@ class Desk:
     # ---- Claude's side
 
     def _hears(self, who: str) -> None:
+        """Somebody is there. That alone takes nothing from anybody."""
         if not isinstance(who, str) or not 8 <= len(who) <= 64:
             raise Refused(422, "not_understood", "Say who asks.")
+        now = self._clock()
+        self._seen = {each: when for each, when in self._seen.items() if now - when < ALIVE}
+        self._seen[who] = now
+
+    def _takes(self, who: str) -> None:
+        """The seat, for one that asks for a job: unless the one that has it is at one, or is waiting for one or just was."""
+        if self._holder != who and self._there() and (self.job is not None and self.job.taken or self._waiting or self._clock() - self._waited < LINGER):
+            raise Refused(409, "taken", "Another Claude is building for ImagineVR, or waiting to. One at a time: stop that one first.")
         if self._holder != who:
-            if self.connected:
-                raise Refused(409, "taken", "Another Claude is connected to ImagineVR. One at a time: close that one first.")
-            self._holder = who
-        self._heard = self._clock()
+            self._holder, self._waited = who, float("-inf")
+
+    def _has(self, who: str) -> None:
+        if who != self._holder:
+            raise Refused(409, "taken", "That job is another Claude's.")
 
     def _over(self, job_id) -> dict:
         return {"over": self._ended.get(job_id, "no_such_job")}
 
-    async def next_job(self, wait: float) -> dict:
+    async def next_job(self, who: str, wait: float) -> dict:
         wait = max(0.0, min(wait, MOST_WAIT))
-        who, until = self._holder, self._clock() + wait
+        self._takes(who)
+        until = self._clock() + wait
         self._waiting += 1
         try:
             while True:
                 if not self.on or self._holder != who:
                     raise Refused(409, "switched_off", "Claude is switched off in ImagineVR.")
-                self._heard = self._clock()
+                self._seen[who] = self._clock()
                 job = self.job
                 if job is not None and not job.taken:
                     job.taken = True
@@ -340,14 +359,7 @@ class Desk:
             return self._over(job_id)
         if job.busy is not None or not job.pieces.empty():
             raise Refused(409, "still_looking", "The last piece is still being played. Wait for its answer.")
-        statements, not_read = [], []
-        for number, line in enumerate(lines, 1):
-            stmt = parse_line(line)
-            if stmt is None:
-                if line.strip():
-                    not_read.append({"line": number, "became": "not_built", "why": "not one statement in one line of JSON"})
-            else:
-                statements.append((number, stmt))
+        statements, not_read = read_lines(lines)
         looked = Looked()
         looked.answer = None
         job.pieces.put_nowait(("lines", (statements, looked, done)))
@@ -358,10 +370,10 @@ class Desk:
                 return looked.answer or self._over(job_id)
             if self._clock() >= until:
                 return {"queued": len(statements)}
-            self._heard = self._clock()
+            self._seen[self._holder] = self._clock()
             await asyncio.sleep(TICK)
         answer = looked.answer
-        answer["lines"] = sorted([*answer["lines"], *not_read], key=lambda each: each["line"])
+        answer["lines"] = sorted([*answer["lines"], *not_read], key=lambda each: (each["line"], each.get("part", 0)))
         if done and not answer["done"]:
             answer["mend"] = "Not ended yet: something here cannot be played. Mend it, then call build with done again."
         return answer
@@ -382,24 +394,32 @@ class Desk:
 
     async def ask(self, what: str, said: dict) -> dict:
         self._hears(said.get("who"))
+        who = said["who"]
         if what == "here":
             return {"state": self.state()}
         if what == "bye":
-            self._heard, self._waited, self._holder = float("-inf"), float("-inf"), ""
+            self._seen.pop(who, None)
+            if who == self._holder:
+                self._holder, self._waited = "", float("-inf")
             return {}
         if what == "next":
             wait = said.get("wait_seconds", WAIT)
-            answer = await self.next_job(float(wait) if isinstance(wait, (int, float)) else WAIT)
+            answer = await self.next_job(who, float(wait) if isinstance(wait, (int, float)) else WAIT)
             return {**answer, "how_to_build": (await how_to_build())[1]}
         if what == "how":
             text, version = await how_to_build()
-            return {"how_to_build": text, "version": version}
+            parts, number = in_parts(text), said.get("part", 1)
+            if type(number) is not int or not 1 <= number <= len(parts):
+                raise Refused(422, "not_understood", f"`part` is 1 to {len(parts)}.")
+            return {"how_to_build": parts[number - 1], "version": version, "part": number, "parts": len(parts)}
         if what == "build":
             lines = said.get("lines")
-            if not isinstance(lines, list) or len(lines) > MOST_LINES or not all(isinstance(line, str) for line in lines):
+            if not isinstance(lines, list) or len(lines) > MOST_LINES or not all(isinstance(line, (str, dict)) for line in lines):
                 raise Refused(422, "not_understood", f"`lines` is a list of at most {MOST_LINES} lines.")
+            self._has(who)
             return await self.build(str(said.get("job")), lines, said.get("done") is True)
         if what == "give_up":
+            self._has(who)
             return self.give_up(str(said.get("job")), said.get("say", ""))
         if what == "look":
             return self.look()
@@ -440,6 +460,40 @@ class Desk:
         await send({"type": "http.response.body", "body": data})
 
 
+def read_lines(lines: list) -> tuple[list[tuple[dict, dict]], list[dict]]:
+    """
+    The statements in what was handed in, each with where it was, and what is said of what is none. A line may be a statement as it
+    stands or written out, or several written out one under the other, with or without a fence of code around them.
+    """
+    statements, not_read = [], []
+    for number, line in enumerate(lines, 1):
+        if isinstance(line, dict):
+            line = json.dumps(line, ensure_ascii=False)
+        whole = "\n".join(each for each in line.strip().splitlines() if not each.lstrip().startswith("```")).strip()
+        if not whole:
+            continue
+        one = parse_line(whole)
+        written = [whole] if one is not None else [each for each in whole.splitlines() if each.strip().rstrip(",") not in ("", "[", "]")]
+        for part, text in enumerate(written, 1):
+            where = {"line": number, **({"part": part} if len(written) > 1 else {})}
+            if (stmt := parse_line(text)) is None or len(statements) >= MOST_LINES:
+                not_read.append({**where, "became": "not_built", "why": "not a statement: one object of JSON with an `op`, on one line" if stmt is None
+                                 else f"more than {MOST_LINES} statements at once: hand it in in pieces"})
+            else:
+                statements.append((where, stmt))
+    return statements, not_read
+
+
+def in_parts(text: str, most: int | None = None) -> list[str]:
+    """Cut between paragraphs, each at most `most` long."""
+    most, parts = most or PART, [""]
+    for block in text.split("\n\n"):
+        if parts[-1] and len(parts[-1]) + len(block) + 2 > most:
+            parts.append("")
+        parts[-1] += ("\n\n" if parts[-1] else "") + block
+    return parts
+
+
 def found(data: Path) -> bool:
     """Whether the MCP side finds this folder by itself (claude_mcp.py)."""
     support = Path.home() / "Library" / "Application Support"
@@ -453,7 +507,8 @@ async def how_to_build() -> tuple[str, str]:
     from . import main, router, structures
     prompts = (await main.current_files()).prompts.at(0)
     modules = [name for name in ("play", "ride", "story", "ground", "joints", "weather", "exact", "geometry", "alone", "saves", "style") if not prompts.modular or name in prompts.sections]
-    text = "\n\n".join([HOW, prompts.director(modules, structures.PROMPT, play=True), "# When a job is words to a character\n\n" + prompts.npc(), "# When a job is something that happened in the story\n\n" + prompts.event()])
+    event = prompts.sections["event"] if "event" in prompts.sections else prompts.event()          # the rest of what an event is told is above already
+    text = "\n\n".join([HOW, prompts.director(modules, structures.PROMPT, play=True), "# When a job is words to a character\n\n" + prompts.npc(), "# When a job is something that happened in the story\n\n" + event])
     return text, hashlib.sha256(text.encode()).hexdigest()[:12]
 
 

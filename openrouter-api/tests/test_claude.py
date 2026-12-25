@@ -6,6 +6,7 @@ asked anything, and whatever goes to OpenRouter is counted: nothing.
 import asyncio
 import contextlib
 import json
+import re
 import stat
 import subprocess
 import sys
@@ -334,8 +335,6 @@ def test_off_means_no_file_and_no_door_and_each_door_takes_its_own_pass(start, o
     for path in ("control/status", "v1/health"):
         for header in ("X-App-Token", "X-Claude-Pass"):
             assert httpx.get(f"http://127.0.0.1:{raw.file['port']}/{path}", headers={header: raw.file["pass"]}, trust_env=False).status_code == 401
-    other = Raw(app, who="1" * 24).post("here")
-    assert other.status_code == 409 and "One at a time" in other.json()["message"]
     assert app.post("claude", {"on": False})["state"] == "off" and not file.exists() and raw.post("here").status_code == 401
 
     app.post("claude", {"on": True})
@@ -382,7 +381,7 @@ def test_the_line_for_claude_code_runs_in_a_shell_as_it_is(tmp_path, monkeypatch
     stand_in.write_text('#!/bin/sh\nfor each in "$@"; do echo "$each"; done > "$0.got"\n')
     stand_in.chmod(0o755)
     subprocess.run(["sh", "-c", told["line"]], env={"PATH": f"{tmp_path}:/usr/bin:/bin"}, check=True)
-    assert (tmp_path / "claude.got").read_text().splitlines() == ["mcp", "add", "imaginevr", "--", program, "mcp"]
+    assert (tmp_path / "claude.got").read_text().splitlines() == ["mcp", "add", "--scope", "user", "imaginevr", "--", program, "mcp"]
 
     monkeypatch.setattr(claude_desk.sys, "executable", "/private/var/folders/x/AppTranslocation/1/d/" + program[1:])
     moved = claude_desk.Desk().told()
@@ -526,4 +525,91 @@ def test_stop_a_new_world_and_a_headset_that_is_gone_end_the_job(mac, how, over)
                 assert (await turn.over())[-1]["outcome"] == "world_changed"
         finally:
             await play.close()
+    asyncio.run(plays())
+
+
+def test_how_to_build_reaches_claude_whole(mac, home):  # noqa: F811
+    """Claude Code puts an answer over 50,000 characters into a file that this Claude would not read."""
+    async def plays():
+        async with claude(mac, home) as call:
+            [tool] = [tool for tool in (await call.client.list_tools()).tools if tool.name == "how_to_build"]
+            assert tool.meta == {"anthropic/maxResultSizeChars": 200_000}
+            parts = [await call("how_to_build")]
+            count = int(re.match(r"Part 1 of (\d+),", parts[0])[1])
+            parts += [await call("how_to_build", part=n) for n in range(2, count + 1)]
+            assert count > 1 and all(len(part) < 50_000 for part in parts) and sum(map(len, parts)) < 200_000
+            assert "part 2" in parts[0] and "That was the last part." in parts[-1]
+            whole = "".join(parts)
+            assert whole.count("# Rules of the format") == 1 and "words to a character" in whole and "something that happened in the story" in whole
+            with pytest.raises(RuntimeError, match="1 to"):
+                await call("how_to_build", part=count + 1)
+    asyncio.run(plays())
+
+
+def test_being_there_takes_no_seat_and_asking_for_a_job_does(chosen):
+    app = chosen({"LINGER": 0.5, "ALIVE": 30.0})
+
+    async def plays():
+        idle, told = Raw(app, "1" * 24), Raw(app, "2" * 24)          # the Claude app left open, and the window that was told to build
+        for what in ("here", "how", "look", "find"):
+            assert idle.post(what).status_code == 200, what
+        turn, job = await taken(app, told)
+        assert idle.post("here").status_code == 200
+        refused = idle.post("next", {"wait_seconds": 0})
+        assert refused.status_code == 409 and "is building" in refused.json()["message"]
+        assert idle.post("build", {"job": job, "lines": [BALL]}).status_code == 409
+        assert idle.post("give_up", {"job": job, "say": "no"}).status_code == 409
+        idle.post("bye")
+        assert "lines" in await told.ask("build", {"job": job, "lines": [BALL]}) and app.get("claude")["state"] == "building"
+        await told.ask("build", {"job": job, "lines": [], "done": True})
+        await turn.over()
+        await asyncio.sleep(0.7)            # it has not asked for a job since: the seat is for whoever does
+        await a_wish_works_raw(app, idle)
+        waits = asyncio.create_task(idle.ask("next", {"wait_seconds": 3}))
+        await listening(app)
+        assert told.post("next", {"wait_seconds": 0}).status_code == 409, "it waits for one"
+        await waits
+    asyncio.run(plays())
+
+
+def test_the_one_with_the_job_is_the_one_that_is_missed(chosen):
+    app = chosen({"ALIVE": 1.5})
+
+    async def plays():
+        told, other = Raw(app, "1" * 24), Raw(app, "2" * 24)
+        turn, job = await taken(app, told)
+        await told.ask("build", {"job": job, "lines": [BALL]})
+
+        async def beats():
+            while True:
+                await other.ask("here")
+                await asyncio.sleep(0.3)
+        alive = asyncio.create_task(beats())
+        assert failed(await turn.over()) == "claude_gone"
+        assert app.get("claude")["state"] == "connected"
+        alive.cancel()
+    asyncio.run(plays())
+
+
+def test_lines_as_a_model_may_write_them_are_taken(mac):
+    async def plays():
+        raw = Raw(mac)
+        turn, job = await taken(mac, raw)
+        said = await raw.ask("build", {"job": job, "lines": [f"```json\n{BALL},\n{TREE}\n```", "", "```", {"op": "say", "text": "There."},
+                                                             '{"op":"spawn","id":"b2","asset":"beach_ball",\n "at":[1,1,2]}', f"{BALL.replace('ball', 'b3', 1)}\nand a remark"], "done": True})
+        assert [(each["line"], each.get("part"), each["became"]) for each in said["lines"]] == [
+            (1, 1, "done"), (1, 2, "done"), (4, None, "done"), (5, None, "done"), (6, 1, "done"), (6, 2, "not_built")], said
+        assert {"ball", "tree", "b2", "b3"} <= {line.get("id") for line in await turn.over()}
+    asyncio.run(plays())
+
+
+def test_an_object_goes_through_the_program_too(mac, home):  # noqa: F811
+    async def plays():
+        async with claude(mac, home) as call:
+            waits = asyncio.create_task(call("next_job", wait_seconds=30))
+            await listening(mac)
+            turn = Asked(mac, "a ball")
+            job = await waits
+            assert (await call("build", job=job["job"], lines=[json.loads(BALL)], done=True))["done"]
+            assert any(line.get("id") == "ball" for line in await turn.over())
     asyncio.run(plays())

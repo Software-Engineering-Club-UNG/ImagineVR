@@ -13,7 +13,7 @@
      "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
      "mcp"
     ],
-    "line": "claude mcp add imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
     "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
     "move_first": false,
     "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
@@ -33,7 +33,7 @@
      "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
      "mcp"
     ],
-    "line": "claude mcp add imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
     "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
     "move_first": false,
     "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
@@ -60,7 +60,7 @@
      "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
      "mcp"
     ],
-    "line": "claude mcp add imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
     "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
     "move_first": false,
     "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
@@ -87,7 +87,7 @@
      "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
      "mcp"
     ],
-    "line": "claude mcp add imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
     "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
     "move_first": false,
     "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
@@ -114,7 +114,7 @@
      "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
      "mcp"
     ],
-    "line": "claude mcp add imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
     "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
     "move_first": false,
     "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
@@ -141,7 +141,7 @@
      "/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service",
      "mcp"
     ],
-    "line": "claude mcp add imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+    "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
     "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
     "move_first": false,
     "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."
@@ -169,7 +169,7 @@
      "/path/to/desktop_service.py",
      "mcp"
     ],
-    "line": "claude mcp add imaginevr -- /path/to/python /path/to/desktop_service.py mcp",
+    "line": "claude mcp add --scope user imaginevr -- /path/to/python /path/to/desktop_service.py mcp",
     "bundle": null,
     "move_first": false,
     "say": "Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop."

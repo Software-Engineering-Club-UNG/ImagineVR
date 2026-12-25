@@ -230,9 +230,9 @@ OpenRouter with a key of one's own, or the Claude that somebody already uses on 
 
 ```json
 {"by": "claude", "on": true, "state": "listening", "seconds": 12,
- "command": ["/Applications/ImagineVR.app/Contents/Resources/service/imaginevr-service", "mcp"],
- "line": "claude mcp add imaginevr -- /Applications/ImagineVR.app/Contents/Resources/service/imaginevr-service mcp",
- "bundle": "/Applications/ImagineVR.app/Contents/Resources/ImagineVR.mcpb",
+ "command": ["/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service", "mcp"],
+ "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+ "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
  "move_first": false,
  "say": "Build for ImagineVR: …"}
 ```
@@ -262,9 +262,14 @@ OpenRouter with a key of one's own, or the Claude that somebody already uses on 
 
 ### Claude's door
 
-On the same port on the loopback address, under `/claude/`. It takes its own pass and nothing else: not the app's token, and the pass opens no other route. While it is on, `claude.json` in the data folder (mode 0600: port, pass, instance) is how the program started with `mcp` finds it (with `--data <folder>`, which `command` has when the folder is not one it would find itself: `ImagineVR*/service` in `~/Library/Application Support`, or one level below); switched off, stopping or gone, there is no file and every `/claude/` route is refused. A file that a service which was killed left behind is removed at the next start. One Claude at a time: a second is told that there is one. The routes are between the service and its own `mcp` side; what Claude sees are the tools of `docs/beta/claude.md`.
+On the same port on the loopback address, under `/claude/`. It takes its own pass and nothing else: not the app's token, and the pass opens no other route. While it is on, `claude.json` in the data folder (mode 0600: port, pass, instance) is how the program started with `mcp` finds it (with `--data <folder>`, which `command` has when the folder is not one it would find itself: `ImagineVR*/service` in `~/Library/Application Support`, or one level below); switched off, stopping or gone, there is no file and every `/claude/` route is refused. A file that a service which was killed left behind is removed at the next start. One Claude builds at a time, and it is the one that asks for jobs: being there takes nothing (the Claude app and every window of Claude Code that has the server say that they are there), `next_job` takes the seat unless the one that has it is at a job, waits for one or did within 20 s, and then the other is told that one is building. The routes are between the service and its own `mcp` side; what Claude sees are the tools of `docs/beta/claude.md`.
 
 The words of a wish come to Claude as `"player_said"`, apart from anything that tells it what to do.
+
+What keeps a long answer whole and a careless one useful:
+
+- `how_to_build` is longer than the 50,000 characters after which Claude Code puts a tool's answer into a file (code.claude.com/docs/en/mcp). It comes in parts that are each under that (`part`, and the answer says how many there are), and its entry in `tools/list` says `anthropic/maxResultSizeChars` besides.
+- `lines` of `build` may be statements written out, statements as objects, or several written out in one string, with or without a fence of code around them. The answer says of each by `line`, its number in the list, and by `part` when one string held several.
 
 ### A wish that Claude builds
 

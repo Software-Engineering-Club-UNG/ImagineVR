@@ -22,7 +22,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 FILE = "claude.json"
 BEAT = 5.0
 CLOSED = "ImagineVR is closed, or Claude is not switched on in it. Ask the person to open ImagineVR on this Mac, choose Claude as the builder and switch it on."
-PROMPT = ("Build for ImagineVR. Use only ImagineVR's tools. First call how_to_build and follow it. Then call next_job, and when there is a job, build it: a small first "
+WHOLE = {"anthropic/maxResultSizeChars": 200_000}         # or Claude Code puts a long answer into a file (code.claude.com/docs/en/mcp)
+PROMPT = ("Build for ImagineVR. Use only ImagineVR's tools. First call how_to_build, every part of it, and follow it. Then call next_job, and when there is a job, build it: a small first "
           "piece at once, then more, `done` on the last. Then call next_job again, also when it came back with nothing, until I say stop.")
 
 
@@ -104,11 +105,12 @@ def server(data: Path | None = None) -> MCPServer:
 
     mcp = MCPServer("imaginevr", title="ImagineVR", instructions="Build what somebody in an ImagineVR world wishes for. Call how_to_build first, then next_job.", lifespan=while_open)
 
-    @mcp.tool()
-    async def how_to_build() -> str:
-        """How to build for ImagineVR and the language of it. Read it once, and again when a job names another version."""
-        said = await door.ask("how")
-        return f"{said['how_to_build']}\n\nVersion: {said['version']}"
+    @mcp.tool(meta=WHOLE)
+    async def how_to_build(part: int = 1) -> str:
+        """How to build for ImagineVR and the language of it, in parts: read them all once, and again when a job names another version."""
+        said = await door.ask("how", {"part": part})
+        more = f"Now call how_to_build with part {part + 1}." if part < said["parts"] else "That was the last part."
+        return f"Part {said['part']} of {said['parts']}, version {said['version']}.\n\n{said['how_to_build']}\n\n{more}"
 
     @mcp.tool()
     async def next_job(wait_seconds: float = 50) -> dict[str, Any]:
@@ -116,7 +118,7 @@ def server(data: Path | None = None) -> MCPServer:
         return await door.ask("next", {"wait_seconds": wait_seconds}, seconds=min(max(wait_seconds, 0), 110) + 15)
 
     @mcp.tool()
-    async def build(job: str, lines: list[str], done: bool = False) -> dict[str, Any]:
+    async def build(job: str, lines: list[str | dict[str, Any]], done: bool = False) -> dict[str, Any]:
         """Lines of ImagineScript for a job, one statement of JSON in each. They appear as they are handed in. `done` on the last piece. Answers what became of each line."""
         return await door.ask("build", {"job": job, "lines": lines, "done": done}, seconds=90)
 
