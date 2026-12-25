@@ -423,6 +423,7 @@ lose is beside the trace in `held-*.ndjson`; the script takes in what a process 
 client/Assets/ImagineVR/Scripts/
   App/       Startup (what a run is: a player, pictures or the host), ImagineApp (builds everything of a player), Rig (head, hands, input, Grabber),
              Vehicle (ride), Conductor (plays statements at a readable pace), Hints, PressHint (what a switch says when an empty hand points at it),
+             GoalMark (over what the objective is about, or an arrow to it),
              SessionLog, SnapshotRunner (pictures, in the editor or a built player)
   Host/      HostApp (the Mac app that hosts), Opening and Clearing (what it begins with, drawn in code), HostWorld (the hosted Unity world and spectator lifecycle),
              SpectatorCamera (read-only Through their eyes/Follow/Free flight/Tabletop camera with zero colliders/triggers/tags),

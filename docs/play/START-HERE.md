@@ -55,6 +55,8 @@ If one way does not work, try the other. Neither needs the Mac's keyboard once t
 
 Point at a switch, and it says what to press, or "Not yet", "Locked" or "Used up". What a locked one needs is for you to find out. It clicks when it has worked; a dull knock means that nothing happened.
 
+In a game, a small mark can stand over what you are after, with the metres to it. Out of view, an arrow at the edge shows which way to turn. There is none when finding it is the game.
+
 ## 4. Saves, and coming back
 
 The worlds are kept on the headset. The Mac sends its world over by itself, at most every 30 seconds while something changes and before a new wish is built. The panel (X) says when the last one arrived.
@@ -67,7 +69,7 @@ The worlds are kept on the headset. The Mac sends its world over by itself, at m
 ## 5. Somebody at the Mac
 
 Nobody can watch unless you allow it, each time anew. X, then **Watching & privacy**, then **Watch on Mac: Off** turns it on. You see a small note in the corner for as long as it is on, and **Return to Host only** ends it at once.
-On the Mac, **Live view** opens **Through their eyes**, which follows where the wearer looks and shows their hands and what they hold. The other views show a small figure for the wearer. Choose **Follow** to see them from behind, **Free flight** to go anywhere, or **Tabletop** to look down on the world, where a pin shows where they are. In Follow, scroll to set the distance; there is nothing to drag. In Free flight and Tabletop, drag to turn or hold Shift while dragging to move. **Pause** holds the framing, **R** reframes, and **C** hides the controls. **Hide** puts the picture away while play continues. Labelled game counters update next to the picture.
+On the Mac, **Live view** opens **Through their eyes**, which follows where the wearer looks and shows their hands and what they hold. The other views show a small figure for the wearer. Choose **Follow** to see them from behind, **Free flight** to go anywhere, or **Tabletop** to look down on the world, where a pin shows where they are. In Follow, scroll to set the distance; there is nothing to drag. In Free flight and Tabletop, drag to turn or hold Shift while dragging to move. **Pause** holds the framing, **R** reframes, and **C** hides the controls. **Hide** puts the picture away while play continues. Labelled game counters update next to the picture. In a game with a goal, its words stand under the picture and a mark in it, so that you can call out the way.
 
 **Your friend can join in**, if you allow that too. In the headset, under **Watching & privacy**, turn on **Help from Mac**, **Mischief from Mac**, or both. Then three cards beside the live view work:
 
