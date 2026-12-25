@@ -5,12 +5,14 @@ where the real one would need the network or 145 MB. The stand-ins are put in he
 """
 
 import hashlib
+import io
 import json
 import os
 import runpy
 import sys
 import time
 import types
+import wave
 from pathlib import Path
 
 
@@ -55,6 +57,19 @@ def main() -> None:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "model.bin").write_bytes(pretend)
         weights.FILES = {"model.bin": (len(pretend), hashlib.sha256(pretend).hexdigest())}
+    if how.get("voice_sample"):
+        from imagine import tts
+
+        def voice_sample(_text, _voice):
+            out = io.BytesIO()
+            with wave.open(out, "wb") as clip:
+                clip.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+                clip.writeframes((b"\x80\x00" * 10 + b"\x80\xff" * 10) * 440)
+            return out.getvalue()
+
+        config.TTS_MODE = "local"
+        tts._local_ready = lambda: True
+        tts._speak_locally = voice_sample
     if "free" in how:
         weights.free = lambda _folder: how["free"]
     if "claude" in how:             # its limits, so that a test need not wait three minutes

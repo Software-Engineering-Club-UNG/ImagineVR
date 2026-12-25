@@ -597,6 +597,46 @@ namespace ImagineVR
             });
         }
 
+        const int MostVoice = 4_194_304;
+        static readonly Regex Voiced = new Regex(@"/v1/audio/[0-9a-f]{32}\.(?:mp3|wav)\z");
+
+        /// <summary>Asks the Mac for the voice of a line that was heard here: `done` gets where it is to be had, or null where nothing can speak, or not just now.</summary>
+        public void Voice(string text, string voice, Action<string> done)
+        {
+            var said = new Dictionary<string, object> { ["text"] = text };
+            if (!string.IsNullOrEmpty(voice)) said["voice"] = voice;
+            byte[] line = System.Text.Encoding.UTF8.GetBytes(MiniJson.Serialize(said));
+            Asks(async (carrier, pass) =>
+            {
+                (int status, byte[] body) = await carrier.Speak(pass, line).ConfigureAwait(false);
+                return status == 200 && body != null ? MiniJson.ParseObject(System.Text.Encoding.UTF8.GetString(body)).Text("audio") : null;
+            }, done);
+        }
+
+        /// <summary>What is to be heard there, or null. Of the address only the end counts: it is asked for at this Mac, and nowhere else.</summary>
+        public void Sound(string url, Action<byte[]> done)
+        {
+            Match name = Voiced.Match(url ?? "");
+            if (name.Success) Asks((carrier, pass) => carrier.Fetch(name.Value, pass, MostVoice), done);
+            else done(null);
+        }
+
+        /// <summary>Something that is asked of the Mac beside the game, and that nothing hangs on: `done` gets null when it can't be had.</summary>
+        void Asks<T>(Func<ICarrier, string, Task<T>> what, Action<T> done) where T : class
+        {
+            Attempt attempt;
+            string pass;
+            lock (_gate) { attempt = _now; pass = _seat.Pass; }
+            if (attempt?.Carrier == null || string.IsNullOrEmpty(pass)) { done(null); return; }
+            Task.Run(async () =>
+            {
+                T got = null;
+                try { got = await what(attempt.Carrier, pass).ConfigureAwait(false); }
+                catch (Exception) { }
+                _main.Enqueue(() => done(got));
+            });
+        }
+
         public string StartWorkshop()
         {
             string request = Guid.NewGuid().ToString("N").Substring(0, 16);

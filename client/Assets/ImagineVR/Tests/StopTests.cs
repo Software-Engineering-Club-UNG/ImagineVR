@@ -290,17 +290,17 @@ namespace ImagineVR.Tests
         {
             _conductor.SubmitText("tell me about it");
             yield return Until(() => Turns.Count == 1, "the turn");
-            _conductor.SpeakAs(null, _server.Url + "/bark.wav");
+            _conductor.Lines.SpeakAs(null, _server.Url + "/bark.wav");
             yield return Until(() => _server.To("/bark.wav").Count == 1, "the voice to be asked for");
             _server.To("/bark.wav")[0].Answer(200, Hum());
             yield return Until(() => Speeches() == 1, "the voice");
-            _conductor.SpeakAs(null, _server.Url + "/late.wav");
+            _conductor.Lines.SpeakAs(null, _server.Url + "/late.wav");
             Turns[0].Send("{\"op\":\"say\",\"text\":\"Once\",\"audio\":\"" + _server.Url + "/say.wav\"}\n");
             yield return Until(() => _server.To("/late.wav").Count == 1 && _server.To("/say.wav").Count == 1, "two more");
-            int hushed = _conductor.Hushed;
+            int hushed = _conductor.Lines.Hushed;
 
             Assert.IsTrue(_conductor.Stop());
-            Assert.Greater(_conductor.Hushed, hushed);
+            Assert.Greater(_conductor.Lines.Hushed, hushed);
             yield return null;
             Assert.AreEqual(0, Speeches());
             _server.To("/late.wav")[0].Answer(200, Hum());
@@ -310,7 +310,7 @@ namespace ImagineVR.Tests
             Assert.IsNull(_conductor.transform.Find("Voiceover").GetComponent<AudioSource>().clip);
 
             // and what is said from now on is heard again
-            _conductor.SpeakAs(null, _server.Url + "/next.wav");
+            _conductor.Lines.SpeakAs(null, _server.Url + "/next.wav");
             yield return Until(() => _server.To("/next.wav").Count == 1, "the next voice");
             _server.To("/next.wav")[0].Answer(200, Hum());
             yield return Until(() => Speeches() == 1, "the next voice to be heard");

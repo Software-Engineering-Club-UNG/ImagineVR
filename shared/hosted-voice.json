@@ -1,0 +1,7 @@
+{
+  "_comment": "Hosted voice exchange in docs/hosted-play.md. The test synthesiser returns a WAV sample without asking any external provider.",
+  "event": {"act": "speak", "id": "guide", "voice": "warm", "text": "Follow the stones to the river."},
+  "request": {"voice": "warm", "text": "Follow the stones to the river."},
+  "clip": "/v1/audio/0123456789abcdef0123456789abcdef.wav",
+  "seconds": 1.1
+}

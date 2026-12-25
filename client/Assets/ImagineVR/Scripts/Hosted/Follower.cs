@@ -247,7 +247,10 @@ namespace ImagineVR
                     case "banner": World.Play.Banner(s.Str("text"), s.Num("seconds", 2.5f), s.Has("color") ? Of("color") : (Color?)null); break;
                     case "fade": World.Play.Fade(s.Num("seconds", 1f), Of("color")); break;
                     case "shake": World.Play.Shake(s.Num("amount")); break;
-                    case "speak": World.Play.Speak(s.Str("id"), s.Str("text"), s.Str("voice"), s.Str("audio")); break;
+                    case "speak":
+                        if (s.Flag("passing")) World.Play.CallOut(s.Str("id"), s.Str("text"), s.Str("voice"));
+                        else World.Play.Speak(s.Str("id"), s.Str("text"), s.Str("voice"), s.Str("audio"));
+                        break;
                     case "note": World.Note(s.Str("text", "")); break;
                     case "hurt": if (World.Play.Hud != null) World.Play.Hud.Hurt(at); happened?.Invoke(once); break;
                     default: happened?.Invoke(once); break;
@@ -590,6 +593,8 @@ namespace ImagineVR
 
         /// <summary>The world that is shown, or null.</summary>
         public World World => _shown?.World;
+        /// <summary>Which of the Mac's worlds that is: another number, another place.</summary>
+        public long G => _shown?.G ?? 0;
         /// <summary>Where the wearer stood in it when it was put down, and which way: null if the Mac knew of none. `Put`: it had put them there itself, and they were not there yet.</summary>
         public (Vector3 Feet, float Yaw, bool Put)? Wearer => _shown?.Wearer;
         /// <summary>The step of the Mac's world that its clocks are at.</summary>

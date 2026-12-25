@@ -144,14 +144,13 @@ namespace ImagineVR
             Hud.Build(Rig.Head, _font, World.Play, World);
             World.Play.Hud = Hud;
             World.Play.Directed += note => Conductor.SubmitEvent(note);
-            World.Play.Spoke += OnSpoke;
+            Conductor.Lines.Of(World);
             World.Roads = new RoadSystem(World);
             World.Music = new Music(World);
 
             World.Noted += Terminal.Note;
             World.Happened += OnWorldEvent;
             World.Emptied += Conductor.ResetFirstLight;
-            World.Emptied += Conductor.Unsay;
             World.Emptied += () => Terminal.SetRecap(null);      // undone, loaded over or started over
             Conductor.TurnEnded += _ => NextIdea();
             Conductor.Showing += OnShowing;
@@ -211,33 +210,6 @@ namespace ImagineVR
         }
 
         public Hud Hud { get; private set; }
-
-        /// <summary>
-        /// A line said by a character or the narrator: its voice from the server, at the speaker. A story's has its
-        /// place among the others before anything is asked for, so that they are heard in the order they were said.
-        /// </summary>
-        void OnSpoke(string id, string text, string voice)
-        {
-            Transform speaker = World.Play.Speaker(id);
-            string url = voice != null && voice.StartsWith("url:") ? voice.Substring(4) : null;
-            if (url == null && Quiet) return;
-            if (!World.Play.InPassing)
-            {
-                Conductor.Line line = Conductor.Say(speaker, text);
-                if (line == null) return;
-                if (url != null) Conductor.Voiced(line, url);
-                else StartCoroutine(Client.Voice(text, voice, found => Conductor.Voiced(line, found)));
-                return;
-            }
-            if (url != null) { Conductor.SpeakAs(speaker, url); return; }
-            int hushed = Conductor.Hushed;
-            StartCoroutine(Client.Voice(text, voice, found =>
-            {
-                if (hushed != Conductor.Hushed || speaker == null) return;
-                if (found != null) Conductor.SpeakAs(speaker, found);
-                else Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f));
-            }));
-        }
 
         // ------------------------------------------------------------------ what to try next
         //

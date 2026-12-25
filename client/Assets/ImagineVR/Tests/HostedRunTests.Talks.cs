@@ -42,11 +42,11 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>A program for the app to start: this repository's service, for which that address is everybody outside.</summary>
-        static string Scripted(string folder, string provider, string spoken)
+        static string Scripted(string folder, string provider, string spoken, bool voiceSample)
         {
             string service = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "openrouter-api")), program = Path.Combine(folder, "scripted.sh");
             Directory.CreateDirectory(folder);
-            string settings = MiniJson.Serialize(new Dictionary<string, object> { ["provider"] = provider, ["key"] = "scripted", ["speech_data"] = Path.Combine(folder, "service"), ["spoken"] = spoken });
+            string settings = MiniJson.Serialize(new Dictionary<string, object> { ["provider"] = provider, ["key"] = "scripted", ["speech_data"] = Path.Combine(folder, "service"), ["spoken"] = spoken, ["voice_sample"] = voiceSample });
             File.WriteAllText(program, "#!/bin/bash\ncd '" + service + "' || exit 1\nPATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin\"\n" +
                 "exec uv run --no-project --quiet --python 3.13 --with-requirements requirements.txt python tests/desktop_stand_in.py '" + settings.Replace("'", "'\"'\"'") + "'\n");
             using (var may = System.Diagnostics.Process.Start("/bin/chmod", "+x \"" + program + "\"")) may.WaitForExit();
@@ -63,10 +63,10 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>The app on the Mac and the one in the headset, with all that whoever wears it has before them, and a place of those lines.</summary>
-        IEnumerator Meets(bool spare, string[] lines, string spoken = Always)
+        IEnumerator Meets(bool spare, string[] lines, string spoken = Always, bool voiceSample = false)
         {
             _provider = new FakeServer();
-            yield return Begins(small: false, folder => Scripted(folder, _provider.Url, spoken));
+            yield return Begins(small: false, folder => Scripted(folder, _provider.Url, spoken, voiceSample));
             _real = HostWorld.Of(null, _service.Speaks);
             yield return Until(() => _real.Connected && _real.RoomState == "waiting", "the world is not let in");
             (_focus, _behind) = (InputSystem.settings.editorInputBehaviorInPlayMode, InputSystem.settings.backgroundBehavior);

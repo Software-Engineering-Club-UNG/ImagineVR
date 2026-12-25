@@ -259,6 +259,13 @@ namespace ImagineVR
             return ((int)status, whole ? into.Data.ToArray() : null);
         }
 
+        public async Task<(int Status, byte[] Body)> Speak(string pass, byte[] line)
+        {
+            Whole into = null;
+            (long status, bool whole) = await Ask("POST", "/v1/speak", () => into = new Whole(Wire.Longest), line, "application/json", 15, "X-Imagine-Pass", pass).ConfigureAwait(false);
+            return ((int)status, whole ? into.Data.ToArray() : null);
+        }
+
         public async Task<(int Status, byte[] Body)> PostFeedback(string pass, byte[] body)
         {
             Whole into = null;

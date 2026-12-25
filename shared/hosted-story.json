@@ -1,0 +1,7 @@
+{
+  "_comment": "The Mac's story request, its headset receipt, and the world change in the scripted hosted test.",
+  "request_id": "d09eb37c0042ba61",
+  "body": {"event": "The dusk bell rang at the crossroads."},
+  "turn": {"k": "turn", "request": "d09eb37c0042ba61", "by": "world", "state": "asking", "told": 0},
+  "answer": {"op": "spawn", "id": "dusk_light", "asset": "lantern", "at": [0, 1, 4]}
+}

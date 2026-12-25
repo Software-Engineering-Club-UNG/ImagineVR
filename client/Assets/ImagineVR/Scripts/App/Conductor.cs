@@ -25,7 +25,6 @@ namespace ImagineVR
         float _nextAt;
         bool _problem;
         bool _firstLight = true;
-        AudioSource _voice;
         int _worldStatements, _landed;      // of the turn being played: how many it had for the world, and how many of those did something there
         bool _held, _over;      // something in it was about a thing that is locked, and was not played; and so is nothing more of it
         Recap _recap;       // of the turn being played, when it is the user's and for the builder, from its first statement for the world on
@@ -51,16 +50,17 @@ namespace ImagineVR
         {
             CancelPending();
             _problem = false;
-            Hush();
+            Lines.Hush();
         }
+
+        /// <summary>What is heard of what somebody says.</summary>
+        public Lines Lines { get; private set; }
 
         void Awake()
         {
-            var go = new GameObject("Voiceover");
-            go.transform.SetParent(transform, false);
-            _voice = go.AddComponent<AudioSource>();
-            _voice.playOnAwake = false;
-            _voice.spatialBlend = 0.6f;
+            Lines = gameObject.AddComponent<Lines>();
+            Lines.Where = () => World;
+            Lines.Asks = (text, voice, says) => Client.Voice(text, voice, says);
         }
 
         // ------------------------------------------------------------------ submitting
@@ -149,7 +149,6 @@ namespace ImagineVR
 
         void Update()
         {
-            HearNext();
             if (Saves != null && Saves.Loading) return;   // a saved place is going back up: what follows waits for it
             if (_current == null)
             {
@@ -233,7 +232,7 @@ namespace ImagineVR
                 case "say":
                     Showing?.Invoke();
                     Terminal.Say(s.Str("text", ""));
-                    if (s.Has("audio")) Speak(s.Str("audio"));
+                    if (s.Has("audio")) Lines.Builder(s.Str("audio"), Terminal.transform);
                     return;
             }
             if (!world) return;   // unknown operation from a newer server: skip it
@@ -304,7 +303,6 @@ namespace ImagineVR
         void Build(Statement s)
         {
             if (Saves != null && s.Op != "speak" && s.Op != "narrate") Saves.Mark();     // what is only said changes nothing
-            if (s.Op == "clear") Unsay();
             if (_recap == null && !_current.IsEvent && _current.Recipient == null) _recap = new Recap(World);
             _recap?.Before(s);
             // (what has an id that is in use takes the place of what had it, even where it finds no room itself)
