@@ -1031,7 +1031,7 @@ A calm half hour is at most 500 lines and 200 KB for all three together. The cas
 
 Writing them is never waited for and a failure costs only them. The cases that each writer is tested against are `held` in `shared/hosted-trace.json`.
 
-**Reading them.** Held files whose newest was changed over 30 s ago (and any that are read somewhere else, after the fact) were left behind: the process ended without closing. Review, the archive and the script then take in every line of them that is not in the trace already (the same event, `monotonic_ms`, `action`, `request_id` and details, `times` and `ms` apart), number them after the process's last, make one `health` of what was told after the last `summed`, and add one line, `unclosed` with the role, at the time of the last line: an error, unless the last thing in the files is `away`. Files that are still being changed are left alone.
+**Reading them.** Held files whose newest was changed over 30 s ago were left behind: the process ended without closing. Review, the archive and the script then take in every line of them that is not in the trace already (the same event, `monotonic_ms`, `action`, `request_id` and details, `times` and `ms` apart), number them after the process's last, make one `health` of what was told after the last `summed`, and add one line, `unclosed` with the role, at the time of the last line: an error, unless the last thing in the files is `away`. Files that are still being changed are left alone.
 
 **Joining them.** `scripts/hosted_trace.py` does it. Nobody's time of day is believed.
 

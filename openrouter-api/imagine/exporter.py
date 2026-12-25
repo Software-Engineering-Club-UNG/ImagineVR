@@ -20,7 +20,7 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
-from . import private, retention, review
+from . import held, private, retention, review
 from .windows import order
 from .joined import clean_details
 
@@ -258,6 +258,14 @@ def export(
             eid = row.get("event_id")
             if isinstance(eid, str):
                 all_events.setdefault(eid, row)
+
+    texts = [raw.decode("utf-8", errors="replace") for _, name, _ in found["traces"] if (raw := retention.read_regular(data / "trace", name)) is not None]
+    names = [name for folder, name, sid, _, _ in retention.session_files(data) if folder == "trace" and sid == session_id]
+    for owner, text in held.of_folder(data / "trace", names, retention.read_regular, texts).items():      # what a killed process left
+        rows, _ = _parse_lines(text.encode(), _TRACE_KEYS, sanitize_details=True)
+        members[f"diagnostics/{owner.split('-')[0]}/recovered-{session_id}-{owner}.ndjson"] = _ndjson_bytes(rows)
+        for row in rows:
+            all_events.setdefault(row["event_id"], row)
 
     if found["markers"] is not None:
         raw = retention.read_regular(data / "feedback", f"markers-{session_id}.ndjson")
