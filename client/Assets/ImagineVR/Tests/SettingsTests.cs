@@ -48,6 +48,7 @@ namespace ImagineVR.Tests
             _choices = Of("{\"revision\":3,\"preset\":\"balanced\",\"ceiling\":null,\"models\":{},\"problems\":[],\"presets\":[" +
                 "{\"id\":\"fast\",\"about\":\"Quick, plain worlds.\",\"modelled_in_detail\":4},{\"id\":\"balanced\",\"about\":\"Detailed things.\",\"modelled_in_detail\":4},{\"id\":\"quality\",\"about\":\"As Balanced, with more.\",\"modelled_in_detail\":6}]}");
             foreach (string role in new[] { "builder", "modelling", "detail", "characters" }) Models[role] = Chosen("near/plain-1", "Plain One", Price("1", "5"));
+            _choices["notes"] = Of("{\"on\":false,\"model\":\"far/small-3\",\"chosen\":false,\"price\":{\"in\":0.1,\"out\":0.4},\"at_most\":0.012}");
             _models = Of("{\"all\":[" + string.Join(",", new[]
             {
                 Model("near/plain-1", "Plain One", Price("1", "5")), Model("near/grand-2", "Grand Two", Price("5", "25")), Model("far/small-3", "Small Three", Price("0.1", "0.4")),
@@ -83,6 +84,7 @@ namespace ImagineVR.Tests
             if (said.Text("preset") != null) _choices["preset"] = said["preset"];
             foreach (var each in said.Under("models") ?? new Dictionary<string, object>())
             {
+                if (each.Key == "notes") { (_choices.Under("notes")["model"], _choices.Under("notes")["chosen"]) = (each.Value ?? "far/small-3", each.Value != null); continue; }
                 Dictionary<string, object> model = each.Value == null ? null : _models.Cast<Dictionary<string, object>>().Single(m => m.Text("id") == (string)each.Value);
                 Models[each.Key] = model == null ? Models["builder"] : Chosen(model.Text("id"), model.Text("name"), MiniJson.Serialize(model.Get("price")), true);
                 (_choices.Get("problems") as List<object>).Clear();
@@ -224,6 +226,27 @@ namespace ImagineVR.Tests
             yield return Choose("As for building");
             yield return Until(() => _asked.Count == 2, "asked");
             Assert.AreEqual("{\"models\":{\"detail\":null},\"revision\":4}", LastAsked);
+        }
+
+        /// <summary>Whoever writes the notes of a session builds nothing: it doesn't go with the model that does, and nothing given is the usual one.</summary>
+        [UnityTest]
+        public IEnumerator AnotherModelForTheNotesIsChosenBesideThem()
+        {
+            yield return At(HostPage.Choices);
+            StringAssert.Contains("Notes by small-3", Read());
+            yield return Choose("Notes by");
+            yield return Until(() => _host.Service.Models != null, "the list");
+            yield return UntilRead("A model for the notes of a session");
+            Assert.IsFalse(There("As for building"));
+            Assert.AreEqual("Small Three", ((ModelsSheet)Screens.Sheet(HostPage.Models)).Marked.Name, "the one that writes them now");
+            yield return Type("grand");
+            yield return Press(Key.Enter);
+            yield return Press(Key.Enter);
+            yield return UntilRead("Chosen. It applies to the next thing you ask for.*The usual one");
+            Assert.AreEqual("{\"models\":{\"notes\":\"near/grand-2\"},\"revision\":3}", LastAsked);
+            yield return Choose("As for building");        // (as the button is called, whatever is on it)
+            yield return Until(() => _asked.Count == 2, "asked");
+            Assert.AreEqual("{\"models\":{\"notes\":null},\"revision\":4}", LastAsked);
         }
 
         // ------------------------------------------------------------------ the list
@@ -419,9 +442,10 @@ namespace ImagineVR.Tests
             Dictionary<string, object> gone = Chosen(id, null, Price("1", "5"), true);
             gone["instead"] = Of("{\"id\":\"x/y\",\"name\":\"" + name + "\",\"price\":" + Price("0.1234", "10.5") + ",\"dearer\":null}");
             foreach (string role in new[] { "builder", "modelling", "detail", "characters" }) Models[role] = role == "builder" ? gone : Chosen(id, name, "null", true);
-            _choices["problems"] = Of("{\"p\":[" + string.Join(",", new[] { "builder", "detail" }.Select(r => "{\"field\":\"models." + r + "\",\"code\":\"x\",\"message\":\"This model can't read as much as ImagineVR has to tell it.\"}")) +
+            _choices["problems"] = Of("{\"p\":[" + string.Join(",", new[] { "builder", "detail", "notes" }.Select(r => "{\"field\":\"models." + r + "\",\"code\":\"x\",\"message\":\"This model can't read as much as ImagineVR has to tell it.\"}")) +
                 ",{\"field\":\"\",\"code\":\"not_saved\",\"message\":\"These settings could not be saved and last until ImagineVR is closed.\"}]}").Get("p");
             _models.Insert(0, MiniJson.ParseObject(Model(id, name, "{\"in\":12.3456,\"out\":123.4567,\"above\":[{\"tokens\":200000,\"in\":24.6912,\"out\":246.9134}]}", true, "").Replace("\"thinks_first\":false,\"expires\":null", "\"thinks_first\":true,\"expires\":\"2027-01-31\"")));
+            (_choices.Under("notes")["model"], _choices.Under("notes")["chosen"]) = (id, true);
             yield return At(HostPage.Choices);
             Assert.IsTrue(There("Detail"), "it isn't folded away when one is chosen");
             Whole("choices: ");
@@ -435,6 +459,7 @@ namespace ImagineVR.Tests
             Whole("nothing found: ");
 
             foreach (string money in new[] { "confirmed", "calculated", "estimated" }) { _spent.Under("session")[money] = 1234.5678; _spent.Under("last_turn")[money] = 0.1234; }
+            _spent["notes"] = Of("{\"requests\":12,\"in\":1,\"out\":1,\"confirmed\":0.1234,\"calculated\":0.1234,\"estimated\":0.1234,\"unpriced\":3}");
             _choices["ceiling"] = _spent["ceiling"] = 9999.99;
             _spent["left"] = 0.0;
             _spent["unresolved_at_most"] = 123.4567;

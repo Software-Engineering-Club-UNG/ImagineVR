@@ -218,7 +218,7 @@ namespace ImagineVR
             new Setup("review-longest", HostPage.Review, Noting(Longest)),
             new Setup("review-to-its-place", HostPage.Review, Noting(Three), Presses("In the timeline")),
             new Setup("review-copied", HostPage.Review, Noting(Three), Presses("Copy for an agent")),
-            new Setup("review-without-ai", HostPage.Review, Noting(Three.Replace("\"why\":null", "\"why\":\"limit\"").Replace("openrouter", "nobody").Replace("0.0008", "0"))),
+            new Setup("review-without-ai", HostPage.Review, Noting(By.Replace("\"why\":null", "\"why\":\"limit\"").Replace("openrouter", "nobody").Replace("0.0008", "0") + "{\"title\":\"Something done by hand was refused: it was not there any more\",\"weight\":\"hurts\",\"area\":\"hands and use\",\"seen\":3,\"of\":5,\"times\":3,\"first_ms\":184000,\"last_ms\":188200,\"measured\":\"3 times, first at 3:04.\",\"what\":null,\"likely\":null,\"next\":null,\"evidence\":[\"e12\"]}]")),
             new Setup("review-calm", HostPage.Review, Noting(By.Replace("openrouter", "nobody").Replace("0.0008", "0") + "]")),
             new Setup("review-no-notes", HostPage.Review, Noting("\"state\":\"none\"")),
             new Setup("review-no-notes-off", HostPage.Review, Noting("\"state\":\"none\"", false)),

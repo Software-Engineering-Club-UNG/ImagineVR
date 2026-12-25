@@ -111,15 +111,20 @@ namespace ImagineVR.Tests
             ((Dictionary<string, object>)_items[8])["id"] = there;
             yield return At(HostPage.Review);
             yield return UntilRead("Notes by claude-haiku-5\\.5, \\$0\\.0041 · 2 moments liked");
-            foreach (string said in new[] { "24 Dec, 21:00", "21 min · notes", "20 min · 1 mark", "The door was there four seconds before it could be opened", "hurt play · hands and use · in 3 of the last 5 sessions · 3 times, from 3:04 to 3:08",
+            foreach (string said in new[] { "24 Dec, 21:00", "21 min", "20 min · 1 mark", "The door was there four seconds before it could be opened", "hurt play · 3 of 5", "hands and use · 3 of the last 5 sessions · 3 times, 3:04 to 3:08",
                 "Three tries were refused with not_ready before one worked.", "Likely (a guess): The door is shown when it is placed and not when it is ready.", "Look at next: Compare first_shown and usable for that wish." }) StringAssert.Contains(said, Read());
             Assert.IsFalse(Read().Contains(_notes.Text("session_id")), "nobody knows a session by its number");
+            foreach (TMPro.TextMeshProUGUI text in Button("Sessions").GetComponentsInChildren<TMPro.TextMeshProUGUI>())
+            {
+                text.ForceMeshUpdate();
+                Assert.IsFalse(text.isTextTruncated, "not all of it is there: " + text.text);
+            }
 
             // the arrows go through them
             yield return Press(Key.Tab);
             while (Screens.Focus.name != "Session notes") yield return Press(Key.Tab);
             yield return Press(Key.DownArrow);
-            yield return UntilRead("stopped play · saves · in 1 of the last 5 sessions · once, at 15:02");
+            yield return UntilRead("saves · 1 of the last 5 sessions · once, at 15:02");
             StringAssert.DoesNotContain("Likely (a guess)", Read());
             yield return Press(Key.UpArrow);
 
@@ -191,7 +196,7 @@ namespace ImagineVR.Tests
                 yield return Choose("Refresh");
                 yield return UntilRead(System.Text.RegularExpressions.Regex.Escape(ReviewSheet.Without(why)) + "|" + System.Text.RegularExpressions.Regex.Escape(ReviewSheet.Without(why)).Replace("\\ ", "\\s"));
                 StringAssert.Contains("Something done by hand was refused: it was not there any more", Read());
-                StringAssert.Contains("hurt play · hands and use · once, at 3:04", Read(), "there is only one session, so nothing is said of others");
+                StringAssert.Contains("hands and use · once, at 3:04", Read(), "there is only one session, so nothing is said of others");
                 Whole(why + ": ");
             }
             Assert.AreEqual(9, new[] { "off", "no_key", "limit", "price_unknown", "claude_not_listening", "wish_first", "failed", "bad_answer", "something_newer" }.Select(ReviewSheet.Without).Distinct().Count());

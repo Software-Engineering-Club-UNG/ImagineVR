@@ -42,7 +42,7 @@ namespace ImagineVR
             _detail = HostLook.Write(At, "Review overview", 420f, Top + 28f, 684f, 344f, 14f, HostLook.Text);
             _detail.overflowMode = TextOverflowModes.Ellipsis;
 
-            _sessions = Made(HostList.Make(At, "Sessions", Pad, Top + 52f, 360f, 136f, 14.5f, PickSession));
+            _sessions = Made(HostList.Make(At, "Sessions", Pad, Top + 52f, 360f, 136f, 14.5f, PickSession, 152f));
             _sessions.Fill = FillSession;
             _sessions.Moved = PickSession;
 
@@ -229,7 +229,7 @@ namespace ImagineVR
             row.Mark.color = now ? HostLook.Green : HostLook.Dim;
             row.Name.text = HostWords.When(s.Number("began_utc_ms"));
             double markers = s.Number("markers") ?? 0;
-            row.Side.text = now ? "going on" : HostWords.Lasted(s.Number("ms")) + (markers > 0 ? $" · {markers:0} mark{(markers == 1 ? "" : "s")}" : "") + (s.Yes("notes") ? " · notes" : "");
+            row.Side.text = now ? "going on" : HostWords.Lasted(s.Number("ms")) + (markers > 0 ? $" · {markers:0} mark{(markers == 1 ? "" : "s")}" : "");
         }
 
         void FillEvent(int index, HostList.Row row)
@@ -244,19 +244,19 @@ namespace ImagineVR
                 : $"{item.Text("role") ?? "?"} · {item.Text("event") ?? "?"}" + (item.Text("request") is string req ? " · " + req.Substring(0, Math.Min(6, req.Length)) : "");
             row.Name.text = Terminal.Plain(label);
             row.Name.color = Array.IndexOf(_named, item.Text("id")) >= 0 ? HostLook.Accent : HostLook.Text;
-            row.Side.text = FormatRange(item.Get("ms"));
+            row.Side.text = Moment(item.Get("ms"));
         }
 
         protected override float Lay(float y)
         {
             _includeResearch.Label.text = "Research words: " + (_researchOn ? "On" : "Off");
             _includeNotes.Label.text = "Feedback notes: " + (_notesOn ? "On" : "Off");
-            string head = _error != null ? _error : _inFlight > 0 ? "Reading session files…" : _sessionRows.Count == 0 ? "No recorded sessions found on this Mac." : $"{_sessionRows.Count} session{(_sessionRows.Count == 1 ? "" : "s")} · read-only";
+            string head = _error != null ? _error : _inFlight > 0 ? "Reading session files…" : _sessionRows.Count == 0 ? "No sessions on this Mac yet." : $"{_sessionRows.Count} session{(_sessionRows.Count == 1 ? "" : "s")} · read-only";
             Say(_status, head, Pad, y, 360f, 0f);
             Put(_sessions, Pad, y + 52f);
 
             foreach (var (button, name, view) in new[] { (_viewNotes, "Notes", View.Notes), (_viewOverview, "Overview", View.Overview), (_viewTimeline, "Timeline", View.Timeline) })
-                button.Label.text = name + (_view == view ? " ·" : "");
+                button.Label.text = _view == view ? Terminal.Tag(Terminal.Accent, name + " ·") : name;
             Put(_viewNotes, Pad, y + 198f, width: 174f);
             Put(_viewOverview, Pad + 186f, y + 198f, width: 174f);
             Put(_viewTimeline, Pad, y + 244f, width: 174f);
@@ -276,8 +276,9 @@ namespace ImagineVR
                 for (int i = 0; i < _filterButtons.Length; i++)
                 {
                     _filterButtons[i].Label.text = Filters[i].Label;
-                    Put(_filterButtons[i], fx, y + 30f, Filters[i].Key == _show, 96f);
-                    fx += 104f;
+                    float wide = 56f + 10.8f * Filters[i].Label.Length;
+                    Put(_filterButtons[i], fx, y + 30f, Filters[i].Key == _show, wide);
+                    fx += wide + 8f;
                 }
                 Put(_events, 420f, y + 78f);
                 if (_place != null && !_gone) First = _events;
@@ -291,8 +292,8 @@ namespace ImagineVR
                 _detail.text = PlainLines(FormatOverview(_overview));
             }
 
-            Put(_back, Pad, y + 382f);
-            return y + 424f;
+            Put(_back, Pad, y + Row);
+            return y + Row + 44f;
         }
 
         public static string FormatOverview(Dictionary<string, object> o)
@@ -351,6 +352,14 @@ namespace ImagineVR
             double n = m.Number("n") ?? 0, of = m.Number("of") ?? 0;
             if (n <= 0) return $"unavailable (0/{of:0})";
             return $"{FormatRange(m.Get("median_ms"))} ({n:0}/{of:0})";
+        }
+
+        /// <summary>When something was, by the clock of the session as the notes have it, and how unsure that is.</summary>
+        static string Moment(object raw)
+        {
+            if (!(raw is List<object> list) || list.Count < 2 || !(list[0] is double from) || !(list[1] is double to)) return "—";
+            string at = HostWords.Into(from) + "." + (Math.Floor(from) % 1000.0).ToString("000", CultureInfo.InvariantCulture);
+            return to - from < 0.5 ? at : at + " +" + Math.Round(to - from).ToString("0", CultureInfo.InvariantCulture) + " ms";
         }
 
         static string FormatRange(object raw)

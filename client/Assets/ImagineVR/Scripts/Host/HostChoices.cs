@@ -11,7 +11,7 @@ namespace ImagineVR
         const float Wide = 520f, Right = 584f, Low = 40f;
 
         /// <summary>What each model is for, as the service calls it and as it is called here.</summary>
-        /// <summary>It builds nothing, and doesn't go with the model that does (docs/desktop-service.md, "Session notes").</summary>
+        /// <summary>That one builds nothing, and doesn't go with the model that does (docs/desktop-service.md, "Session notes").</summary>
         public const string Notes = "notes";
         /// <summary>What is chosen for that part of the work.</summary>
         public static Dictionary<string, object> Of(Dictionary<string, object> choices, string role)
@@ -23,15 +23,14 @@ namespace ImagineVR
 
         public static readonly (string Role, string Name, string For)[] Roles =
         {
-            ("builder", "Building", "building"), ("modelling", "Modelling", "modelling things"), ("detail", "Detail", "detail and games"), ("characters", "Characters", "what characters say"),
-            (Notes, "Notes", "the notes of a session")
+            ("builder", "Building", "building"), ("modelling", "Modelling", "modelling things"), ("detail", "Detail", "detail and games"), ("characters", "Characters", "what characters say")
         };
         static readonly (string Id, string Name)[] Presets = { ("fast", "Fast"), ("balanced", "Balanced"), ("quality", "Quality") };
 
         readonly Notice _state, _said;
         readonly TextMeshProUGUI _heading, _else;
         readonly HostButton[] _presets, _models;
-        readonly HostButton _instead, _others, _back;
+        readonly HostButton _instead, _others, _notes, _back;
         bool _open, _busy;
         Told.Kind _kind;
         string _words, _suggested;
@@ -46,6 +45,7 @@ namespace ImagineVR
             _instead = Button("Use another", Wide, () => Choose("models", new Dictionary<string, object> { ["builder"] = _suggested }));
             _others = Button("Other models", Wide, () => _open = !_open);
             _else = Text("Else", 14.5f, HostLook.Dim);
+            _notes = Button("Notes by", Wide - 172f, () => Host.Models(Notes));
             _back = Button("Back", 160f, Host.Back);
         }
 
@@ -121,16 +121,16 @@ namespace ImagineVR
                 Put(_instead, Right, right, true);
                 right += next + 8f;
             }
-            bool any = Roles.Skip(1).Any(each => Of(at, each.Role).Yes("chosen"));
+            bool any = Roles.Skip(1).Any(each => models.Under(each.Role).Yes("chosen"));
             _others.Label.text = (_open ? "[-] " : "[+] ") + "Other models";
             next = _others.Explain(_open ? "" : any ? "Some parts of the work are done by other models." : "For parts of the work. The one above does all of it now.");
             Put(_others, Right, right);
             right += next + 8f;
             for (int i = 1; _open && i < Roles.Length; i++)
             {
-                Dictionary<string, object> model = Of(at, Roles[i].Role);
+                Dictionary<string, object> model = models.Under(Roles[i].Role);
                 bool own = model.Yes("chosen"), bad = own && Wrong(at, "models." + Roles[i].Role) != null;
-                _models[i].Label.text = Terminal.Plain(Roles[i].Name.PadRight(12) + (bad ? "! " : "") + (own || Roles[i].Role == Notes ? HostWords.Cut(Name(model), bad ? 29 : 31) : "as above"));
+                _models[i].Label.text = Terminal.Plain(Roles[i].Name.PadRight(12) + (bad ? "! " : "") + (own ? HostWords.Cut(Name(model), bad ? 29 : 31) : "as above"));
                 Put(_models[i], Right, right);
                 right += Low + 4f;
             }
@@ -141,6 +141,12 @@ namespace ImagineVR
                 _open ? null : "Nothing goes to other services: pictures and voices made by them are off.";
             right = Say(_else, more, Right, right, Wide, 0f);
             Put(_back, Pad, left);
+            if (Of(at, Notes) is Dictionary<string, object> notes)
+            {
+                bool lost = Wrong(at, "models." + Notes) != null;
+                _notes.Label.text = Terminal.Plain((lost ? "! " : "") + "Notes by " + HostWords.Cut(HostWords.Tail(notes.Text("id")), lost ? 16 : 18));
+                Put(_notes, Pad + 172f, left);
+            }
             return Mathf.Max(left + High, right);
         }
     }
@@ -201,7 +207,7 @@ namespace ImagineVR
             _all = null;
             _sought = false;
             _told = null;
-            ((RectTransform)At).Find("Title").GetComponent<TextMeshProUGUI>().text = "A model for " + ChoicesSheet.Roles.First(each => each.Role == _role).For;
+            ((RectTransform)At).Find("Title").GetComponent<TextMeshProUGUI>().text = "A model for " + (_role == ChoicesSheet.Notes ? "the notes of a session" : ChoicesSheet.Roles.First(each => each.Role == _role).For);
             Service.ReadChoices();
             Service.ReadModels();
         }

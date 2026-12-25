@@ -17,6 +17,7 @@ namespace ImagineVR
         readonly TextMeshProUGUI _label, _builds, _note;
         readonly HostButton _get, _byAi;
         readonly TextMeshProUGUI _suggest;
+        string _notSwitched;
 
         bool _replacing, _sure, _busy, _rejected;
         Told.Kind _kind;
@@ -50,7 +51,7 @@ namespace ImagineVR
             _other = new Notice(At, "Budget");
             _speech = Button("Set up speech", 312f, () => Host.Go(HostPage.Speech));
             _suggest = Text("Suggested", 14.5f, HostLook.Dim);
-            _byAi = Button("Notes by AI", 312f, () => Service.SwitchNotes(answer => { if (!answer.Good) Say(Told.Kind.Wrong, Refused(answer, "notes")); }));
+            _byAi = Button("Notes by AI", 312f, () => Service.SwitchNotes(answer => { _notSwitched = answer.Good ? null : Terminal.Plain(Refused(answer, "notes")); Again(); }));
             _back = Button("Back", 160f, Host.Back);
         }
 
@@ -155,7 +156,7 @@ namespace ImagineVR
         float Suggest(float y)
         {
             if (Service.NotesByAi == null) return y;
-            y = Say(_suggest, "After a session, what went wrong in it can be put into words. " + Service.NotesCost, Pad, y, Main, 8f);
+            y = Say(_suggest, _notSwitched ?? "After a session, what went wrong in it can be put into words. " + Service.NotesCost, Pad, y, Main, 8f);
             _byAi.Label.text = ReviewSheet.Switch(Service.NotesByAi == true);
             Put(_byAi, Pad, y);
             return y + High + 8f;

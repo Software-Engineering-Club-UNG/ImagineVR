@@ -13,7 +13,8 @@ namespace ImagineVR
     /// </summary>
     public sealed partial class ReviewSheet
     {
-        const float Often = 1.5f, Side = 420f, Broad = 684f, Room = 350f;
+        const float Often = 1.5f, Side = 420f, Broad = 684f, Room = 360f, Row = 388f;
+        const int Titled = 44;
 
         HostButton _viewNotes, _make, _copy, _toPlace, _byAi;
         HostList _notes;
@@ -38,13 +39,13 @@ namespace ImagineVR
             _what = Text("Note what", 14.5f, HostLook.Text);
             _likely = Text("Note likely", 14.5f, HostLook.Text);
             _after = Text("Note next", 14.5f, HostLook.Text);
-            _make = Button("Make notes", 200f, MakeNotes, 42f);
-            _copy = Button("Copy for an agent", 228f, () =>
+            _make = Button("Make notes", 180f, MakeNotes, 42f);
+            _copy = Button("Copy for an agent", 242f, () =>
             {
                 Host.Copy(_made.Text("page") ?? "");
                 _copied = "Copied. Paste it to whoever mends ImagineVR.";
             }, 42f);
-            _toPlace = Button("In the timeline", 200f, ToPlace, 42f);
+            _toPlace = Button("In the timeline", 222f, ToPlace, 42f);
             _byAi = Button("Notes by AI", 360f, () => Service.SwitchNotes(answer => { _refused = answer.Good ? null : Refused(answer, "notes"); Again(); }));
         }
 
@@ -132,7 +133,7 @@ namespace ImagineVR
             string weight = note.Text("weight");
             row.Mark.text = weight == "stopped" ? "✗" : weight == "hurts" ? "!" : "·";
             row.Mark.color = weight == "stopped" ? HostLook.Red : weight == "hurts" ? HostLook.Yellow : HostLook.Dim;
-            row.Name.text = Terminal.Plain(HostWords.Cut(note.Text("title") ?? "", 44));
+            row.Name.text = Terminal.Plain(HostWords.Cut(note.Text("title") ?? "", Titled));
             row.Side.text = Weighs(weight) + (note.Number("of") > 1.0 ? $" · {note.Number("seen"):0} of {note.Number("of"):0}" : "");
         }
 
@@ -150,7 +151,7 @@ namespace ImagineVR
             bool made = state == "made", on = Service.NotesByAi == true;
             _rightHead.text = _copied ?? (made ? Heading(_made) : "Notes");
 
-            float at = y + 28f, end = at + Room;
+            float at = y + 26f, end = at + Room;
             (Told.Kind kind, string words) = (_refused ?? _lost) is string wrong ? (Told.Kind.Wrong, wrong) : _selectedId == null ? (Told.Kind.Waiting, "What went wrong in a session is written down here after it.") :
                 state == null ? (Told.Kind.Waiting, "Asking for the notes.") : state == "making" || _making ? (Told.Kind.Busy, "The notes are being made.") :
                 !made ? chosen.Yes("now") ? (Told.Kind.Waiting, "This session is going on. Its notes are made when it is over.") : (Told.Kind.Waiting, "There are no notes of this session.") :
@@ -162,13 +163,16 @@ namespace ImagineVR
             if (made && _noteRows.Count > 0)
             {
                 // as many of them as leave room for all of the one that is marked
-                float needs = Details(Note, 0f), all = _noteRows.Count * HostList.High + 4f;
-                float tall = Mathf.Clamp(Mathf.Floor((end - at - needs - 14f) / HostList.High) * HostList.High + 4f, HostList.High + 4f, all);
+                _letters = int.MaxValue;
+                float needs = Details(Note, 0f), all = _noteRows.Count * HostList.High + 4f, one = HostList.High + 12f;
+                // (as long as they may be, and with something to tell above them, there is too much of it: the page that is copied has all)
+                for (int letters = 280; needs > end - at - one && letters > 100; letters -= 20) { _letters = letters; needs = Details(Note, 0f); }
+                float tall = Mathf.Clamp(Mathf.Floor((end - at - needs - 12f) / HostList.High) * HostList.High + 4f, HostList.High + 4f, all);
                 _notes.Tall(tall);
                 Put(_notes, Side, at);
-                Details(Note, at + tall + 10f);
-                if (Named(Note).Length > 0) Put(_toPlace, Side, y + 382f, true);
-                Put(_copy, Side + 212f, y + 382f);
+                Details(Note, at + tall + 8f);
+                if (Named(Note).Length > 0) Put(_toPlace, Side, y + Row, true);
+                Put(_copy, Side + 234f, y + Row);
             }
             else if (can && !made)
             {
@@ -179,7 +183,7 @@ namespace ImagineVR
             if (can && made && _noteRows.Count > 0)
             {
                 _make.Label.text = "Make again";
-                Put(_make, Side + 452f, y + 382f);
+                Put(_make, Side + 488f, y + Row);
             }
             if (Service.NotesByAi != null)
             {
@@ -192,15 +196,19 @@ namespace ImagineVR
         /// <summary>The switch says by a cross and by a word whether it is on, as those of the settings do.</summary>
         public static string Switch(bool on) => (on ? "[x] " : "[ ] ") + "Notes by AI" + Terminal.Tag(on ? Terminal.Green : Terminal.Dim, on ? "  on" : "  off");
 
-        /// <summary>All there is to one of them, from `y` on, and where that ends.</summary>
+        int _letters;
+        string Fits(string text) => text == null ? null : HostWords.Cut(text, _letters);
+
+        /// <summary>All there is to one of them, from `y` on, and where that ends. What it is called and how bad it is stand in the list, if they fit there.</summary>
         float Details(Dictionary<string, object> note, float y)
         {
-            y = Say(_title, note.Text("title"), Side, y, Broad, 3f);
+            string title = note.Text("title") ?? "";
+            y = Say(_title, title.Length > Titled ? title : null, Side, y, Broad, 2f);
             double of = note.Number("of") ?? 0.0;
-            y = Say(_where, Weighs(note.Text("weight")) + " · " + note.Text("area") + (of > 1.0 ? $" · in {note.Number("seen"):0} of the last {of:0} sessions" : "") + " · " + When(note), Side, y, Broad, 8f);
-            y = Say(_what, note.Text("what") ?? note.Text("measured"), Side, y, Broad, 6f);
-            y = Say(_likely, note.Text("likely") is string guess ? "Likely (a guess): " + guess : null, Side, y, Broad, 6f);
-            return Say(_after, note.Text("next") is string next ? "Look at next: " + next : null, Side, y, Broad, 0f);
+            y = Say(_where, note.Text("area") + (of > 1.0 ? $" · {note.Number("seen"):0} of the last {of:0} sessions" : "") + " · " + When(note), Side, y, Broad, 5f);
+            y = Say(_what, Fits(note.Text("what") ?? note.Text("measured")), Side, y, Broad, 4f);
+            y = Say(_likely, note.Text("likely") is string guess ? "Likely (a guess): " + Fits(guess) : null, Side, y, Broad, 4f);
+            return Say(_after, note.Text("next") is string next ? "Look at next: " + Fits(next) : null, Side, y, Broad, 0f);
         }
 
         /// <summary>As whoever played remembers it: how often, and how far into the session.</summary>
@@ -211,14 +219,14 @@ namespace ImagineVR
             if (!(note.Number("first_ms") is double first)) return often;
             string from = HostWords.Into(first), to = HostWords.Into(note.Number("last_ms") ?? first);
             if (times <= 1.0 || from == to) return often + ", at " + from;
-            return often + ", from " + from + " to " + to + (note.Number("every_ms") is double every ? ", every " + HostWords.Into(every) : "");
+            return often + ", " + from + " to " + to + (note.Number("every_ms") is double every ? ", every " + HostWords.Into(every) : "");
         }
 
         static string Weighs(string weight) => weight == "stopped" ? "stopped play" : weight == "hurts" ? "hurt play" : "odd";
 
         static string Heading(Dictionary<string, object> made)
         {
-            string by = made.Text("by"), model = made.Text("model"), who = by == "claude" ? " by Claude" : by == "openrouter" ? " by " + HostWords.Cut((model ?? "an AI").Split('/').Last(), 30) : "";
+            string by = made.Text("by"), model = made.Text("model"), who = by == "claude" ? " by Claude" : by == "openrouter" ? " by " + HostWords.Cut(HostWords.Tail(model ?? "an AI"), 30) : "";
             double cost = made.Number("cost") ?? 0.0, liked = made.Number("liked") ?? 0.0;
             return Terminal.Plain("Notes" + who + (cost > 0.0 ? ", " + HostWords.Dollars(cost) : "") + (liked > 0.0 ? $" · {liked:0} moment{(liked == 1.0 ? "" : "s")} liked" : ""));
         }

@@ -261,6 +261,8 @@ namespace ImagineVR
 
         /// <summary>When a session was, as somebody remembers it.</summary>
         public static string When(double? utcMs) => utcMs == null ? "Some time" : Here(DateTimeOffset.FromUnixTimeMilliseconds((long)utcMs.Value)).ToString("d MMM, HH:mm", Plain);
+        /// <summary>The name of a model without who makes it, where there is only its id.</summary>
+        public static string Tail(string id) => (id ?? "").Split('/').Last();
         /// <summary>How long it was, to the minute.</summary>
         public static string Lasted(double? ms) => ms == null ? "—" : ms < 60000.0 ? Math.Round(ms.Value / 1000.0).ToString("0", Plain) + " s" : Math.Round(ms.Value / 60000.0).ToString("0", Plain) + " min";
         /// <summary>How far into it something was: minutes and seconds.</summary>
