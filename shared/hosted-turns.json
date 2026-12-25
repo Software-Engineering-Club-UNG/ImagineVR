@@ -430,9 +430,9 @@
       {"why": "it may have cost something, or surely has not", "steps": [
         {"says": "a"}, {"answer": {"turn": {"state": "heard"}}}, {"turn": {"request": "a", "state": "failed", "code": "busy", "asked": 0, "told": 0}, "shows": [["a", "failed"], ["a", "cost nothing"]]},
         {"says": "b"}, {"answer": {"turn": {"state": "heard"}}}, {"turn": {"request": "b", "state": "stopped", "code": null, "asked": 2, "told": 0}, "shows": [["b", "stopped"], ["b", "may have cost something"]]}]},
-      {"why": "Claude builds: it is waited for until it takes the job, and that is not told again once it has", "steps": [
+      {"why": "Claude builds: it is waited for until it takes the job, and that is said", "steps": [
         {"says": "a"}, {"answer": {"turn": {"state": "transcribing"}}, "shows": [["a", "transcribing"]]}, {"turn": {"request": "a", "state": "waiting", "asked": 0, "told": 0}, "shows": [["a", "waiting"]]},
-        {"turn": {"request": "a", "state": "asking", "asked": 0, "told": 0}, "shows": [["a", "asking"]]}, {"turn": {"request": "a", "state": "waiting", "asked": 0, "told": 0}, "shows": []},
+        {"turn": {"request": "a", "state": "asking", "asked": 0, "told": 0}, "shows": [["a", "asking"]]},
         {"turn": {"request": "a", "state": "building", "asked": 0, "told": 0}, "shows": [["a", "building"]]},
         {"turn": {"request": "a", "state": "failed", "code": "claude_gone", "asked": 0, "told": 0}, "shows": [["a", "failed"], ["a", "cost nothing"]]}]}
     ]

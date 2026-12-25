@@ -5,10 +5,11 @@ using UnityEngine;
 namespace ImagineVR
 {
     /// <summary>
-    /// The key for the AI provider: put in, checked, replaced and forgotten. What goes where is beside it before there is a key to type. It says
-    /// that there is one and never which, and nothing is asked of the provider until somebody presses for it.
+    /// Who builds: OpenRouter with a key of one's own, or the Claude that somebody uses on this Mac already (HostClaude.cs). The key is put in, checked,
+    /// replaced and forgotten here. What goes where is beside it before there is a key to type. It says that there is one and never which, and nothing is
+    /// asked of the provider until somebody presses for it.
     /// </summary>
-    public sealed class KeySheet : HostSheet
+    public sealed partial class BuilderSheet : HostSheet
     {
         readonly HostField _field;
         readonly HostButton _paste, _remember, _session, _check, _replace, _forget, _really, _rather, _again, _speech, _back;
@@ -20,11 +21,12 @@ namespace ImagineVR
         Told.Kind _kind;
         string _words, _budget;
 
-        public KeySheet(HostScreens host) : base(host, HostPage.Key, "AI key")
+        public BuilderSheet(HostScreens host) : base(host, HostPage.Builder, "Who builds")
         {
             Beside(("Stays on this Mac", "What is said is turned into text here. The sound isn't sent anywhere."),
                 ("Goes to OpenRouter and the maker of the model", "That text, and what stands in the world. It is sent when you ask for something to be built, or talk to a character."),
                 ("What it costs", "You need a key of your own from openrouter.ai, and what you build is paid for with your credit there. Setting it up is free: nothing on these screens builds anything."));
+            MakeClaude();
             _state = new Notice(At, "State", 17f);
             _builds = Text("Builds with", 14.5f, HostLook.Dim);
             _trouble = new Notice(At, "Keychain");
@@ -51,9 +53,10 @@ namespace ImagineVR
         public override void Opened()
         {
             base.Opened();
-            _replacing = _sure = _rejected = false;
+            _replacing = _sure = _rejected = _given = false;
             _field.Set("");
             Say(Told.Kind.Absent, null);
+            Service.ReadChoices();
         }
 
         /// <summary>What was typed doesn't wait there for somebody to come back to it.</summary>
@@ -135,6 +138,17 @@ namespace ImagineVR
 
         protected override float Lay(float y)
         {
+            y = Choice(y);
+            ShowBeside(Service.ByClaude ? 1 : 0);
+            y = Service.ByClaude ? LayClaude(y) : LayKey(y);
+            // never the other of the two: whoever presses Enter without a look has changed nothing
+            if (First == null && Service.Choices.Text("by") != null) First = Service.ByClaude ? _claude : _openRouter;
+            return y;
+        }
+
+        float LayKey(float y)
+        {
+            HideClaude();
             Waiting = Service.Key == KeyPlace.Reading || !Service.Runs;
             bool up = Service.Runs, has = up && (Service.Key == KeyPlace.Session || Service.Key == KeyPlace.Keychain), kept = Service.Kept == KeyAnswer.Done;
             bool asking = up && !has && Service.Key == KeyPlace.None || _replacing && has;
@@ -231,7 +245,7 @@ namespace ImagineVR
             _stop = Button("Cancel", 312f, () => Ask(Service.StopFetching));
             _remove = Button("Remove what came", 312f, () => Ask(Service.StopFetching));
             _try = Button("Try again", 312f, () => Ask(Service.TrySpeech));
-            _key = Button("Set up the AI key", 312f, () => Host.Go(HostPage.Key));
+            _key = Button("Set up who builds", 312f, () => Host.Go(HostPage.Builder));
             _back = Button("Back", 160f, Host.Back);
         }
 
@@ -297,7 +311,7 @@ namespace ImagineVR
             if (Order.Count > 0) y += High + 14f;
 
             Put(_back, Pad, y + 4f);
-            if (state == "ready" && Service.Building.Text("key") == "none") Put(_key, Pad + 328f, y + 4f, true);
+            if (state == "ready" && (Service.ByClaude ? Service.Building.Text("state") == "not_ready" : Service.Building.Text("key") == "none")) Put(_key, Pad + 328f, y + 4f, true);
             return y + 4f + High;
         }
     }

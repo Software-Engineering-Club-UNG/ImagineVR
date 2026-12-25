@@ -70,7 +70,7 @@ namespace ImagineVR
         protected override float Lay(float y)
         {
             Dictionary<string, object> at = Service.Choices, models = at.Under("models"), builder = models.Under("builder");
-            y = _state.Put(Told.Kind.Waiting, at == null ? NotUp : null, Pad, y, Wide);
+            y = _state.Put(Told.Kind.Waiting, at == null ? NotUp : Service.ByClaude ? "Claude builds now. What is chosen here counts when OpenRouter does." : null, Pad, y, at == null ? Wide : Right + Wide - Pad);
             Say(_heading, at == null ? null : "It builds with", Right, y, Wide, 0f);
             if (at == null)
             {
@@ -411,7 +411,7 @@ namespace ImagineVR
             Dictionary<string, object> spent = Service.Spent, all = spent.Under("session"), last = spent.Under("last_turn"), way = spent.Under("under_way");
             bool up = spent != null && Service.Choices != null;
             Waiting = !up;
-            y = _state.Put(Told.Kind.Waiting, up ? null : NotUp, Pad, y, Main);
+            y = _state.Put(Told.Kind.Waiting, !up ? NotUp : Service.ByClaude ? "Claude builds now. Nothing is spent on OpenRouter for it, and the limits of your own Claude plan apply." : null, Pad, y, Main);
             y = Say(_since, up ? (Service.Starts > 1 ? "Since the service was last started" : "Since ImagineVR was opened") + ", for " + Requests(all.Number("requests")) + ":" : null, Pad, y, Main, 8f);
             double more = spent.Number("unresolved_at_most") ?? 0.0, unpriced = all.Number("unpriced") ?? 0.0;
             var rows = new[]
