@@ -41,6 +41,31 @@ from imagine.room import Clock  # noqa: E402
 from macworld import World  # noqa: E402
 
 
+async def _drain(peer) -> list[dict]:
+    """Read any queued control messages without blocking so long soak loops mirror real peers."""
+    seen: list[dict] = []
+    while True:
+        try:
+            raw = await asyncio.wait_for(peer.line.recv(), 0.005)
+        except TimeoutError:
+            return seen
+        if isinstance(raw, bytes):
+            continue
+        said = json.loads(raw)
+        if said.get("k") == "bye":
+            seen.append(said)
+            raise RuntimeError(f"peer received bye: {said}")
+        if said.get("k") == "room" and hasattr(peer, "state"):
+            peer.state = said["state"]
+            if hasattr(peer, "e") and said.get("e") != peer.e:
+                peer.e = said["e"]
+                if "pass" in said and hasattr(peer, "passes"):
+                    peer.passes = said["pass"]
+                if hasattr(peer, "_n"):
+                    peer._n = 0
+        seen.append(said)
+
+
 async def _wait_room(peer, state: str) -> dict:
     while (msg := await peer.hears("room"))["state"] != state:
         pass
@@ -173,7 +198,10 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
             summary["cycles"] += 1
             await wearer.beat()
             await wearer.pose()
+            await app.renew()
             mac.hosting.look()
+            await _drain(wearer)
+            await _drain(app)
             now = monotonic()
             if cycle_every > 0 and duration_seconds > 0 and now - last_soak >= cycle_every:
                 last_soak = now
@@ -230,9 +258,10 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
                     "generations": summary["generations"],
                     "reconnects": summary["reconnects"],
                 })
+                print(f"[soak] round={summary['soak_rounds']} elapsed={summary['cycle_samples'][-1]['elapsed_s']}s mem={summary['cycle_samples'][-1]['memory_bytes']}B gen={summary['generations']} reconn={summary['reconnects']}", file=sys.stderr, flush=True)
             if monotonic() - start >= duration_seconds:
                 break
-            await asyncio.sleep(min(1.0, max(0.05, duration_seconds - (monotonic() - start))))
+            await asyncio.sleep(min(0.25, max(0.05, duration_seconds - (monotonic() - start))))
 
         summary["memory_end_bytes"] = tracemalloc.get_traced_memory()[0]
         made = exporter.export(data_dir, trace_id, include_research=False, include_notes=False)
