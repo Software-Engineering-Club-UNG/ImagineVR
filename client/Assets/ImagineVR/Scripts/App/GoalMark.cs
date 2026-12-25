@@ -18,9 +18,9 @@ namespace ImagineVR
         const float There = 1.5f, Away = 2.5f;
         // it is as big to the eye at any distance, and no further off than what the eyes tell apart. Nearer than `Nearest` something is before their face
         // The arrow is a little further off than the terminal ever is: that hides it, and it never lies over what they read
-        const float Farthest = 20f, Nearest = 0.7f, Reach = 2.6f, Size = 0.021f, ArrowSize = 0.034f;
+        const float Farthest = 20f, Nearest = 0.7f, Reach = 2.6f, Size = 0.036f, ArrowSize = 0.06f;
         // bright when it is new, and then quiet
-        const float New = 5f, Bright = 1f, Quiet = 0.6f;
+        const float New = 5f, Bright = 1f, Quiet = 0.8f;
         internal const string Colour = "#FFD98A";      // as the words of the objective are on the Hud
 
         Rig _rig;
