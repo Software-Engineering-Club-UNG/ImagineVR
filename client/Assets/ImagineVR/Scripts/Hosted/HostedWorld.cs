@@ -493,6 +493,8 @@ namespace ImagineVR
             Offers.Plays(state == "active");
             Rover.Plays(state == "active");
             if (said.Text("trace") is string traceId) _trace?.Game(traceId);
+            // what changed since it stood ready was told to nobody: the service takes it from now on
+            if (state == "active" && _link != null) Send();
         }
 
         /// <summary>Only the newest counts, of this connection of the headset's and of this world.</summary>

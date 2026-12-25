@@ -483,6 +483,25 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1, _service.Calls("/v1/turn").Count, "a wish that is over is not asked for again");
         }
 
+        /// <summary>Between `ready` and `active` the service takes nothing. It used to lie until the next change: a cart that had come was seen by nobody in the headset.</summary>
+        [Test]
+        public void WhatChangesBetweenReadyAndActiveIsSaidAsSoonAsTheyPlay()
+        {
+            Enters(2, "recovering");
+            _service.Says("k", "prepare", "e", 2.0, "holding", Hosted.Said("l", null, "r", null), "snapshot", false);
+            Until(() => _service.Said("ready").Count == 1, "it stands ready");
+            _stand.Changes();
+            Goes(200);
+            Assert.AreEqual(0, _service.Said("commit").Count, "the service would not take it yet");
+            Room(2, "active");
+            Until(() => _service.Said("commit").Count == 1, "what changed meanwhile");
+            Room(2, "active");
+            _stand.Changes();
+            Until(() => _service.Said("commit").Count == 2, "the next one");
+            Goes(100);
+            CollectionAssert.AreEqual(new[] { 1.0, 2.0 }, _service.Said("commit").Select(said => said.Number("rev")), "each once, in their order");
+        }
+
         [Test]
         public void WhatIsSaidGoesOutInTheOrderInWhichItIsSaid()
         {

@@ -288,7 +288,8 @@ def test_every_call_of_a_turn_keeps_to_the_limit(monkeypatch, caplog):
     assert sorted(who for who, _ in told) == ["craft", "detail", "director", "missing", "play"]
     for who, ask in told:
         assert len(ask.system) + len(ask.content) <= 50_000 and (who == "craft" or HEAD in ask.content and '"id":"corner_shop"' in ask.content)
-        assert who in ("craft", "director") or named(ask.content)[0] >= {s["id"] for s in new}, "what this turn has built is what the others are to work on"
+        # (`missing` only makes the one thing that nobody has: it is told what the director was, which costs next to nothing, or anew if that is too much)
+        assert who in ("craft", "director", "missing") or named(ask.content)[0] >= {s["id"] for s in new}, "what this turn has built is what the others are to work on"
         assert who != "missing" or ask.content.endswith("colour doing half the work.")
     assert record(caplog)["over"] == {} and record(caplog)["world"].keys() == {"director", "detail", "missing", "play"}
 

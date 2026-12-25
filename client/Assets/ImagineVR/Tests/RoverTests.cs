@@ -254,8 +254,8 @@ namespace ImagineVR.Tests
             Assert.IsTrue(car.Does.Revs, "whoever is at the wheel gives it the gun, and it goes nowhere");
             Vector3 over = new Vector3(0f, 1.2f, 2.5f);
             Reaches(over);
-            yield return null;
-            yield return null;
+            yield return new WaitForFixedUpdate();      // (it is moved by the steps of the world, and many a frame has none)
+            yield return new WaitForFixedUpdate();
             Assert.Less(Vector3.Distance(over, car.At), 0.35f, "it is in the hand");
             Assert.AreEqual("done", Act(3, "release", Rover.Number, over, "thrown", false, "v", HostedState.Numbers(0, 0, 0), "spin", HostedState.Numbers(0, 0, 0)).Text("code"));
             car.Gas = 0f;
