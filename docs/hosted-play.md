@@ -508,6 +508,8 @@ For **Build it** and **Tell**, S includes `checked` in `wish`, with the original
 
 **What no wearer asked for** costs money too and goes the same way. A story that calls back is `{"event":"…"}` as today, with a `request` that W makes, and H hears of it as of a wish. What is modelled, dressed or put right after the first look belongs to its turn. For the voice of a line that a rule speaks **H** asks, when it hears the line: `POST /v1/speak` at its own door, as today. So nobody pays for what nobody hears, and W never asks for one. The same line in the same voice is made once, also when it is asked for twice at the same moment or again after a `resync`: S has it for five minutes after it was last asked for, and who asks for it again gets the same address, at no cost and against no limit.
 
+`shared/hosted-voice.json` shows the speech event, the payload H posts and an example clip path. H fetches that path from the Mac it joined. If an event already carries `audio`, H fetches it without posting a speech request. `passing` lets a short call play when its clip arrives, independently of queued conversation. When the service has no voice for a line, H keeps its bubble and uses the game's babble.
+
 Once a world has said `hello` in this `instance`, nothing but this gets through `/v1/turn` at the app's door, and `/v1/speak` there is shut. Before that it is as `docs/desktop-service.md` says.
 
 ### What the wearer hears of it
