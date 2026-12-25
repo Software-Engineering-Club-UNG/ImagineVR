@@ -18,10 +18,10 @@ The home screen says under *What is ready* how each part is. You can go on with 
 
 You need the Claude app or Claude Code on this Mac, and ImagineVR in the Applications folder. While Claude builds, ImagineVR asks OpenRouter nothing; what you use of Claude counts towards your Claude plan's own limits.
 
-1. Choose **Claude** and switch it on.
+1. Choose **Claude**, then **Switch on**.
 2. Give Claude the tools, once. For the Claude app: **Add to the Claude app**, and confirm in its window. For Claude Code: **Copy the line for Claude Code**, and run it in Terminal.
-3. Copy the sentence that the page shows, "Build for ImagineVR: ...", into a new chat and send it. In Claude Code, leave its questions for permission switched on, most of all when somebody else wears the headset.
-4. When the page says that Claude is listening, speak your wish in the headset. The world grows while Claude writes it. Keep that chat open for as long as you play.
+3. **Copy** the sentence that the page shows, "Build for ImagineVR: ...", paste it into a new chat with Claude and send it. In Claude Code, leave its questions for permission switched on, most of all when somebody else wears the headset.
+4. When the page says "Ready. Claude is waiting for wishes.", speak your wish in the headset. The world grows while Claude writes it. Keep that chat open for as long as you play.
 
 **Disconnect** shuts Claude out at once, also halfway through a wish. What is built stays.
 
@@ -91,7 +91,7 @@ Each lasts 15 seconds at most, two can be there at once, and there are five seco
 | Neither way connects | Both on the same Wi-Fi, and not a guest network: those keep devices apart. If the Mac's firewall asks, allow ImagineVR. |
 | The Mac and the headset are said not to match, with a build of each | The two apps have to come from the same folder. Install both again; your saves stay. |
 | It hears you, and nothing is built | With OpenRouter: **Settings**, **Who builds**: **Check the key**. Then **Spending**: the limit may be reached. |
-| "Claude isn't waiting for wishes" | On the Mac, send Claude the sentence that the page shows, and wait until it says listening. |
+| "Claude isn't waiting for wishes" | On the Mac, send Claude the sentence that the page shows, and wait until the page says that Claude is waiting for wishes. |
 | It does not hear you | On the Mac: **Settings**, **Speech**. Until then, X and **Type a request**. |
 | The world stands still | The connection is broken and being mended. Wait, and do not start over: that is not what it is for. |
 
