@@ -53,6 +53,8 @@ If one way does not work, try the other. Neither needs the Mac's keyboard once t
 | B | Sends away what a friend at the Mac has sent, all of it at once. Otherwise it changes the colour of a brush that you hold. |
 | X | The session's panel: typing, saves, watching, feedback, starting over, and leaving. |
 
+Point at a switch, and it says what to press, or "Not yet", "Locked" or "Used up". What a locked one needs is for you to find out. It clicks when it has worked; a dull knock means that nothing happened.
+
 ## 4. Saves, and coming back
 
 The worlds are kept on the headset. The Mac sends its world over by itself, at most every 30 seconds while something changes and before a new wish is built. The panel (X) says when the last one arrived.

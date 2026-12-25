@@ -69,7 +69,6 @@ namespace ImagineVR
             if (_label != null || now - _since < After) return;
             _label = Callout.Show(_at, Vector3.zero, 0f, Words(_says, _rig.XrActive, right), Hints.HandText, 0f);
             if (_label != null) _label.ByDistance = true;
-            SessionLog.Write("hint", "what", "press", "comes_to", _says.ToString().ToLowerInvariant());
         }
 
         static readonly bool[] Hands = { true, false };

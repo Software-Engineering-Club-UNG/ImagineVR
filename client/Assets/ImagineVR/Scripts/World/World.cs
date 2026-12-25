@@ -642,7 +642,11 @@ namespace ImagineVR
                 Rules.Fire("press", subject);
                 Sfx.Play("click", hit.point, 0.6f);
             }
-            else Sfx.Play("thud", hit.point, 0.35f, 1.7f);
+            else
+            {
+                SessionLog.Write("press_nothing", "id", subject.Group, "why", now.ToString().ToLowerInvariant());
+                Sfx.Play("thud", hit.point, 0.35f, 1.7f);
+            }
             return now;
         }
 
