@@ -950,6 +950,7 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `room` | S | `state`, `why` |
 | `link` | H, S | `what`: `open`, `closed`; `code` of the `bye`, or null when it just broke. From H also `websocket` or `spare`, whichever carries it, with why it is the spare |
 | `paired` | S | `way`. Whoever is turned away has no game and so no trace |
+| `effect` | S | `what`: the kind, when one is taken. No places and no seed |
 | `clock` | H, W | `low_ms`, `high_ms`, `to`: the `process_id` of S |
 | `input`, `confirmed` | H | `do`, `code`: an action sent, its outcome seen |
 | `acted` | W | `do`, `code` |
