@@ -88,6 +88,18 @@ def test_the_lines_of_a_killed_process_are_read_once_each(tmp_path):
     assert review.sessions(tmp_path)["sessions"][0]["sources"] == {"headset": 0, "host": 0, "service": 1}
 
 
+def test_a_minute_that_was_told_as_one_is_not_counted_again(tmp_path):
+    it, clock = made(tmp_path)
+    for n in range(66):
+        clock.by(1)
+        it.write(GAME, "sample", poses=1)
+        it.tick()
+    time.sleep(0.1)
+    left_behind(tmp_path / "trace")
+    health = [each["details"] for each in review.timeline(tmp_path, GAME)["items"] if each["event"] == "health"]
+    assert [each["seconds"] for each in health] == [60, 6] and sum(each["poses"] for each in health) == 66
+
+
 def test_one_that_was_put_away_is_no_error_and_a_torn_end_is_no_matter(tmp_path):
     folder = tmp_path / "trace"
     files = held.Held(folder, GAME, "headset", H)
