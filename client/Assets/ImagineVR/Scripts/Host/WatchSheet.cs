@@ -147,7 +147,7 @@ namespace ImagineVR
             Bounds at = default;
             Camera cam = words.Length > 0 && world.Play.Goal.Find(out at) ? ActiveWorld.Spectator?.Camera : null;
             string off = cam != null ? GoalMark.Metres(Vector3.Distance(at.ClosestPoint(world.Player.Eyes), world.Player.Eyes)) : null;
-            words = "Their goal: " + words + (off != null ? " · " + off : "");
+            words = "Their goal" + (off != null ? ", " + off : "") + ": " + words;      // (words that are too long are cut off at the end)
             if (_goal.gameObject.activeSelf && _goal.text != words) _goal.text = words;
 
             Vector3 over = cam != null ? GoalMark.Over(at, cam.transform.position) : default, seen = cam != null ? cam.WorldToViewportPoint(over) : default;

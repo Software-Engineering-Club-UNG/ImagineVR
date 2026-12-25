@@ -291,7 +291,7 @@ namespace ImagineVR.Tests
             {
                 _world.Spectator.SetMode(mode);
                 yield return Passes(1.2f);
-                Assert.AreEqual("Their goal: Pull the lever · " + off + " m", Words("Their goal").text, "from them, and not from the camera");
+                Assert.AreEqual("Their goal, " + off + " m: Pull the lever", Words("Their goal").text, "from them, and not from the camera");
                 Assert.AreEqual(off + " m", Words("Goal words").text);
                 Rect mark = On(_host.Camera, (RectTransform)Words("Goal words").transform.parent);
                 Vector2 thing = OnScreen(lever.center);
@@ -320,8 +320,10 @@ namespace ImagineVR.Tests
             _world.Authority.Play(Statement.Wrap(MiniJson.ParseObject("{\"op\":\"hud\",\"objective\":\"Find the lever behind the old oak tree, pull it twice before the lamp goes out, and be back at the snowman in time for tea\",\"at\":\"lever\"}")).WithOp("hud"), OwnWorld.Wish, 101);
             _wearer.Turn = Quaternion.Euler(8f, 0f, 0f);
             yield return Passes(1.5f);
-            StringAssert.EndsWith(off + " m", Words("Their goal").GetParsedText().TrimEnd());
-            StringAssert.Contains("…", Words("Their goal").GetParsedText());
+            TextMeshProUGUI line = Words("Their goal");
+            StringAssert.StartsWith("Their goal, " + off + " m: Find the lever", line.text);
+            Assert.IsTrue(line.isTextOverflowing && line.textInfo.lineCount == 1, "one line, that ends in dots");
+            Assert.AreEqual('…', line.textInfo.characterInfo[line.textInfo.characterCount - 1].character);
             Whole("a long goal: ");
             Photo("goal-long");
             yield return Press(Key.C);
