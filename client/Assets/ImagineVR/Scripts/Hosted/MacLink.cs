@@ -429,6 +429,15 @@ namespace ImagineVR
 
         public void ReturnToHostOnly() => SetWatch(false, false, false);
 
+        /// <summary>What the friend at the Mac sends to be seen, on the main thread: one, and how many seconds ago it began; the id of one that is over; or neither, and then all are.</summary>
+        public event Action<Effect, float, string> Sent;
+
+        public void Dismiss()
+        {
+            lock (_gate) _seat.Dismiss();
+            _wake.Set();
+        }
+
         public void NoteFirstShown(string requestId, long g, long rev)
         {
             lock (_gate) _seat.NoteFirstShown(requestId, g, rev);
@@ -551,6 +560,19 @@ namespace ImagineVR
                 if (told == null) break;
                 Hands(told);
                 if (_clock() - began > Frame) break;            // the rest in the next one. One is always done
+            }
+            while (true)
+            {
+                Effect effect = null;
+                string over;
+                float late = 0f;
+                lock (_gate)
+                {
+                    if (_seat.Sent.Count == 0) break;
+                    (effect, over) = _seat.Sent.Dequeue();
+                    if (effect != null) late = _seat.Behind(effect, _clock());
+                }
+                Sent?.Invoke(effect, late, over);
             }
             if (_building != null) return;
             bool moves;

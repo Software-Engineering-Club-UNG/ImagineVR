@@ -8,6 +8,7 @@ Meeting one of these is no news, but how much it bothers you is.
 - A Mac other than the one that made the app, and a new user account there. The app is signed for local use and not notarized.
 - A whole evening of play. The longest run was 30 minutes with a simulated headset, and nothing was built in it.
 - Building with a real AI model from the packed app. What is tried without one is every step around it.
+- **What a friend sends, before real eyes**: whether fireflies are bright enough by day, ducks and hats are the right size, the note in the corner can be read, and the quacks are neither too loud nor too soft. Nobody has heard them in a headset; the Mac app itself plays no sound.
 
 ## Put off until there is a headset
 
@@ -21,7 +22,7 @@ Meeting one of these is no news, but how much it bothers you is.
 
 ## Not in this beta
 
-- Somebody at the Mac can watch, and cannot take part yet (#288, #289).
+- Somebody at the Mac can watch, and send fireflies, ducks and hats (#288). The toy car that they drive and you can pick up is not there yet (#289). They can't talk or write to you, or build.
 - One headset at a time. A Quest 3S and a Mac with Apple silicon only: no Windows, no other headset.
 - Typing works in a world of the Mac. Alone on the headset there is only the voice, and that needs a developer's server.
 - Capital letters on the headset's keyboard.

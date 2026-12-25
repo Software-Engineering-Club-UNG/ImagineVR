@@ -331,6 +331,13 @@ namespace ImagineVR
 
         bool Stands(Zone z) => _zones.TryGetValue(z.Id, out Zone there) && there == z;
 
+        /// <summary>Would it hurt the user to be there?</summary>
+        public bool Harms(Vector3 at)
+        {
+            foreach (Zone z in _zones.Values) if ((z.Damage > 0f || z.Kill > 0f) && Contains(z, z.Centre, at)) return true;
+            return false;
+        }
+
         // `damage` and `heal` are so much a second, given once a second. A push is so much faster every
         // second, given in steps too small to see.
         static bool Hurts(Zone z) => Time.time >= z.NextHealth && (z.Damage > 0f || z.Heal > 0f || z.Kill > 0f);

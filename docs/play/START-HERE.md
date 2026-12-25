@@ -6,7 +6,7 @@ How to install the two apps is in `INSTALL.md`, which comes with them. Words in 
 ## 1. The Mac, once
 
 1. Open the app. The opening can be skipped with a click or a key.
-2. **Settings**, then **AI key**. Paste a key from OpenRouter and press **Check the key**, which is free. **Remember on this Mac** keeps it in the Keychain; otherwise it is gone when the app closes.
+2. **Settings**, then **AI key**. Paste a key from OpenRouter. **Remember on this Mac** keeps it in the Keychain; with **Use for this session** it is gone when the app closes. Then press **Check the key**, which is free.
 3. **Settings**, then **Speech**. **Download** fetches the files that understand speech, about 148 MB, once. If they are on this Mac already they are found and only read. Without them you can still type in the headset.
 4. **Settings**, then **Spending**. Set a limit in dollars before you build anything. Building costs money at OpenRouter; opening the app, pairing, the workshop, saving and watching cost nothing.
 
@@ -16,7 +16,7 @@ The home screen says under *What is ready* how each part is. You can go on with 
 
 1. On the Mac: **Host a session**, then **Open to nearby headsets**, then **Pair a headset**. macOS asks whether the app may find devices on your network. It has to be allowed, or the headset does not see the Mac.
 2. In the headset, open the beta. It begins with a panel. The stick goes up and down, **A** chooses, **B** goes back.
-3. Either **Nearby computers**: choose the name that the Mac shows, and enter its six digits. Or **Scan desktop QR**: allow the camera, look at the code on the Mac, and choose **Confirm this Mac** if the name is the same.
+3. Either **Nearby computers**: choose the name that the Mac shows, and enter its six digits. Or **Scan desktop QR**, then **Start scan**: the headset asks for access to spatial data, which reading the code needs. Look at the code on the Mac, and choose **Confirm this Mac** if the name is the same.
 4. **Remember this Mac** saves you the code the next time.
 
 If one way does not work, try the other. Neither needs the Mac's keyboard once the code is on its screen.
@@ -37,6 +37,7 @@ If one way does not work, try the other. Neither needs the Mac's keyboard once t
 | Click the right stick | Get off a ride. |
 | Menu | Stops what is being built. What is there stays. Hold it to undo; with B it redoes. |
 | Y | Folds the board away. |
+| B | Sends away what a friend at the Mac has sent, all of it at once. Otherwise it changes the colour of a brush that you hold. |
 | X | The session's panel: typing, saves, watching, feedback, starting over, and leaving. |
 
 ## 4. Saves, and coming back
@@ -51,7 +52,18 @@ The worlds are kept on the headset. The Mac sends its world over by itself, at m
 ## 5. Somebody at the Mac
 
 Nobody can watch unless you allow it, each time anew. X, then **Watching & privacy**, then **Watch on Mac: Off** turns it on. You see a small note in the corner for as long as it is on, and **Return to Host only** ends it at once.
-On the Mac, **Live view** opens **Through their eyes**, which follows where the wearer looks and shows their hands and what they hold. The other views show a small figure for the wearer. Choose **Follow** to see them from behind, **Free flight** to go anywhere, or **Tabletop** to look down on the world, where a pin shows where they are. Scroll to set the Follow distance. In Free flight and Tabletop, drag to turn or hold Shift while dragging to move. **Pause** holds the framing, **R** reframes, and **C** hides the controls. **Hide** puts the picture away while play continues. Labelled game counters update next to the picture.
+On the Mac, **Live view** opens **Through their eyes**, which follows where the wearer looks and shows their hands and what they hold. The other views show a small figure for the wearer. Choose **Follow** to see them from behind, **Free flight** to go anywhere, or **Tabletop** to look down on the world, where a pin shows where they are. In Follow, scroll to set the distance; there is nothing to drag. In Free flight and Tabletop, drag to turn or hold Shift while dragging to move. **Pause** holds the framing, **R** reframes, and **C** hides the controls. **Hide** puts the picture away while play continues. Labelled game counters update next to the picture.
+
+**Your friend can join in**, if you allow that too. In the headset, under **Watching & privacy**, turn on **Help from Mac**, **Mischief from Mac**, or both. Then three cards beside the live view work:
+
+| Card | Allowed by | What you see in the headset |
+|---|---|---|
+| **Fireflies** | Help | Lights that lead from near you to the place your friend chose, by a way that you can walk. If there is none, a light stands over the place |
+| **Duck parade** | Mischief | A duck and her ducklings cross the ground in front of you. In the headset they can be heard, softly |
+| **Silly hat** | Mischief | A hat on something in the world, which stays on when that moves |
+
+At the Mac: choose a card, or press **1**, **2** or **3**. Point into the picture, in any view: it shows how it would look, and why not where it can't be. Click to send it, **Esc** to let it be. With the keyboard, the arrows aim and **Enter** sends. For another hat, press the card again.
+Each lasts 15 seconds at most, two can be there at once, and there are five seconds between them. In the headset a note says what came from the Mac, and **B** sends all of it away. None of it costs money, changes the score, gets in your way or is saved.
 
 ## 6. Tell us how it went
 

@@ -19,7 +19,7 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 2 | **Nearby computers** | The Mac's name is in the list within ten seconds |
 | 3 | Enter the six digits | "Connected to" and the Mac's name |
 | 4 | Disconnect, then **Scan desktop QR** | It finds the code at arm's length, and only connects after you confirm |
-| 5 | Refuse the camera once | It says so, and **Nearby computers** still works |
+| 5 | In **Scan desktop QR**, **Start scan**, refuse the access to spatial data once | It says that the permission is off, and **Nearby computers** still works |
 | 6 | Take the headset off for half a minute, and put it on again (the Mac keeps your place for one minute) | It comes back by itself |
 
 ## B. The workshop (5 minutes, costs nothing)
@@ -69,6 +69,11 @@ Stack three things. Hit something with something. Open a door with your hand and
 | 24 | Before allowing it, look at **Live view** on the Mac | Nothing can be seen |
 | 25 | Allow it. Turn your head, raise something you are holding, and get onto a ride | **Through their eyes** shows your hands and the held item. It turns smoothly when you look around and cuts when you snap-turn or change rides |
 | 25a | Have the watcher switch to **Follow**, **Free flight**, and **Tabletop**. Try the keyboard and trackpad | The wearer figure and the world stay in the right places. You notice nothing in VR but the note in the corner |
+| 25b | Look at the watcher's cards before you allow **Help** or **Mischief** | They say that it is off, and nothing can be sent |
+| 25c | Allow **Help from Mac**. They send **Fireflies** to somewhere behind a house or a tree | You see where to go, by day too, and the way can be walked. It does not dazzle |
+| 25d | Allow **Mischief from Mac**. They send a **Duck parade**, then a **Silly hat** on something that moves | You notice it without being startled, also when the ducks quack behind you. You can tell by ear where they are. The hat sits well and stays on. Did you laugh? |
+| 25e | Press **B** while something is there. Take the thing with the hat in your hand | All of it is gone at once. The hat is off as soon as you hold the thing |
+| 25f | Turn **Mischief** off while the ducks walk | They are gone at once, and the watcher reads why |
 | 26 | End it while they are looking | The picture is gone at once |
 
 ## F. Tell it (5 minutes)

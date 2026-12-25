@@ -8,6 +8,7 @@ One Mac, one Quest 3S, one player.
 - **A workshop that costs nothing** shows how to take, throw and press.
 - **Worlds are kept on the headset.** The Mac sends them over by itself. After a break you go on where you were, and you can open the last one without the Mac.
 - **Somebody can watch** at the Mac, only if you allow it: through your eyes, from behind you, flying freely, or from above.
+- **And join in**, if you allow that as well: fireflies that show you a way, a parade of ducks, a silly hat on something. One press sends it all away, and nothing of it is kept.
 - **You set what it may cost**, see on the Mac what has been spent in all and on the last thing you asked for, and can choose the model.
 - **Marks, review and export** help to tell how it went. Your words are left out unless you allow them.
 

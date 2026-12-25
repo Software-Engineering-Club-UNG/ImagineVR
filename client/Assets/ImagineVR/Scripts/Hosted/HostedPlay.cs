@@ -21,6 +21,10 @@ namespace ImagineVR
         public bool Workshop;
         /// <summary>Persistent unobtrusive Quest badge text while Watch/Help/Mischief is active (#286 #315). Never hidden by Mac Clean View.</summary>
         public string WatchLabel;
+        /// <summary>What the friend at the Mac has sent to be seen, in the world that is shown; and what tells the Mac that the wearer sent all of it away (#288).</summary>
+        public PlayAlong Along { get; private set; }
+        public Action SendsAway = () => { };
+        int _sentAway = -1;
         /// <summary>Raised once when the workshop reaches step 6 so the lobby can show next choices.</summary>
         public event Action WorkshopFinished;
 
@@ -42,6 +46,8 @@ namespace ImagineVR
         bool _plays, _told, _stood, _workshopHinted, _workshopDone;
         GameObject _workshopRing;
         TextMeshPro _workshopLabel, _watchBadge;
+        Transform _watchPlate;
+        Material _watchPanel;
 
         public static HostedPlay Of(Transform parent, Rig rig)
         {
@@ -104,6 +110,8 @@ namespace ImagineVR
             Hud.transform.SetParent(transform, false);
             Hud.Build(_rig.Head, _font, world.Play, world);
             world.Play.Hud = Hud;
+            Along?.Dispose();
+            Along = new PlayAlong(world);
             if (_walk == null)
             {
                 _walk = _rig.gameObject.AddComponent<Vehicle>();
@@ -194,7 +202,14 @@ namespace ImagineVR
             Acts("use", fields);
         }
 
-        internal void Colour(Grabber hand) => Acts("colour", HandFields(hand, hand.Held.Number));
+        internal void Colour(Grabber hand)
+        {
+            if (Along != null && Along.Count > 0 || _sentAway == Time.frameCount) return;      // the button is for that first
+            Acts("colour", HandFields(hand, hand.Held.Number));
+        }
+
+        /// <summary>Of the friend at the Mac: one to be seen, which began so many seconds ago; or one that is over; or all of them are.</summary>
+        public void Sees(Effect effect, float late, string over) => Along?.Hears(effect, late, over);
 
         Dictionary<string, object> HandFields(Grabber hand, int number)
         {
@@ -252,6 +267,14 @@ namespace ImagineVR
             if (plays != _plays) Play(plays);
             if (world != null) UpdateWorkshopGuides(world, plays);
             else HideWorkshopGuides();
+            if (world == null && Along != null) { Along.Dispose(); Along = null; }
+            Along?.Tick(PlayAlong.Passed);
+            if (plays && Along != null && Along.Count > 0 && _rig.AltPressed)
+            {
+                _sentAway = Time.frameCount;
+                Along.Clear();
+                SendsAway();
+            }
             UpdateWatchBadge();
             if (!plays)
             {
@@ -522,6 +545,19 @@ namespace ImagineVR
             _ => "Could not finish \"" + name + "\" (" + code + ")."
         };
 
+        /// <summary>Who sent what is to be seen there, and what sends it away.</summary>
+        string FromTheMac()
+        {
+            if (Along == null || Along.Count == 0) return "";
+            string what = "";
+            for (int i = 0; i < Along.Count; i++)
+            {
+                string one = Along.At(i).Kind switch { Effect.Fireflies => "fireflies", Effect.Ducks => "ducks", _ => "a silly hat" };
+                if (!what.Contains(one)) what += (what.Length > 0 ? " and " : "") + one;
+            }
+            return char.ToUpperInvariant(what[0]) + what.Substring(1) + " from the Mac" + (_plays ? " · " + Controls.Alt.Name(_rig.XrActive) + " sends that away" : "") + "\n";
+        }
+
         void UpdateWatchBadge()
         {
             if (string.IsNullOrEmpty(WatchLabel))
@@ -539,19 +575,41 @@ namespace ImagineVR
                 _watchBadge.font = _font;
                 _watchBadge.fontSize = 0.28f;
                 _watchBadge.color = Pal.Hex(Terminal.Yellow);
-                _watchBadge.alignment = TextAlignmentOptions.TopLeft;
+                _watchBadge.alignment = TextAlignmentOptions.BottomLeft;       // what is sent stands over the rest: below it the terminal begins
                 _watchBadge.rectTransform.sizeDelta = new Vector2(0.8f, 0.14f);
+                _watchBadge.textWrappingMode = TextWrappingModes.NoWrap;
+                GameObject plate = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                plate.name = "Back";
+                DestroyImmediate(plate.GetComponent<Collider>());
+                _watchPlate = plate.transform;
+                _watchPlate.SetParent(go.transform, false);
+                _watchPanel = new Material(Shader.Find("ImagineVR/Panel")) { name = "Watch indicator" };
+                _watchPanel.SetColor("_Color", new Color(0.035f, 0.04f, 0.055f, 0.8f));
+                _watchPanel.SetFloat("_TitleHeight", 0f);
+                _watchPanel.SetFloat("_Radius", 0.012f);
+                _watchPanel.SetFloat("_Border", 0f);
+                var back = plate.GetComponent<MeshRenderer>();
+                back.sharedMaterial = _watchPanel;
+                back.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
             if (_watchBadge != null)
             {
                 _watchBadge.gameObject.SetActive(true);
-                _watchBadge.text = WatchLabel;
+                string said = FromTheMac() + WatchLabel;
+                if (_watchBadge.text == said) return;
+                _watchBadge.text = said;
+                // dark behind it, or nobody reads it before a bright sky
+                Vector2 size = _watchBadge.GetPreferredValues(said) + new Vector2(0.028f, 0.018f), room = _watchBadge.rectTransform.sizeDelta;
+                _watchPlate.localPosition = new Vector3((size.x - room.x) * 0.5f - 0.014f, (size.y - room.y) * 0.5f - 0.009f, 0.004f);
+                _watchPlate.localScale = new Vector3(size.x, size.y, 1f);
+                _watchPanel.SetVector("_Size", new Vector4(size.x, size.y, 0f, 0f));
             }
         }
 
         void OnDestroy()
         {
             if (_watchBadge != null) Destroy(_watchBadge.gameObject);
+            if (_watchPanel != null) Destroy(_watchPanel);
             if (_workshopRing != null)
             {
                 Renderer r = _workshopRing.GetComponent<Renderer>();

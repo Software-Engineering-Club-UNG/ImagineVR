@@ -90,6 +90,8 @@ namespace ImagineVR
         public HostedShelf.Announced ToFetchSave;
         /// <summary>Pending bring-world upload.</summary>
         public HostedShelf.Upload ToPostSave;
+        /// <summary>What the friend at the Mac sends to be seen (#288), for the main thread: an Effect, the id of one that is over, or null when all of them are.</summary>
+        public readonly Queue<(Effect Is, string Over)> Sent = new Queue<(Effect, string)>();
         /// <summary>For the main thread, in this order: HostedSnapshot, HostedCommit, HostedAct, and Gone.</summary>
         public readonly Queue<object> Told = new Queue<object>();
         public static readonly object Gone = new object();
@@ -186,6 +188,7 @@ namespace ImagineVR
             Note("link", null, "what", "closed", "code", code);
             Connected = false;
             ResearchEnabled = false;
+            Sent.Enqueue((null, null));
             Wishes.Lost();
             Saves.Lost();
             ToFetchSave = null;
@@ -246,6 +249,21 @@ namespace ImagineVR
         }
 
         public void ReturnToHostOnly() => SetWatch(false, false, false);
+
+        /// <summary>Away with everything that the friend at the Mac has sent. Here it is gone at once, whether or not the Mac hears of it.</summary>
+        public void Dismiss()
+        {
+            Sent.Clear();
+            Sent.Enqueue((null, null));
+            if (Connected) Say("{\"k\":\"dismiss\"}");
+        }
+
+        /// <summary>How many seconds ago it began, as far as the Mac's clock is known here.</summary>
+        public float Behind(Effect effect, double now)
+        {
+            double late = (Ms(now) + _clocks.Apart - effect.Start) / 1000.0;
+            return late > 0.0 ? (float)late : 0f;       // (nor by a clock that is not known)
+        }
 
         // ------------------------------------------------------------------ what the wearer does
 
@@ -401,6 +419,12 @@ namespace ImagineVR
                     WatchVersion = (long)(said.Number("version") ?? 0);
                     WatchGeneration = (long)(said.Number("g") ?? 0);
                     break;
+                case "effect":
+                    Effect effect = Effect.Read(said);
+                    // nothing that the wearer has not allowed, and nothing for another world than the one that they see
+                    if (effect != null && State == "active" && effect.G == _g && (Effect.Helps(effect.Kind) ? HelpEnabled : MischiefEnabled)) Sent.Enqueue((effect, null));
+                    break;
+                case "effect_over": if (said.Text("id") is string over) Sent.Enqueue((null, over)); break;
                 case "told":
                     string toldReq = Wire.Word(said, "request");
                     Dictionary<string, object> toldStmt = said.Under("s");
@@ -416,6 +440,7 @@ namespace ImagineVR
                 case "world":
                     Workshop = false;
                     Saves.SetWorkshop(false);
+                    Sent.Enqueue((null, null));
                     WatchEnabled = HelpEnabled = MischiefEnabled = false;
                     Anew();
                     break;
@@ -444,6 +469,7 @@ namespace ImagineVR
                 Workshop = said.Yes("workshop");
                 Saves.SetWorkshop(Workshop);
             }
+            if (State != "active") Sent.Enqueue((null, null));
             _until = said.Number("left_ms") is double left ? _now + left / 1000.0 : State == "active" || State == "connected" ? null : _until;
             if (State == "active")
             {
@@ -797,6 +823,9 @@ namespace ImagineVR
         (double Low, double High) _told;
         double _toldAt = double.NegativeInfinity;
 
+        /// <summary>How far the other clock is ahead of this one, in ms: the middle of what it can be. Not a number while nothing has been heard of it.</summary>
+        public double Apart { get; private set; } = double.NaN;
+
         /// <summary>Sent at `t`, read by the Mac at `at`, and its answer had at `r`. Gives the range when it is to be written.</summary>
         public (double Low, double High)? Beat(long t, long at, long r, double now)
         {
@@ -809,6 +838,7 @@ namespace ImagineVR
                 low = Math.Max(low, each.Low - wider);
                 high = Math.Min(high, each.High + wider);
             }
+            Apart = (low + high) / 2.0;
             if (now - _toldAt < Often && Math.Abs(low - _told.Low) <= Moved && Math.Abs(high - _told.High) <= Moved) return null;
             _told = (Math.Round(low, 1), Math.Round(high, 1));
             _toldAt = now;
