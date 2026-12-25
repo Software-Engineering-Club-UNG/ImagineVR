@@ -203,6 +203,8 @@ For the beta pairing flow, open **Host a session** on the Mac, then **Open to ne
 
 In a hosted world, a request like “put a pine tree in front of me” uses where the wearer was looking when they asked. Checking the words first keeps that place if the wearer walks or turns before approval.
 
+Characters in a hosted world speak with the Mac's own voices: free, with no key, and nothing leaves the Mac. **Character voices**, under **Speech** in the Mac app's settings, switches that off, and they babble. A server of your own does the same with `IMAGINE_TTS=mac`. When a rule of the world calls its story back, the Mac asks the builder what comes next, after everything that the wearer has asked for.
+
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
 Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw
 (while you type, letters are only letters: what you hold stays in your hand, and is put down when you are done if you let go of the key),

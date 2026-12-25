@@ -240,11 +240,11 @@ namespace ImagineVR
     public sealed class SpeechSheet : HostSheet
     {
         readonly Notice _state, _coming, _said;
-        readonly HostButton _fetch, _stop, _remove, _try, _key, _back;
+        readonly HostButton _fetch, _stop, _remove, _try, _voices, _key, _back;
         readonly Box _bar, _done;
-        readonly TextMeshProUGUI _note;
+        readonly TextMeshProUGUI _note, _aloud;
         bool _busy;
-        string _words;
+        string _words, _notSwitched;
 
         public SpeechSheet(HostScreens host) : base(host, HostPage.Speech, "Speech")
         {
@@ -262,6 +262,8 @@ namespace ImagineVR
             _stop = Button("Cancel", 312f, () => Ask(Service.StopFetching));
             _remove = Button("Remove what came", 312f, () => Ask(Service.StopFetching));
             _try = Button("Try again", 312f, () => Ask(Service.TrySpeech));
+            _aloud = Text("Aloud", 14.5f, HostLook.Dim);
+            _voices = Button("Character voices", 312f, () => Service.SwitchVoices(answer => { _notSwitched = answer.Good ? null : Terminal.Plain(Refused(answer, "voices")); Again(); }));
             _key = Button("Set up who builds", 312f, () => Host.Go(HostPage.Builder));
             _back = Button("Back", 160f, Host.Back);
         }
@@ -269,7 +271,7 @@ namespace ImagineVR
         public override void Opened()
         {
             base.Opened();
-            _words = null;
+            _words = _notSwitched = null;
         }
 
         void Ask(System.Action<System.Action<ServiceAnswer>> what)
@@ -326,6 +328,15 @@ namespace ImagineVR
             if (fetching == "running") Put(_stop, Pad, y);
             if (state == "failed" && (code == "load_failed" || code == "not_heard")) Put(_try, Pad, y, true);
             if (Order.Count > 0) y += High + 14f;
+
+            _aloud.gameObject.SetActive(false);
+            if (Service.CharacterVoices is bool aloud)
+            {
+                y = Say(_aloud, _notSwitched ?? "Characters answer with the voices that this Mac has. That is free, and nothing is sent anywhere. Without them they only babble.", Pad, y, Main, 8f);
+                _voices.Label.text = ReviewSheet.Switch(aloud, "Character voices");
+                Put(_voices, Pad, y);
+                y += High + 14f;
+            }
 
             Put(_back, Pad, y + 4f);
             if (state == "ready" && (Service.ByClaude ? Service.Building.Text("state") == "not_ready" : Service.Building.Text("key") == "none")) Put(_key, Pad + 328f, y + 4f, true);

@@ -43,8 +43,9 @@ namespace ImagineVR.Tests
             story.Answer(200, Writes(MiniJson.Serialize(fixture.Under("answer"))));
 
             string id = fixture.Under("answer").Text("id");
+            bool Has(ImagineVR.World world) => world.Props.All.Any(prop => prop != null && prop.GroupId == id);      // (a lantern can be taken)
             yield return Until(() => notices.Any(each => each.Final && each.Request != one && each.Request != two) &&
-                _real.World.Objects.Get(id) != null && _follower.World.Objects.Get(id) != null, "the story’s answer did not reach both worlds", 25.0);
+                Has(_real.World) && Has(_follower.World), "the story’s answer did not reach both worlds", 25.0);
             string request = notices.Single(each => each.Final && each.Request != one && each.Request != two).Request;
             StringAssert.IsMatch("^[0-9a-f]{16}$", request);
             Assert.AreEqual("done", notices.Last(each => each.Request == request).State);

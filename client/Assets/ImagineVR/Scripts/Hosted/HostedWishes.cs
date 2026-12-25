@@ -9,6 +9,8 @@ namespace ImagineVR
         public string Request, State, Code, Message;
         public Dictionary<string, object> Line;
         public bool? MayHaveCost;
+        /// <summary>Nobody asked for it: the world's story goes on by itself.</summary>
+        public bool World;
         public bool Final => State is "done" or "stopped" or "failed" or "unknown" or "not_sent";
     }
 
@@ -47,7 +49,7 @@ namespace ImagineVR
         {
             public readonly string Id;
             public Upload Upload;
-            public bool Sent, Asking, Stopping;
+            public bool Sent, Asking, Stopping, World;
             public string Check, To, Preferences, Words;
             public long Had, LastAskedHad = -1;
             public int Stage = -1;
@@ -76,7 +78,7 @@ namespace ImagineVR
             Outlives(each => true);
             _g = 0;
             foreach (Receipt receipt in _open.Values)
-                Notices.Enqueue(new WishNotice { Request = receipt.Id, State = receipt.Sent ? "unknown" : "not_sent", MayHaveCost = receipt.Sent });
+                Notices.Enqueue(new WishNotice { Request = receipt.Id, State = receipt.Sent ? "unknown" : "not_sent", MayHaveCost = receipt.Sent, World = receipt.World });
             _open.Clear();
             _sending.Clear();
             _terminal.Clear();
@@ -214,7 +216,7 @@ namespace ImagineVR
             if (status == 200 && answer.Text("state") == null) return;
             receipt.Upload = null;
             _next = 0;
-            if (status == 200) Turn(sent.Request, answer);
+            if (status == 200) Turn(sent.Request, answer, false);
             else Finish(receipt, new WishNotice
             {
                 Request = sent.Request, State = code == "unknown" ? "unknown" : "failed",
@@ -222,20 +224,22 @@ namespace ImagineVR
             });
         }
 
-        public void Turn(string request, Dictionary<string, object> said)
+        /// <param name="answers">It came where the lines come, so it may be the answer to `ask`, behind all that was missing. The answer to an upload is neither.</param>
+        public void Turn(string request, Dictionary<string, object> said, bool answers = true)
         {
             if (!Find(request, out Receipt receipt)) return;
             receipt.Sent = true;
+            receipt.World |= said.Text("by") == "world";
             string state = said.Text("state");
             long told = (long)(said.Number("told") ?? 0);
-            bool answeredAsk = receipt.Asking;
-            receipt.Asking = false;
+            bool answeredAsk = receipt.Asking && answers;
+            if (answers) receipt.Asking = false;
             if (told > receipt.Had && state != "unknown" && !(answeredAsk && receipt.LastAskedHad == receipt.Had))
             {
                 Ask(receipt);
                 return;
             }
-            var notice = new WishNotice { Request = request, State = state, Code = said.Text("code"), Message = said.Text("message") };
+            var notice = new WishNotice { Request = request, State = state, Code = said.Text("code"), Message = said.Text("message"), World = receipt.World };
             if (notice.Final)
             {
                 if (state == "stopped" && notice.Code is "check" or "unsure" && receipt.Check != null && !string.IsNullOrWhiteSpace(receipt.Words))
@@ -270,7 +274,7 @@ namespace ImagineVR
                 if (line.Text("op") == "transcript") receipt.Words = line.Text("text");
                 else if (line.Text("kind") is "check" or "unsure") return;      // what can be done about it is before them
             }
-            Notices.Enqueue(new WishNotice { Request = request, Line = line });
+            Notices.Enqueue(new WishNotice { Request = request, Line = line, World = receipt.World });
         }
 
         public void Stop()

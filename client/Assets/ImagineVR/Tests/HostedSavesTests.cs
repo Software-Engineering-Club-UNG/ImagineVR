@@ -439,6 +439,7 @@ namespace ImagineVR.Tests
             public void Holding(long? left, long? right) { }
             public byte[] Snapshot() => Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"rev\":" + Revision + "}\n");
             public bool Load(byte[] data, string id, string request) => true;
+            public event Action<string> Directed { add { } remove { } }
         }
 
         sealed class RejectingAuthority : IAuthority
@@ -463,6 +464,7 @@ namespace ImagineVR.Tests
             public void Holding(long? left, long? right) { }
             public byte[] Snapshot() => Encoding.UTF8.GetBytes("{}");
             public bool Load(byte[] data, string id, string request) { _onLoad(); return false; }
+            public event Action<string> Directed { add { } remove { } }
         }
 
         [Test]

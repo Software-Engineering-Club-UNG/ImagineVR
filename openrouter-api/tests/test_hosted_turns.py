@@ -172,6 +172,8 @@ def test_what_the_world_does(case):
     def step(each):
         if "wish" in each:
             world.wish(each["wish"]["request"])
+        elif "event" in each:
+            world.story(each["event"], "the bell rang")
         elif "stop" in each:
             world.stop(each["stop"]["request"])
         elif "lease" in each:

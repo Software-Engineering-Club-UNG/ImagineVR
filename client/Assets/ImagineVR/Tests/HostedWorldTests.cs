@@ -186,6 +186,8 @@ namespace ImagineVR.Tests
             public void Holding(long? left, long? right) { Held = (left, right); for (int i = 0; i < Commits; i++) Changes(); }
             public byte[] Snapshot() => Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"rev\":" + Revision + "}\n");
             public bool Load(byte[] data, string id, string request) => true;
+            public event Action<string> Directed;
+            public void Directs(string note) => Directed?.Invoke(note);
         }
 
         const string First = "1111222233334444", Second = "5555666677778888";
@@ -562,6 +564,34 @@ namespace ImagineVR.Tests
             _service.Turn = _ => throw new IOException();
             _service.Says("k", "wish", "request", Second, "to", null);
             Until(() => _service.Said("played").Any(said => said.Text("request") == Second && said.Text("over") == "failed"), "the second is over as well");
+        }
+
+        [Test]
+        public void TheStoryOfTheWorldGoesOnByItselfUnlessNobodyPlaysInIt()
+        {
+            _stand.Directs("nobody is here yet");
+            Enters();
+            _stand.Place = new BuilderPosition("12,7,90", 1, 0, 0);
+            _service.Turn = call => call.Body.Contains("forgets") ? (409, "{\"code\":\"unknown_session\"}") : (200, Service.Built);
+            _stand.Directs("the builder forgets");
+            Until(() => _service.Calls("/v1/turn").Count == 1, "it is asked for");
+            Goes(500);
+            Assert.IsEmpty(_service.Calls("/v1/session/restore"), "nobody waits for that one");
+            Assert.IsEmpty(_service.Said("played"), "and nobody is told of it");
+            _stand.Directs("The \"dusk\" bell rang.");
+            Until(() => _service.Said("played").Any(said => said.Text("over") == "done"), "the story goes on");
+            Service.Call told = _service.Calls("/v1/turn").Last();
+            Assert.AreEqual("The \"dusk\" bell rang.", MiniJson.ParseObject(told.Body).Text("event"));
+            StringAssert.IsMatch("^[0-9a-f]{16}$", told.Request);
+            Assert.AreEqual("12,7,90", told.Pose);
+            Assert.AreEqual(2, _service.Calls("/v1/turn").Count);
+            CollectionAssert.AreEqual(new[] { told.Request + " 1 sky", told.Request + " 2 done" }, _stand.Played);
+
+            Room(2, "suspended");
+            _stand.Directs("they are away");
+            _world.Dispose();
+            _stand.Directs("it is another's world");
+            Assert.AreEqual(2, _service.Calls("/v1/turn").Count);
         }
 
         [Test]

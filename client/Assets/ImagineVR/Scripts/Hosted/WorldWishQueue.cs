@@ -10,6 +10,8 @@ namespace ImagineVR
         public sealed class Wish
         {
             public readonly string Request, To;
+            /// <summary>What happened in the world, when it is no wish: its story goes on from there. Nobody asked for it, so it waits for everybody who did.</summary>
+            public readonly string Story;
             public readonly BuilderPosition Position;
             public int Attempt { get; internal set; } = 1;
             internal readonly Queue<Statement> Incoming = new Queue<Statement>();
@@ -19,7 +21,7 @@ namespace ImagineVR
             internal double Updated;
             internal Dictionary<string, object> Last;
 
-            internal Wish(string request, string to, BuilderPosition position) => (Request, To, Position) = (request, to, position);
+            internal Wish(string request, string to, BuilderPosition position, string story = null) => (Request, To, Position, Story) = (request, to, position, story);
         }
 
         public readonly struct Applied
@@ -62,10 +64,25 @@ namespace ImagineVR
                 if (last != null) _tell(new Dictionary<string, object>(last));      // the service hasn't heard of its end, or it wouldn't ask
                 return;
             }
-            if (_wishes.Count >= PendingLimit || _wishes.Any(wish => wish.Request == request)) return;
-            _wishes.Add(new Wish(request, to, position) { Updated = _now });
+            if (_wishes.Count(wish => wish.Story == null) >= PendingLimit || _wishes.Any(wish => wish.Request == request)) return;
+            int story = _wishes.FindIndex(Waits);
+            _wishes.Insert(story < 0 ? _wishes.Count : story, new Wish(request, to, position) { Updated = _now });
             Start();
         }
+
+        /// <summary>
+        /// Something happened that the world's story wants to go on from. There is one of those at a time, and none where there is no room for it: what is left
+        /// out is never heard of.
+        /// </summary>
+        public void Happens(string request, string story, BuilderPosition position = default)
+        {
+            if (_wishes.Count >= PendingLimit || _wishes.Any(wish => wish.Story != null)) return;
+            _wishes.Add(new Wish(request, null, position, story) { Updated = _now });
+            Start();
+        }
+
+        /// <summary>A story of which nobody has been told yet.</summary>
+        bool Waits(Wish wish) => wish.Story != null && (wish != Current || _stage == Stage.Waiting);
 
         public void Lease(bool granted)
         {
@@ -92,6 +109,12 @@ namespace ImagineVR
         public void Answer(Wish wish, int status, string code = null)
         {
             if (wish != Current || _stage != Stage.Asking) return;
+            if (wish.Story != null && status is 403 or 409 or 429)
+            {
+                if (code == "not_now") _lease = false;
+                Next(wish);
+                return;
+            }
             switch (status)
             {
                 case 200:
@@ -166,6 +189,7 @@ namespace ImagineVR
 
         public void Stop(string request)
         {
+            _wishes.RemoveAll(Waits);       // whoever says stop doesn't want that to begin next
             if (request == null)
             {
                 foreach (Wish waiting in _wishes.Skip(1).ToArray()) Complete(waiting);
@@ -217,17 +241,18 @@ namespace ImagineVR
         public void Time(double now)
         {
             _now = now;
-            if (Current is Wish wish && now - wish.Updated >= ProgressSeconds) Tell(wish);
+            if (Current is Wish wish && !Waits(wish) && now - wish.Updated >= ProgressSeconds) Tell(wish);
         }
 
         public void Again()
         {
-            if (Current is Wish wish) Tell(wish);
+            if (Current is Wish wish && !Waits(wish)) Tell(wish);
         }
 
         /// <summary>A spoken history action keeps waiting requests for the world that comes next.</summary>
         public void ReplacedForHistory()
         {
+            _wishes.RemoveAll(Waits);       // that happened in the other one
             _lease = false;
             _g = _rev = 0;
         }

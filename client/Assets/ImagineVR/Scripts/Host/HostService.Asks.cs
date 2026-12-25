@@ -223,6 +223,10 @@ namespace ImagineVR
         public string NotesCost => ByClaude ? "No bill: it uses your Claude plan." : Choices.Under("notes").Number("at_most") is double most ? "At most " + HostWords.Dollars(most) + " for each session." : "What it costs isn't known.";
         public void SwitchNotes(Action<ServiceAnswer> then) => Choose(new Dictionary<string, object> { ["notes"] = NotesByAi != true }, then);
 
+        /// <summary>Whether characters speak with this Mac's own voices, or null as long as that isn't known.</summary>
+        public bool? CharacterVoices => Choices != null && Choices.ContainsKey("voices") ? Choices.Yes("voices") : (bool?)null;
+        public void SwitchVoices(Action<ServiceAnswer> then) => Choose(new Dictionary<string, object> { ["voices"] = CharacterVoices != true }, then);
+
         public void PreviewExport(string sessionId, bool includeResearch, bool includeNotes, Action<ServiceAnswer> then)
         {
             var query = new List<string>();

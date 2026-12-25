@@ -349,11 +349,11 @@ class Wishes:
         if wish is None or wish.over:
             return
         wish.trying, wish.cut = False, None
+        if wish.by == "world" and status in (409, 429):
+            del self._all[request]      # the story is told as fast as it can be, or only once its place is known: nobody has heard of this one
+            return
         if wish.stopping or status == 409 and wish.tries < 2:
             return              # the world says what stays; or it tells the builder what stands, and asks once more
-        if wish.by == "world" and status == 429:
-            del self._all[request]      # the story is told as fast as it can be, and nobody has heard of this one
-            return
         self._over(wish, "failed", {409: "lost_place", 429: "too_often"}.get(status, "broke"), theirs=True)
 
     def wrote(self, request: str, stmt: dict) -> dict | None:

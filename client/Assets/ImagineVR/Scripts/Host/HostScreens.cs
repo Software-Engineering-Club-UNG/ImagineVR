@@ -231,6 +231,7 @@ namespace ImagineVR
                 key == KeyPlace.Keychain ? "The key is remembered on this Mac." : "There is a key, until ImagineVR is closed.");
             _toSpeech.Note.text = speech == null ? first : fetching == "running" || fetching == "checking" ? "Its files are being fetched." : speech == "ready" ? "Ready." : speech == "loading" ? "Getting ready." :
                 speech == "missing" ? "Its files are not here yet." : "It isn't working.";
+            if (speech != null && Service.CharacterVoices is bool aloud) _toSpeech.Note.text += aloud ? " Character voices are on." : " Character voices are off.";
             Dictionary<string, object> chosen = Service.Choices;
             _toChoices.Note.text = chosen == null ? NotKnown : claude ? "For OpenRouter. Claude builds now." : ChoicesSheet.Wrong(chosen, "models.builder") != null ? "! The model that builds can't be used." :
                 Terminal.Plain(char.ToUpperInvariant(chosen.Text("preset")[0]) + chosen.Text("preset").Substring(1) + ", with " + HostWords.Cut(ChoicesSheet.Name(chosen.Under("models").Under("builder")), 34) + ".");

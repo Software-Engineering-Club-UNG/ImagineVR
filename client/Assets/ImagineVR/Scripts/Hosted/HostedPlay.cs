@@ -823,12 +823,12 @@ namespace ImagineVR
                 return;
             }
             _drafted.Remove(entry.Request);
-            bool wrong = entry.State is "failed" or "unknown" or "not_sent";
+            bool wrong = !entry.World && entry.State is ("failed" or "unknown" or "not_sent");      // of a story one quiet note is enough: they asked for nothing
             string status = HostedWishView.StatusLabel(entry);
             if (wrong) { _folding.Showing(Terminal); Terminal.Error(status); }
-            else if (entry.State == "stopped") Terminal.Note(status);
+            else if (entry.State != "done") Terminal.Note(status);
             if (entry.CostNote != null && entry.CostNote != status) Terminal.Note(entry.CostNote);
-            First.Ended(wrong ? Helps(entry.Code) : entry.State == "stopped" ? "" : null);
+            if (!entry.World) First.Ended(wrong ? Helps(entry.Code) : entry.State == "stopped" ? "" : null);
             Now(wrong ? status : null);
             if (_landed.Remove(entry.Request) && entry.State == "done") Sfx.Play("done", Terminal.transform.position, 0.5f);
             _ended.Add((entry.Request, entry.State != "done", Time.unscaledTime + 0.7f));

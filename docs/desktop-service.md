@@ -182,7 +182,7 @@ Say that Hugging Face sees the address of this computer, as with any download.
 ### What is chosen
 
 ```json
-{"revision": 1, "preset": "balanced", "ceiling": null,
+{"revision": 1, "preset": "balanced", "ceiling": null, "voices": true,
  "models": {"builder": {"id": "anthropic/claude-haiku-5.5", "name": "Claude Haiku 5.5", "chosen": false, "context": 1000000,
                         "price": {"in": 0.1, "out": 0.5, "cached_in": 0.01, "each_request": 0, "above": [{"tokens": 100000, "in": 0.5, "out": 2.5}]},
                         "state": "offered", "why": null, "instead": null}, "modelling": {}, "detail": {}, "characters": {}},
@@ -203,6 +203,7 @@ wrong nothing is changed and the answer is a 422 `refused` with `problems`, one 
   place, with its price and whether it is `dearer` (`null`: not known). Never change a model without being told to.
 - `ceiling` is the most that everything since this start may cost, in US dollars; `null` is no limit. It is held to beforehand with the most a request could cost, so
   it stops some way short, and nothing whose price is not known is asked. No pictures or paid voices are made with it. It is this app's own: say that only a limit set at OpenRouter holds for the key.
+- `voices` is **Character voices** (on the app's page **Speech**), `true` as it comes: what characters and the narrator say is spoken by the voices that come with macOS (`/usr/bin/say`). They are free, need no key and nothing leaves the Mac, so they speak with a `ceiling` and while Claude builds too. It counts from the next line on. With `false` nothing speaks, and the headset babbles. The words go in by the program's input and never as an argument, orders to `say` in them (`[[…]]`) are left out, and the sound file is deleted as soon as it is read. Each voice of the language has one of the installed voices, or a plain one if that isn't there; nothing is downloaded. Two lines are made at a time, for 20 s each at most. While somebody plays, a word that nobody hears is made first, since the first line of all takes a Mac some seconds.
 - `optional` is what else would send something out, all off as it comes. `problems` may also have `price_unknown`, `media_off` and `not_saved`.
 - `/control/models` answers `{"catalogue": {…}, "models": [{"id", "name", "price", "context", "writes", "thinks_first", "expires", "roles": ["builder", …], "why_not", "recommended"}]}`, what can be used first.
   Offer for each role what has it in `roles`. `thinks_first`: it cannot be told not to think before it writes, so the first thing appears later. That a model is on the list does not show that this key may use it.
@@ -224,7 +225,7 @@ OpenRouter with a key of one's own, or the Claude that somebody already uses on 
 
 **The choice** is `by` in the settings: `openrouter` (as it comes) or `claude`. `POST /control/settings {"by": "claude"}`, with the other fields or alone, is kept like them and counts from the next wish. Anything else is a 422 with the problem `unknown_builder` for `by`. The key is kept and forgotten as ever, and not used while `by` is `claude`.
 
-**Never a silent change.** While `by` is `claude`, OpenRouter is asked nothing by a wish, a character, an event or a voice, with or without a key: no model, no picture and no paid voice (`optional` is not looked at). Speech is made out on this computer as ever. What the app itself asks for (`/control/key/check`, `/control/models/refresh`) still goes where it says.
+**Never a silent change.** While `by` is `claude`, OpenRouter is asked nothing by a wish, a character, an event or a voice, with or without a key: no model, no picture and no paid voice (`optional` is not looked at). Speech is made out on this computer as ever, and characters speak with the Mac's own voices if `voices` is on. What the app itself asks for (`/control/key/check`, `/control/models/refresh`) still goes where it says.
 
 **On and off** is separate from the choice, and off as it comes: choosing Claude lets nobody in. `POST /control/claude {"on": true}` opens Claude's door; `{"on": false}` (**Disconnect**) shuts it at once, also halfway through a job. Choosing `openrouter` shuts it and switches it off. `on` is kept from one start to the next; the pass and the port are new at each. Answers of `GET` and `POST`:
 

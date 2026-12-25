@@ -40,6 +40,8 @@ namespace ImagineVR
         byte[] Snapshot();
         /// <summary>Validates a full snapshot before replacing the current world. Returns false with the current world untouched if invalid.</summary>
         bool Load(byte[] data, string id, string request);
+        /// <summary>Something happened in it that its builder is to go on from, in so many words.</summary>
+        event Action<string> Directed;
     }
 
     /// <summary>Who says whether the world may go on, and takes what it has to say.</summary>
@@ -123,7 +125,7 @@ namespace ImagineVR
     public sealed partial class HostedWorld : IUplink, IDisposable
     {
         public const double RenewMs = 250, SilentMs = 15000;
-        const int AgainMs = 250, MostLines = 256;
+        const int AgainMs = 250, MostLines = 256, MostNote = 300;       // (the builder reads no more of a note)
 
         /// <summary>One connection. What is said on it goes out in the order in which it was said, by one hand.</summary>
         sealed class Link
@@ -234,6 +236,7 @@ namespace ImagineVR
             _trace = trace;
             Offers = new Offers(_clock, said => { if (_link == null || !Connected) return false; Say(said); return true; });
             _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, PlayLine, _world.Listens);
+            _world.Directed += Happened;
         }
 
         public void Start() { Task.Run(Connects); }
@@ -654,10 +657,18 @@ namespace ImagineVR
             _queue.Arrives(request, said.Text("to"), pose);
         }
 
+        /// <summary>The story in the world goes on by itself, as in Conductor.SubmitEvent, and after all that the wearer asks for.</summary>
+        void Happened(string note)
+        {
+            if (string.IsNullOrEmpty(note) || !HasLease) return;
+            _queue.Happens(Crypto.Hex(Crypto.Random(8)), note.Length > MostNote ? note.Substring(0, MostNote) : note, _world.Position());
+        }
+
         void Ask(WorldWishQueue.Wish wish)
         {
             var answer = _answer = new Answer { Wish = wish, Heard = _clock(), Turn = ++_turn };
-            HttpRequestMessage request = Asks("/v1/turn", wish, Session, new StringContent("{\"wish\":true}", Encoding.UTF8, "application/json"));
+            string body = wish.Story == null ? "{\"wish\":true}" : MiniJson.Serialize(new Dictionary<string, object> { ["event"] = wish.Story });
+            HttpRequestMessage request = Asks("/v1/turn", wish, Session, new StringContent(body, Encoding.UTF8, "application/json"));
             request.Headers.Add("X-Request-Attempt", wish.Attempt.ToString());
             BuilderPosition place = _world.Position().For(wish.Position);
             _world.Context(place).Write(request.Headers.Add, place.Header, answer.Turn, Session);
@@ -775,6 +786,7 @@ namespace ImagineVR
         public void Dispose()
         {
             if (_disposed) return;
+            _world.Directed -= Happened;
             _queue.Gone();
             _disposed = true;
             _over.Cancel();

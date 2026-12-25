@@ -55,6 +55,7 @@ namespace ImagineVR
         Vector3 _historyFeet;
         float _historyYaw;
         IUplink _up;
+        public event Action<string> Directed;
         /// <summary>Whoever plays in it.</summary>
         public Proxy Wearer { get; private set; }
         bool _goes;
@@ -113,8 +114,11 @@ namespace ImagineVR
             _world.Applied += Ended;
             _world.Once += Happened;
             _world.Sent += Sent;
+            _world.Play.Directed += Directs;
             Clock(Pace);
         }
+
+        void Directs(string note) => Directed?.Invoke(note);
 
         void OnDestroy()
         {
@@ -124,6 +128,7 @@ namespace ImagineVR
             _world.Applied -= Ended;
             _world.Once -= Happened;
             _world.Sent -= Sent;
+            _world.Play.Directed -= Directs;
             _world.Play.Paced = false;
             (Time.fixedDeltaTime, Time.maximumDeltaTime, Time.timeScale) = (_stepWas, _longestWas, _scaleWas);
         }

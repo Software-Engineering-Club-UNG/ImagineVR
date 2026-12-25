@@ -48,6 +48,7 @@ namespace ImagineVR.Tests
             _choices = Of("{\"revision\":3,\"preset\":\"balanced\",\"ceiling\":null,\"models\":{},\"problems\":[],\"presets\":[" +
                 "{\"id\":\"fast\",\"about\":\"Quick, plain worlds.\",\"modelled_in_detail\":4},{\"id\":\"balanced\",\"about\":\"Detailed things.\",\"modelled_in_detail\":4},{\"id\":\"quality\",\"about\":\"As Balanced, with more.\",\"modelled_in_detail\":6}]}");
             foreach (string role in new[] { "builder", "modelling", "detail", "characters" }) Models[role] = Chosen("near/plain-1", "Plain One", Price("1", "5"));
+            _choices["voices"] = true;
             _choices["notes"] = Of("{\"on\":false,\"model\":\"far/small-3\",\"chosen\":false,\"price\":{\"in\":0.1,\"out\":0.4},\"at_most\":0.012}");
             _models = Of("{\"all\":[" + string.Join(",", new[]
             {
@@ -82,6 +83,7 @@ namespace ImagineVR.Tests
             if (said.Number("ceiling") > 10000.0) return No(422, "ceiling", "not_an_amount", "The limit is an amount in US dollars, at most 10000, or none.");
             if (said.ContainsKey("ceiling")) { _choices["ceiling"] = said["ceiling"]; _spent["ceiling"] = said["ceiling"]; _spent["left"] = said["ceiling"]; }
             if (said.Text("preset") != null) _choices["preset"] = said["preset"];
+            if (said.ContainsKey("voices")) _choices["voices"] = said["voices"];
             foreach (var each in said.Under("models") ?? new Dictionary<string, object>())
             {
                 if (each.Key == "notes") { (_choices.Under("notes")["model"], _choices.Under("notes")["chosen"]) = (each.Value ?? "far/small-3", each.Value != null); continue; }
@@ -143,6 +145,25 @@ namespace ImagineVR.Tests
             StringAssert.Contains("as above", Read());
             Assert.IsTrue(There("Modelling") && There("Detail") && There("Characters"));
             Assert.AreEqual(1, _asked.Count);
+        }
+
+        [UnityTest]
+        public IEnumerator CharactersSpeakWithTheVoicesOfThisMacUntilThatIsSwitchedOff()
+        {
+            yield return At(HostPage.Settings);
+            yield return UntilRead("Speech.*Character voices are on");
+            yield return Choose("Speech");
+            yield return UntilRead(@"That is free, and nothing is sent anywhere.*\[x\] Character voices  on");
+            Whole("the voices");
+            yield return Choose("Character voices");
+            yield return UntilRead(@"\[ \] Character voices  off");
+            Assert.AreEqual("{\"voices\":false,\"revision\":3}", LastAsked);
+            yield return Choose("Character voices");
+            yield return UntilRead(@"\[x\] Character voices  on");
+            Assert.AreEqual("{\"voices\":true,\"revision\":4}", LastAsked);
+            _choices["revision"] = 9.0;
+            yield return Choose("Character voices");
+            yield return UntilRead("Something was changed elsewhere meanwhile");
         }
 
         [UnityTest]

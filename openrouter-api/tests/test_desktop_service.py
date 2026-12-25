@@ -458,6 +458,7 @@ def test_a_headset_is_paired_and_plays_in_the_world_of_the_app(start):
         while (said := await wearer.hears("turn"))["state"] != "failed":
             pass
         assert (said["code"], said["asked"]) == ("no_key", 0) and said["message"]
+        assert app.get("settings")["voices"] is True and app.post("settings", {"voices": False})["voices"] is False
         assert await asks(port, "POST", "/v1/speak", wearer.passes, b'{"text":"Who goes there?"}') == (200, {"audio": None})
         await wearer.say("remember")
         await wearer.hears("remembered")

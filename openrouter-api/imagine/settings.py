@@ -17,7 +17,7 @@ import logging
 import math
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Mapping
@@ -77,6 +77,7 @@ class Chosen:
     ceiling: float = 0.0
     by: str = "openrouter"
     notes: bool = False
+    voices: bool = True     # characters speak with the Mac's own voices, which cost nothing
 
 
 class Refused(ValueError):
@@ -111,11 +112,11 @@ def keep_in(folder: Path) -> None:
     """Keeps what is chosen there from now on, and begins with what is."""
     global _folder, _chosen, _saved
     _folder, _chosen, _saved = folder, Chosen(), True
-    config.BY_CLAUDE = False
+    config.BY_CLAUDE, config.MAC_VOICES = False, True
     try:
         kept = json.loads((folder / FILE).read_text(encoding="utf-8"))
         _chosen = _checked(kept, Chosen(revision=int(kept["revision"])), listed=False)
-        config.BY_CLAUDE = _chosen.by == "claude"
+        config.BY_CLAUDE, config.MAC_VOICES = _chosen.by == "claude", _chosen.voices
     except FileNotFoundError:
         return
     except Exception as exc:  # noqa: BLE001 - whatever is wrong with it, they can choose again
@@ -126,7 +127,7 @@ def keep_in(folder: Path) -> None:
 def forget() -> None:
     global _folder, _chosen, _saved
     _folder, _chosen, _saved = None, Chosen(), True
-    config.BY_CLAUDE = False
+    config.BY_CLAUDE = config.MAC_VOICES = False
 
 
 def _checked(wanted: dict, was: Chosen, listed: bool = True) -> Chosen:
@@ -142,7 +143,7 @@ def _checked(wanted: dict, was: Chosen, listed: bool = True) -> Chosen:
 
     if not isinstance(wanted, dict):
         raise Refused([{"field": "", "code": "not_settings", "message": "These are not settings."}])
-    for field in wanted.keys() - {"preset", "models", "ceiling", "revision", "by", "notes"}:
+    for field in wanted.keys() - {"preset", "models", "ceiling", "revision", "by", "notes", "voices"}:
         wrong(private.without_keys(str(field))[:40], "unknown_field", "There is no such setting.")
     preset = wanted.get("preset", was.preset) or BALANCED
     if not isinstance(preset, str) or preset not in PRESETS:
@@ -161,6 +162,11 @@ def _checked(wanted: dict, was: Chosen, listed: bool = True) -> Chosen:
     if type(notes) is not bool:
         wrong("notes", "not_a_switch", "Notes are on or off.")
         notes = was.notes
+    voices = wanted.get("voices", was.voices)
+    voices = True if voices is None else voices
+    if type(voices) is not bool:
+        wrong("voices", "not_a_switch", "Character voices are on or off.")
+        voices = was.voices
     picked, asked = dict(was.models), wanted.get("models") or {}
     if not isinstance(asked, dict):
         wrong("models", "not_models", "The models are given by what each is for.")
@@ -174,7 +180,7 @@ def _checked(wanted: dict, was: Chosen, listed: bool = True) -> Chosen:
             wrong(f"models.{role}", "not_a_model", "That is no name of a model. They look like anthropic/claude-haiku-5.5.")
         else:
             picked[role] = model
-    chosen = Chosen(was.revision, preset, tuple(sorted(picked.items())), float(ceiling), by, notes)
+    chosen = Chosen(was.revision, preset, tuple(sorted(picked.items())), float(ceiling), by, notes, voices)
     before, after = _made(was).models(), _made(chosen).models()
     for role, model in after.items() if listed else ():
         why = offered.why_not(model, role) if model != before[role] else ""
@@ -195,8 +201,8 @@ def change(wanted: dict) -> Settings:
         raise Refused([{"field": "revision", "code": "changed_since", "message": "The settings have been changed since these were read. Read them again."}])
     chosen = _checked(wanted, _chosen)
     if chosen != _chosen or not _saved:
-        _chosen = Chosen(_chosen.revision + 1, chosen.preset, chosen.models, chosen.ceiling, chosen.by, chosen.notes)
-        config.BY_CLAUDE = _chosen.by == "claude"
+        _chosen = replace(chosen, revision=_chosen.revision + 1)
+        config.BY_CLAUDE, config.MAC_VOICES = _chosen.by == "claude", _chosen.voices and _folder is not None
         _saved = _save()
         log.info("settings are revision %d: %s, %s", _chosen.revision, _chosen.preset, ", ".join(now().models().values()))
     return now()
@@ -208,7 +214,7 @@ def _save() -> bool:
     made = _folder / (FILE + ".new")
     try:
         with made.open("w", encoding="utf-8") as file:
-            json.dump({"revision": _chosen.revision, "preset": _chosen.preset, "models": dict(_chosen.models), "ceiling": _chosen.ceiling or None, "by": _chosen.by, "notes": _chosen.notes}, file, indent=1)
+            json.dump({"revision": _chosen.revision, "preset": _chosen.preset, "models": dict(_chosen.models), "ceiling": _chosen.ceiling or None, "by": _chosen.by, "notes": _chosen.notes, "voices": _chosen.voices}, file, indent=1)
             file.flush()
             os.fsync(file.fileno())
         made.replace(_folder / FILE)
@@ -244,7 +250,7 @@ def described() -> dict:
     if at.notes and at.ceiling and of_notes is None and at.by != "claude":
         problems.append({"field": "models.notes", "code": "price_unknown", "message": "Nobody has said what this model costs, so with a spending limit it is not asked."})
     from . import notes
-    return {"revision": at.revision, "by": at.by, "preset": at.preset, "models": models,
+    return {"revision": at.revision, "by": at.by, "preset": at.preset, "voices": _chosen.voices, "models": models,
             "notes": {"on": at.notes, "model": at.notes_model, "chosen": "notes" in picked, "price": offered.shown(of_notes), "at_most": notes.at_most(at)}, "ceiling": at.ceiling or None, "problems": problems,
             "presets": [{"id": name, "about": about, "modelled_in_detail": _made(Chosen(preset=name)).crafts} for name, about in PRESETS.items()],
             "optional": {"pictures": gen.enabled(), "paid_voices": tts.paid(), "thinks_first": config.REASONING != "off"}, "catalogue": offered.state()}
