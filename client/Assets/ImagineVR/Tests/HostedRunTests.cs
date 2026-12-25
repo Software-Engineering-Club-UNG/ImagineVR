@@ -232,6 +232,21 @@ namespace ImagineVR.Tests
             public void Gone() { }
         }
 
+        /// <summary>What the headset is told, on its way to what shows it: so that a test can say which commits there were.</summary>
+        sealed class Overheard : IReplica
+        {
+            readonly IReplica _to;
+            readonly List<HostedCommit> _commits;
+            public Overheard(IReplica to, List<HostedCommit> commits) { (_to, _commits) = (to, commits); }
+            public void Whole(HostedSnapshot snapshot, Action<bool> then) => _to.Whole(snapshot, then);
+            public void Commit(HostedCommit commit) { _commits.Add(commit); _to.Commit(commit); }
+            public void Moves(HostedMotion motion) => _to.Moves(motion);
+            public void Came(HostedAct act) => _to.Came(act);
+            public void Gone() => _to.Gone();
+        }
+
+        readonly List<HostedCommit> _commits = new List<HostedCommit>();
+
         MacLink _link;
         Shown _shown;
         Reach _reach;
@@ -285,7 +300,7 @@ namespace ImagineVR.Tests
             _shown = new Shown();
             var keep = new HostedKeep(Path.Combine(folder, "headset"), "1.0.0-run");
             var trace = new HeadsetTrace(Path.Combine(folder, "headset", "logs"), "1.0.0-run", () => HostedClock.Now);
-            _link = new MacLink(HeadsetSelf.Here(keep.Label), keep, shown ?? _shown, nearby, trace, null, (by, reach) =>
+            _link = new MacLink(HeadsetSelf.Here(keep.Label), keep, new Overheard(shown ?? _shown, _commits), nearby, trace, null, (by, reach) =>
             {
                 _reach = reach;
                 if (by == CarrierKind.WebSocket) return noWebSocket ? Task.FromException<ICarrier>(new CarrierFailure("tls_failed", true)) : WebSocketCarrier.Open(reach);
