@@ -127,6 +127,17 @@ each other, a stage nothing leads to. What can be put right one way only is; for
 faults and no new one. If one is left, or there was no time or room to ask, the closing words say what does not work, and the
 log says so, with the rule's id if it may quote (`IMAGINE_LOG_CONTENT`). Nothing built is taken away, and a place without a way to win is not a fault.
 
+### Where the goal is
+
+One optional field, `at`, says what an objective is about: the id of a thing or of a zone. It is in three places, `hud` beside `objective`, `stage` beside `goal`, and the rule action `objective` beside `text`. (Everywhere else `at` is a position, and `hud.board.at` still is one.) Only a headset that says `goal-v1` is ever sent it; any other gets the words as they were (#262).
+
+- **It is never a reason to refuse.** A list of names gives its first. A position, a number or `player` is dropped, and the wearer is told that the goal is not marked. Without words there is nothing to mark, and it goes silently.
+- **It is a name, not a place.** It may be of what is built later in the same turn. The world that plays it looks for it whenever it may have moved: a thing or a zone of that name, or nothing is shown. When the thing goes, the mark goes; the words stay.
+- **It belongs to its words.** Another objective has its own mark or none; `hide` and a cleared world take it away; words for a moment (`banner`) leave it. A stage's `goal` brings its mark with it, and a stage without a goal changes neither.
+- **Whoever wrote it hears of a mark on nothing** as of a `teleport` to nothing, once, at the end of the turn. The wearer does not, and nothing is taken out of the game to put it right.
+
+`shared/goal-cases.json` has each of these as statements and what is marked after each.
+
 ### What a build is held to
 
 Up to eight calls write one place. `imagine/brief.py` reads from the words of the request, with no model call, what each of them

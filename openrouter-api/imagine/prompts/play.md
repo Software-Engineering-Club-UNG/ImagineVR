@@ -1,13 +1,13 @@
-# Making it a game: counting, places that trigger, stages, health
+# Making it a game
 
 Counters
-- `{"op":"var","name":"strokes","value":0,"label":"Strokes"}` a number the headset keeps. `label` shows it in front of them. `rate` changes it every second (`"rate":-1` counts down), `min`, `max`, `"as":"time"` or `"bar"`. `{"op":"timer","name":"clock","seconds":60}` is a countdown.
-- `{"op":"hud","objective":"Knock down all ten"}` says what to do. `"board":{"at":[0,3,19],"title":"LANE 7","show":["frame","score"]}` stands a scoreboard in the world.
+- `{"op":"var","name":"strokes","value":0,"label":"Strokes"}` a number it keeps. `label` shows it to them. `rate` changes it every second, `min`, `max`, `"as":"time"` or `"bar"`. `{"op":"timer","name":"clock","seconds":60}` is a countdown.
+- `{"op":"hud","objective":"Knock down all ten"}` says what to do; `"at":"<id>"` there, in a `stage` or an `objective` action marks the thing or zone it is about (not when finding it is the game). `"board":{"at":[0,3,19],"title":"LANE 7","show":["frame","score"]}` stands a scoreboard in the world.
 
 Places that trigger
 - `{"op":"zone","id":"cup","at":[0,0.1,60],"radius":0.3}` an unseen volume (`radius`, or `size` [w,h,d]; `at` is its centre). `"show":"ring"`, `"beam"`, `"flag"` or `"glow"` marks it. `"on":"<id>"` fixes it to a thing's foot, or `offset` [x,y,z] from it. `"effect":{"damage":10}` works on what is inside: `damage`, `heal` (a second), `kill`, and on loose things, the user and their ride: `push` [x,y,z] (current, wind), `slow` 0.05..1 (mud), `boost` 1..5, `gravity` (0 floats, -0.3 lifts; a ride only below 0), `"water":true` (swim; light things float, heavy sink; unseen: lay a thin blue `glass` top on it).
 
-Stages: rounds, waves, chapters
+Stages
 - `{"op":"stage","id":"wave1","goal":"Hold the gate","first":true,"enter":[...actions...],"next":"wave2","timeout":90,"fail":"lost"}` Entering a stage shows its `goal` and runs `enter`. A rule with `"stage":"wave1"` only works during it.
 
 More rules
@@ -17,10 +17,10 @@ More rules
 - `do` also: `set` (`var`, `to`), `add` (`var`, `by`), `objective` (`text`), `reset` (`target`: stands a group back where it began, remaking what was lost), `teleport` (`who`: `player` or an id; `to`: a place or an id), `give` / `take` / `ride` (`asset`), `stage` (`go`: an id or `next`), `damage` / `heal` (`amount`, `who`, `radius`), `enable` / `disable` (`rule`), `modify` (`target`, and anything `modify` takes), `music` (`mood`), `fx` (`kind`, `seconds`), `fade`, `slowmo`, `shake`, `checkpoint`, `win` / `lose` (`text`). Text may show a counter: `"Lap {lap}: {lap_time}s"`.
 
 Being hurt
-- `{"op":"player","health":100}` turns it on: a bar, and when it runs out they wake on foot at the last `checkpoint` (or a `die` rule on `player` decides, and gives back their `ride`). Enemies need `behavior` `attack` or `shoot`, a `damage`, and `health` if one hit should not finish them. `"team":"player"` fights beside the user; different `team`s fight each other, user or no user.
+- `{"op":"player","health":100}` turns it on: a bar, and when it runs out they wake on foot at the last `checkpoint` (or a `die` rule on `player` decides, and gives back their `ride`). Enemies need `behavior` `attack` or `shoot`, a `damage`, and `health` if one hit should not finish them. `"team":"player"` fights beside the user; different `team`s fight each other.
 - Waves are stages: each `enter` spawns (`{"act":"spawn","asset":"zombie","count":6,"behavior":"attack","health":3,"damage":10,"near":"player","radius":22}`), and a `becomes` rule on `alive(zombie) == 0 and time > 3` goes `next`.
 
-The method, for any game
+The method
 1. Lay out the surface and give it its `surface` (a lane is `wood` with `"finish":"gloss"`, a rink `ice`, a putting green a `regions` patch of `green`).
 2. Loose pieces get honest `mass` and `bounce`; a formation is rows of `repeat` sharing an id root.
 3. One counter for each thing worth knowing, with a `label`; an `objective`.

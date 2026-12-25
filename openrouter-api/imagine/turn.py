@@ -85,7 +85,7 @@ QUESTION = ("THIS IS A QUESTION. Answer it in one `say`, from the world and the 
 class Caps:
     """What the headset said it can play."""
     KNOWN = (structures.CAPABILITY, structures.WIDE, v3.CAPABILITY, saves.CAPABILITY, exact.CAPABILITY, style.CAPABILITY, prefs.CAPABILITY,
-             usable.CAPABILITY, locks.CAPABILITY, v3.GENERATED)
+             usable.CAPABILITY, locks.CAPABILITY, v3.GENERATED, v3.GOAL)
 
     def __init__(self, header: str = ""):
         offered = {c.strip() for c in (header or "").split(",")}
@@ -100,6 +100,7 @@ class Caps:
         self.prefs = self.play and prefs.CAPABILITY in offered
         self.ready = self.play and usable.CAPABILITY in offered
         self.locks = self.play and locks.CAPABILITY in offered
+        self.goal = self.play and v3.GOAL in offered
 
     def library(self, catalog: Catalog) -> Catalog:
         """What it has recipes for, and nothing it has not."""
@@ -112,7 +113,7 @@ class Caps:
 
     def checker(self, catalog: Catalog, world, frame: list | None = None, only: tuple[str, ...] | None = None) -> Checker:
         """Whoever turns what is written for it into what it plays."""
-        return Checker(catalog, world, frame, structures=self.structures, wide=self.wide, play=self.play, gen=self.gen, shelf=self.shelf, exactly=self.exactly, only=only)
+        return Checker(catalog, world, frame, structures=self.structures, wide=self.wide, play=self.play, gen=self.gen, shelf=self.shelf, exactly=self.exactly, only=only, goal=self.goal)
 
     def interiors(self) -> str:
         if self.wide:

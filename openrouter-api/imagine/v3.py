@@ -17,6 +17,7 @@ from . import air, expr, joints, prefs, saves, sculpt, style, turret
 from .fix import COUNTER, color, flag, ground, name_of, num, pick, points, short_name, text_of, vec
 
 CAPABILITY = "play-v1"
+GOAL = "goal-v1"                # an objective can mark the thing or the zone it is about (#262)
 GENERATED = "gen-v1"        # the headset can fetch a generated picture, panorama or voice by URL
 
 OPS = ("road", "zone", "var", "hud", "stage", "fx", "sfx", "music", "speak", "narrate", "story", "sculpt", "joint", "saves", "arrange", "style", "prefs")
@@ -447,6 +448,8 @@ class V3:
         out = {"objective": text_of(raw.get("objective", raw.get("text") if op == "objective" else None), 120),
                "banner": text_of(raw.get("banner", raw.get("text") if op in ("banner", "hud") else None), 90),
                "seconds": num(raw.get("seconds"), 0.5, 15), "color": color(raw.get("color"))}
+        if op != "scoreboard":      # there `at` is where the board stands
+            out["at"] = self._marked(raw.get("at"), out["objective"])
         show = raw.get("show")
         if isinstance(show, (list, tuple, str)):
             listed = [show] if isinstance(show, str) else show
@@ -464,6 +467,21 @@ class V3:
         out = {k: v for k, v in out.items() if v is not None}
         return out if any(k in out for k in ("objective", "banner", "show", "hide", "board")) else None
 
+    def _marked(self, value, text) -> str | None:
+        """
+        The thing or the zone that an objective is about, by name. It need not be there yet. It is never a reason to refuse anything, and
+        without an objective, or for a headset that shows no mark, it is nothing.
+        """
+        if not self.goal or not text or value in (None, "", []):
+            return None
+        if isinstance(value, list) and all(isinstance(each, str) for each in value):
+            value = value[0]
+        name = name_of(value) if isinstance(value, str) else ""
+        if name and name not in ("player", "ride", "any"):
+            return name
+        self.remark = "The goal is not marked: a mark needs the name of a thing or a place."
+        return None
+
     def _stage(self, raw: dict) -> dict | None:
         go = name_of(raw.get("go"))
         identity = name_of(raw.get("id") or raw.get("name"))
@@ -473,7 +491,8 @@ class V3:
             return None
         enter = raw.get("enter", raw.get("do")) or []
         enter = [a for a in (self._action_v3(r) for r in (enter if isinstance(enter, list) else [enter])[:10]) if a]
-        return {"id": identity, "goal": text_of(raw.get("goal") or raw.get("objective"), 120), "enter": enter or None,
+        goal = text_of(raw.get("goal") or raw.get("objective"), 120)
+        return {"id": identity, "goal": goal, "at": self._marked(raw.get("at"), goal), "enter": enter or None,
                 "next": name_of(raw.get("next")) or None, "timeout": num(raw.get("timeout", raw.get("seconds")), 1, 3600),
                 "fail": name_of(raw.get("fail")) or None, "first": True if flag(raw.get("first", raw.get("start"))) else None}
 
@@ -627,6 +646,7 @@ class V3:
                 out["sound"] = self._sound_name(raw.get("sound"), None)
             elif act == "objective":
                 out["text"] = text_of(raw.get("text"), 120) or ""
+                out["at"] = self._marked(raw.get("at"), out["text"])
             elif act == "reset":
                 out["target"] = name_of(raw.get("target") or raw.get("id") or raw.get("group")) or None
             elif act == "teleport":
