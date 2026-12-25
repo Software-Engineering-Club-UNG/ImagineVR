@@ -6,7 +6,7 @@ Meeting one of these is no news, but how much it bothers you is.
 
 - **Anything on a real Quest 3S**: whether the headset finds and reaches the Mac, the camera reading the code, the microphone, hands, sound, comfort and frame rate.
 - A Mac other than the one that made the app, and a new user account there. The app is signed for local use and not notarized.
-- A whole evening of play. The longest run was 30 minutes with a simulated headset, and little was built in it.
+- A whole evening of play. The longest run was 30 minutes with a simulated headset, and nothing was built in it.
 - Building with a real AI model from the packed app. What is tried without one is every step around it.
 
 ## Put off until there is a headset

@@ -20,7 +20,7 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 3 | Enter the six digits | "Connected to" and the Mac's name |
 | 4 | Disconnect, then **Scan desktop QR** | It finds the code at arm's length, and only connects after you confirm |
 | 5 | Refuse the camera once | It says so, and **Nearby computers** still works |
-| 6 | Take the headset off for a minute, and put it on again | It comes back by itself |
+| 6 | Take the headset off for half a minute, and put it on again (the Mac keeps your place for one minute) | It comes back by itself |
 
 ## B. The workshop (5 minutes, costs nothing)
 

@@ -56,7 +56,7 @@ On the Mac, **Live view** then shows the world: **Follow** goes behind the playe
 ## 6. Tell us how it went
 
 - In the headset: X, then **Mark feedback**, and choose a word for it. It marks the moment and does not disturb the game.
-- On the Mac: **Feedback** has room for a sentence, **Review** shows a session as it went, and **Export** makes one file of it. That file has no sound, no saves, no keys and no words that you said, unless you switch those on. It stays on the Mac until you send it to somebody.
+- On the Mac: **Feedback** has room for a sentence, **Review** shows a session as it went, and **Export** makes one file of it. That file never holds sound, saves, keys or pairing codes. What you said and the notes you wrote are left out too, unless you switch them on there. It stays on the Mac until you send it to somebody.
 
 ## 7. When something is wrong
 
