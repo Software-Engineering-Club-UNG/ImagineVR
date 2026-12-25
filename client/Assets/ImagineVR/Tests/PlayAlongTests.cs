@@ -186,7 +186,7 @@ namespace ImagineVR.Tests
                 saved = string.Join("\n", System.Text.Encoding.UTF8.GetString(mac.Authority.Snapshot()).Split('\n').Skip(1).Where(line => !line.Contains("\"k\":\"now\"") && !line.Contains("\"ball\"")));
                 // (things are numbered on and on, in one world after the other)
                 var numbers = new List<string>();
-                saved = Regex.Replace(saved, "\\b\\d{9}\\b", m => { if (!numbers.Contains(m.Value)) numbers.Add(m.Value); return "#" + numbers.IndexOf(m.Value); });
+                saved = Regex.Replace(saved, "(?<=\"(i|first)\":)\\d+", m => { if (!numbers.Contains(m.Value)) numbers.Add(m.Value); return "#" + numbers.IndexOf(m.Value); });
                 string score = MiniJson.Serialize(mac.World.Play.Progress().Under("vars"));
                 string changes = string.Join(" ", mac.Changes(null, before).Select(each => each.Text("c")).Where(c => c != "set").Concat(mac.Events(null, before).Select(each => each.Text("act"))));
                 ends.Add((saved, score, changes));

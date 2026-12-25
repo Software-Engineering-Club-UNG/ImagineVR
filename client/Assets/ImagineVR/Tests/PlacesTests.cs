@@ -31,6 +31,7 @@ namespace ImagineVR.Tests
             _mac = new OwnWorld();
             _wearer = Hosted.Wearing();
             _mac.HasLease = true;
+            _acts = 0;
             _places = new Places(World, _mac.Authority.Wearer);
             yield return Plays(lines);
         }

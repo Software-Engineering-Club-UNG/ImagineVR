@@ -285,6 +285,15 @@ namespace ImagineVR.Tests
             yield return Until_(() => Offers.Last?.State == Offers.Stands.On && Offers.Last.Is.Kind == kind, kind + " is on show");
         }
 
+        /// <summary>The service hears once that the Mac itself has ended one, and why.</summary>
+        IEnumerator Ended(string id, string why)
+        {
+            List<Dictionary<string, object>> Told() => _service.Said("effect_end").Where(each => each.Text("id") == id).ToList();
+            yield return Until_(() => Told().Count > 0, "the service is told of it");
+            yield return Passes(0.4f);
+            Hosted.Has(Told().Single(), "e", E, "why", why);
+        }
+
         IEnumerator Holds(float seconds, params Key[] keys)
         {
             InputSystem.QueueStateEvent(_keys, new KeyboardState(keys));
@@ -396,7 +405,6 @@ namespace ImagineVR.Tests
             // two at once, and what each is over for
             _answers = Taken;
             yield return Sends(Effect.Ducks, clear);
-            string ducks = Offers.Last.Is.Id;
             yield return Later(Offers.BetweenMs / 1000.0);
             yield return Sends(Effect.Hat, Top("barrel"));
             string hat = Offers.Last.Is.Id;
@@ -418,24 +426,30 @@ namespace ImagineVR.Tests
             Proxy wearer = _world.Authority.Wearer;
             barrel.transform.position = wearer.RightHand.position;
             Physics.SyncTransforms();
-            (_wearer.Right.Grip, _wearer.Right.Holds) = (1f, barrel.Number);
-            yield return Until_(() => wearer.Is.Right.Holds == barrel.Number, "their hand is closed");
+            _wearer.Right.Grip = 1f;
+            yield return Until_(() => wearer.Is.Right.Grip > 0.9f, "their hand is closed");
             Vector3 palm = wearer.RightHand.position;
             Assert.AreEqual("done", _world.Authority.Acted(Hosted.Said("k", "act", "g", 1, "a", 1, "do", "grab", "hand", "r", "in", 0, "jump", (int)_wearer.Jump, "i", barrel.Number, "how", "touch",
                 "at", HostedState.Numbers(palm.x, palm.y, palm.z, 0, 0, 0, 1))).Text("code"));
             yield return Until_(() => _world.Along.Find(hat) == null, "the hat is off");
-            Dictionary<string, object> ended = _service.Said("effect_end").Single();
-            Hosted.Has(ended, "e", E, "id", hat, "why", "held");
+            yield return Ended(hat, "held");
             yield return Passes(0.1f);
             StringAssert.Contains("They picked it up, so the hat is off.", Regex.Replace(Read(), "\\s+", " "));
+            // it is put down, out of the way
+            Assert.AreEqual("done", _world.Authority.Acted(Hosted.Said("k", "act", "g", 1, "a", 2, "do", "release", "hand", "r", "i", barrel.Number, "lost", true)).Text("code"));
+            barrel.transform.position = new Vector3(-9f, 0.6f, 4f);
+            _wearer.Right.Grip = 0f;
             // something is put where the ducks walk
+            yield return Later(Effect.Longest / 1000.0);
+            yield return Until_(() => Offers.Count == 0, "the first ones are through");
+            yield return Sends(Effect.Ducks, clear);
+            string ducks = Offers.Last.Is.Id;
             Vector3 half = (_world.Along.Find(ducks).Points[0] + _world.Along.Find(ducks).Points[1]) * 0.5f;
             Assert.IsTrue(Statement.TryParse("{\"op\":\"spawn\",\"id\":\"rock\",\"asset\":\"boulder\",\"at\":[" + half.x.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ",0,"
                 + half.z.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "]}", out Statement rock));
             _world.Authority.Play(rock, OwnWorld.Wish, 100);
             yield return Until_(() => Offers.Count == 0, "the ducks are off");
-            Hosted.Has(_service.Said("effect_end").Last(), "id", ducks, "why", "blocked");
-            Assert.AreEqual(2, _service.Said("effect_end").Count, "each is told once");
+            yield return Ended(ducks, "blocked");
 
             // what wears one is taken away
             yield return Later(Offers.BetweenMs / 1000.0);
@@ -444,7 +458,7 @@ namespace ImagineVR.Tests
             Assert.IsTrue(Statement.TryParse("{\"op\":\"remove\",\"id\":\"snowman\",\"t\":0.1}", out Statement gone));
             _world.Authority.Play(gone, OwnWorld.Wish, 101);
             yield return Until_(() => Offers.Count == 0, "the hat went with it");
-            Hosted.Has(_service.Said("effect_end").Last(), "id", hat, "why", "gone");
+            yield return Ended(hat, "gone");
 
             // they take the leave back while it is on show, or the game stands still
             yield return Later(Offers.BetweenMs / 1000.0);
@@ -462,7 +476,10 @@ namespace ImagineVR.Tests
             Room("paused");
             yield return Until_(() => _world.Along.Count == 0 && Offers.Count == 0, "nothing goes on while they are away");
             Room("active");
-            yield return Until_(() => _world.RoomState == "active" && Offers.No(Effect.Hat) is null or "cooldown", "they are back");
+            yield return Until_(() => _world.RoomState == "active", "they are back");
+            Assert.AreEqual("watch_off", Offers.No(Effect.Hat), "the leave ended with it");
+            Allows(true, true, true);
+            yield return Until_(() => Offers.No(Effect.Hat) is null or "cooldown", "they allow it again");
             yield return Passes(0.3f);
             Assert.AreEqual((0, 0), (Offers.Count, _world.Along.Count), "it does not come back with them");
             CollectionAssert.IsEmpty(_service.Calls("/v1/"), "nobody was asked anything for any of it");
