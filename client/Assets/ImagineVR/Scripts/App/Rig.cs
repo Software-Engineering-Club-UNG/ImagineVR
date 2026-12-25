@@ -97,7 +97,7 @@ namespace ImagineVR
         public bool RedoPressed => !Blocked && _redo.WasPressedThisFrame();
         /// <summary>And in a headset B, while menu is held (see Halt).</summary>
         public bool RedoHeld => HaltHeld && _alt.WasPressedThisFrame();
-        /// <summary>Asks what each hand holds (see HeldHelp). A button that does nothing else, so that asking uses, stops and undoes nothing.</summary>
+        /// <summary>Asks what each hand holds (see HeldHelp), or with both empty tries the microphone (VoiceTrial). A button that does nothing else, so that asking uses, stops and undoes nothing.</summary>
         public bool HelpPressed => !Blocked && _help.WasPressedThisFrame();
         public bool LatestPressed => !Blocked && _latest.WasPressedThisFrame();
         /// <summary>Which way to turn the pages of the terminal: 1 to earlier lines, -1 to later ones. A stick pushed aside turns the user, and no page.</summary>

@@ -239,6 +239,16 @@ namespace ImagineVR.Tests
                     StringAssert.Contains(" to turn it o", _app.Help.Shown(true), why);
                     yield return LetGo();
                     break;
+                case "tries your microphone, with empty hands":
+                    Assert.IsTrue(_app.Voice.enabled = _app.Rig.LeftGrabber.Held == null && _app.Rig.RightGrabber.Held == null, "precondition");
+                    yield return Do(how);
+                    Assert.AreEqual((TerminalState.Listening, false), (_app.Terminal.State, _app.Voice.enabled), why);
+                    yield return LetGo();
+                    _app.Trial.End();
+                    yield return Frames(2);
+                    Assert.IsTrue(_app.Voice.enabled, "nobody hears them any more");
+                    _app.Voice.enabled = false;
+                    break;
                 case "tucks this away":
                     Assert.IsFalse(_app.Terminal.Collapsed, "precondition");
                     yield return Do(how);
@@ -298,7 +308,7 @@ namespace ImagineVR.Tests
             yield return null;
             Sit(xr);
             _app.ResetEverything("test");
-            yield return Until(() => Printed().Contains("says what the thing in your hand does"), "the welcome");
+            yield return Until(() => Printed().Contains(Controls.Welcome(xr).Last().Last().Does), "the welcome");
             string welcome = Printed();
             foreach (Controls.Lesson each in Controls.Welcome(xr).SelectMany(row => row)) StringAssert.Contains(each.Do + " " + each.Does, welcome);
             foreach (Controls.Lesson[] row in Controls.Welcome(xr)) Assert.LessOrEqual(string.Join(Controls.Gap, row.Select(l => l.Do + " " + l.Does)).Length + 2, _app.Terminal.Columns, "it fits its line");
@@ -307,6 +317,49 @@ namespace ImagineVR.Tests
             Play("{\"op\":\"terrain\",\"type\":\"flat\"}");
             Play("{\"op\":\"sky\",\"preset\":\"noon\"}");
             foreach (Controls.Lesson each in Controls.Welcome(xr).SelectMany(row => row)) yield return Taught(each.Does);
+        }
+
+        /// <summary>In a headset a thumb that walks or drives with the stick clicks it by accident, and that is no question (#186).</summary>
+        [UnityTest]
+        public IEnumerator TheStickClickedWhileTheyMoveTriesNoMicrophone()
+        {
+            yield return null;
+            Sit(true);
+            string how = Lesson("tries your microphone, with empty hands");
+            Vehicle vehicle = _app.World.Vehicle;
+            IEnumerator Clicked(bool tries, string when)
+            {
+                yield return Do(how);
+                Assert.AreEqual(tries ? TerminalState.Listening : TerminalState.Ready, _app.Terminal.State, when);
+                _app.Trial.End();
+                yield return Frames(2);
+            }
+            IEnumerator Pushed(float much)
+            {
+                Set(_left["thumbstick"], new Vector2(0f, much));
+                yield return Frames(3);
+                Assert.AreEqual(much, _app.Rig.MoveStick.magnitude, 0.1f, "precondition");
+            }
+            yield return Pushed(0.5f);
+            yield return Clicked(false, "walking");
+            yield return Pushed(0.2f);
+            yield return Clicked(true, "a thumb that only rests there");
+            yield return Pushed(0f);
+
+            Vector3 at = _app.Rig.RightHand.position;
+            Play(FormattableString.Invariant($"{{\"op\":\"spawn\",\"id\":\"wall\",\"asset\":\"cube\",\"at\":[{at.x},0,{at.z + 0.25f}],\"scale\":[2,6,0.4],\"solid\":true,\"climb\":true}}"));
+            yield return Frames(3);
+            yield return Hold("grip", true);
+            Assert.IsTrue(vehicle.Climber.Active, "precondition: they hang by a hand");
+            yield return Clicked(false, "climbing");
+            yield return Hold("grip", false);
+            Assert.IsFalse(vehicle.Climber.Active, "precondition");
+            Play("{\"op\":\"remove\",\"id\":\"wall\"}");
+
+            vehicle.Board(Library.FindAsset("golf_cart"), Color.white, new Vector3(9f, 0f, 4f), 40f);
+            yield return Frames(3);
+            Assert.IsTrue(vehicle.Riding, "precondition");
+            yield return Clicked(false, "in a ride");
         }
 
         // ------------------------------------------------------------------ what is held

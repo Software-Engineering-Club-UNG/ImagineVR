@@ -534,7 +534,8 @@ class Hosting:
             words = _words(scope["headers"], data)
             if words.workshop and "play-v1" not in self.caps:
                 raise _NotTaken(409, "lacks")
-            turn = self.wishes.claim(request, words, grant if grant == self._research_grant() and not words.workshop else None)
+            recorded = not words.workshop and words.check != "always"       # (what is always shown first is only kept once it is built: somebody may be trying their microphone)
+            turn = self.wishes.claim(request, words, grant if recorded and grant == self._research_grant() else None)
         except _NotTaken as exc:
             await _refuse(send, exc.status, exc.code)
         except Refused as exc:

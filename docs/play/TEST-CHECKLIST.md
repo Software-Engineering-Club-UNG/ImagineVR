@@ -20,6 +20,9 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 3 | Enter the six digits | "Connected to" and the Mac's name |
 | 4 | Disconnect, then **Scan desktop QR** | It finds the code at arm's length, and only connects after you confirm |
 | 5 | In **Scan desktop QR**, **Start scan**, refuse the access to spatial data once | It says that the permission is off, and **Nearby computers** still works |
+| 5a | **Try the microphone** on the first panel. Say something, and **Play it back**. Then whisper, shout, and say nothing | It says each time what was wrong, or that it was good, and you would say the same of what you hear |
+| 5b | Switch the microphone off in the headset's own Settings, and try it again | It says so, and where to switch it on is where it says |
+| 5c | **Play standalone**, and with empty hands click the left stick: once standing still, and a few times while you walk | Standing still it listens for three seconds and says how that was. While you walk nothing comes of it |
 | 6 | Take the headset off for half a minute, and put it on again (the Mac keeps your place for one minute) | It comes back by itself |
 
 ## B. The workshop (5 minutes, costs nothing)
@@ -30,13 +33,14 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 8 | Throw it | It leaves the hand as you threw it, without a jump |
 | 9 | Take something by pointing at it, on the ground a few metres off | It comes. Try near ones too |
 | 10 | Let go and grip again quickly, several times | It never sticks to the hand, or vanishes from it |
+| 10a | Point at the switch with an empty hand, then away | It says what to press, and you can read it without stepping closer. It is gone when you point away |
 | 11 | Press the switch, and undo | The light changes, and changes back |
-| 11a | Point at the switch with an empty hand, then away | It says what to press, and you can read it without stepping closer. It is gone when you point away |
 
 ## C. Your own world (20 minutes, costs money: set a limit first)
 
 | | What to do | Good if |
 |---|---|---|
+| 11a | X, **Try the microphone**, say something, **What did the Mac hear?** | It shows your words, and nothing is built. The next thing that you say with A is built as ever |
 | 12 | Say what you want | The words on the board are the words you said |
 | 13 | Watch it being built | The first thing is there within seconds. Nothing appears inside you |
 | 14 | Look around, walk, turn | Smooth. Nothing stutters while it is building |

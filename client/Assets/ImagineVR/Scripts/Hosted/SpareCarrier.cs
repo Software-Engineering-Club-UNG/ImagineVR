@@ -238,12 +238,13 @@ namespace ImagineVR
             return status == 200 && whole ? into.Data.ToArray() : null;
         }
 
-        public async Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish)
+        public async Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish, string check)
         {
             Whole into = null;
             var headers = new List<string> { "X-Imagine-Pass", wish.Pass };
             if (wish.To != null) { headers.Add("X-Talk-To"); headers.Add(wish.To); }
             if (wish.Preferences != null) { headers.Add("X-Preferences"); headers.Add(wish.Preferences); }
+            if (check != null) { headers.Add("X-Check"); headers.Add(check); }
             (long status, bool whole) = await Ask("POST", wish.Path, () => into = new Whole(Wire.Longest), wish.Body, wish.ContentType, 35, headers.ToArray()).ConfigureAwait(false);
             return ((int)status, whole ? into.Data.ToArray() : null);
         }
