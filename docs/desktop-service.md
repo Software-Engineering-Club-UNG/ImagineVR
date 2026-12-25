@@ -65,7 +65,7 @@ over, and so has the last save of a headset that plays here. Kill it only after 
 `http://127.0.0.1:<port>`, with `X-App-Token: <secret>` on every request. JSON both ways. This door answers on the loopback address only. Without the secret
 everything is a 401, except a `GET` of `/v1/audio/…`: those names cannot be guessed, and Unity's audio loader sends no headers.
 
-Under `/v1/` is all that the server has for a headset and for agents, as before; this door is the desktop app's own way to it. (Agreed, and not built yet: once a world has said `hello` for hosted play, `/v1/turn` here takes only what "Saying and building" in `docs/hosted-play.md` lets through, and `/v1/speak` is shut, until the service starts anew.) Under `/control/` is what this page is about.
+Under `/v1/` is all that the server has for a headset and for agents, as before; this door is the desktop app's own way to it. Once a world has said `hello` for hosted play, `/v1/turn` here takes only what "Saying and building" in `docs/hosted-play.md` lets through, and `/v1/speak` is shut, until the service starts anew. Under `/control/` is what this page is about.
 
 An error is `{"code": "…", "message": "…"}`, with a sentence that can be shown. Everywhere: `not_allowed` (401), `not_here` (404), `not_json` (400), `too_long` (413), `broke` (500).
 
@@ -281,7 +281,7 @@ is the contract between the headset, the service and the app's world. "What the 
 ## What it writes
 
 In `data`: `settings.json` (what was chosen), `models.json` (the list), `service.lock` and `service.json` (which process has the folder; the lock is given back by the system however the process ends),
-`logs/service.log` (at most 3 MB, two old ones included) and `logs/crash.log` (since the last start), `speech/` (the weights, 148 MB, and one unfinished download), `trace/` (what became of the last 20 games with a headset, 250 MB at most: `docs/hosted-play.md`, "Traces"; the app writes its own there too), and `hosted/`, which only this user may read: `host.pem` (the key of the headset's door), `devices.json` (the remembered headsets) and `name.json`. The logs quote nothing that was said or written, and have no key and no secret.
+`logs/service.log` (at most 3 MB, two old ones included) and `logs/crash.log` (since the last start), `speech/` (the weights, 148 MB, and one unfinished download), `trace/` (what became of the last 20 games with a headset, 250 MB at most: `docs/hosted-play.md`, "Traces"; the app writes its own there too), `feedback/` (markers and optional notes), `research/` (opt-in session text, cleared when deleted), `exports/` (user-created diagnostic ZIPs), and `hosted/`, which only this user may read: `host.pem` (the key of the headset's door), `devices.json` (the remembered headsets) and `name.json`. The logs quote nothing that was said or written, and have no key and no secret.
 The file `settings.json` has no key either. Everything here may be put into a report by the user, but leave out `speech/`, and **never put in anything from `hosted/`**: with `host.pem` somebody can pass for this Mac.
 
 ## Packing it
