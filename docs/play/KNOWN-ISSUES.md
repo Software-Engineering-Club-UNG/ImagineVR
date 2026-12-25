@@ -11,6 +11,7 @@ Meeting one of these is no news, but how much it bothers you is.
 - A whole evening of play. The longest run was 30 minutes with a simulated headset, and nothing was built in it.
 - Building with a real AI model from the packed app. What is tried without one is every step around it.
 - **What a friend sends, before real eyes**: whether fireflies are bright enough by day, ducks and hats are the right size, the note in the corner can be read, and the quacks are neither too loud nor too soft. Nobody has heard them in a headset; the Mac app itself plays no sound.
+- **The rover, before real eyes and hands**: whether it is large enough to be seen by your feet and small enough to be a toy, sits well in the hand, and is neither shrill nor silent. It is about a tenth of a second behind whoever drives it. By itself it finds its way round a tree or a table, not through a maze.
 - **The words over a switch**: whether they are large enough and in the way of nothing, and whether the knock of a locked one can be told from the click.
 - **The voices of characters**: they are the Mac's own, and nobody has listened to them in a headset. Whether each suits who speaks, and is loud enough, is a guess. English only. The first line after a while can take some seconds, and the words are up before it.
 - **The mark over a goal**, and the arrow to it: whether they are large enough, quiet enough, and easy on the eyes when something stands in between.
@@ -35,7 +36,7 @@ Whether an AI finds the cause of something has never been tried with a real one,
 
 ## Not in this beta
 
-- Somebody at the Mac can watch, and send fireflies, ducks and hats (#288). The toy car that they drive and you can pick up is not there yet (#289). They can't talk or write to you, or build.
+- Somebody at the Mac can watch, send fireflies, ducks and hats, and drive a toy car. They can't talk or write to you, or build.
 - One headset at a time. A Quest 3S and a Mac with Apple silicon only: no Windows, no other headset.
 - Typing works in a world of the Mac. Alone on the headset there is only the voice, and that needs a developer's server.
 - Capital letters on the headset's keyboard.

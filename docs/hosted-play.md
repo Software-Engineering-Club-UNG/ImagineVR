@@ -1216,9 +1216,9 @@ W asks to set it down, and S says the same to both without `v`:
 | 4 | it falls or tumbles |
 | 5-7 | how often it has been put back with a puff, modulo 8 |
 | 8-11 | how often it has honked, modulo 16. H begins to count with the first `motion` it has of it |
-| 12-15 | the last act with it that W has taken, by its `a`, modulo 16 |
+| 12-15 | how many acts with it W has taken, modulo 16. H counts those that were answered `done` |
 
-**In a hand.** `grab` and `release` name `i` 2147483647, and are checked as for any other thing: the hand tracked and empty, the reach, `held`, `no_such`. The outcome is `done` with `rev` null, for nothing is committed. From that moment nobody drives it. `motion` is about 100 ms behind an outcome: until the bits 12-15 have come up with the last act that was `done`, H goes by the outcome. It takes no other act: a trigger pulled with it in the hand is none. A hand that has it is full for everything else.
+**In a hand.** `grab` and `release` name `i` 2147483647, and are checked as for any other thing: the hand tracked and empty, the reach, `held`, `no_such`. The outcome is `done` with `rev` null, for nothing is committed. From that moment nobody drives it. `motion` is about 100 ms behind an outcome: until the bits 12-15 have come up with the number of acts that were `done`, H goes by the outcome. It takes no other act: a trigger pulled with it in the hand is none. A hand that has it is full for everything else.
 
 Let go of, it falls, is thrown, comes to stand and drives on from there, wherever it can stand. Where it can't (deep water, too steep, over the edge) it is back at its last safe place, with a puff.
 

@@ -15,6 +15,7 @@ One Mac, one Quest 3S, one player.
 - **Worlds are kept on the headset.** The Mac sends them over by itself. After a break you go on where you were, and you can open the last one without the Mac.
 - **Somebody can watch** at the Mac, only if you allow it: through your eyes, from behind you, flying freely, or from above.
 - **And join in**, if you allow that as well: fireflies that show you a way, a parade of ducks, a silly hat on something. One press sends it all away, and nothing of it is kept.
+- **And drive a toy car about your feet**, by a leave of its own. It waves a flag and honks, and you can pick it up and set it down on a roof.
 - **You set what it may cost**, see on the Mac what has been spent in all and on the last thing you asked for, and can choose the model.
 - **Marks, review and export** help to tell how it went. Your words are left out unless you allow them.
 - **Notes after each session** say what went wrong, on one page. If you switch it on, an AI puts them into words.
