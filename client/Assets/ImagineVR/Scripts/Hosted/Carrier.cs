@@ -40,6 +40,8 @@ namespace ImagineVR
         Task<byte[]> Fetch(string path, string pass, int most);
         Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish);
         Task<(int Status, byte[] Body)> PostSave(HostedShelf.Upload save);
+        /// <summary>Asks for the voice of a line (docs/hosted-play.md, "What no wearer asked for").</summary>
+        Task<(int Status, byte[] Body)> Speak(string pass, byte[] line);
         Task<(int Status, byte[] Body)> PostFeedback(string pass, byte[] body);
         Task<(int Status, byte[] Body)> TranscribeFeedback(string pass, byte[] wav);
         void Close();
@@ -258,6 +260,12 @@ namespace ImagineVR
             string headers = "Content-Type: application/x-ndjson\r\nContent-Length: " + save.Body.Length + "\r\nX-Imagine-Sha256: " + save.Sha256 + "\r\n";
             if (save.Request != null) headers += "X-Imagine-Request: " + save.Request + "\r\n";
             return Request("POST", save.Path, save.Pass, headers, save.Body, Wire.Longest, 35000);
+        }
+
+        public Task<(int Status, byte[] Body)> Speak(string pass, byte[] line)
+        {
+            string headers = "Content-Type: application/json\r\nContent-Length: " + line.Length + "\r\n";
+            return Request("POST", "/v1/speak", pass, headers, line, Wire.Longest, 15000);
         }
 
         public Task<(int Status, byte[] Body)> PostFeedback(string pass, byte[] body)

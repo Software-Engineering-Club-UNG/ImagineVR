@@ -89,6 +89,7 @@ namespace ImagineVR
             _play.Builds = draft => _link.Build(draft);
             _play.LetsGo = draft => _link.LetGo(draft);
             _play.Acts = _link.Act;
+            HostedVoices.Of(_play.Lines, _link);
             _play.Saves = name => _link.SaveWorld(name);
             _play.WorkshopFinished += () => { _workshopDoneOpen = _menu = true; _selected = 0; };
             _play.Follower.FirstShown += _link.NoteFirstShown;

@@ -648,6 +648,74 @@ namespace ImagineVR.Tests
             foreach (string each in new[] { first, refused, dropped, lost, "a red boat" }) StringAssert.DoesNotContain(each, log);
         }
 
+        /// <summary>The voice of a line is asked for at the Mac and fetched there, by either way, and at no other address, whatever the Mac says; and what can't be had is not waited for.</summary>
+        [UnityTest]
+        public IEnumerator AVoiceComesFromTheMacAndFromNowhereElse([Values(false, true)] bool spare)
+        {
+            _mac.Spare = spare;
+            if (spare) _breaks = reach => new MissingMethodException("x");
+            yield return Plays();
+            Lines lines = new GameObject("Lines").AddComponent<Lines>();
+            try
+            {
+                HostedVoices.Of(lines, _link);
+                var said = new List<string>();
+                var got = new List<AudioClip>();
+                void Asks(string text, string voice) => lines.StartCoroutine(lines.Asks(text, voice, said.Add));
+                void Gets(string url, Func<bool> wanted = null) => lines.StartCoroutine(lines.Gets(url, 5, wanted ?? (() => true), got.Add));
+                string name = "/v1/audio/" + new string('a', 32) + ".wav", other = "http://10.0.0.7:8000" + name;
+                _mac.Sounds[name] = Voice.EncodeWav(new float[4321], 1, 16000);
+                _mac.Speaks = line => (200, other);
+                Asks("Which way?", "gruff");
+                yield return Until(() => said.Count == 1, "no answer");
+                Assert.AreEqual(other, said[0]);
+                Dictionary<string, object> asked = MiniJson.ParseObject(_mac.Lines.Single());
+                Assert.AreEqual(("Which way?", "gruff"), (asked.Text("text"), asked.Text("voice")));
+
+                // of the address only the end counts
+                Gets(other);
+                yield return Until(() => got.Count == 1, "it never comes");
+                Assert.AreEqual(4321, got[0].samples);
+                CollectionAssert.AreEqual(new[] { name }, _mac.Listened);
+                foreach (string odd in new[] { "https://example.invalid/voice.mp3", "http://10.0.0.7/v1/audio/../hosted/snapshot/1", "", null }) Gets(odd);
+                yield return Until(() => got.Count == 5, "it waits for what can't be had");
+                Assert.IsTrue(got.Skip(1).All(each => each == null));
+                Assert.AreEqual(1, _mac.Listened.Count, "it asks for something that is no voice");
+                Gets(name.Replace('a', 'b'));
+                yield return Until(() => got.Count == 6, "it waits for one that the Mac has no more");
+                Assert.IsNull(got[5]);
+
+                // many at once are asked for in their order, a few at a time, and one that nobody wants any more is not
+                bool wanted = true;
+                for (int i = 0; i < 8; i++) Asks("line " + i, null);
+                Gets(name, () => wanted);
+                wanted = false;
+                yield return Until(() => said.Count == 9, "not all are answered");
+                Assert.AreEqual(9, _mac.Lines.Count);
+                Assert.IsFalse(MiniJson.ParseObject(_mac.Lines.Last()).ContainsKey("voice"));
+                Assert.AreEqual((6, 1), (got.Count, _mac.Listened.Count(each => each == name)), "what nobody wants is fetched");
+
+                // nothing can speak, or not now, or nobody is there
+                foreach (var answer in new (int, string)[] { (200, null), (429, null), (409, null), (500, null) })
+                {
+                    _mac.Speaks = line => answer;
+                    int before = said.Count;
+                    Asks("Hello.", null);
+                    yield return Until(() => said.Count == before + 1, "no answer to " + answer);
+                    Assert.IsNull(said[before]);
+                }
+                _mac.Cut();
+                yield return Until(LinkState.Paused);
+                int all = said.Count;
+                Asks("Anybody?", null);
+                yield return Until(() => said.Count == all + 1, "it waits for a Mac that is gone");
+                Assert.IsNull(said[all]);
+                string kept = Path.Combine(Application.temporaryCachePath, "voices");
+                Assert.AreEqual(0, Directory.Exists(kept) ? Directory.GetFiles(kept).Length : 0, "a voice is left on the disk");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(lines.gameObject); }
+        }
+
         /// <summary>What was heard is shown before it is built, if they want it so or the recogniser is unsure of it (#185). An older Mac knows nothing of it.</summary>
         [UnityTest]
         public IEnumerator WhatWasHeardWaitsForAYesAndGoesOnceWithTheOneItWasSaidTo([Values(false, true)] bool spare)

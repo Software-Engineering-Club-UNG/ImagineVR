@@ -75,6 +75,10 @@ namespace ImagineVR.Tests
         /// <summary>Those until now: more may come while a test looks through them.</summary>
         public List<Came> Wished { get { lock (_gate) return new List<Came>(_wished); } }
         public (int Status, string Code) Answer = (200, null);
+        /// <summary>What it says to a line that is to be spoken, the lines that came, the sounds that it has by their address, and what of them was asked for.</summary>
+        public Func<string, (int Status, string Audio)> Speaks = _ => (200, null);
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> Sounds = new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>();
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> Lines = new System.Collections.Concurrent.ConcurrentQueue<string>(), Listened = new System.Collections.Concurrent.ConcurrentQueue<string>();
         /// <summary>Where a connection is cut: "hello", "rounds" or null.</summary>
         public string Cuts;
         public byte[] Host => Crypto.Sha256(_certificate.GetRawCertData());
@@ -215,6 +219,21 @@ namespace ImagineVR.Tests
                         var came = new Came { Request = request, Type = Header(head, "content-type"), Check = Header(head, "x-check"), Checked = Header(head, "x-checked"), To = Header(head, "x-talk-to"), Body = body, Bytes = length };
                         lock (_gate) _wished.Add(came);
                         Answers(tls, Answer.Status, Encoding.UTF8.GetBytes(Text("request", request, "state", "heard", "code", Answer.Code, "told", 0)));
+                        continue;
+                    }
+                    if (what == "POST /v1/speak" && Header(head, "x-imagine-pass") == Pass && Pass != "")
+                    {
+                        Lines.Enqueue(body);
+                        (int status, string audio) = Speaks(body);
+                        Answers(tls, status, Encoding.UTF8.GetBytes(Text("audio", audio)));
+                        continue;
+                    }
+                    if (what.StartsWith("GET /v1/audio/") && Header(head, "x-imagine-pass") == Pass && Pass != "")
+                    {
+                        string sound = what.Substring("GET ".Length);
+                        Listened.Enqueue(sound);
+                        bool there = Sounds.TryGetValue(sound, out byte[] data);
+                        Answers(tls, there ? 200 : 404, there ? data : new byte[0]);
                         continue;
                     }
                     Answers(tls, 401, new byte[0]);

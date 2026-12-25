@@ -22,7 +22,7 @@ namespace ImagineVR.Tests
         Keyboard _keys;
         InputSettings.EditorInputBehaviorInPlayMode _focus;
         InputSettings.BackgroundBehavior _behind;
-        long _rev;
+        long _g = 1, _rev;
 
         [SetUp]
         public void SetUp()
@@ -30,6 +30,7 @@ namespace ImagineVR.Tests
             Sfx.Init(null);      // kept outside what is destroyed after each test
             ImagineApp.Quiet = true;
             ImagineApp.Typing = false;
+            _g = 1;
             _focus = InputSystem.settings.editorInputBehaviorInPlayMode;
             _behind = InputSystem.settings.backgroundBehavior;
             InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
@@ -69,7 +70,7 @@ namespace ImagineVR.Tests
                 }
                 yield return PlayedService.Until(() => mac.Authority.Stands && !mac.World.Terrain.Settling, "all of it is there");
                 does(mac);
-                all = new HostedSnapshot { Id = "0", G = 1, Rev = _rev = mac.Authority.Revision, Tick = mac.Authority.Tick, Lines = mac.Authority.Snapshot() };
+                all = new HostedSnapshot { Id = "0", G = _g, Rev = _rev = mac.Authority.Revision, Tick = mac.Authority.Tick, Lines = mac.Authority.Snapshot() };
             }
             bool? stands = null;
             _play.Follower.Whole(all, good => stands = good);
@@ -79,7 +80,7 @@ namespace ImagineVR.Tests
 
         void Commit(params object[] change) => _play.Follower.Commit(new HostedCommit
         {
-            G = 1, Rev = ++_rev, Tick = 10 * _rev, Acts = new List<object>(), Events = new List<object>(), Changes = new List<object> { Hosted.Said(change) }
+            G = _g, Rev = ++_rev, Tick = 10 * _rev, Acts = new List<object>(), Events = new List<object>(), Changes = new List<object> { Hosted.Said(change) }
         });
 
         static string Plain(string rich) => Regex.Replace(rich, "<[^>]*>", "");

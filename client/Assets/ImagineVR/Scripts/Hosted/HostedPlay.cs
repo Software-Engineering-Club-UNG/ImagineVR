@@ -36,6 +36,8 @@ namespace ImagineVR
         public Terminal Terminal { get; private set; }
         public Voice Voice { get; private set; }
         public Hud Hud { get; private set; }
+        /// <summary>What is heard of what somebody says there, and of what the builder does.</summary>
+        public Lines Lines { get; private set; }
 
         readonly HostedWishView _view = new HostedWishView();
         readonly Dictionary<string, object> _open = new Dictionary<string, object>();       // what has had no end yet, and its place in the terminal
@@ -54,6 +56,7 @@ namespace ImagineVR
         TMP_FontAsset _font;
         TypeBox _box;
         float _haltAt = -1f;
+        long _heard;                    // the world whose lines are heard
         bool _plays, _told, _stood, _workshopHinted, _workshopDone;
         GameObject _workshopRing;
         TextMeshPro _workshopLabel, _watchBadge;
@@ -90,6 +93,9 @@ namespace ImagineVR
             _box = gameObject.AddComponent<TypeBox>();
             _box.Init(rig, text => Type(text));
 
+            Lines = gameObject.AddComponent<Lines>();
+            Lines.Where = () => Follower.World;
+
             rig.Elsewhere = this;
             Follower = new Follower(Make, rig);
             Follower.Refused += action =>
@@ -116,11 +122,15 @@ namespace ImagineVR
             world.Music = new Music(world);
             world.Sent += Goes;
             world.Noted += Terminal.Note;
+            Lines.Of(world);
             return world;
         }
 
         void Shows(World world)
         {
+            // (the same one once more, after the connection was lost, goes on with what was being said)
+            if (_heard != Follower.G) Lines.Hush();
+            _heard = Follower.G;
             if (Hud != null) Destroy(Hud.gameObject);
             Hud = new GameObject("Hud").AddComponent<Hud>();
             Hud.transform.SetParent(transform, false);
@@ -316,6 +326,7 @@ namespace ImagineVR
             if (_rig.HaltPressed)
             {
                 Voice.Cancel();
+                if (_open.Count > 0) Lines.Hush();
                 Stops();
                 _haltAt = Time.unscaledTime;
             }
@@ -417,6 +428,7 @@ namespace ImagineVR
             _drafted.Clear();
             _over = _rang = null;
             _card.Show(null, false);
+            Lines.Hush();
             _told = _stood = _workshopHinted = _workshopDone = false;
             Workshop = false;
             HideWorkshopGuides();
@@ -661,7 +673,10 @@ namespace ImagineVR
                     else Terminal.Prompt(text);
                     break;
                 case "think": Terminal.Think(text); break;
-                case "say": if (text.Length > 0) Terminal.Say(text); break;
+                case "say":
+                    if (text.Length > 0) Terminal.Say(text);
+                    if (line.Text("audio") != null) Lines.Builder(line.Text("audio"), Terminal.transform);
+                    break;
                 case "ready": if (text.Length > 0) Terminal.Note(text); break;
             }
         }

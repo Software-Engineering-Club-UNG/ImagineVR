@@ -126,8 +126,8 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator AVoiceThatDoesNotComeIsWaitedForOnlySoLong([Values(false, true)] bool refused)
         {
-            _app.Conductor.VoiceWait = refused ? 60f : 0.8f;
-            _app.Conductor.VoiceTurnWait = refused ? 60f : 0.2f;
+            _app.Conductor.Lines.VoiceWait = refused ? 60f : 0.8f;
+            _app.Conductor.Lines.VoiceTurnWait = refused ? 60f : 0.2f;
             yield return Someone("guide", -2f);
             yield return Someone("ann", 2f);
             float said = Time.realtimeSinceStartup;

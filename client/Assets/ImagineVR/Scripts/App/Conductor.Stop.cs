@@ -5,11 +5,7 @@ namespace ImagineVR
 {
     public sealed partial class Conductor
     {
-        readonly List<GameObject> _speeches = new List<GameObject>();    // characters' voices, each a thing of its own where they stand
         float _begunAt;     // when the turn being played began to be
-
-        /// <summary>Goes up whenever what is being said is cut short: a voice asked for before then is not wanted when it comes.</summary>
-        public int Hushed { get; private set; }
 
         /// <summary>
         /// The user wants no more of what is in hand. It ends here and now, wherever it is (being sent, thought
@@ -96,15 +92,6 @@ namespace ImagineVR
         void Unheard(Turn turn)
         {
             if (turn.IsAudio && turn.Said == null && turn.PromptHandle != null) Terminal.FillPrompt(turn.PromptHandle, "(stopped)");
-        }
-
-        void Hush()
-        {
-            Hushed++;       // (which is how a voice on its way finds that it is not wanted)
-            _voice.Stop();
-            Unsay();
-            foreach (GameObject speech in _speeches) if (speech != null) Destroy(speech);
-            _speeches.Clear();
         }
     }
 }
