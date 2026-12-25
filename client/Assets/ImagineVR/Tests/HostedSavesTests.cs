@@ -48,6 +48,9 @@ namespace ImagineVR.Tests
         [TearDown]
         public void TearDown()
         {
+            // a coroutine that a failure ends is never disposed of, and a world that is left goes on in every test after it
+            foreach (Authority left in UnityEngine.Object.FindObjectsByType<Authority>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                UnityEngine.Object.DestroyImmediate(left.gameObject);
             if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
         }
 
@@ -588,9 +591,12 @@ namespace ImagineVR.Tests
                 "{\"op\":\"state\",\"k\":\"doors\",\"open\":[\"broken\"],\"locked\":[]}\n{\"op\":\"state\",\"k\":\"game\",\"vars\":{\"score\":7}}\n");
             yield return PlayedService.Until(() => mac.Authority.Stands, "ground");
             Assert.IsTrue(mac.Authority.Load(odd, "odd", null));
-            // a door that there is no more to, as any of the many things to be put back may turn out to be; it is put there while the ground is made
+            // a door that is gone, as any of the many things to be put back may turn out to be: it can't be moved, and can still be asked how it was.
+            // It is put there while the ground is made
+            var gone = new GameObject("Broken door").AddComponent<StructureDoor>();
+            UnityEngine.Object.DestroyImmediate(gone.gameObject);
             var doors = (Dictionary<string, StructureDoor>)typeof(StructureSystem).GetField("doors", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(mac.World.Structures);
-            doors["broken"] = null;
+            doors["broken"] = gone;
             yield return PlayedService.Until(() => mac.NewGeneration > 1 && mac.Authority.Stands, "it never stood again");
             Assert.AreEqual(7.0, mac.World.Play.Number("score"), "and what could be put back is there");
         }
