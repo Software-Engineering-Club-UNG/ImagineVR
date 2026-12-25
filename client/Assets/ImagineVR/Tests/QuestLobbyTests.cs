@@ -76,6 +76,30 @@ namespace ImagineVR.Tests
             public IReadOnlyList<(string Path, string Name)> ListNamed() { Looks++; return _items; }
         }
 
+        /// <summary>The panel as it is just now, left in $CHECK_OUT to be looked at.</summary>
+        static void Pictured(RectTransform panel, string name)
+        {
+            if (!(Environment.GetEnvironmentVariable("CHECK_OUT") is string kept)) return;
+            Canvas.ForceUpdateCanvases();
+            var eye = new RenderTexture(1200, 960, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
+            Camera cam = panel.GetComponent<Canvas>().worldCamera;
+            var stood = new Pose(cam.transform.position, cam.transform.rotation);
+            cam.transform.SetPositionAndRotation(panel.position - panel.forward * 0.95f, panel.rotation);
+            cam.targetTexture = eye;
+            cam.Render();
+            cam.targetTexture = null;
+            cam.transform.SetPositionAndRotation(stood.position, stood.rotation);
+            RenderTexture was = RenderTexture.active;
+            RenderTexture.active = eye;
+            var picture = new Texture2D(eye.width, eye.height, TextureFormat.RGB24, false);
+            picture.ReadPixels(new Rect(0, 0, eye.width, eye.height), 0, 0);
+            picture.Apply();
+            RenderTexture.active = was;
+            File.WriteAllBytes(Path.Combine(kept, name + ".png"), picture.EncodeToPNG());
+            Object.DestroyImmediate(picture);
+            Object.DestroyImmediate(eye);
+        }
+
         [UnityTest]
         public IEnumerator WorstCaseLobbyPausePrivacyAndSavesMenusNeverExceedEightRows()
         {
@@ -152,8 +176,17 @@ namespace ImagineVR.Tests
                 fPage.SetValue(lobby, pagePrivacy);
                 fPrivacyFrom.SetValue(lobby, pageConnecting);
                 options.Clear();
-                mChoices.Invoke(lobby, new object[] { null, null });
+                var words = new object[] { null, null };
+                mChoices.Invoke(lobby, words);
                 string[] privacyLabels = Labels();
+                // all of it can be read above the choices
+                var detail = (TMPro.TextMeshProUGUI)typeof(QuestLobby).GetField("_detail", Inst).GetValue(lobby);
+                ((TMPro.TextMeshProUGUI)typeof(QuestLobby).GetField("_heading", Inst).GetValue(lobby)).text = (string)words[0];
+                detail.text = (string)words[1];
+                typeof(QuestLobby).GetMethod("Draw", Inst).Invoke(lobby, new object[] { LinkState.Playing });
+                Assert.LessOrEqual(detail.GetPreferredValues(detail.text, detail.rectTransform.rect.width, 0f).y, detail.rectTransform.rect.height, "it runs into the choices: " + detail.text);
+                foreach (string named in new[] { "Help", "Mischief", "sends them away", "Research stores words" }) StringAssert.Contains(named, detail.text);
+                Pictured((RectTransform)detail.transform.parent, "privacy");
                 Assert.LessOrEqual(privacyLabels.Length, 8, "Privacy exceeded 8 rows: " + string.Join(", ", privacyLabels));
                 CollectionAssert.Contains(privacyLabels, "Delete session research");
                 CollectionAssert.IsSubsetOf(new[] { "Watch on Mac: On", "Help from Mac: On", "Mischief from Mac: On" }, privacyLabels, "each leave is seen, and has a switch of its own");

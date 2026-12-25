@@ -266,9 +266,10 @@ namespace ImagineVR
                     break;
                 case Page.Privacy:
                     title = "Watching & privacy";
-                    text = (_link.WatchLabel != null ? _link.WatchLabel + " · " : "")
-                        + (_link.WatchEnabled ? "Help lets a friend at the Mac light your way with fireflies. Mischief lets them send ducks and silly hats. " + Controls.Alt.Name(_rig.XrActive) + " sends it all away. Research stores words on paired devices only."
-                        : "Watch shares the accepted world on the Mac (never mic audio, saves or keys). Research stores words on paired devices only.");
+                    // (there is room for three lines, and each choice says itself whether it is on)
+                    text = _link.WatchEnabled
+                        ? "Help: fireflies. Mischief: ducks and hats. In a world, " + Controls.Alt.Name(_rig.XrActive) + " sends them away. Research stores words on paired devices only."
+                        : "Watch shares the accepted world on the Mac (never mic audio, saves or keys). Research stores words on paired devices only.";
                     Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
                     if (_link.WatchEnabled)
                     {
