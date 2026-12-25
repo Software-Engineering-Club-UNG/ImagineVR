@@ -111,7 +111,7 @@ namespace ImagineVR.Tests
             cam.nearClipPlane = near;
         }
 
-        /// <summary>A rule had begun to darken their view when they went to another world. Nobody would ever have ended it.</summary>
+        /// <summary>A rule darkens their view, and so does being hurt, for a moment. One that had begun when they went to another world is over there.</summary>
         [UnityTest]
         public IEnumerator AViewThatWasDarkIsClearInTheNextWorld()
         {
@@ -120,7 +120,16 @@ namespace ImagineVR.Tests
             int many = Before().Length;
             _play.Hud.Fade(1.5f, Color.black);
             for (float until = Time.time + 0.6f; Time.time < until;) yield return Frames(1);
-            Assert.IsTrue(Before().Any(each => each.GetComponent<MeshRenderer>().enabled), "it is dark");
+            float Dark() => Before().Where(each => each.GetComponent<MeshRenderer>().enabled).Select(each => each.GetComponent<MeshRenderer>().sharedMaterial.GetFloat("_Fade")).DefaultIfEmpty(0f).Max();
+            Assert.Greater(Dark(), 0.8f, "it is dark");
+            for (float until = Time.time + 1.4f; Time.time < until;) yield return Frames(1);
+            Assert.AreEqual(0f, Dark(), 0.01f, "and light again by itself");
+            _play.Hud.Hurt(Vector3.zero);
+            for (float until = Time.time + 0.1f; Time.time < until;) yield return Frames(1);
+            { float shade = Dark(); Assert.IsTrue(shade > 0.1f && shade < 0.4f, "hurt: a shade, and no more, not " + shade); }
+            _play.Hud.Fade(1.5f, Color.black);
+            for (float until = Time.time + 0.6f; Time.time < until;) yield return Frames(1);
+            Assert.Greater(Dark(), 0.8f, "dark once more");
             for (int i = 0; i < 3; i++) yield return Enters(Garden);
             for (float until = Time.time + 0.8f; Time.time < until;) yield return Frames(1);
             Assert.AreEqual(many, Before().Length, "none of the worlds before is before their eyes");

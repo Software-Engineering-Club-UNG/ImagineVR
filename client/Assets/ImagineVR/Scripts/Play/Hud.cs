@@ -281,6 +281,7 @@ namespace ImagineVR
                 if (now < _fadeUntil) { float t = 1f - (_fadeUntil - now) / _fadeSeconds; amount = Mathf.Sin(Mathf.Clamp01(t) * Mathf.PI); }
                 if (now < _hurtUntil) amount = Mathf.Max(amount, 0.35f * (_hurtUntil - now) / 0.25f);
                 _fade.Fade(amount);
+                _fade.Set(0f, Time.unscaledDeltaTime);      // (nobody else does that for this one: without it nothing is ever seen of a fade)
             }
 
             if (_dirty && now >= _dirtyAt)
