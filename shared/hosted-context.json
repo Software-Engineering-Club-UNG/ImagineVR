@@ -10,6 +10,6 @@
   "yaw": 90,
   "approval_turn": 45,
   "pose": "12.00,7.00,90.0",
-  "answer": {"op": "spawn", "id": "pine", "asset": "pine_tree", "at": [0, 0, 4], "t": 0.2},
+  "answer": {"op": "spawn", "id": "pine", "asset": "pine_tree", "at": [0, 0, 4], "scale": 0.7, "t": 0.2},
   "lands": [16, 0, 7]
 }

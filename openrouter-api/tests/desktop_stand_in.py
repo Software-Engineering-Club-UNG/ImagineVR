@@ -14,7 +14,7 @@ import types
 from pathlib import Path
 
 
-def library(how: str):
+def library(how: str, words: str):
     """faster_whisper, as far as stt.py uses it: `ready`, `slow` (it never gets there), `broken`, `deaf`, or a number of seconds that it takes."""
     known = Path(__file__).resolve().parent.parent / "imagine" / "known.pcm"
 
@@ -26,7 +26,7 @@ def library(how: str):
             (Path(folder) / "model.bin").read_bytes()
 
         def transcribe(self, samples, **_):
-            said = "Ask not what your country can do for you." if len(samples) * 2 == known.stat().st_size and how != "deaf" else "put a red ball in front of me"
+            said = "Ask not what your country can do for you." if len(samples) * 2 == known.stat().st_size and how != "deaf" else words
             return iter([types.SimpleNamespace(text=" " + said, no_speech_prob=0.0, avg_logprob=-0.1)]), None
 
     module = types.ModuleType("faster_whisper")
@@ -40,7 +40,7 @@ def main() -> None:
     sys.dont_write_bytecode = True
     os.environ["PYTHON_DOTENV_DISABLED"] = "1"
     sys.path.insert(0, str(launcher.parent))
-    sys.modules["faster_whisper"] = None if how.get("speech") == "gone" else library(how.get("speech", "ready"))      # None: it cannot be imported
+    sys.modules["faster_whisper"] = None if how.get("speech") == "gone" else library(how.get("speech", "ready"), how.get("spoken", "put a red ball in front of me"))      # None: it cannot be imported
     from imagine import config, weights
 
     base = how.get("provider", "http://127.0.0.1:9")      # where nobody answers

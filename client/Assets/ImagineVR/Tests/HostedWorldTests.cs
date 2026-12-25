@@ -18,7 +18,7 @@ namespace ImagineVR.Tests
         /// <summary>The service: whatever is asked of it is written down, and answered as the test wants.</summary>
         public sealed class Service : IDisposable
         {
-            public sealed class Call { public string Path, Session, Request, Attempt, Body, Expected, Pose, User, Play; public bool More; public volatile bool Cut; }
+            public sealed class Call { public string Path, Session, Request, Attempt, Body, Expected, Pose, User, Play, Outcomes, Continues; public bool More; public volatile bool Cut; }
 
             readonly TcpListener _tcp = new TcpListener(IPAddress.Loopback, 0);
             readonly CancellationTokenSource _over = new CancellationTokenSource();
@@ -79,6 +79,7 @@ namespace ImagineVR.Tests
                 var call = new Call
                 {
                     Path = asked[1], Session = Header("X-Session-Id"), Request = Header("X-Request-Id"), Attempt = Header("X-Request-Attempt"), Body = Encoding.UTF8.GetString(body),
+                    Outcomes = Header("X-Outcomes"), Continues = Header("X-Continues-Session"),
                     Expected = Header("X-Session-Expected"), Pose = Header("X-User-Pose"), User = Header("X-User-State"), Play = Header("X-Play-State"),
                     More = Header("X-Preferences") != null || Header("X-Talk-To") != null
                 };
@@ -143,6 +144,7 @@ namespace ImagineVR.Tests
         {
             public HostedWorld At;
             public readonly List<string> Played = new List<string>();
+            public readonly List<(int Turn, int Line)> Numbers = new List<(int, int)>();
             public int Ended, Commits;
             public (long? Left, long? Right) Held;
 
@@ -154,6 +156,7 @@ namespace ImagineVR.Tests
             public WorldWishQueue.Applied Play(Statement s, string request, int line)
             {
                 Played.Add(request + " " + line + " " + s.Op);
+                Numbers.Add((s.Turn, s.Line));
                 bool lands = s.Op != "done" && s.Op != "say";
                 if (lands) Changes();
                 return new WorldWishQueue.Applied(lands, false, Generation, Revision);
@@ -487,6 +490,8 @@ namespace ImagineVR.Tests
         public void AWishThatIsStoppedIsCutAndOneThatNobodyAnswersIsOver()
         {
             Enters();
+            _stand.Current = new BuilderContext(null, null, null, true, (turn, _, _) => MiniJson.Serialize(Hosted.Said(
+                "turn", (double)turn, "played", new List<object>(_stand.Numbers.SelectMany(each => new object[] { (double)each.Turn, (double)each.Line })), "of", new List<object>())));
             _service.Holds = true;
             _service.Turn = _ => (200, "{\"op\":\"sky\",\"time\":\"dawn\"}\n");
             _service.Says("k", "wish", "request", First, "to", null);
@@ -495,6 +500,13 @@ namespace ImagineVR.Tests
             Until(() => _service.Said("played").Any(said => said.Text("over") == "stopped"), "it is stopped");
             Until(() => _service.Calls("/v1/turn")[0].Cut, "the answer is closed");
             Until(() => _service.Calls("/v1/session/restore").Count == 1, "the builder is told what stands");
+            Service.Call first = _service.Calls("/v1/turn").Single(), restore = _service.Calls("/v1/session/restore").Single();
+            Assert.IsNotNull(first.Outcomes, "even the first request introduces its stream number");
+            CollectionAssert.AreEqual(new[] { (1, 1) }, _stand.Numbers, "each played statement has its turn and line");
+            Assert.AreEqual(first.Session, restore.Continues, "stopping keeps the conversation that played the line");
+            Dictionary<string, object> outcome = MiniJson.ParseObject(restore.Outcomes);
+            Assert.AreEqual(2, outcome.Number("turn"), "the restore reports after the stopped request");
+            CollectionAssert.AreEqual(new object[] { 1.0, 1.0 }, (List<object>)outcome.Get("played"));
             _service.Holds = false;
             _service.Turn = _ => throw new IOException();
             _service.Says("k", "wish", "request", Second, "to", null);

@@ -42,11 +42,11 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>A program for the app to start: this repository's service, for which that address is everybody outside.</summary>
-        static string Scripted(string folder, string provider)
+        static string Scripted(string folder, string provider, string spoken)
         {
             string service = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "openrouter-api")), program = Path.Combine(folder, "scripted.sh");
             Directory.CreateDirectory(folder);
-            string settings = MiniJson.Serialize(new Dictionary<string, object> { ["provider"] = provider, ["key"] = "scripted", ["speech_data"] = Path.Combine(folder, "service") });
+            string settings = MiniJson.Serialize(new Dictionary<string, object> { ["provider"] = provider, ["key"] = "scripted", ["speech_data"] = Path.Combine(folder, "service"), ["spoken"] = spoken });
             File.WriteAllText(program, "#!/bin/bash\ncd '" + service + "' || exit 1\nPATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin\"\n" +
                 "exec uv run --no-project --quiet --python 3.13 --with-requirements requirements.txt python tests/desktop_stand_in.py '" + settings.Replace("'", "'\"'\"'") + "'\n");
             using (var may = System.Diagnostics.Process.Start("/bin/chmod", "+x \"" + program + "\"")) may.WaitForExit();
@@ -63,10 +63,10 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>The app on the Mac and the one in the headset, with all that whoever wears it has before them, and a place of those lines.</summary>
-        IEnumerator Meets(bool spare, params string[] lines)
+        IEnumerator Meets(bool spare, string[] lines, string spoken = Always)
         {
             _provider = new FakeServer();
-            yield return Begins(small: false, folder => Scripted(folder, _provider.Url));
+            yield return Begins(small: false, folder => Scripted(folder, _provider.Url, spoken));
             _real = HostWorld.Of(null, _service.Speaks);
             yield return Until(() => _real.Connected && _real.RoomState == "waiting", "the world is not let in");
             (_focus, _behind) = (InputSystem.settings.editorInputBehaviorInPlayMode, InputSystem.settings.backgroundBehavior);
@@ -105,8 +105,8 @@ namespace ImagineVR.Tests
         [Timeout(300000)]
         public IEnumerator WhoeverTheyLookAtHearsThemAndAnswersInBothWorldsAndElseItIsBuilt([Values(false, true)] bool spare)
         {
-            yield return Meets(spare, "{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'flat','material':'grass','t':0.1}",
-                "{'op':'spawn','id':'ann','asset':'knight','name':'Ann','persona':'She keeps the mill.','behavior':'still','at':[0,0,3]}");
+            yield return Meets(spare, new[] { "{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'flat','material':'grass','t':0.1}",
+                "{'op':'spawn','id':'ann','asset':'knight','name':'Ann','persona':'She keeps the mill.','behavior':'still','at':[0,0,3]}" });
             var toAnn = new List<string>();
             var toBuild = new List<string>();
             _provider.Auto = request =>

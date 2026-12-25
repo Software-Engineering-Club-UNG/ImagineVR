@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
@@ -9,19 +10,31 @@ namespace ImagineVR.Tests
 {
     public sealed partial class HostedRunTests
     {
+        bool _hasContextLog;
+
+        [TearDown]
+        public void CloseContextLog()
+        {
+            if (_hasContextLog) SessionLog.Close();
+            _hasContextLog = false;
+        }
+
         [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
         [Timeout(300000)]
         public IEnumerator ARelativeBuildUsesThePlaceWhereTheWearerAsked([Values(false, true)] bool spare, [Values(false, true)] bool check)
         {
             Dictionary<string, object> fixture = Hosted.Shared("hosted-context");
             Statement scene = Statement.Wrap(fixture);
-            yield return Meets(spare, fixture.Each("world").Select(each => MiniJson.Serialize(each)).ToArray());
+            yield return Meets(spare, fixture.Each("world").Select(each => MiniJson.Serialize(each)).ToArray(), fixture.Text("says"));
             _provider.Auto = request =>
             {
                 if (request.Path == "/chat/completions") request.Answer(200, Writes(MiniJson.Serialize(fixture.Under("answer"))));
                 else request.Answer(404, "{}");
             };
 
+            SessionLog.Open();
+            _hasContextLog = true;
+            Assert.IsNotNull(SessionLog.Path);
             Vector3 spoken = scene.Vec("speaking", Vector3.zero);
             float yaw = scene.Num("yaw");
             Vector2 Map(Vector3 at) => new Vector2(at.x, at.z);
@@ -53,10 +66,16 @@ namespace ImagineVR.Tests
             string id = fixture.Under("answer").Text("id");
             yield return Until(() => _real.World.Objects.Get(id)?.Items.Count == 1 && _follower.World.Objects.Get(id)?.Items.Count == 1,
                 "the tree did not reach both worlds", 40.0);
+            var logged = File.ReadLines(SessionLog.Path).Select(line => MiniJson.ParseObject(line)).Where(line => line?.Text("kind") == "play" && line.Text("op") == "spawn")
+                .Select(line => MiniJson.ParseObject(line.Text("statement"))).Last(fields => fields?.Text("id") == id);
+            Assert.IsFalse(logged.ContainsKey("frame"), "the wearer’s position stays out of ordinary logs");
+
             // Let the scene's initial fade and the tree's appearance finish before taking evidence.
             double shownAt = Time.realtimeSinceStartupAsDouble + 1.0;
             yield return Until(() => Time.realtimeSinceStartupAsDouble >= shownAt, "the scene did not finish drawing");
             _play.Terminal.SetCollapsed(true);
+            double foldedAt = Time.realtimeSinceStartupAsDouble + 0.4;
+            yield return Until(() => Time.realtimeSinceStartupAsDouble >= foldedAt, "the terminal did not tuck away");
             HostedPlayTests.Photo(_rig, (spare ? "spare" : "websocket") + (check ? "-checked" : "-typed"), "builder-context");
             Vector2 expected = Map(scene.Vec("lands", Vector3.zero));
             foreach (ImagineVR.World world in new[] { _real.World, _follower.World })
