@@ -261,8 +261,8 @@ namespace ImagineVR.Tests
         public IEnumerator AListGoesWhereTheKeysGo([Values(HostPage.Review, HostPage.Export)] HostPage page)
         {
             yield return At(page);
-            yield return UntilRead(page == HostPage.Review ? "24 Dec, 21:00" : "8f21c04b");
-            string last = page == HostPage.Review ? "17 Dec, 21:00" : "00000000";
+            yield return UntilRead("24 Dec, 21:00.*going on");
+            const string last = "17 Dec, 21:00";
             HostList list = Screens.Order.OfType<HostList>().First();
             while (Screens.Focus != list) yield return Press(Key.Tab);
             for (int i = 0; i < 7; i++) yield return Press(Key.DownArrow);

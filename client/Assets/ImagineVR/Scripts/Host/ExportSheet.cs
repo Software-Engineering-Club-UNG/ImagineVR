@@ -145,16 +145,7 @@ namespace ImagineVR
             });
         }
 
-        void FillSession(int index, HostList.Row row)
-        {
-            Dictionary<string, object> s = _sessionRows[index];
-            string id = s.Text("session_id") ?? "?";
-            bool now = s.Yes("now");
-            row.Mark.text = now ? "●" : "○";
-            row.Mark.color = now ? HostLook.Green : HostLook.Dim;
-            row.Name.text = (id.Length > 8 ? id.Substring(0, 8) : id) + (now ? " (live)" : "");
-            row.Side.text = s.Number("markers") is double m && m > 0 ? $"{m:0} marker{(m == 1 ? "" : "s")}" : "";
-        }
+        void FillSession(int index, HostList.Row row) => ReviewSheet.Session(_sessionRows[index], row);
 
         protected override float Lay(float y)
         {

@@ -221,9 +221,11 @@ namespace ImagineVR
             LoadEvents(prev.Length == 0 ? null : prev, false);
         }
 
-        void FillSession(int index, HostList.Row row)
+        void FillSession(int index, HostList.Row row) => Session(_sessionRows[index], row);
+
+        /// <summary>One session in a list, wherever there is one: when it was, how long, and how often somebody marked something.</summary>
+        internal static void Session(Dictionary<string, object> s, HostList.Row row)
         {
-            Dictionary<string, object> s = _sessionRows[index];
             bool now = s.Yes("now");
             row.Mark.text = now ? "●" : "○";
             row.Mark.color = now ? HostLook.Green : HostLook.Dim;
