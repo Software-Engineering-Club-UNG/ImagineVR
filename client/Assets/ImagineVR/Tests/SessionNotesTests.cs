@@ -112,7 +112,7 @@ namespace ImagineVR.Tests
             yield return At(HostPage.Review);
             yield return UntilRead("Notes by claude-haiku-5\\.5, \\$0\\.0041 · 2 moments liked");
             foreach (string said in new[] { "24 Dec, 21:00", "21 min", "20 min · 1 mark", "The door was there four seconds before it could be opened", "hurt play · 3 of 5", "hands and use · 3 of the last 5 sessions · 3 times, 3:04 to 3:08",
-                "Three tries were refused with not_ready before one worked.", "Likely (a guess): The door is shown when it is placed and not when it is ready.", "Look at next: Compare first_shown and usable for that wish." }) StringAssert.Contains(said, Read());
+                "Three tries were refused with not_ready before one worked.", "A guess: The door is shown when it is placed and not when it is ready.", "Next: Compare first_shown and usable for that wish." }) StringAssert.Contains(said, Read());
             Assert.IsFalse(Read().Contains(_notes.Text("session_id")), "nobody knows a session by its number");
             foreach (TMPro.TextMeshProUGUI text in Button("Sessions").GetComponentsInChildren<TMPro.TextMeshProUGUI>())
             {
@@ -125,7 +125,7 @@ namespace ImagineVR.Tests
             while (Screens.Focus.name != "Session notes") yield return Press(Key.Tab);
             yield return Press(Key.DownArrow);
             yield return UntilRead("saves · 1 of the last 5 sessions · once, at 15:02");
-            StringAssert.DoesNotContain("Likely (a guess)", Read());
+            StringAssert.DoesNotContain("A guess", Read());
             yield return Press(Key.UpArrow);
 
             yield return Press(Key.Enter);
@@ -274,10 +274,10 @@ namespace ImagineVR.Tests
             string Long(int letters) => string.Concat(Enumerable.Repeat("refused again while it was seen ", 12)).Substring(0, letters);
             Dictionary<string, object> most = With(_notes, "words", false);
             most["notes"] = Enumerable.Range(0, 5).Select(i => (object)new Dictionary<string, object>(_notes.Each("notes").First())
-                { ["title"] = Long(120), ["what"] = Long(299) + ".", ["likely"] = Long(299) + ".", ["next"] = Long(299) + ".", ["times"] = 1234.0, ["first_ms"] = 3600000.0, ["last_ms"] = 7199000.0, ["every_ms"] = 61000.0 }).ToList();
+                { ["title"] = Long(120), ["what"] = Long(299) + ".", ["likely"] = Long(299) + ".", ["next"] = Long(299) + ".", ["times"] = 99.0, ["first_ms"] = 2584000.0, ["last_ms"] = 3588000.0, ["every_ms"] = 61000.0 }).ToList();
             _notes = most;
             yield return At(HostPage.Review);
-            yield return UntilRead("Look at next");
+            yield return UntilRead("Next: ");
             Assert.AreEqual(4, Read().Split(new[] { Long(299) + "." }, StringSplitOptions.None).Length, "all three can be read to their end");
             _notes = With(most, "words", true);        // (one line more above them: what doesn't fit then ends in dots, and is in what is copied)
             foreach (var size in new[] { new Vector2Int(1280, 720), new Vector2Int(960, 540), new Vector2Int(1440, 1080) })
@@ -286,7 +286,7 @@ namespace ImagineVR.Tests
                 RenderTexture before = _host.Camera.targetTexture;
                 _host.Camera.targetTexture = new RenderTexture(size.x, size.y, 24);
                 if (before != null) UnityEngine.Object.DestroyImmediate(before);
-                yield return UntilRead("Look at next");
+                yield return UntilRead("Next: ");
                 yield return Frames(3);
                 Whole("at " + size + ": ");
                 HostList list = (HostList)Button("Session notes");
