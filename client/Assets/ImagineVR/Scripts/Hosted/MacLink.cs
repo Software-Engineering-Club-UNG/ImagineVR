@@ -120,6 +120,7 @@ namespace ImagineVR
             _by = keep.Carrier;
             _byWhy = keep.CarrierWhy;
             _remembered = _by == CarrierKind.Spare;
+            _checks = keep.ChecksWords;
             _thread = new Thread(Run) { IsBackground = true, Name = "mac link" };
             _thread.Start();
         }
@@ -369,21 +370,60 @@ namespace ImagineVR
         public string Wish(byte[] wav, string to = null, string preferences = null)
         {
             if (wav == null || wav.Length < 44 || wav.Length > 960044) return null;
-            return Wish((byte[])wav.Clone(), "audio/wav", to, preferences);
+            string check;
+            lock (_gate) check = !_seat.Can("check-v1") ? null : _checks ? "always" : "unsure";
+            return Wish((byte[])wav.Clone(), "audio/wav", to, preferences, check);
         }
 
-        string Wish(byte[] body, string type, string to, string preferences)
+        string Wish(byte[] body, string type, string to, string preferences, string check = null)
         {
             if (!HeaderText(to) || !HeaderText(preferences)) return null;
+            return Wishes(request => _seat.Wishes.Add(request, body, type, to, preferences, check));
+        }
+
+        /// <summary>One more wish, if it is taken: its name, or null.</summary>
+        string Wishes(Func<string, bool> taken)
+        {
             string request = Guid.NewGuid().ToString("N").Substring(0, 16);
             lock (_gate)
             {
-                if (_leavingSince != null || !_seat.Wishes.Add(request, body, type, to, preferences)) return null;
+                if (_leavingSince != null || !taken(request)) return null;
                 _seat.NoteRequest("asked", request);
             }
             _wake.Set();
             return request;
         }
+
+        // What was heard is shown before it is built (#185): always, if they want it so, and else when the recogniser is unsure of it.
+
+        bool _checks;
+
+        /// <summary>The Mac can show what it heard first. An older one can't, and then there is no switch for it.</summary>
+        public bool CanCheck { get { lock (_gate) return _seat.Can("check-v1"); } }
+
+        /// <summary>"Check my words first". This headset keeps it, for every Mac; it holds from what is said next.</summary>
+        public bool ChecksWords
+        {
+            get { lock (_gate) return _checks; }
+            set
+            {
+                lock (_gate)
+                {
+                    _checks = value;
+                    _later.Enqueue(() => _keep.Checks(value));
+                }
+                _wake.Set();
+            }
+        }
+
+        /// <summary>What waits for their yes, or null. Another world, a line that was lost or ten minutes put an end to it, which is told as of a wish that failed.</summary>
+        public HostedDraft Draft { get { lock (_gate) return _seat.Wishes.Draft; } }
+
+        /// <summary>Yes: it is built as it was shown, once. The name of the new wish; or null, and then it still waits.</summary>
+        public string Build(HostedDraft draft) => Wishes(request => _seat.Wishes.Build(draft.Request, request));
+
+        /// <summary>No, or it is said again.</summary>
+        public void LetGo(HostedDraft draft) { lock (_gate) _seat.Wishes.LetGo(draft.Request); }
 
         // Trying the microphone (#186): what the Mac makes out of a recording, and no more. It is a wish whose words are only shown (docs/hosted-play.md, "Words
         // that are shown first"), so nothing is built and nobody is asked for anything. It has no part in the order of the others and is sent once: if the line breaks
@@ -401,7 +441,7 @@ namespace ImagineVR
         public string Try(byte[] wav)
         {
             if (wav == null || !CanTry) return null;
-            var wish = new HostedWishes.Upload { Request = Guid.NewGuid().ToString("N").Substring(0, 16), ContentType = "audio/wav", Body = wav };
+            var wish = new HostedWishes.Upload { Request = Guid.NewGuid().ToString("N").Substring(0, 16), ContentType = "audio/wav", Body = wav, Check = "always" };
             Attempt attempt;
             lock (_gate)
             {
@@ -419,7 +459,7 @@ namespace ImagineVR
             Dictionary<string, object> answer = null;
             try
             {
-                var response = await Task.Run(() => attempt.Carrier.Post(wish, "always")).ConfigureAwait(false);
+                var response = await Task.Run(() => attempt.Carrier.Post(wish)).ConfigureAwait(false);
                 status = response.Status;
                 if (response.Body != null) answer = MiniJson.ParseObject(System.Text.Encoding.UTF8.GetString(response.Body));
             }

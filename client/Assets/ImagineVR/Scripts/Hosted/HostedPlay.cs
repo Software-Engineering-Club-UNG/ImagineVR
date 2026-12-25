@@ -24,6 +24,10 @@ namespace ImagineVR
         /// <summary>What the friend at the Mac has sent to be seen, in the world that is shown; and what tells the Mac that the wearer sent all of it away (#288).</summary>
         public PlayAlong Along { get; private set; }
         public Action SendsAway = () => { };
+        /// <summary>What was heard and waits for their yes, or null; what builds it, which gives the name of the new request, or null if it can't be sent just now; and what lets go of it (#185).</summary>
+        public Func<HostedDraft> Draft = () => null;
+        public Func<HostedDraft, string> Builds = _ => null;
+        public Action<HostedDraft> LetsGo = _ => { };
         int _sentAway = -1;
         /// <summary>Raised once when the workshop reaches step 6 so the lobby can show next choices.</summary>
         public event Action WorkshopFinished;
@@ -35,7 +39,11 @@ namespace ImagineVR
 
         readonly HostedWishView _view = new HostedWishView();
         readonly Dictionary<string, object> _open = new Dictionary<string, object>();       // what has had no end yet, and its place in the terminal
+        readonly Dictionary<string, object> _drafted = new Dictionary<string, object>();    // what waits for a yes, and the same
+        readonly bool[] _took = new bool[2];        // the trigger of that hand was pulled at the card
         readonly Worn _worn = new Worn();
+        HeardCard _card;
+        HostedDraft _over, _rang;       // the one that was before them as they began to speak; and the last that was heard to come
         Rig _rig;
         Vehicle _walk;
         (int I, Transform Frame, Vector3 Seat)? _ride;
@@ -68,6 +76,8 @@ namespace ImagineVR
             Terminal = new GameObject("Terminal").AddComponent<Terminal>();
             Terminal.transform.SetParent(transform, false);
             Terminal.Build(_font, rig.Head);
+
+            _card = new HeardCard(Terminal.transform);
 
             Voice = gameObject.AddComponent<Voice>();
             Voice.Rig = rig;
@@ -132,6 +142,9 @@ namespace ImagineVR
         {
             _wearer = _worn.Of(_rig, ready, focus, head, left, right, Time.unscaledDeltaTime, _ride?.Frame, _ride?.I ?? 0);
             if (!focus || !head) _wearer.Left.Holds = _wearer.Right.Holds = 0;
+            // (it is also what a ride goes by)
+            if (_took[0]) _wearer.Left.Trigger = 0f;
+            if (_took[1]) _wearer.Right.Trigger = 0f;
             return _wearer;
         }
 
@@ -180,6 +193,7 @@ namespace ImagineVR
 
         internal bool Interact(Grabber hand)
         {
+            if (Answers(hand)) return true;
             World world = Follower.World;
             if (world == null) return false;
             StructureDoor door = world.Structures.PointedDoor(hand.transform);
@@ -198,6 +212,8 @@ namespace ImagineVR
 
         internal void Use(Grabber hand, bool on)
         {
+            ref bool took = ref _took[hand.Right ? 1 : 0];
+            if (on ? Answers(hand) : took) { took = on; return; }       // the pull was for the card, and so is letting go
             var fields = HandFields(hand, hand.Held.Number);
             fields["on"] = on;
             fields["amount"] = (double)_rig.Trigger(hand.Right);
@@ -206,7 +222,7 @@ namespace ImagineVR
 
         internal void Colour(Grabber hand)
         {
-            if (Along != null && Along.Count > 0 || _sentAway == Time.frameCount) return;      // the button is for that first
+            if (_card.Listens || Along != null && Along.Count > 0 || _sentAway == Time.frameCount) return;      // the button is for that first
             Acts("colour", HandFields(hand, hand.Held.Number));
         }
 
@@ -271,7 +287,7 @@ namespace ImagineVR
             else HideWorkshopGuides();
             if (world == null && Along != null) { Along.Dispose(); Along = null; }
             Along?.Tick(PlayAlong.Passed);
-            if (plays && Along != null && Along.Count > 0 && _rig.AltPressed)
+            if (!Asks(plays) && plays && Along != null && Along.Count > 0 && _rig.AltPressed)
             {
                 _sentAway = Time.frameCount;
                 Along.Clear();
@@ -369,6 +385,9 @@ namespace ImagineVR
         {
             _view.Clear();
             _open.Clear();
+            _drafted.Clear();
+            _over = _rang = null;
+            _card.Show(null, false);
             _told = _stood = _workshopHinted = _workshopDone = false;
             Workshop = false;
             HideWorkshopGuides();
@@ -465,7 +484,12 @@ namespace ImagineVR
 
         /// <summary>False if it could not be sent, and whoever wrote it had better keep it.</summary>
         public bool Type(string text) => Asked(Types(text), text);
-        public void Say(byte[] wav) => Asked(Speaks(wav), Terminal.Ellipsis);
+        public void Say(byte[] wav)
+        {
+            if (_over != null) NotBuilt(_over);     // they have said it again
+            _over = null;
+            Asked(Speaks(wav), Terminal.Ellipsis);
+        }
 
         bool Asked(string request, string text)
         {
@@ -474,6 +498,77 @@ namespace ImagineVR
             else Terminal.Error("That could not be sent just now. Say it again in a moment.");
             Now(request == null ? "Not sent." : null);
             return request != null;
+        }
+
+        // ------------------------------------------------------------------ what was heard, before anything is built of it (#185)
+
+        /// <summary>
+        /// Has what waits for their yes before them, but not while they speak. True: B was pressed for it. As long as the card is there B is for that and for nothing
+        /// else, whatever they hold, sit on or have been sent: so it does one thing, which can be read.
+        /// </summary>
+        bool Asks(bool plays)
+        {
+            // (one that holds something is told when it is let go of: Use)
+            if (_rig.LeftGrabber.Held == null && _rig.Trigger(false) < 0.3f) _took[0] = false;
+            if (_rig.RightGrabber.Held == null && _rig.Trigger(true) < 0.3f) _took[1] = false;
+            if (!Voice.Recording) _over = null;
+            else if (_card.Shown != null) _over = _card.Shown;
+            HostedDraft draft = plays && !Voice.Recording ? Draft() : null;
+            _card.Show(draft, _rig.XrActive);
+            if (draft == null) return false;
+            if (_rang != draft)
+            {
+                _rang = draft;
+                Sfx.Play("blip", Terminal.transform.position, 0.4f);
+                _rig.Haptic(true, 0.3f, 0.05f);
+                SessionLog.Write("hosted", "what", "shown_first", "why", draft.Unsure ? "unsure" : "always", "letters", draft.Text.Length);
+            }
+            for (int side = 0; side < 2; side++)
+                if (_card.Points(side == 1, Aims(side == 1))) _rig.Haptic(side == 1, 0.15f, 0.015f);
+            if (!_card.Listens || !_rig.AltPressed) return false;
+            NotBuilt(draft);
+            _sentAway = Time.frameCount;
+            return true;
+        }
+
+        /// <summary>Where that hand points, or where they look if they wear no headset. Null: nobody knows.</summary>
+        Ray? Aims(bool right)
+        {
+            if (!_rig.XrActive) return right ? new Ray(_rig.Head.position, _rig.Head.forward) : (Ray?)null;
+            if (!Tracks(right)) return null;
+            Transform hand = right ? _rig.RightHand : _rig.LeftHand;
+            return new Ray(hand.position, hand.rotation * _rig.AimOffset(right) * Vector3.forward);
+        }
+
+        /// <summary>That hand's trigger was pulled. True: at the card, and it does nothing else.</summary>
+        bool Answers(Grabber hand)
+        {
+            HostedDraft draft = _card.Shown;
+            HeardCard.Choice choice = _card.At(Aims(hand.Right));
+            if (choice == HeardCard.Choice.None) return false;
+            _took[hand.Right ? 1 : 0] = true;
+            if (choice == HeardCard.Choice.Card || !_card.Listens || Draft() != draft) return true;
+            _rig.Haptic(hand.Right, 0.4f, 0.03f);
+            Sfx.Play("tap", Terminal.transform.position, 0.5f);
+            if (choice != HeardCard.Choice.Build) { NotBuilt(draft); return true; }
+            string request = Builds(draft);
+            if (request == null)
+            {
+                Terminal.Error("That could not be sent just now. Try again in a moment.");      // (it is still there)
+                return true;
+            }
+            _card.Show(null, false);
+            _drafted.Remove(draft.Request, out object line);
+            _open[request] = line ?? Terminal.Prompt(draft.Text);
+            Now();
+            return true;
+        }
+
+        void NotBuilt(HostedDraft draft)
+        {
+            LetsGo(draft);
+            _card.Show(null, false);
+            if (_drafted.Remove(draft.Request)) Terminal.Note("Not built.");
         }
 
         /// <summary>What the status line says: how it is with the last that is still open, or what went wrong with the one before.</summary>
@@ -500,7 +595,14 @@ namespace ImagineVR
                 Now();
                 return;
             }
-            _open.Remove(entry.Request);
+            _open.Remove(entry.Request, out object line);
+            if (entry.State == "stopped" && entry.Code is "check" or "unsure")
+            {
+                _drafted[entry.Request] = line;
+                Now();
+                return;
+            }
+            _drafted.Remove(entry.Request);
             bool wrong = entry.State is "failed" or "unknown" or "not_sent";
             string status = HostedWishView.StatusLabel(entry);
             if (wrong) Terminal.Error(status);
@@ -557,7 +659,7 @@ namespace ImagineVR
                 string one = Along.At(i).Kind switch { Effect.Fireflies => "fireflies", Effect.Ducks => "ducks", _ => "a silly hat" };
                 if (!what.Contains(one)) what += (what.Length > 0 ? " and " : "") + one;
             }
-            return char.ToUpperInvariant(what[0]) + what.Substring(1) + " from the Mac" + (_plays ? " · " + Controls.Alt.Name(_rig.XrActive) + " sends that away" : "") + "\n";
+            return char.ToUpperInvariant(what[0]) + what.Substring(1) + " from the Mac" + (_plays && _card.Shown == null ? " · " + Controls.Alt.Name(_rig.XrActive) + " sends that away" : "") + "\n";
         }
 
         void UpdateWatchBadge()

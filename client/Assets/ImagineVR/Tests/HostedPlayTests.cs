@@ -15,7 +15,7 @@ using Object = UnityEngine.Object;
 namespace ImagineVR.Tests
 {
     /// <summary>What whoever wears the headset has before them in the Mac's world, with nothing at the other end but the test (#280).</summary>
-    public sealed class HostedPlayTests
+    public sealed partial class HostedPlayTests
     {
         Rig _rig;
         HostedPlay _play;
@@ -256,8 +256,8 @@ namespace ImagineVR.Tests
             return effect;
         }
 
-        /// <summary>What they have before their eyes, left in $CHECK_OUT/play-along to be looked at.</summary>
-        void Photo(string name)
+        /// <summary>What they have before their eyes, left in $CHECK_OUT/play-along, or another folder there, to be looked at.</summary>
+        void Photo(string name, string folder = "play-along")
         {
             var eye = new RenderTexture(1280, 1100, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
             (float wide, RenderTexture was) = (_rig.Cam.fieldOfView, RenderTexture.active);
@@ -273,8 +273,8 @@ namespace ImagineVR.Tests
             _rig.Cam.fieldOfView = wide;
             if (Environment.GetEnvironmentVariable("CHECK_OUT") is string kept)
             {
-                Directory.CreateDirectory(Path.Combine(kept, "play-along"));
-                File.WriteAllBytes(Path.Combine(kept, "play-along", "wearer-" + name + ".png"), into.EncodeToPNG());
+                Directory.CreateDirectory(Path.Combine(kept, folder));
+                File.WriteAllBytes(Path.Combine(kept, folder, "wearer-" + name + ".png"), into.EncodeToPNG());
             }
             Object.DestroyImmediate(into);
             Object.DestroyImmediate(eye);

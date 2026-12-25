@@ -26,6 +26,24 @@ namespace ImagineVR
             _link.Tried += MacSays;
         }
 
+        /// <summary>With a Mac that can show what it heard first (#185) there are two things to choose from about it, and else only the one.</summary>
+        void OptionOfVoice()
+        {
+            if (_link.CanCheck) Option("Voice", () => Go(Page.Voice));
+            else Option("Try the microphone", () => OpenMicrophone(Page.Connecting));
+        }
+
+        void OfVoice(out string title, out string text)
+        {
+            title = "Voice";
+            text = _link.ChecksWords
+                ? "You see what the Mac heard, and it is built when you say so."
+                : "What you say is built at once. With \"Check my words first\" you see what was heard before it is.";
+            Option("Try the microphone", () => OpenMicrophone(Page.Voice));
+            if (_link.CanCheck) Option("Check my words first: " + (_link.ChecksWords ? "On" : "Off"), () => _link.ChecksWords = !_link.ChecksWords);
+            Option("Back", () => Go(Page.Connecting));
+        }
+
         void OpenMicrophone(Page from)
         {
             _microphoneFrom = from;

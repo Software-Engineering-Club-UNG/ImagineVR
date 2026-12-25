@@ -605,6 +605,7 @@ namespace ImagineVR
             _rev = _shown = what.Rev;
             _blank = false;
             Saves.World(_g);
+            Wishes.World(_g);
             Note("applied", null, "changes", what.Lines.Count(each => each == (byte)'\n'), "bytes", what.Lines.Length);
             if (_announced == null || what.Id != _announced.Id) return;         // a world that has been replaced since. It is what is shown, all the same
             Applied(what.G, what.Rev);
@@ -785,6 +786,7 @@ namespace ImagineVR
             double passed = now - _looked;
             _now = Math.Max(_now, now);
             _looked = now;
+            Wishes.Look(now);
             if (!Connected) return;
             if (passed > Late) _readingUntil = now + Reading;
             if (now - _answered >= Silence && now >= _readingUntil) { Silent = true; return; }

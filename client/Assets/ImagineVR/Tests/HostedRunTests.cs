@@ -630,6 +630,39 @@ namespace ImagineVR.Tests
             }
             yield return Same("after somebody tried their microphone");
 
+            // and a wish of theirs is shown before it is built (#185). It waits here, is sent once when they say so, and is no draft any more when it is let go of
+            var told = new List<WishNotice>();
+            _link.WishChanged += told.Add;
+            _link.ChecksWords = true;
+            foreach (bool yes in new[] { false, true })
+            {
+                string said = _link.Wish(Spoken("Build a small red boat."));
+                yield return Until(() => told.Any(each => each.Request == said && each.Final), "the Mac never said what it heard", 30.0);
+                Note("said to be shown first: " + told.Last().State + ", " + told.Last().Code + ", " + _link.Draft?.Text);
+                Assert.AreEqual(false, told.Last().MayHaveCost);
+                if (told.Last().Code == "speech_not_ready") break;
+                HostedDraft draft = _link.Draft;
+                Assert.AreEqual((said, "check", false), (draft.Request, told.Last().Code, draft.Unsure));
+                StringAssert.Contains("red boat", draft.Text);
+                if (!yes)
+                {
+                    _link.LetGo(draft);
+                    Assert.IsNull(_link.Build(draft));
+                    continue;
+                }
+                string built = _link.Build(draft);
+                Assert.IsNull(_link.Build(draft), "pressed twice");
+                yield return Until(() => told.Any(each => each.Request == built && each.Final), "what they said yes to has no end", 30.0);
+                WishNotice end = told.Last(each => each.Request == built);
+                Note("they said yes: " + end.State + ", " + end.Code);
+                Assert.AreNotEqual("stale", end.Code, "the Mac doesn't know it any more");
+                Assert.AreEqual(false, end.MayHaveCost, "there is no key here, and nobody is asked");
+                Assert.IsNull(_link.Draft);
+            }
+            _link.ChecksWords = false;
+            _link.WishChanged -= told.Add;
+            yield return Same("after somebody was shown their words");
+
             Prop ball = mac.Props.All.Single(p => p.GroupId == "ball");
             _wearer.Rig = new Vector3(ball.transform.position.x, 0f, ball.transform.position.z);
             _wearer.Right.At = ball.transform.position - _wearer.Rig + Vector3.up * 0.06f;
