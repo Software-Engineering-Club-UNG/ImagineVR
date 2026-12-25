@@ -238,7 +238,7 @@ namespace ImagineVR.Tests
             shelf.Fetched("auto1", null, null, "whole");
             Assert.IsEmpty(disk.Files, "automatic back save skipped while workshop stands");
             Assert.IsNull(shelf.Point, "return point not moved by workshop");
-            Assert.AreEqual("old_world", DrainDoes(shelf).Single().Text("code"));
+            Assert.AreEqual("old_world", DrainDoes(shelf).Single(d => d.ContainsKey("saved")).Text("code"));
 
             // Named save explicitly requested by wearer is still written, without moving the return point
             shelf.Save("my practice", "n1");
@@ -285,12 +285,14 @@ namespace ImagineVR.Tests
             yield return PlayedService.Until(() => mac.NewGeneration > genBefore && mac.Authority.Stands, "loaded");
             Assert.AreEqual(savedTick, mac.Authority.Tick, "tick preserved across load");
             Assert.AreEqual(1.0, mac.World.Play.Number("score"), "score preserved without double firing");
-            Assert.AreEqual(1, mac.World.Props.All.Count(p => p != null && p.GroupId == "cup"), "once-only prize not duplicated");
+            int CupCount() => mac.World.Props.All.Count(p => p != null && p.GroupId == "cup")
+                + (mac.World.Objects.Get("cup")?.Items.Count ?? 0);
+            Assert.AreEqual(1, CupCount(), "once-only prize not duplicated");
 
             // Let simulation run past the 1s door delay: door opens exactly once
             yield return PlayedService.Until(() => HostedState.Doors(mac.World).TryGetValue("way", out var d) && d.Open, "delayed door opens after load");
             Assert.AreEqual(1.0, mac.World.Play.Number("score"), "score still 1");
-            Assert.AreEqual(1, mac.World.Props.All.Count(p => p != null && p.GroupId == "cup"), "still one cup");
+            Assert.AreEqual(1, CupCount(), "still one cup");
         }
 
         [UnityTest]

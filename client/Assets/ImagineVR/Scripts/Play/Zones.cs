@@ -278,6 +278,31 @@ namespace ImagineVR
             if (effects && !_world.Restoring) Effects(dt);
         }
 
+        /// <summary>Silently records who already stands inside each zone after a restore or load, so the first tick does not re-fire `enter` (#319).</summary>
+        internal void Seed()
+        {
+            foreach (Zone z in _zones.Values)
+            {
+                z.Inside.Clear();
+                z.PlayerInside = false;
+                if (!Stands(z)) continue;
+                if (z.On == "player" && !_world.Player.Here) continue;
+                Vector3 centre = z.Centre = CentreOf(z);
+                if (_world.Player.Here)
+                {
+                    Vector3 user = _world.Player.Eyes;
+                    bool riding = _world.Vehicle != null && _world.Vehicle.Riding;
+                    z.PlayerInside = Contains(z, centre, user) || riding && Contains(z, centre, _world.Vehicle.transform.position);
+                }
+                foreach (Prop p in _world.Props.All)
+                    if (p != null && p.GroupId != "shot" && Contains(z, centre, p.transform.position))
+                        z.Inside.Add(p.gameObject.GetInstanceID());
+                foreach (Creature c in Creature.All)
+                    if (c != null && c.Up && Contains(z, centre, c.transform.position + Vector3.up * (c.Height * 0.5f)))
+                        z.Inside.Add(c.gameObject.GetInstanceID());
+            }
+        }
+
         /// <summary>The user: their head on foot; what they ride carries them in. While they are not here they stay in what they were in.</summary>
         void LookForUser(Zone z, Vector3 centre)
         {

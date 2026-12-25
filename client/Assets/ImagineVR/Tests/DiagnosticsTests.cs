@@ -54,13 +54,15 @@ namespace ImagineVR.Tests
             string[] files = Directory.GetFiles(_folder, "trace-" + sid + "-host-*.ndjson");
             Assert.AreEqual(1, files.Length);
             var lines = File.ReadAllLines(files[0], Encoding.UTF8).Select(MiniJson.ParseObject).ToList();
-            Assert.AreEqual(4, lines.Count);
+            Assert.AreEqual(5, lines.Count);
             Assert.AreEqual("host", lines[0].Text("device_role"));
             Assert.AreEqual("clock", lines[0].Text("event"));
             Assert.AreEqual("acted", lines[1].Text("event"));
             Assert.AreEqual("committed", lines[2].Text("event"));
             Assert.AreEqual("first_placed", lines[3].Text("event"));
             Assert.AreEqual(req, lines[3].Text("request_id"));
+            Assert.AreEqual("acted", lines[4].Text("event"));
+            Assert.IsFalse(lines[4].Under("details").ContainsKey("note"));
             Assert.IsFalse(File.ReadAllText(files[0], Encoding.UTF8).Contains("never_written"));
         }
 

@@ -250,7 +250,7 @@ namespace ImagineVR
             Announced info = entry.Info;
             int times = entry.Times;
             bool whole = forcedDiskError == "broken" ? false
-                : forcedDiskError == "whole" ? true
+                : forcedDiskError is "whole" or "no_space" or "cannot_write" ? true
                 : data != null && data.Length == info.Bytes && sha256 == info.Sha256;
             if (!whole && times < Fetches)
             {
@@ -276,7 +276,7 @@ namespace ImagineVR
                         if (_disk.Hash(candidate) == null) { target = candidate; break; }
                     }
                 }
-                string written = forcedDiskError is "whole" or "broken" ? null : _disk.WriteSnapshot(target, data, info.Sha256, !named, info.Begun);
+                string written = _disk.WriteSnapshot(target, data, info.Sha256, !named, info.Begun);
                 if (written != null) code = written;
                 else if (!info.Begun && !_workshop) AdvancePoint(target, info.G, info.Rev, info.Sha256);
             }

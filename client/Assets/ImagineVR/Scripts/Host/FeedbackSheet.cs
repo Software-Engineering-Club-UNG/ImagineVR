@@ -36,12 +36,12 @@ namespace ImagineVR
             for (int i = 0; i < Categories.Length; i++)
             {
                 string id = Categories[i].Id;
-                _catButtons[i] = Button(Categories[i].Label, 120f, () => { _category = id; _pendingEventId = null; }, 40f);
+                _catButtons[i] = Button(Categories[i].Label, 314f, () => { _category = id; _pendingEventId = null; }, 38f);
             }
 
             _note = Field("Note", "Optional note (never starts a turn)", false, Submit);
             _submit = Button("Save marker", 180f, Submit, 44f);
-            _refresh = Button("Refresh", 120f, Load, 44f);
+            _refresh = Button("Refresh", 136f, Load, 44f);
             _back = Button("Back", 140f, Host.Back, 44f);
 
             _markers = Made(HostList.Make(At, "Markers", 700f, Top + 30f, 404f, 294f, 14f, () => { }));
@@ -123,24 +123,24 @@ namespace ImagineVR
 
             for (int i = 0; i < Categories.Length; i++)
             {
-                int col = i % 5, row = i / 5;
-                _catButtons[i].Label.text = (Categories[i].Id == _category ? "[x] " : "") + Categories[i].Label;
-                Put(_catButtons[i], Pad + col * 128f, y + row * 48f, Categories[i].Id == _category, 122f);
+                int col = i % 2, row = i / 2;
+                _catButtons[i].Label.text = (Categories[i].Id == _category ? "[x] " : "[ ] ") + Categories[i].Label;
+                Put(_catButtons[i], Pad + col * 326f, y + row * 44f, Categories[i].Id == _category, 314f);
             }
-            y += 108f;
+            y += 228f;
 
             Put(_note, Pad, y, width: Main);
-            y += High + 14f;
+            y += High + 12f;
 
-            Put(_submit, Pad, y, true);
-            Put(_refresh, Pad + 194f, y);
-            y += High + 16f;
+            Put(_submit, Pad, y, true, width: 184f);
+            Put(_refresh, Pad + 196f, y, width: 136f);
+            Put(_back, Pad + 344f, y, width: 140f);
+            y += High;
 
             _listHead.gameObject.SetActive(true);
             Put(_markers, 700f, Top + 30f);
 
-            Put(_back, Pad, Mathf.Max(y, Top + 338f));
-            return Mathf.Max(y, Top + 338f) + High;
+            return Mathf.Max(y, Top + 324f);
         }
     }
 }

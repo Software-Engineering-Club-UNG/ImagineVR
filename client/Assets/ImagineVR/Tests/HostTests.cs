@@ -228,7 +228,7 @@ namespace ImagineVR.Tests
         public IEnumerator EverythingCanBeReachedAndUsedWithTheKeyboard()
         {
             yield return OpenAtHome();
-            string[] home = { "Host a session", "Settings", "Connection help", "Quit" };
+            string[] home = { "Host a session", "Settings", "Connection help", "Review", "Feedback", "Export", "Quit" };
             CollectionAssert.AreEqual(home, Screens.Order.Select(b => b.name));
             void At(string label)
             {
@@ -237,10 +237,10 @@ namespace ImagineVR.Tests
                 Assert.AreEqual(1, _host.GetComponentsInChildren<HostButton>().Count(b => b.Marked));
             }
             foreach (Key forward in new[] { Key.Tab, Key.DownArrow, Key.RightArrow })
-                for (int i = 0; i < 4; i++) { At(home[i]); yield return Press(forward); }
+                for (int i = 0; i < home.Length; i++) { At(home[i]); yield return Press(forward); }
             At(home[0]);
-            for (int i = 3; i >= 0; i--) { yield return Press(Key.LeftShift, Key.Tab); At(home[i]); }
-            for (int i = 3; i >= 0; i--) { yield return Press(i % 2 == 0 ? Key.UpArrow : Key.LeftArrow); At(home[i]); }
+            for (int i = home.Length - 1; i >= 0; i--) { yield return Press(Key.LeftShift, Key.Tab); At(home[i]); }
+            for (int i = home.Length - 1; i >= 0; i--) { yield return Press(i % 2 == 0 ? Key.UpArrow : Key.LeftArrow); At(home[i]); }
 
             var pages = new[] { HostPage.Hosting, HostPage.Settings, HostPage.Help };
             for (int i = 0; i < 3; i++)
@@ -259,6 +259,9 @@ namespace ImagineVR.Tests
                 At(home[i]);        // where they were
                 yield return Press(Key.Tab);
             }
+            At("Review"); yield return Press(Key.Tab);
+            At("Feedback"); yield return Press(Key.Tab);
+            At("Export"); yield return Press(Key.Tab);
             At("Quit");
             Assert.AreEqual(0, _quits);
             yield return Press(Key.Enter);
@@ -320,7 +323,7 @@ namespace ImagineVR.Tests
             var service = new Played().All("absent");
             service.Is[0] = new Standing { State = "starting" };
             yield return OpenAtHome(service);
-            string[] home = { "Host a session", "Settings", "Connection help", "Quit" };
+            string[] home = { "Host a session", "Settings", "Connection help", "Review", "Feedback", "Export", "Quit" };
             StringAssert.Contains("Starting", Read());
             CollectionAssert.AreEqual(home, Screens.Order.Select(b => b.name));
 
@@ -332,7 +335,7 @@ namespace ImagineVR.Tests
             yield return Frames(2);
             StringAssert.IsMatch("(?s)Service.*Running.*Speech.*Needs setup.*AI provider.*Needs setup.*Add a key\\..*Headset.*Not connected", Read());
             CollectionAssert.AreEqual(home.Concat(new[] { "Speech button", "AI provider button" }), Screens.Order.Select(b => b.name));
-            for (int i = 0; i < 5; i++) yield return Press(Key.Tab);
+            for (int i = 0; i < home.Length + 1; i++) yield return Press(Key.Tab);
             Assert.AreEqual("AI provider button", Screens.Focus.name);
             yield return Press(Key.Enter);
             Assert.AreEqual(HostPage.Key, Screens.Page, "what is to be set up has a page");

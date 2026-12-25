@@ -121,11 +121,19 @@ namespace ImagineVR.Tests
                 Assert.AreEqual(HostPage.Home, Screens.Page);
                 Assert.IsFalse(played.Last.Told);
                 Assert.IsFalse(_host.MayClose());
+                bool ended = false;
+                played.Answers["POST /control/room/end"] = _ =>
+                {
+                    ended = true;
+                    played.Status.Under("room")["state"] = "closed";
+                    return (200, MiniJson.Serialize(played.Status.Under("room")));
+                };
                 Screens.Select(Screens.Order.Single(button => button.Label.text == "End and quit"));
                 yield return Press(Key.Enter);
                 Assert.AreEqual(1, _quits);
+                Assert.IsFalse(_host.MayClose(), "waits for room/end before stopping the service");
+                yield return Until(() => ended && played.Last.Told, "room ended and service stopped");
                 Assert.IsTrue(_host.MayClose());
-                Assert.IsTrue(played.Last.Told);
             }
         }
     }

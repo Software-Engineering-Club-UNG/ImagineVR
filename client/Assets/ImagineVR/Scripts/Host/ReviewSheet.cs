@@ -36,21 +36,21 @@ namespace ImagineVR
             _detail = HostLook.Write(At, "Review overview", 420f, Top + 28f, 684f, 344f, 14f, HostLook.Text);
             _detail.overflowMode = TextOverflowModes.Ellipsis;
 
-            _sessions = Made(HostList.Make(At, "Sessions", Pad, Top + 30f, 360f, 192f, 14.5f, PickSession));
+            _sessions = Made(HostList.Make(At, "Sessions", Pad, Top + 52f, 360f, 136f, 14.5f, PickSession));
             _sessions.Fill = FillSession;
             _sessions.Moved = PickSession;
 
             _events = Made(HostList.Make(At, "Timeline", 420f, Top + 78f, 684f, 260f, 13.5f, () => { }));
             _events.Fill = FillEvent;
 
-            _refresh = Button("Refresh", 96f, LoadSessions, 40f);
-            _viewOverview = Button("Overview", 124f, () => { _timelineMode = false; Again(); }, 40f);
-            _viewTimeline = Button("Timeline", 124f, () => { _timelineMode = true; LoadEvents(null, true); }, 40f);
-            _prevPage = Button("Prev page", 120f, PrevPage, 38f);
-            _nextPage = Button("Next page", 120f, NextPage, 38f);
+            _refresh = Button("Refresh", 174f, LoadSessions, 40f);
+            _viewOverview = Button("Overview", 174f, () => { _timelineMode = false; Again(); }, 40f);
+            _viewTimeline = Button("Timeline", 174f, () => { _timelineMode = true; LoadEvents(null, true); }, 40f);
+            _prevPage = Button("Prev page", 152f, PrevPage, 38f);
+            _nextPage = Button("Next page", 152f, NextPage, 38f);
             _includeResearch = Button("Research words: Off", 360f, ToggleResearch, 38f);
             _includeNotes = Button("Feedback notes: Off", 360f, ToggleNotes, 38f);
-            _back = Button("Back", 136f, Host.Back, 42f);
+            _back = Button("Back", 160f, Host.Back, 42f);
 
             for (int i = 0; i < Filters.Length; i++)
             {
@@ -230,14 +230,14 @@ namespace ImagineVR
             _includeNotes.Label.text = "Feedback notes: " + (_notesOn ? "On" : "Off");
             string head = _error != null ? _error : _loading ? "Reading session files…" : _sessionRows.Count == 0 ? "No recorded sessions found on this Mac." : $"{_sessionRows.Count} session{(_sessionRows.Count == 1 ? "" : "s")} · read-only";
             Say(_status, head, Pad, y, 360f, 0f);
-            Put(_sessions, Pad, y + 30f);
+            Put(_sessions, Pad, y + 52f);
 
-            Put(_viewOverview, Pad, y + 234f);
-            Put(_viewTimeline, Pad + 132f, y + 234f);
-            Put(_refresh, Pad + 264f, y + 234f, width: 96f);
+            Put(_viewOverview, Pad, y + 198f, width: 174f);
+            Put(_viewTimeline, Pad + 186f, y + 198f, width: 174f);
+            Put(_refresh, Pad, y + 244f, width: 174f);
 
-            Put(_includeResearch, Pad, y + 284f, width: 360f);
-            Put(_includeNotes, Pad, y + 328f, width: 360f);
+            Put(_includeResearch, Pad, y + 290f, width: 360f);
+            Put(_includeNotes, Pad, y + 336f, width: 360f);
 
             _rightHead.gameObject.SetActive(true);
             if (_timelineMode)
@@ -252,8 +252,8 @@ namespace ImagineVR
                     fx += 104f;
                 }
                 Put(_events, 420f, y + 78f);
-                if (_afterHistory.Count > 0) Put(_prevPage, 850f, y + 344f);
-                if (_nextCursor != null) Put(_nextPage, 980f, y + 344f);
+                if (_afterHistory.Count > 0) Put(_prevPage, 786f, y + 344f);
+                if (_nextCursor != null) Put(_nextPage, 952f, y + 344f);
             }
             else
             {
@@ -262,8 +262,8 @@ namespace ImagineVR
                 _detail.text = Terminal.Plain(FormatOverview(_overview));
             }
 
-            Put(_back, Pad, y + 378f);
-            return y + 420f;
+            Put(_back, Pad, y + 382f);
+            return y + 424f;
         }
 
         public static string FormatOverview(Dictionary<string, object> o)

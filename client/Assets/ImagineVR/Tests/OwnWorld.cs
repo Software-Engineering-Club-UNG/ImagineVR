@@ -58,10 +58,13 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>The next lines of a wish. As in the app nothing is played before what was said last stands.</summary>
-        public WorldWishQueue.Applied Play(string line)
+        public WorldWishQueue.Applied Play(string line) => PlayJson(line.Replace('\'', '"'));
+
+        /// <summary>Plays a raw JSON statement without altering single quotes inside text fields.</summary>
+        public WorldWishQueue.Applied PlayJson(string json)
         {
             Assert.IsTrue(Authority.Stands, "the ground is still being made");
-            Assert.IsTrue(Statement.TryParse(line.Replace('\'', '"'), out Statement s), line);
+            Assert.IsTrue(Statement.TryParse(json, out Statement s), json);
             return Authority.Play(s, Wish, ++_line);
         }
 

@@ -30,10 +30,10 @@ namespace ImagineVR
             _sessions.Moved = PickSession;
             HostLook.Write(At, "Export session head", 712f, Top, 392f, 24f, 15.5f, HostLook.Bright, "Choose session");
 
-            _includeResearch = Button("Include research text: Off", 312f, () => { _researchOn = !_researchOn; LoadPreview(); }, 42f);
-            _includeNotes = Button("Include feedback notes: Off", 312f, () => { _notesOn = !_notesOn; LoadPreview(); }, 42f);
-            _refresh = Button("Refresh preview", 190f, LoadPreview, 44f);
-            _create = Button("Create export", 190f, Create, 44f);
+            _includeResearch = Button("Research text: Off", 312f, () => { _researchOn = !_researchOn; LoadPreview(); }, 42f);
+            _includeNotes = Button("Feedback notes: Off", 312f, () => { _notesOn = !_notesOn; LoadPreview(); }, 42f);
+            _refresh = Button("Refresh preview", 216f, LoadPreview, 44f);
+            _create = Button("Create export", 200f, Create, 44f);
             _delete = Button("Delete export", 210f, Delete, 44f);
             _back = Button("Back", 140f, Back, 44f);
         }
@@ -158,8 +158,8 @@ namespace ImagineVR
 
         protected override float Lay(float y)
         {
-            _includeResearch.Label.text = "Include research text: " + (_researchOn ? "On" : "Off");
-            _includeNotes.Label.text = "Include feedback notes: " + (_notesOn ? "On" : "Off");
+            _includeResearch.Label.text = "Research text: " + (_researchOn ? "On" : "Off");
+            _includeNotes.Label.text = "Feedback notes: " + (_notesOn ? "On" : "Off");
 
             string head = _error ?? (_busy ? "Working…" : "Exports default to redacted diagnostics. Raw audio, saves, keys and pairing codes are never included.");
             y = Say(_status, head, Pad, y, Main, 10f);
@@ -175,12 +175,12 @@ namespace ImagineVR
             y = Say(_previewText, preview, Pad, y, Main, 10f);
             y = Say(_createdText, _createdSummary, Pad, y, Main, 10f);
 
-            Put(_create, Pad, y, true);
-            Put(_refresh, Pad + 204f, y);
+            Put(_create, Pad, y, true, width: 200f);
+            Put(_refresh, Pad + 210f, y, width: 216f);
             if (_createdFile != null)
             {
                 _delete.Label.text = _confirmDelete ? "Confirm delete" : "Delete export";
-                Put(_delete, Pad + 408f, y);
+                Put(_delete, Pad + 436f, y, width: 204f);
             }
             y += High + 12f;
 

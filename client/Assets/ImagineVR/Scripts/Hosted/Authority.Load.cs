@@ -208,6 +208,7 @@ namespace ImagineVR
                 }
 
                 Physics.SyncTransforms();
+                _world.Play.Zones.Seed();
                 _world.Play.Forget();
             }
             finally

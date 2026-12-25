@@ -31,7 +31,7 @@ namespace ImagineVR
             _view.gameObject.SetActive(false);
 
             _follow = Button("Follow", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Follow), 40f);
-            _free = Button("Free flight", 148f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Free), 40f);
+            _free = Button("Free flight", 172f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Free), 40f);
             _tabletop = Button("Tabletop", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Tabletop), 40f);
             _return = Button("Return to player", 296f, () => ActiveWorld?.Spectator?.ReturnToPlayer(), 40f);
             _pause = Button("Pause camera", 296f, TogglePause, 40f);
@@ -111,8 +111,8 @@ namespace ImagineVR
                 _status.gameObject.SetActive(false);
                 _legend.gameObject.SetActive(false);
                 _clean.Label.text = "Show controls";
-                Put(_clean, Pad, 478f, width: 168f);
-                Put(_back, Pad + 180f, 478f);
+                Put(_clean, Pad, 478f, width: 196f);
+                Put(_back, Pad + 208f, 478f);
                 return 518f;
             }
 
@@ -123,8 +123,8 @@ namespace ImagineVR
             Say(_status, statusText, Pad, 50f, 748f, 0f);
 
             float sx = 804f, sy = 82f;
-            Put(_follow, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Follow);
-            Put(_free, sx + 148f, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Free);
+            Put(_follow, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Follow, width: 120f);
+            Put(_free, sx + 128f, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Free, width: 168f);
             sy += 50f;
             Put(_tabletop, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Tabletop);
             Put(_clean, sx + 148f, sy, width: 148f);
