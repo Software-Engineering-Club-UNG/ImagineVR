@@ -90,7 +90,8 @@ Stack three things. Hit something with something. Open a door with your hand and
 | | What to do | Good if |
 |---|---|---|
 | 27 | Mark one moment that annoyed you and one that you liked, in the headset | The game goes on undisturbed |
-| 28 | **Review** on the Mac | Both marks are there, at the right moment |
+| 28 | **Review** on the Mac, then **Timeline** and **Feedback** | Both marks are there, at the right moment |
+| 28a | Read the session's **Notes** without knowing more. Then switch on **Notes by AI** and press **Make again** (this asks the AI once; the most it can cost is beside the switch) | They name what bothered you, and you could say where to look first. Write down what is missing, and what is there and helps nobody |
 | 29 | **Export**, and look into the file before you give it to anyone | Somebody who was not there could tell what happened. None of your words are in it, unless you allowed that |
 
 ## G. Just play (20 minutes)
