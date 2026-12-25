@@ -1,0 +1,76 @@
+# Your first play, with a Mac and a Quest 3S
+
+The Mac listens, asks the AI and runs the world. The headset shows it, and is where you play. You need both on the same private Wi-Fi, and about ten minutes for the first time.
+How to install the two apps is in `INSTALL.md` beside them. Words in **bold** are what you will read on a button.
+
+## 1. The Mac, once
+
+1. Open the app. The opening can be skipped with a click or a key.
+2. **Settings**, then **AI key**. Paste a key from OpenRouter and press **Check the key**, which is free. **Remember on this Mac** keeps it in the Keychain; otherwise it is gone when the app closes.
+3. **Settings**, then **Speech**. **Download** fetches the files that understand speech, about 148 MB, once. If they are on this Mac already they are found and only read. Without them you can still type.
+4. **Settings**, then **Spending**. Set a limit in dollars before you build anything. Building costs money at OpenRouter; opening the app, pairing, the workshop, saving and watching cost nothing.
+
+The home screen says under *What is ready* how each part is. You can go on with speech or the AI missing: the workshop needs neither.
+
+## 2. Put the two together
+
+1. On the Mac: **Host a session**, then **Open to nearby headsets**, then **Pair a headset**. macOS asks whether the app may find devices on your network. It has to be allowed, or the headset does not see the Mac.
+2. In the headset, open the beta. It begins with a panel. The stick goes up and down, **A** chooses, **B** goes back.
+3. Either **Nearby computers**: choose the name that the Mac shows, and enter its six digits. Or **Scan desktop QR**: allow the camera, look at the code on the Mac, and choose **Confirm this Mac** if the name is the same.
+4. **Remember this Mac** saves you the code the next time.
+
+If one way does not work, try the other. Neither needs the Mac's keyboard once the code is on its screen.
+
+## 3. Play
+
+- **Try local workshop** first. A ball, a goal and a switch show how to take, throw and press. It costs nothing and is never saved over a world of yours.
+- **Enter world** begins with an empty place. Hold **A** and say what you want, then let go. What was heard is printed on the board in front of you, and things appear while it is still being built.
+- Say what should change, in the same way: "make the tower red", "take the boat away", "put a hoop next to the ramp".
+
+| In a world | What it does |
+|---|---|
+| Hold A | Talk. Let go to send. |
+| Grip | Take what is near your hand, or what it points at up to nine metres away. Let go to drop or throw. |
+| Right trigger | Use what you hold. With an empty hand: press a switch, open a door, get on a ride. |
+| Left stick, right stick | Walk, and turn. |
+| Click the right stick | Get off a ride. |
+| Menu | Stops what is being built. What is there stays. Hold it to undo; with B it redoes. |
+| Y | Folds the board away. |
+| X | The session's panel: saves, watching, feedback, the workshop, and leaving. |
+
+## 4. Saves, and coming back
+
+The worlds are kept on the headset. The Mac sends its world over by itself, at most every 30 seconds while something changes and before a new wish is built. The panel (X) says when the last one arrived.
+
+- **Saves**, then **Save current world**, keeps one under a name of its own.
+- If the connection breaks, the world on the Mac stands still and waits. The headset goes on trying by itself. Come back within the time that it shows, and you are where you were.
+- After that, or if the Mac app has closed: **Last world from a Mac** on the first panel opens the last one that arrived, on the headset alone. **Bring a saved world**, once you are connected, takes any of them to the Mac.
+- To end: **Disconnect** in the headset, or **End session** on the Mac. Both save first. Wait for "Saved" before you take the headset off for good.
+
+## 5. Somebody at the Mac
+
+Nobody can watch unless you allow it, each time anew. X, then **Watching & privacy**, then **Watch on Mac: Off** turns it on. You see a small note in the corner for as long as it is on, and **Return to Host only** ends it at once.
+On the Mac, **Live view** then shows the world: **Follow** goes behind the player, **Free flight** goes anywhere, **Tabletop** shows all of it from above. Drag to turn, hold shift to move, scroll to come nearer. None of it changes anything in the world.
+
+## 6. Tell us how it went
+
+- In the headset: X, then **Mark feedback**, and choose a word for it. It marks the moment and does not disturb the game.
+- On the Mac: **Feedback** has room for a sentence, **Review** shows a session as it went, and **Export** makes one file of it. That file has no sound, no saves, no keys and no words that you said, unless you switch those on. It stays on the Mac until you send it to somebody.
+
+## 7. When something is wrong
+
+| What you see | What to do |
+|---|---|
+| The Mac is not under **Nearby computers** | System Settings, Privacy & Security, Local Network: allow ImagineVR. Then use **Scan desktop QR**. |
+| Neither way connects | Both on the same Wi-Fi, and not a guest network: those keep devices apart. If the Mac's firewall asks, allow ImagineVR. |
+| "It was made of another version" or the like | The two apps have to come from the same folder. Install both again; your saves stay. |
+| It hears you, and nothing is built | **Settings**, **AI key**: **Check the key**. Then **Spending**: the limit may be reached. |
+| It does not hear you | **Settings**, **Speech**. Until then, type on the Mac or use the workshop. |
+| The world stands still | The connection is broken and being mended. Wait, and do not start over: that is not what it is for. |
+
+## What this beta does not do
+
+- It has never been on a headset. Everything here was tried with simulated headsets, in Unity on a Mac, and with the real service. How it looks, feels, sounds and performs on a Quest 3S is what this beta is there to find out. [The checklist](headset-checklist.md) says what to look at.
+- One headset at a time, a Quest 3S, and a Mac with Apple silicon. No Windows.
+- Somebody at the Mac can watch, and cannot take part yet.
+- What has been put off until it can be tried on a headset is at the end of the checklist. You may well meet some of it.
