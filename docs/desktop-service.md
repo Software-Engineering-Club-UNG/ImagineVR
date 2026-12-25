@@ -351,6 +351,30 @@ Nothing of this is a judgement. An undo, a stop or leaving early is counted as w
 
 The archive's `summary.txt` has the same figures, one line `figures.<field>: <JSON>` for each but `session_id`, from the same function.
 
+## Session notes (#324)
+
+After a session the service writes one page about what went wrong in it. It is for whoever mends ImagineVR, and it is read on the Mac and nowhere else. The host switches it on; it is off until they have.
+
+**The switch.** `notes` in the settings, `true` or `false`, kept like the rest; `POST /control/settings {"notes": true}`. `GET /control/settings` tells `"notes": {"on": false, "at_most": 0.012}`, the most in US dollars that the notes of one session can cost with the chosen model (`null`: nobody knows, or Claude is the builder). The model is the role `notes` among `models`; it does not follow the builder's.
+
+**When.** A session is what the traces call one: from a headset being admitted until the room is closed or ended, or another is admitted. Some seconds after its end the service makes the notes, when the switch is on. Nothing else starts them by itself: no empty room, no restart, no session from before. Closing the app while they are made ends that; what was on its way is not sent again. **Make notes** (below) does it for any session that is on the disk.
+
+**The case.** Made by our code out of what a review reads: the trouble in groups (one kind of line with one code: how often, when first and last, three of its lines, the wishes, the marks near it) and the marks that are not `liked`. At most 24 groups and 12,000 characters. No group and no such mark: the page says so in two lines, nobody is asked. Words of the player, and what they wrote with a mark, are in it only if research recording was on in that session, only for the wishes of the case, and cut to 200 characters each. Without that there is no word of theirs in it.
+
+**Who is asked.** With OpenRouter: one request, no tools, a short answer, counted against the spending limit and on its own line in `GET /control/spending` (`"notes": {...}`, in the shape of `session`). It is asked again only when the failed one cannot have been paid for. With Claude as the builder: a job of the kind `notes` for a connected Claude in place of that request (`next_job` hands the case as `what_happened`, and `build` takes one object a note). A wish comes before it: the job then ends and the groups are the page.
+
+**What comes of it.** At most five notes. Each has to name lines or marks of the case (`evidence`); one that names none, or one that is not there, is dropped. The counts, times, "seen in N of the last M", the order (stopped play, hurt it, odd) and the area's name from the fixed list are put in by our code. If nobody could be asked, or nothing of the answer can be used, the groups themselves are the notes and `why` says which: `off`, `no_key`, `limit`, `price_unknown`, `failed`, `bad_answer`, `claude_not_listening`. Closing the app while they are made leaves none; **Make notes** does it then.
+
+**Where.** `data/notes/notes-<session>.json` and `.md` (40 lines at most). They are kept as long as the session and go with it. Export takes the page along; if words went into the case, only when words are exported too.
+
+| | |
+|---|---|
+| `GET /control/notes?session_id=<16 hex>` | `{"session_id", "state": "none" or "making" or "made", ...the page's parts when made}` |
+| `POST /control/notes {"session_id"}` | makes them, or makes them again. Answers at once with `state: "making"`. Asks an AI only when the switch is on; else the groups, `why: "off"`. 404 `no_such`, 409 `busy` while notes are being made or a headset is playing that very session |
+| `GET /control/reviews` | each session has `"notes": true` or `false` |
+
+When `made`: `shared/desktop-notes.json` has the whole shape, for the Mac's pages. `page` is the markdown that **Copy for an agent** copies. A note's `evidence` are ids of the timeline (`GET /control/review/events`), so a note leads to its place.
+
 ## The headset's door
 
 Another door altogether, on a port of its own and by TLS, and shut until the app opens it with `POST /control/room/open`. By it one headset, which has shown who it is, plays in the world of the app: `docs/hosted-play.md`
