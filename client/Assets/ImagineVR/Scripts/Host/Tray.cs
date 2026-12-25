@@ -28,6 +28,8 @@ namespace ImagineVR
         /// <summary>What is under the pointer, or null when that is nowhere.</summary>
         public Places.Choice Choice { get; private set; }
         public bool Shows => _looks != null;
+        /// <summary>How it would look there, or null.</summary>
+        public Sight Preview => _looks;
 
         /// <summary>Another one, or the same again and then it looks different.</summary>
         public void Take(string kind)
@@ -90,6 +92,7 @@ namespace ImagineVR
                 _root.SetParent(_world.World.transform, false);
             }
             _looks = PlayAlong.Of(_world.World, would, _root);
+            if (_looks != null) _looks.Silent = true;
         }
 
         bool Wears(int i)

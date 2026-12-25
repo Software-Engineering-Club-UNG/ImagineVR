@@ -984,6 +984,7 @@ namespace ImagineVR.Tests
             yield return Until(() => _real.Along.Count == 0 && _along.Count == 0, "it is still there in the new world");
             Assert.AreEqual((Offers.Stands.Over, "new_world"), (offers.Last.State, offers.Last.Why));
             yield return Until(() => _real.Authority.Generation == 2 && _link.State == LinkState.Playing, "no new world");
+            yield return Until(() => offers.No(Effect.Ducks) != "not_playing", "the Mac was not told that they play again");
             Assert.AreEqual("watch_off", offers.No(Effect.Ducks), "a new world begins with nothing allowed");
             Note("dismissed, revoked twice, taken in a hand and a new world: each over in both on " + _link.Carrier.By);
         }

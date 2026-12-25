@@ -302,6 +302,39 @@ namespace ImagineVR.Tests
             yield return Passes(0.1f);
         }
 
+        /// <summary>It is always drawn as at the same moment, and made anew wherever the pointer goes: a duck that peeps just then would do so with every step.</summary>
+        [UnityTest]
+        public IEnumerator WhatIsOnlyLookedAtIsSilentAndWhatIsSentIsNot()
+        {
+            yield return Opens(Yard);
+            using var tray = new Tray(_world);
+            Ray To(float x) => Eye.ViewportPointToRay(Eye.WorldToViewportPoint(new Vector3(x, 0f, 3.6f)));
+            float now = 0f;
+            bool speaks = false;
+            for (int i = 0; i < 300 && !speaks; i++)
+            {
+                tray.Take(Effect.Ducks);        // (each time by another seed)
+                tray.Point(To(1.3f), now += 100f);
+                Assert.IsNotNull(tray.Preview, tray.Choice?.No);
+                speaks = tray.Preview.Cues.Any(cue => cue.At > 6.85f && cue.At < 6.99f);
+            }
+            Assert.IsTrue(speaks, "none of them says anything at the moment that is shown");
+            var made = new HashSet<Sight>();
+            int said = 0;
+            for (int i = 0; i < 10; i++)
+            {
+                tray.Point(To(1.3f - 0.1f * i), now += 100f);
+                Assert.IsNotNull(tray.Preview, tray.Choice?.No);
+                made.Add(tray.Preview);
+                said += tray.Preview.Said;
+            }
+            Assert.Greater(made.Count, 5, "it was not made anew");
+            Assert.AreEqual(0, said, "the preview is heard");
+            Offers.Offer sent = tray.Send(To(1.3f));
+            Assert.IsNotNull(sent, tray.Choice?.No);
+            yield return Until_(() => _world.Along.LooksOf(sent.Is.Id)?.Said > 0, "nothing is heard of what was sent");
+        }
+
         [UnityTest, Timeout(120000)]
         public IEnumerator TheKeysAloneDoAllOfIt()
         {

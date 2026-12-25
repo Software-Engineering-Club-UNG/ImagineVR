@@ -93,6 +93,8 @@ namespace ImagineVR
         const float Late = 0.2f;
         /// <summary>All that it will say, by the seed, so that it is the same wherever it is heard.</summary>
         public readonly List<Cue> Cues = new List<Cue>();
+        /// <summary>It is only looked at, before it is sent: nothing of it is heard.</summary>
+        public bool Silent;
         /// <summary>How many of them have been heard.</summary>
         public int Said { get; private set; }
         /// <summary>How many are to be heard just now.</summary>
@@ -132,6 +134,7 @@ namespace ImagineVR
         /// </summary>
         protected void Says(World world, float t)
         {
+            if (Silent) return;
             foreach (Cue cue in Cues)
             {
                 if (cue.At > t || cue.At <= _before || t - cue.At > Late || world.Quiet || world.Aside) continue;
