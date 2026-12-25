@@ -39,7 +39,10 @@ If this part fails, nothing after it can be tried. The panel says in words which
 
 | | What to do | Good if |
 |---|---|---|
-| 11a | X, **Try the microphone**, say something, **What did the Mac hear?** | It shows your words, and nothing is built. The next thing that you say with A is built as ever |
+| 11a | X, **Voice**, **Try the microphone**, say something, **What did the Mac hear?** | It shows your words, and nothing is built. The next thing that you say with A is built as ever |
+| 11b | X, **Voice**, turn on **Check my words first**, B twice, and ask for something with A | A card shows your words, large enough to read at once, and nothing is built yet. Your hand finds **Build it** without thinking. It is built once, also if you pull twice |
+| 11c | Ask again, and while the card is there hold A and say something else. Then once more, and press B | The first words are gone and the new ones come. B puts the card away and does nothing else |
+| 11d | Leave a card there and go on playing: walk, take things, use them. Turn the switch off again after | It is not in your way, and nothing that you do sends it by accident |
 | 12 | Say what you want | The words on the board are the words you said |
 | 13 | Watch it being built | The first thing is there within seconds. Nothing appears inside you |
 | 14 | Look around, walk, turn | Smooth. Nothing stutters while it is building |

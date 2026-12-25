@@ -71,7 +71,9 @@ namespace ImagineVR.Tests
             public string Request, Type, Check, Checked, To, Body;
             public int Bytes;
         }
-        public readonly List<Came> Wished = new List<Came>();
+        readonly List<Came> _wished = new List<Came>();
+        /// <summary>Those until now: more may come while a test looks through them.</summary>
+        public List<Came> Wished { get { lock (_gate) return new List<Came>(_wished); } }
         public (int Status, string Code) Answer = (200, null);
         /// <summary>Where a connection is cut: "hello", "rounds" or null.</summary>
         public string Cuts;
@@ -211,7 +213,7 @@ namespace ImagineVR.Tests
                     {
                         string request = what.Substring(what.LastIndexOf('/') + 1);
                         var came = new Came { Request = request, Type = Header(head, "content-type"), Check = Header(head, "x-check"), Checked = Header(head, "x-checked"), To = Header(head, "x-talk-to"), Body = body, Bytes = length };
-                        lock (_gate) Wished.Add(came);
+                        lock (_gate) _wished.Add(came);
                         Answers(tls, Answer.Status, Encoding.UTF8.GetBytes(Text("request", request, "state", "heard", "code", Answer.Code, "told", 0)));
                         continue;
                     }

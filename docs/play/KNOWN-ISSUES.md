@@ -6,6 +6,7 @@ Meeting one of these is no news, but how much it bothers you is.
 
 - **Anything on a real Quest 3S**: whether the headset finds and reaches the Mac, the camera reading the code, the microphone, hands, sound, comfort and frame rate.
 - **How loud is loud on a Quest**: where **Try the microphone** draws the line between silence, a voice and too loud was set with made sounds. If it calls you silent when you speak, or good when it crackles, tell us. Where it says that the headset's Settings have the microphone is from Meta's help pages.
+- **The card with your words**: whether it hangs where you like it, is easy to hit and is not in your way. It was only seen in pictures of a simulated headset. The Mac asks by itself when it is unsure, and it misses most mistakes: "fifty" for "fifteen" sounds sure to it. Only **Check my words first** catches those.
 - A Mac other than the one that made the app, and a new user account there. The app is signed for local use and not notarized.
 - A whole evening of play. The longest run was 30 minutes with a simulated headset, and nothing was built in it.
 - Building with a real AI model from the packed app. What is tried without one is every step around it.

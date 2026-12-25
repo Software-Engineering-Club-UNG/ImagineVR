@@ -432,7 +432,7 @@ client/Assets/ImagineVR/Scripts/
              HostService (starts the service, watches it and ends it; what is asked of it is in .Key and .Asks), ServiceProcess and ServiceDoor (its process, and the way to ask it),
              MacKeychain (where the key is remembered),
              MacSystem (asks the Mac whether it wants less motion, and not to slow the host down)
-  Hosted/    the headset's end of the line to a Mac and the Mac's hosted authority (docs/hosted-play.md): MacLink, QuestLobby, KeyPad, HostedPlay, Nearby, Knock and Passkey,
+  Hosted/    the headset's end of the line to a Mac and the Mac's hosted authority (docs/hosted-play.md): MacLink, QuestLobby, KeyPad, HostedPlay, HeardCard, Nearby, Knock and Passkey,
              Carrier and SpareCarrier (TLS held to one certificate), Seat, HostedSaves (headset save shelf & return point), HostedWorld (+ Checkpoints), Authority (+ Actions, Load), Follower, Wire,
              PlayAlong (what both apps draw of what is sent: Fireflies, Ducks, Hat), Offers (what the Mac asked the service to show, and what became of it),
              IReplica, HostedKeep, Trouble, HeadsetTrace (headset and host allowlisted traces; TraceKeeper says which lines are worth writing, HeldFiles has what a crash would leave)

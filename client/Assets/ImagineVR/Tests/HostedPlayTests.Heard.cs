@@ -33,6 +33,7 @@ namespace ImagineVR.Tests
         {
             _rig.enabled = false;       // it would find that there is no headset
             typeof(Rig).GetField("<XrActive>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(_rig, true);
+            foreach (Transform hand in new[] { _rig.LeftHand, _rig.RightHand }) hand.GetComponent<Rigidbody>().interpolation = RigidbodyInterpolation.None;     // it is where it is put
             _mouse = InputSystem.AddDevice<Mouse>();
             _play.Wearing(true, true, true, true, true);
             (_draft, _did, _acts) = (null, new List<string>(), new List<HostedAct>());
@@ -335,8 +336,9 @@ namespace ImagineVR.Tests
                 }
             }
             Heard("put fifteen trees by the door");
-            Points("Build it");
             yield return Waits(1.2f);
+            Points("Build it");
+            yield return Frames(3);
             Fits();
             Photo("1-open", "heard");
             _play.Terminal.SetCollapsed(true);

@@ -22,6 +22,8 @@ namespace ImagineVR
         /// <summary>The words are as large as they can be in that much room. Only the longest that a wish may have make the card higher.</summary>
         const float Most = 232f, Longest = 340f;
         static readonly float[] Sizes = { 46f, 38f, 31f, 25f, 20f };
+        /// <summary>There are words behind it, and none of them may be read through it.</summary>
+        static readonly Color Back = HostLook.Of("#0B0D12", 1f), Raised = HostLook.Of("#1C212B", 1f), Lit = HostLook.Of("#8A4420", 1f);
         /// <summary>So long it is only looked at: what was pressed as it came was meant for something else.</summary>
         const float Settles = 0.4f;
 
@@ -56,7 +58,7 @@ namespace ImagineVR
             var canvas = _all.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.sortingOrder = 1;        // the terminal is behind it
-            _back = HostLook.Block(all, "Back", 0f, 0f, Width, 10f, HostLook.Panel);
+            _back = HostLook.Block(all, "Back", 0f, 0f, Width, 10f, Back);
             _title = HostLook.Write(all, "Title", Pad, 26f, Width - 2f * Pad, 34f, 25f, HostLook.Dim);
             _words = HostLook.Write(all, "Words", Pad, 66f, Width - 2f * Pad, 60f, Sizes[0], HostLook.Bright);
             _words.richText = false;
@@ -70,7 +72,7 @@ namespace ImagineVR
         {
             float x = _ways.Count > 0 ? _ways[_ways.Count - 1].At.xMax + Gap : Pad;
             var way = new Way { Is = choice, At = new Rect(x, 0f, wide, High) };
-            way.Box = HostLook.Block(_all.transform, name, way.At.x, 0f, wide, High, HostLook.Raised, 10f);
+            way.Box = HostLook.Block(_all.transform, name, way.At.x, 0f, wide, High, Raised, 10f);
             way.Name = HostLook.Write(way.Box.transform, "Name", 0f, 10f, wide, 48f, size, HostLook.Bright, name, TextAlignmentOptions.Center);
             way.How = HostLook.Write(way.Box.transform, "How", 0f, 60f, wide, 28f, 20f, HostLook.Dim, "", TextAlignmentOptions.Top);
             _ways.Add(way);
@@ -111,7 +113,7 @@ namespace ImagineVR
             }
             ((RectTransform)_all.transform).sizeDelta = new Vector2(Width, _high);
             HostLook.Move(_back.rectTransform, 0f, 0f, Width, _high);
-            _back.Set(HostLook.Panel, HostLook.Edge, 2f, 24f);
+            _back.Set(Back, HostLook.Edge, 2f, 24f);
             Paint();
         }
 
@@ -142,9 +144,8 @@ namespace ImagineVR
             foreach (Way way in _ways)
             {
                 bool lit = _pointed[0] == way.Is || _pointed[1] == way.Is;
-                way.Box.Set(lit ? HostLook.Accent : HostLook.Raised, way.Is == Choice.Build ? HostLook.Accent : HostLook.Edge, 2f, 10f);
-                way.Name.color = lit ? HostLook.Ink : HostLook.Bright;
-                way.How.color = lit ? HostLook.Ink : HostLook.Dim;
+                way.Box.Set(lit ? Lit : Raised, lit || way.Is == Choice.Build ? HostLook.Accent : HostLook.Edge, lit ? 4f : 2f, 10f);
+                way.How.color = lit ? HostLook.Bright : HostLook.Dim;
             }
         }
     }
