@@ -462,6 +462,8 @@ namespace ImagineVR
         public const int Version = 1;
         public const int MaxSaves = 30;
         public const int MaxBytes = 512 * 1024;
+        /// <summary>What is read at most. One that comes from a Mac holds up to eight times as much, and a line of its own before that.</summary>
+        const int Longest = MaxBytes * 9, MostLines = 20000;
         const string Extension = ".ndjson", Prefix = "w-", AutoFile = "_auto", LastFile = "_last", Part = "_part", Begun = "_begun";
         static readonly Encoding Utf8 = new UTF8Encoding(false);
 
@@ -903,7 +905,7 @@ namespace ImagineVR
             return path;
         }
 
-        internal bool LoadFromPath(string path, string label)
+        public bool LoadFromPath(string path, string label)
         {
             if (Loading) return false;
             Flush();
@@ -1054,7 +1056,7 @@ namespace ImagineVR
             if (deleted.Count > 0) Summary = (Summary != null ? Summary + "; " : "") + "deleted worlds that can be brought back: " + string.Join(", ", deleted);
         }
 
-        static bool Guard(string what, Action action)
+        internal static bool Guard(string what, Action action)
         {
             try { action(); return true; }
             catch (Exception e)

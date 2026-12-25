@@ -10,10 +10,12 @@ namespace ImagineVR
     /// </summary>
     public sealed class SpectatorCamera : MonoBehaviour
     {
-        public enum ViewMode { Follow, Free, Tabletop }
+        public enum ViewMode { Follow, Free, Tabletop, Eyes }
 
         public const int DefaultWidth = 960, DefaultHeight = 540;
-        const float FollowDistance = 4.2f, FollowHeight = 2.0f, FollowSmooth = 7f, ProbeRadius = 0.25f;
+        const float FollowDistance = 4.2f, FollowHeight = 2.0f, FollowSmooth = 7f, FollowTurn = 1.5f, ProbeRadius = 0.25f;
+        const float Nearest = 0.35f, Furthest = 4f;     // how much of that distance somebody can choose
+        const float EyesSmooth = 13f, EyesFov = 76f, WorldFov = 62f;
         const float MinTabletop = 3f, MaxTabletop = 180f;
         const float FastInterval = 1f / 30f, SlowInterval = 1f / 15f;
         const float SpikeThreshold = 0.045f, RecoverThreshold = 0.025f;
@@ -22,20 +24,31 @@ namespace ImagineVR
         RenderTexture _target;
         World _world;
         Proxy _wearer;
-        GameObject _proxyRoot;
-        Material _proxyMat;
-        ViewMode _mode = ViewMode.Follow;
+        SpectatorFigure _figure;
+        ViewMode _mode = ViewMode.Eyes;
+        bool _eyesReady;
+        uint _eyesCut;
+        int _eyesRide;
+        float _eyesYaw, _eyesPitch;
         Vector3 _freePos = new Vector3(0f, 3.2f, -6f);
         float _freeYaw, _freePitch = 12f, _tabletopSpan = 16f;
         Vector3 _tabletopCenter = Vector3.zero;
         Vector3 _lastFocus = new Vector3(0f, 1.4f, 0f);
         bool _visible, _paused, _degraded;
+        float _followYaw, _followScale = 1f;
         float _nextRender, _slowTime, _goodTime;
 
         public ViewMode Mode => _mode;
         public bool Visible => _visible;
         public bool Paused => _paused;
         public bool Degraded => _degraded;
+        public bool Tracking => _wearer != null && _wearer.Here;
+        public string ModeName => _mode switch
+        {
+            ViewMode.Eyes => "Through their eyes",
+            ViewMode.Free => "Free flight",
+            _ => _mode.ToString()
+        };
         public RenderTexture Texture => _visible ? _target : null;
         public Camera Camera => _cam;
 
@@ -55,47 +68,36 @@ namespace ImagineVR
             // Strictly non-interactive camera: untagged, no AudioListener, no Collider/Rigidbody.
             _cam = gameObject.AddComponent<Camera>();
             _cam.enabled = false;
-            _cam.clearFlags = CameraClearFlags.SolidColor;
-            _cam.backgroundColor = Pal.Hex("#0B0D12");
-            _cam.nearClipPlane = 0.1f;
-            _cam.farClipPlane = 400f;
-            _cam.fieldOfView = 62f;
-            BuildProxy();
+            // The world as the headset draws it, sky and all, and nothing of the app's own screens, which stand in the same space.
+            _cam.clearFlags = CameraClearFlags.Skybox;
+            _cam.backgroundColor = Color.black;
+            _cam.cullingMask = ~(1 << HostLook.Layer);
+            _cam.farClipPlane = 3000f;
+            _cam.allowHDR = false;
+            Lens();
+            _figure = new SpectatorFigure(transform);
             ReturnToPlayer();
-        }
-
-        void BuildProxy()
-        {
-            if (_proxyRoot != null) return;
-            _proxyRoot = new GameObject("Spectator wearer proxy");
-            _proxyRoot.transform.SetParent(transform, false);
-            Shader sh = Shader.Find("ImagineVR/Unlit");
-            if (sh != null)
-            {
-                _proxyMat = new Material(sh) { color = Pal.Hex("#58B6FF") };
-            }
-            MakePart("Head", PrimitiveType.Sphere, new Vector3(0.22f, 0.24f, 0.24f));
-            MakePart("LeftHand", PrimitiveType.Sphere, new Vector3(0.09f, 0.09f, 0.12f));
-            MakePart("RightHand", PrimitiveType.Sphere, new Vector3(0.09f, 0.09f, 0.12f));
-            _proxyRoot.SetActive(false);
-        }
-
-        void MakePart(string name, PrimitiveType kind, Vector3 scale)
-        {
-            GameObject part = GameObject.CreatePrimitive(kind);
-            part.name = name;
-            part.transform.SetParent(_proxyRoot.transform, false);
-            part.transform.localScale = scale;
-            Collider col = part.GetComponent<Collider>();
-            if (col != null) DestroyImmediate(col);
-            Renderer r = part.GetComponent<Renderer>();
-            if (r != null && _proxyMat != null) r.sharedMaterial = _proxyMat;
         }
 
         public void SetMode(ViewMode mode)
         {
+            bool changesEyes = mode != _mode && (mode == ViewMode.Eyes || _mode == ViewMode.Eyes);
             _mode = mode;
+            Lens();
             if (mode == ViewMode.Tabletop) FrameTabletop();
+            if (changesEyes)
+            {
+                _eyesReady = false;
+                if (Tracking) _lastFocus = _wearer.Head.position;
+                PositionImmediate();
+                PlaceFigure(0f);
+            }
+        }
+
+        void Lens()
+        {
+            _cam.fieldOfView = _mode == ViewMode.Eyes ? EyesFov : WorldFov;
+            _cam.nearClipPlane = _mode == ViewMode.Eyes ? 0.04f : 0.1f;
         }
 
         public void SetPaused(bool paused) => _paused = paused;
@@ -107,15 +109,15 @@ namespace ImagineVR
             if (!visible)
             {
                 ReleaseTarget();
-                if (_proxyRoot != null) _proxyRoot.SetActive(false);
+                _figure.Hide();
                 if (_cam != null) { _cam.targetTexture = null; _cam.enabled = false; }
                 return;
             }
             EnsureTarget();
             _nextRender = 0f;
-            if (_proxyRoot != null) _proxyRoot.SetActive(true);
-            UpdateProxy();
+            _eyesReady = false;
             PositionImmediate();
+            PlaceFigure(0f);
         }
 
         public void ReturnToPlayer()
@@ -137,20 +139,21 @@ namespace ImagineVR
                 _freePitch = 14f;
             }
             FrameTabletop();
+            _eyesReady = false;
             PositionImmediate();
         }
 
         /// <summary>Trackpad / pointer drag input for Free or Tabletop modes. Never touches gameplay state.</summary>
         public void Orbit(Vector2 deltaDegrees)
         {
-            if (_paused || !_visible) return;
+            if (_paused || !_visible || _mode is ViewMode.Eyes or ViewMode.Follow) return;
             _freeYaw += deltaDegrees.x;
             _freePitch = Mathf.Clamp(_freePitch - deltaDegrees.y, -80f, 80f);
         }
 
         public void Pan(Vector2 delta)
         {
-            if (_paused || !_visible) return;
+            if (_paused || !_visible || _mode is ViewMode.Eyes or ViewMode.Follow) return;
             if (_mode == ViewMode.Tabletop)
             {
                 Vector3 right = Quaternion.Euler(0f, _freeYaw, 0f) * Vector3.right;
@@ -160,16 +163,17 @@ namespace ImagineVR
             }
             else
             {
-                Vector3 move = transform.right * delta.x + transform.forward * delta.y;
-                _freePos += move;
+                _freePos += transform.right * delta.x + transform.up * delta.y;
             }
         }
 
         public void Zoom(float delta)
         {
-            if (_paused || !_visible) return;
+            if (_paused || !_visible || _mode == ViewMode.Eyes) return;
             if (_mode == ViewMode.Tabletop)
                 _tabletopSpan = Mathf.Clamp(_tabletopSpan * (1f - delta * 0.1f), MinTabletop, MaxTabletop);
+            else if (_mode == ViewMode.Follow)
+                _followScale = Mathf.Clamp(_followScale * (1f - delta * 0.1f), Nearest, Furthest);
             else
                 _freePos += transform.forward * (delta * 0.6f);
         }
@@ -197,43 +201,26 @@ namespace ImagineVR
 
         void FrameTabletop()
         {
-            Bounds bounds = new Bounds(_lastFocus, Vector3.one * 8f);
-            bool any = false;
+            // what was built, and whoever plays in it: the ground and what grows on it by itself go on for hundreds of metres, and say nothing of where to look
+            var bounds = new Bounds(_lastFocus, Vector3.one * 8f);
             if (_world != null)
             {
-                foreach (Renderer r in _world.GetComponentsInChildren<Renderer>())
+                foreach (Group g in _world.Objects.Groups)
                 {
-                    if (!r.enabled) continue;
-                    if (!any) { bounds = r.bounds; any = true; }
-                    else bounds.Encapsulate(r.bounds);
+                    if (g.Id != null && g.Id.StartsWith(World.Cover)) continue;
+                    foreach (MeshRenderer r in g.Renderers) if (r != null && r.enabled) bounds.Encapsulate(r.bounds);
                 }
+                foreach (Prop p in _world.Props.All) if (p != null) bounds.Encapsulate(p.transform.position);
             }
             _tabletopCenter = bounds.center;
             float maxDim = Mathf.Max(bounds.size.x, bounds.size.z, 1f);
             _tabletopSpan = Mathf.Clamp(maxDim * 1.15f, MinTabletop, MaxTabletop);
         }
 
-        void UpdateProxy()
+        void PlaceFigure(float dt)
         {
-            if (_proxyRoot == null || _wearer == null) return;
-            bool show = _visible && _wearer.Known;
-            _proxyRoot.SetActive(show);
-            if (!show) return;
-            Transform head = _proxyRoot.transform.Find("Head");
-            Transform left = _proxyRoot.transform.Find("LeftHand");
-            Transform right = _proxyRoot.transform.Find("RightHand");
-            if (head != null && _wearer.Head != null)
-                head.SetPositionAndRotation(_wearer.Head.position, _wearer.Head.rotation);
-            if (left != null && _wearer.LeftHand != null)
-            {
-                left.gameObject.SetActive(_wearer.Is.Left.Tracked);
-                left.SetPositionAndRotation(_wearer.LeftHand.position, _wearer.LeftHand.rotation);
-            }
-            if (right != null && _wearer.RightHand != null)
-            {
-                right.gameObject.SetActive(_wearer.Is.Right.Tracked);
-                right.SetPositionAndRotation(_wearer.RightHand.position, _wearer.RightHand.rotation);
-            }
+            if (_visible && Tracking) _figure.Place(_wearer, _mode, transform.position, dt);
+            else _figure.Hide();
         }
 
         void LateUpdate()
@@ -241,17 +228,18 @@ namespace ImagineVR
             if (!_visible || _cam == null || _target == null) return;
             float dt = Time.unscaledDeltaTime;
             AdaptCadence(dt);
-            UpdateProxy();
+            if (!Tracking) _eyesReady = false;
             if (!_paused)
             {
                 if (_mode == ViewMode.Free) ReadFreeKeys(dt);
                 StepPose(dt);
             }
+            PlaceFigure(dt);
             float now = Time.unscaledTime;
             if (now >= _nextRender)
             {
                 _nextRender = now + (_degraded ? SlowInterval : FastInterval);
-                _cam.Render();
+                _figure.Draw(_cam);
             }
         }
 
@@ -286,23 +274,30 @@ namespace ImagineVR
             if (kb.qKey.isPressed) move -= Vector3.up;
             _freePos += move * speed;
             float turn = 75f * dt;
-            if (kb.leftArrowKey.isPressed) _freeYaw -= turn;
-            if (kb.rightArrowKey.isPressed) _freeYaw += turn;
-            if (kb.upArrowKey.isPressed) _freePitch = Mathf.Clamp(_freePitch - turn, -80f, 80f);
-            if (kb.downArrowKey.isPressed) _freePitch = Mathf.Clamp(_freePitch + turn, -80f, 80f);
+            // (not the arrows: they go from one button of the screens to the next)
+            if (kb.jKey.isPressed) _freeYaw -= turn;
+            if (kb.lKey.isPressed) _freeYaw += turn;
+            if (kb.iKey.isPressed) _freePitch = Mathf.Clamp(_freePitch - turn, -80f, 80f);
+            if (kb.kKey.isPressed) _freePitch = Mathf.Clamp(_freePitch + turn, -80f, 80f);
         }
 
         void PositionImmediate() => StepPose(10f);
 
         void StepPose(float dt)
         {
-            if (_mode == ViewMode.Follow)
+            if (_mode == ViewMode.Eyes)
+            {
+                StepEyes(dt);
+            }
+            else if (_mode == ViewMode.Follow)
             {
                 if (_wearer != null && _wearer.Here && _wearer.Head != null)
                     _lastFocus = _wearer.Head.position;
                 float yaw = _wearer != null && _wearer.Head != null ? _wearer.Head.eulerAngles.y : _freeYaw;
-                Vector3 back = Quaternion.Euler(0f, yaw, 0f) * Vector3.back;
-                Vector3 wanted = _lastFocus + back * FollowDistance + Vector3.up * FollowHeight;
+                // whoever wears it looks about all the time, and a picture that swung round with each look could not be watched
+                _followYaw = Mathf.LerpAngle(_followYaw, yaw, Mathf.Clamp01(dt * FollowTurn));
+                Vector3 back = Quaternion.Euler(0f, _followYaw, 0f) * Vector3.back;
+                Vector3 wanted = _lastFocus + (back * FollowDistance + Vector3.up * FollowHeight) * _followScale;
                 Vector3 dir = wanted - _lastFocus;
                 float dist = dir.magnitude;
                 if (dist > 0.05f && Physics.SphereCast(_lastFocus, ProbeRadius, dir / dist, out RaycastHit hit, dist, ~0, QueryTriggerInteraction.Ignore))
@@ -329,11 +324,33 @@ namespace ImagineVR
             }
         }
 
+        void StepEyes(float dt)
+        {
+            if (!Tracking) { _eyesReady = false; return; }
+
+            Transform head = _wearer.Head;
+            Vector3 forward = head.forward;
+            bool cut = !_eyesReady || _eyesCut != _wearer.PoseCut || _eyesRide != _wearer.Ride;
+            _eyesReady = true;
+            (_eyesCut, _eyesRide) = (_wearer.PoseCut, _wearer.Ride);
+
+            // Filter heading and pitch independently to keep a level horizon. Straight up or down
+            // has no heading, so keep the last one as the wearer looks through the vertical.
+            float yaw = forward.x * forward.x + forward.z * forward.z > 0.0001f
+                ? Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg
+                : cut ? _wearer.transform.eulerAngles.y : _eyesYaw;
+            float pitch = Mathf.Asin(Mathf.Clamp(-forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+            float blend = cut ? 1f : 1f - Mathf.Exp(-dt * EyesSmooth);
+            _eyesYaw = Mathf.LerpAngle(_eyesYaw, yaw, blend);
+            _eyesPitch = Mathf.Lerp(_eyesPitch, pitch, blend);
+            transform.SetPositionAndRotation(Vector3.Lerp(transform.position, head.position, blend),
+                Quaternion.Euler(_eyesPitch, _eyesYaw, 0f));
+        }
+
         void OnDestroy()
         {
             ReleaseTarget();
-            if (_proxyMat != null) Destroy(_proxyMat);
-            if (_proxyRoot != null) Destroy(_proxyRoot);
+            _figure?.Release();
         }
     }
 }

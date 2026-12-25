@@ -613,11 +613,17 @@ namespace ImagineVR
         Texture2D Drawn(Camera cam, string file)
         {
             cam.Render();
-            RenderTexture.active = cam.targetTexture;
-            var tex = new Texture2D(Width, Height, TextureFormat.RGB24, false);
-            tex.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
+            return SavedPicture(cam.targetTexture, file);
+        }
+
+        Texture2D SavedPicture(RenderTexture source, string file)
+        {
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = source;
+            var tex = new Texture2D(source.width, source.height, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, source.width, source.height), 0, 0);
             tex.Apply();
-            RenderTexture.active = null;
+            RenderTexture.active = previous;
             File.WriteAllBytes(file, tex.EncodeToPNG());
             Debug.Log("Snapshot: wrote " + file);
             return tex;

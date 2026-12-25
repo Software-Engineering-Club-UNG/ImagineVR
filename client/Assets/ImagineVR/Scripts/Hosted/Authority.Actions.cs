@@ -156,14 +156,32 @@ namespace ImagineVR
                     if (prop.Shape == null || (prop.Shape.ClosestPoint(at) - at).sqrMagnitude > (0.16f + Allowance) * (0.16f + Allowance)) return "too_far";
                     break;
                 case "point":
-                    if (!Physics.SphereCast(at, 0.14f + Allowance, hand.transform.forward, out RaycastHit hit, 9f + Allowance) ||
-                        hit.collider.GetComponentInParent<Prop>() != prop) return "too_far";
+                    if (!Pointed(prop, at, hand.transform.forward)) return "too_far";
                     break;
                 default:
                     return "no_such";
             }
             hand.Grab(prop, "grip");
             return "done";
+        }
+
+        /// <summary>
+        /// Whether it lies where the hand points, by the headset's own measure and what may have moved since. Not by a wider sweep than the headset's: that would strike the ground
+        /// before it came to a ball which lies on it, and would pass over what is close to the hand. The headset has seen the thing, so only what stands well before it hides it.
+        /// </summary>
+        static bool Pointed(Prop prop, Vector3 from, Vector3 way)
+        {
+            if (prop.Shape == null) return false;
+            Vector3 on = prop.Shape.ClosestPoint(from), along = from;
+            for (int i = 0; i < 4; i++)     // the place on it that is nearest to the line
+            {
+                along = from + way * Mathf.Clamp(Vector3.Dot(on - from, way), 0f, 9f + Allowance);
+                on = prop.Shape.ClosestPoint(along);
+            }
+            if ((on - along).sqrMagnitude > (0.14f + Allowance) * (0.14f + Allowance)) return false;
+            Vector3 there = on - from;
+            float far = there.magnitude - Allowance;
+            return far <= 0f || !Physics.Raycast(from, there.normalized, out RaycastHit hit, far, ~0, QueryTriggerInteraction.Ignore) || hit.collider.GetComponentInParent<Prop>() != null;
         }
 
         static bool HandAt(List<object> frame, out Vector3 at, out Quaternion turn)

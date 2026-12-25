@@ -102,7 +102,7 @@ namespace ImagineVR
                 case "not_made_out":
                     return "Hold the button and say it again.";
                 case "speech_not_ready":
-                    return "Set up speech on the Mac. Typing still works.";
+                    return "Set up speech on the Mac, or press " + Controls.Menu.Name(true) + " and choose Type a request.";
                 case "no_key":
                 case "key_rejected":
                 case "out_of_credit":

@@ -75,6 +75,7 @@ namespace ImagineVR.Tests
         public readonly Dictionary<string, string> Devices = new Dictionary<string, string>();
         public readonly HashSet<string> Remembered = new HashSet<string>();
         public string State = "waiting", Participant, Pass = "";
+        readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _announced = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
         public long E, G = 1, Rev = 40;
         public byte[] World = PlainMac.World;
         /// <summary>The first so many answers to a request for the world break off in the middle.</summary>
@@ -187,6 +188,8 @@ namespace ImagineVR.Tests
                     if (what.StartsWith("GET /v1/hosted/snapshot/")) Interlocked.Increment(ref Fetches);
                     if (what.StartsWith("GET /v1/hosted/snapshot/") && Header(head, "x-imagine-pass") == Pass && Pass != "")
                     {
+                        // as the service does: by the name that the snapshot was announced with, and by no other
+                        if (!_announced.ContainsKey(what.Substring("GET /v1/hosted/snapshot/".Length))) { Answers(tls, 404, new byte[0]); continue; }
                         bool breaks = Interlocked.Decrement(ref BreaksOff) >= 0;
                         Write(tls, "HTTP/1.1 200 OK\r\nContent-Length: " + World.Length + "\r\n\r\n");
                         tls.Write(World, 0, breaks ? World.Length / 2 : World.Length);
@@ -433,6 +436,8 @@ namespace ImagineVR.Tests
             {
                 Dictionary<string, object> said = Hosted.Said(pairs);
                 said["e"] = (double)E;
+                if (said.Text("k") == "snapshot") _announced[said.Text("id")] = true;
+                if (said.Text("k") == "saving") _announced[said.Text("snapshot")] = true;
                 if (!said.ContainsKey("n") && said.Text("k") != "bye") said["n"] = (double)++_seat.N;
                 _seat.Sends(MiniJson.Serialize(said));
             }

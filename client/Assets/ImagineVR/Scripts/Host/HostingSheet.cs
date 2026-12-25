@@ -279,7 +279,7 @@ namespace ImagineVR
                 : state == "closed" ? "Open the room when you're ready to connect a Quest 3S."
                 : state == "waiting" ? ShowDiscovery(_room.Text("advertised"))
                 : state == "ending" ? "Saving the world to the headset before closing…" + (saveLine != null ? "\n" + saveLine : "")
-                : Seated(state) ? "Host only" + (label == null ? "" : " · Headset " + label) + (_room.Number("left_ms") is double left ? $" · {Mathf.CeilToInt((float)left / 1000f)} s left" : "") + (saveLine != null ? "\n" + saveLine : "") + (researchLine != null ? "\n" + researchLine : "")
+                : Seated(state) ? (Host.World?.Invoke() is HostWorld world && world.Watch.Watch ? "Live view allowed by the headset" : "Host only") + (label == null ? "" : " · Headset " + label) + (_room.Number("left_ms") is double left ? $" · {Mathf.CeilToInt((float)left / 1000f)} s left" : "") + (saveLine != null ? "\n" + saveLine : "") + (researchLine != null ? "\n" + researchLine : "")
                 : Service.Runs ? null : NotUp;
             y = SayLines(_network, about, Pad, y, Main, 14f);
             y = Say(_notice, _ending || _closing ? "This will disconnect the headset and end its current session." : _deletingResearch ? "Delete research records for this session from this Mac? This cannot be undone." : _error ?? _researchNote, Pad, y, Main, 10f);

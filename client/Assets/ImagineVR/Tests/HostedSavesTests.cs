@@ -48,6 +48,9 @@ namespace ImagineVR.Tests
         [TearDown]
         public void TearDown()
         {
+            // a coroutine that a failure ends is never disposed of, and a world that is left goes on in every test after it
+            foreach (Authority left in UnityEngine.Object.FindObjectsByType<Authority>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                UnityEngine.Object.DestroyImmediate(left.gameObject);
             if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
         }
 
@@ -452,6 +455,150 @@ namespace ImagineVR.Tests
             public void Holding(long? left, long? right) { }
             public byte[] Snapshot() => Encoding.UTF8.GetBytes("{}");
             public bool Load(byte[] data, string id, string request) { _onLoad(); return false; }
+        }
+
+        [Test]
+        public void OnlyASaveOfThisGameIsCalledSaved()
+        {
+            var yesterday = new ReturnPoint { Instance = "inst0", Participant = "p", File = "back", DisplayName = "back", G = 1, Rev = 900, Sha256 = "a0", SavedUtc = new DateTime(2026, 12, 23, 20, 0, 0, DateTimeKind.Utc) };
+            var disk = new MemoryDisk { Stored = yesterday };
+            var shelf = new HostedShelf(disk);
+            Assert.IsNull(shelf.LastSavedUtc);
+            shelf.Seat("p", "inst1", 1);
+            Assert.IsNull(shelf.Here, "the Mac was started anew: that is another game");
+            Assert.IsNull(shelf.LastSavedUtc, "a world of which nothing is safe was called saved");
+            Assert.AreSame(yesterday, shelf.Point, "and yet it is still there to go back to");
+
+            shelf.Saving(Hosted.Said("id", "a1", "g", 1, "rev", 4, "tick", 40, "bytes", 10, "sha256", "d4", "begun", false));
+            shelf.Fetched("a1", null, null, "whole");
+            Assert.AreEqual(4, shelf.Here.Rev, "the number is smaller, but it is of this game");
+            Assert.IsNotNull(shelf.LastSavedUtc);
+            shelf.Stranger("q", "inst1");
+            Assert.IsNull(shelf.Here);
+        }
+
+        [Test]
+        public void AWorldAsBigAsAMacMaySendCanBeOpenedAgain()
+        {
+            var lines = new StringBuilder();
+            int count = 0;
+            for (; count < Ledger.MaxEntries - 10; count++)
+                lines.Append("{\"op\":\"spawn\",\"id\":\"thing" + count + "\",\"asset\":\"rock\",\"at\":[" + count % 90 + ",0," + count / 90 + "],\"label\":\"" + new string('x', 6000) + "\"}\n");
+            Assert.Greater(lines.Length, Saves.MaxBytes * 3, "or it is no bigger than any other save");
+            string head = Encoding.UTF8.GetString(MakeMinimalSnapshot(1, 5, "dusk")).Split('\n')[0].Replace("\"lines\":2", "\"lines\":" + count);
+            byte[] snap = Encoding.UTF8.GetBytes(head + "\n" + lines);
+            string sha = Crypto.Hex(Crypto.Sha256(snap));
+            var disk = new HostedSaveDisk(_folder);
+            Assert.IsNull(disk.WriteSnapshot("big", snap, sha, false, false), "it was taken for safe");
+
+            Assert.IsTrue(Saves.TryReadSave(disk.PathOf("big"), out List<Statement> read, out bool hurt, out _, out _), "and could never be opened again");
+            Assert.AreEqual((count, false), (read.Count, hurt));
+            // (on the connection's own thread, as when a second one is chosen while the first is on its way)
+            var packs = System.Threading.Tasks.Task.Run(() => (disk.PackSnapshot("big", 2, out string digest), digest));
+            Assert.IsTrue(packs.Wait(20000));
+            Assert.AreEqual(packs.Result.digest, Crypto.Hex(Crypto.Sha256(packs.Result.Item1)));
+            Assert.AreEqual((double)count, MiniJson.ParseObject(Encoding.UTF8.GetString(packs.Result.Item1).Split('\n')[0]).Number("lines"));
+        }
+
+        [Test]
+        public void WhatCannotBeReadIsNotWrittenOver()
+        {
+            var disk = new HostedSaveDisk(_folder);
+            byte[] snap = MakeMinimalSnapshot(1, 5, "dusk");
+            string sha = Crypto.Hex(Crypto.Sha256(snap));
+            Assert.IsNull(disk.WriteSnapshot("castle", snap, sha, false, false));
+            using (new FileStream(disk.PathOf("castle"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Assert.AreEqual("", disk.Hash("castle"), "it was taken for a free place");
+            Assert.IsNull(disk.Hash("tower"));
+        }
+
+        [UnityTest]
+        public IEnumerator AWorldFromAMacIsOpenedAloneAsItWasLeft()
+        {
+            byte[] snap;
+            Vector3 ballAt, cupAt;
+            int trees;
+            using (var mac = new OwnWorld())
+            {
+                mac.HasLease = true;
+                foreach (string line in OwnWorld.Goal)
+                {
+                    yield return PlayedService.Until(() => mac.Authority.Stands, "ground");
+                    mac.Play(line);
+                }
+                mac.Authority.Ends();
+                yield return PlayedService.Until(() => mac.Authority.Stands, "settled");
+                Prop ball = mac.Only("ball");
+                ball.Unpark();
+                ball.Body.WakeUp();
+                ball.transform.position = ball.Body.position = new Vector3(-6f, 0.5f, -9f);
+                ball.Body.linearVelocity = new Vector3(0f, 0f, -2f);
+                yield return PlayedService.Until(() => HostedState.Doors(mac.World).TryGetValue("way", out var d) && d.Open, "scored, and the door is open");
+                // the ball lies somewhere else since, and a third of the wood is felled
+                ball.transform.position = ball.Body.position = ballAt = new Vector3(3f, ball.transform.position.y, 5f);
+                ball.Body.linearVelocity = ball.Body.angularVelocity = Vector3.zero;
+                ball.Body.Sleep();
+                Group wood = mac.World.Objects.Get("wood");
+                trees = wood.Items.Count - 4;
+                Assert.Greater(trees, 0);
+                while (wood.Items.Count > trees) mac.World.Objects.Take(wood, wood.Items.Count - 1);
+                cupAt = Cups(mac.World).Single();
+                snap = mac.Authority.Snapshot();
+                StringAssert.Contains("\"k\":\"thing\"", Encoding.UTF8.GetString(snap), "a rule has made something, or this shows nothing");
+            }
+            var disk = new HostedSaveDisk(_folder);
+            Assert.IsNull(disk.WriteSnapshot("castle", snap, Crypto.Hex(Crypto.Sha256(snap)), false, false));
+
+            var head = new GameObject("TestHead");
+            var root = new GameObject("Alone");
+            Time.captureDeltaTime = 1f / 72f;
+            try
+            {
+                World world = root.AddComponent<World>();
+                world.Init(head.transform, null);
+                Saves saves = root.AddComponent<Saves>();
+                saves.Init(world, null, _folder);
+                Assert.IsTrue(saves.LoadFromPath(disk.PathOf("castle"), "castle"));
+                for (int i = 0; i < 3000 && saves.Loading; i++) yield return null;
+                Assert.IsFalse(saves.Loading);
+                Prop ball = world.Props.All.Single(p => p != null && p.GroupId == "ball");
+                Assert.Less(Vector3.Distance(ballAt, ball.transform.position), 0.15f, "the ball is back where it began, at " + ball.transform.position);
+                Assert.AreEqual(trees, world.Objects.Get("wood").Items.Count, "what was felled stands again");
+                Vector3 cup = Cups(world).Single();
+                Assert.Less(Vector3.Distance(cupAt, cup), 0.15f, "what the rule had made is at " + cup);
+                Assert.IsTrue(HostedState.Doors(world).TryGetValue("way", out var way) && way.Open, "the door is shut again");
+                Assert.AreEqual(1.0, world.Play.Number("score"));
+            }
+            finally
+            {
+                Time.captureDeltaTime = 0f;
+                Library.ForgetMade();
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(head);
+            }
+        }
+
+        static List<Vector3> Cups(World world) => world.Props.All.Where(p => p != null && p.GroupId == "cup").Select(p => p.transform.position)
+            .Concat(world.Objects.Get("cup")?.Items.Select(each => each.Position) ?? Enumerable.Empty<Vector3>()).ToList();
+
+        [UnityTest]
+        public IEnumerator WhatCannotBePutBackKeepsNobodyOutOfTheWorld()
+        {
+            using var mac = new OwnWorld();
+            mac.HasLease = true;
+            string[] good = Encoding.UTF8.GetString(MakeMinimalSnapshot(1, 5, "dusk")).Split('\n');
+            byte[] odd = Encoding.UTF8.GetBytes(good[0].Replace("\"lines\":2", "\"lines\":4") + "\n" + good[1] + "\n" + good[2] + "\n" +
+                "{\"op\":\"state\",\"k\":\"doors\",\"open\":[\"broken\"],\"locked\":[]}\n{\"op\":\"state\",\"k\":\"game\",\"vars\":{\"score\":7}}\n");
+            yield return PlayedService.Until(() => mac.Authority.Stands, "ground");
+            Assert.IsTrue(mac.Authority.Load(odd, "odd", null));
+            // a door that is gone, as any of the many things to be put back may turn out to be: it can't be moved, and can still be asked how it was.
+            // It is put there while the ground is made
+            var gone = new GameObject("Broken door").AddComponent<StructureDoor>();
+            UnityEngine.Object.DestroyImmediate(gone.gameObject);
+            var doors = (Dictionary<string, StructureDoor>)typeof(StructureSystem).GetField("doors", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(mac.World.Structures);
+            doors["broken"] = gone;
+            yield return PlayedService.Until(() => mac.NewGeneration > 1 && mac.Authority.Stands, "it never stood again");
+            Assert.AreEqual(7.0, mac.World.Play.Number("score"), "and what could be put back is there");
         }
 
         static byte[] MakeMinimalSnapshot(long g, long rev, string skyPreset)

@@ -69,7 +69,7 @@ namespace ImagineVR
             Voice.Busy = () => _open.Count > 0;
             Voice.Send = Say;
             _box = gameObject.AddComponent<TypeBox>();
-            _box.Init(rig, Type);
+            _box.Init(rig, text => Type(text));
 
             rig.Elsewhere = this;
             Follower = new Follower(Make, rig);
@@ -336,7 +336,7 @@ namespace ImagineVR
             if (_told) return;
             _told = true;
             bool xr = _rig.XrActive;
-            Terminal.Note(Controls.Halt.Name(xr) + " stops what is being built. " + Controls.Menu.Name(xr) + " opens the connection, where you can leave.");
+            Terminal.Note(Controls.Halt.Name(xr) + " stops what is being built. " + Controls.Menu.Name(xr) + " opens the panel, where you can type instead of speaking, save, or leave.");
         }
 
         /// <summary>Another place, or none: nothing of what was said in the last is there any more.</summary>
@@ -438,15 +438,17 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ what they ask for
 
-        public void Type(string text) => Asked(Types(text), text);
+        /// <summary>False if it could not be sent, and whoever wrote it had better keep it.</summary>
+        public bool Type(string text) => Asked(Types(text), text);
         public void Say(byte[] wav) => Asked(Speaks(wav), Terminal.Ellipsis);
 
-        void Asked(string request, string text)
+        bool Asked(string request, string text)
         {
             object line = Terminal.Prompt(text);
             if (request != null) _open[request] = line;
             else Terminal.Error("That could not be sent just now. Say it again in a moment.");
             Now(request == null ? "Not sent." : null);
+            return request != null;
         }
 
         /// <summary>What the status line says: how it is with the last that is still open, or what went wrong with the one before.</summary>

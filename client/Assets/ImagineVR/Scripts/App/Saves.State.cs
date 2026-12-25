@@ -209,7 +209,6 @@ namespace ImagineVR
 
         /// <summary>What each row of a thing's line has become, of the loose (`p`) and the living (`c`).</summary>
         readonly Dictionary<(string kind, string id, int row), Component> _put = new Dictionary<(string, string, int), Component>();
-        readonly Dictionary<int, Component> _putByNum = new Dictionary<int, Component>();
 
         internal void ApplySoloState(List<Statement> state, Dictionary<string, string> renamed)
         {
@@ -237,18 +236,17 @@ namespace ImagineVR
 
             // the user first: moving them brings along what waits in the air, and that is then put where it was
             _put.Clear();
-            _putByNum.Clear();
-            Guard("user", () => { Statement user = Of("user"); if (user != null && _world.Vehicle != null) _world.Vehicle.Resume(user); });
-            bool hasThing = state.Exists(s => s.Str("k") == "thing");
-            bool hasNow = state.Exists(s => s.Str("k") == "now");
-            foreach (Statement s in state)
-                if (s.Str("k") == "thing") Guard("thing", () => Thing(s, renamed));
-            if (hasNow && !hasThing) Guard("now", () => RestoreHostedNow(state));
+            HostedReturn hosted = HostedReturn.Holds(state) ? new HostedReturn(_world) : null;        // it was played on a Mac
+            Guard("user", () => { Statement user = Of(hosted != null ? "player" : "user"); if (user != null && _world.Vehicle != null) _world.Vehicle.Resume(user); });
+            if (hosted != null) Guard("now", () => hosted.Things(state));
+            else
+                foreach (Statement s in state)
+                    if (s.Str("k") == "thing") Guard("thing", () => Thing(s, renamed));
             yield return null;      // what was destroyed is gone, and what was made can be joined
 
             Guard("joints", () => { Dictionary<string, object> holds = Of("joints")?.Obj("holds"); if (holds != null) _world.Joints.Keep(holds); });
             Guard("doors", () => { Statement d = Of("doors"); if (d != null) _world.Structures.KeepDoors(d.StrList("open"), d.StrList("locked")); });
-            Guard("hurt", () => Damage(Of("hurt"), renamed));
+            if (hosted == null) Guard("hurt", () => Damage(Of("hurt"), renamed));
             Guard("game", () =>
             {
                 Statement game = Of("game");
@@ -257,90 +255,13 @@ namespace ImagineVR
                 _world.Play.Resume(game);
                 if (game.Fields.Number("hour") is double hour) _world.Sky.Hour = (float)hour;
             });
-            Guard("later", () => _world.Rules.Await(Of("later"), who => Whom(who, renamed)));
+            Guard("later", () => _world.Rules.Await(Of("later"), who => hosted != null ? hosted.Whom(who, renamed) : Whom(who, renamed)));
             _put.Clear();
-            _putByNum.Clear();
             Physics.SyncTransforms();
             for (float wait = Settle; wait > 0f; wait -= ReplayDelta) yield return null;
             HandBack();
             _world.Play.Forget();
             _world.Restoring = false;
-        }
-
-        void RestoreHostedNow(List<Statement> state)
-        {
-            var free = new List<Component>();
-            foreach (Prop p in _world.Props.All) if (p != null) free.Add(p);
-            foreach (Creature c in Creature.All) if (HostedState.Of(_world, c) && c.gameObject.activeSelf) free.Add(c);
-            foreach (Statement s in state)
-            {
-                if (s.Str("k") != "now") continue;
-                foreach (Dictionary<string, object> row in s.Fields.Each("list"))
-                {
-                    HostedState.Thing thing = HostedState.Read(row);
-                    int at = free.FindIndex(each => each switch
-                    {
-                        Prop p => thing.As == "prop" && p.GroupId == thing.Of && p.Def.Id == thing.Asset,
-                        Creature c => thing.As == "creature" && c.GroupId == thing.Of && c.Def.Id == thing.Asset,
-                        _ => false
-                    });
-                    if (thing.As == "prop")
-                    {
-                        Prop p = at >= 0 ? (Prop)free[at] : null;
-                        if (p == null)
-                        {
-                            AssetDef def = Library.FindAsset(thing.Asset ?? "");
-                            if (def == null) continue;
-                            p = _world.Props.SpawnLoose(thing.Of, def, thing.At, thing.Q, thing.Size, thing.Tint);
-                        }
-                        else free.RemoveAt(at);
-                        p.Given = (thing.Flags & HostedState.Given) != 0;
-                        p.transform.localScale = thing.Size;
-                        if (p.Tint != thing.Tint) p.SetTint(thing.Tint);
-                        p.Drop();
-                        p.Unpark();
-                        p.transform.SetPositionAndRotation(thing.At, thing.Q);
-                        p.Body.position = thing.At;
-                        p.Body.rotation = thing.Q;
-                        if (thing.Held != null) _world.Props.Offer(p);
-                        else if (!p.Body.isKinematic)
-                        {
-                            p.Body.linearVelocity = thing.V;
-                            p.Body.angularVelocity = thing.W;
-                            if (thing.V.sqrMagnitude < 1e-4f && thing.W.sqrMagnitude < 1e-4f) p.Body.Sleep();
-                        }
-                        if (thing.Max > 0f)
-                        {
-                            Health h = p.GetComponent<Health>() ?? Health.Give(p.gameObject, thing.Max);
-                            (h.Hp, h.Max, h.Dead) = (thing.Hp, thing.Max, thing.Hp <= 0f);
-                        }
-                        _putByNum[thing.I] = p;
-                    }
-                    else if (thing.As == "creature")
-                    {
-                        Creature c = at >= 0 ? (Creature)free[at] : null;
-                        if (c == null)
-                        {
-                            AssetDef def = Library.FindAsset(thing.Asset ?? "");
-                            if (def == null) continue;
-                            Group g = _world.Objects.Get(thing.Of) ?? _world.Objects.Begin(thing.Of, "spawn", null, 0.2f);
-                            g.Asset = def.Id;
-                            GameObject made = Creature.Create(_world, def, thing.At, thing.Size.x, thing.Tint, thing.Role ?? "wander", thing.Of);
-                            g.Extras.Add(made);
-                            c = made.GetComponent<Creature>();
-                        }
-                        else free.RemoveAt(at);
-                        c.Stand(thing.At, thing.Q.eulerAngles.y);
-                        if (thing.Does == 5) c.StayAway();
-                        _putByNum[thing.I] = c;
-                    }
-                }
-            }
-            foreach (Component leftover in free)
-            {
-                if (leftover is Prop p) _world.Props.Destroy(p);
-                else Destroy(leftover.gameObject);
-            }
         }
 
         /// <summary>The one that `Whose` put into words. If it has not come back it is lost, and nothing else is taken for it.</summary>
@@ -353,11 +274,6 @@ namespace ImagineVR
             Component Row(string kind) => _put.TryGetValue((kind, id, s.Int(kind, -1)), out Component there) ? there : null;
             if (s.Has("p")) who.Prop = Row("p") as Prop;
             else if (s.Has("c")) who.Creature = Row("c") as Creature;
-            else if (s.Fields.Number("num") is double rawNum && _putByNum.TryGetValue((int)rawNum, out Component byNum))
-            {
-                who.Prop = byNum as Prop;
-                who.Creature = byNum as Creature;
-            }
             else if (s.Has("h")) who.Hit = s.Fields["h"] is List<object> spot ? Nearest(spot, renamed) : null;
             else if (s.TryVec3("i", out Vector3 at))
             {
@@ -367,7 +283,7 @@ namespace ImagineVR
                     foreach (Placement p in g.Items)
                         if ((p.Position - at).sqrMagnitude < bestD) { bestD = (p.Position - at).sqrMagnitude; who.Item = p.Number; }
             }
-            who.Lost = who.Object == null && who.Item == 0 && (s.Has("p") || s.Has("c") || s.Has("num") || s.Has("h") || s.Has("i") || s.Flag("gone"));
+            who.Lost = who.Object == null && who.Item == 0 && (s.Has("p") || s.Has("c") || s.Has("h") || s.Has("i") || s.Flag("gone"));
             return who;
         }
 

@@ -110,7 +110,51 @@ namespace ImagineVR
                 _window.Release();
                 Destroy(_window);
             }
+            yield return ShootSpectator();
             Application.logMessageReceived -= Threw;
+        }
+
+        /// <summary>A local pose in a small world to check that the built player draws the wearer meshes and the eye view.</summary>
+        IEnumerator ShootSpectator()
+        {
+            var stage = new GameObject("Spectator picture");
+            World world = stage.AddComponent<World>();
+            world.Init(null, null);
+            world.Apply(Statement.Make("sky", "preset", "clear_noon", "t", 0.2));
+            world.Apply(Statement.Make("terrain", "type", "flat", "material", "grass", "t", 0.2));
+            while (world.Terrain.Generating) yield return null;
+            world.Apply(Statement.Make("spawn", "asset", "pine_tree", "at", HostedState.Numbers(-3f, 0f, 6f)));
+            world.Apply(Statement.Make("spawn", "asset", "pine_tree", "at", HostedState.Numbers(2f, 0f, 9f)));
+            yield return new WaitForSeconds(1.6f);      // the first light lifts from the dark room
+            Proxy wearer = Proxy.Of(world);
+            SpectatorCamera view = SpectatorCamera.Of(stage.transform, world, wearer);
+            var pose = new Wearer
+            {
+                Focus = true, Tracked = true, Head = Vector3.up * 1.6f, Turn = Quaternion.Euler(7f, 0f, 0f),
+                Left = new Wearer.Hand { Tracked = true, At = new Vector3(-0.28f, 1.32f, 0.66f), Turn = Quaternion.identity, Points = Quaternion.identity },
+                Right = new Wearer.Hand { Tracked = true, At = new Vector3(0.28f, 1.38f, 0.6f), Turn = Quaternion.identity, Points = Quaternion.identity }
+            };
+
+            foreach (SpectatorCamera.ViewMode mode in new[] { SpectatorCamera.ViewMode.Eyes, SpectatorCamera.ViewMode.Follow })
+            {
+                wearer.Posed(pose, 0);
+                view.SetMode(mode);
+                view.SetVisible(true);
+                yield return null;
+                yield return null;
+                string name = "spectator-" + mode.ToString().ToLowerInvariant();
+                Texture2D picture = SavedPicture(view.Texture, Path.Combine(OutputDir, name + ".png"));
+                if (picture.GetPixel(picture.width * 9 / 10, picture.height * 9 / 10).grayscale < 0.15f)
+                {
+                    Debug.LogError("Snapshot: failed " + name + ": the sky and world should be lit");
+                    _code = Mathf.Max(_code, 1);
+                }
+                Destroy(picture);
+                Note("host", name, "file", name + ".png");
+                view.SetVisible(false);
+            }
+            Destroy(stage);
+            yield return null;
         }
 
         HostApp Open()

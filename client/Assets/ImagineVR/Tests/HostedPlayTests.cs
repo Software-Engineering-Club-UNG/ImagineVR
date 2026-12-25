@@ -196,6 +196,58 @@ namespace ImagineVR.Tests
             yield return Reads("That is out of reach.");
         }
 
+        [UnityTest]
+        public IEnumerator WhatIsLetGoAndTakenAgainAtOnceStaysInTheHand()
+        {
+            yield return Enters("{'op':'give','id':'ball','asset':'ball'}");
+            Prop ball = _play.Follower.World.Props.All.Single(p => p.GroupId == "ball");
+            Vector3 at = ball.transform.position;
+            _rig.transform.position += new Vector3(at.x - _rig.RightHand.position.x, 0f, at.z - _rig.RightHand.position.z);
+            _play.Wearing(true, true, true, true, true);
+            yield return Frames(3);
+            at = _rig.RightHand.position + Vector3.forward * 0.08f;
+            Commit("c", "set", "i", (double)ball.Number, "at", HostedState.Numbers(at.x, at.y, at.z));
+            yield return Frames(15);
+            Physics.SyncTransforms();
+
+            var acts = new List<HostedAct>();
+            _play.Acts = (what, fields) =>
+            {
+                acts.Add(new HostedAct { Do = what, G = 1, Number = acts.Count + 1 });
+                return acts.Last();
+            };
+            IEnumerator Grips(bool on)
+            {
+                InputSystem.QueueStateEvent(_keys, on ? new KeyboardState(Key.E) : new KeyboardState());
+                yield return Frames(2);
+            }
+            void Answered(int act, string held)
+            {
+                Commit("c", "set", "i", (double)ball.Number, "held", held);
+                acts[act].Rev = _rev;
+                acts[act].Code = "done";
+                _play.Follower.Came(acts[act]);
+            }
+            yield return Grips(true);
+            Answered(0, "r");
+            yield return Frames(2);
+            Assert.AreSame(ball, _rig.RightGrabber.Held);
+
+            // the finger slips, and grips again before the Mac has answered either
+            yield return Grips(false);
+            Assert.IsNull(_rig.RightGrabber.Held);
+            yield return Grips(true);
+            CollectionAssert.AreEqual(new[] { "grab", "release", "grab" }, acts.Select(each => each.Do));
+            Answered(1, null);
+            yield return Frames(2);
+            Answered(2, "r");
+            yield return Frames(3);
+            Assert.AreSame(ball, _rig.RightGrabber.Held, "the Mac has it in the hand, and the headset shows an empty one that can never let go");
+            yield return Grips(false);
+            Assert.AreEqual("release", acts.Last().Do);
+            Assert.AreEqual(4, acts.Count);
+        }
+
         static string Stands(Rig rig) => new Vector3(rig.Head.position.x, rig.transform.position.y, rig.Head.position.z).ToString("F1") + " " + rig.transform.eulerAngles.y.ToString("F0");
 
         [UnityTest]

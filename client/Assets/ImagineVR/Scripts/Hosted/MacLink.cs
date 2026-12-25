@@ -319,7 +319,10 @@ namespace ImagineVR
         /// <summary>Save and bring-world outcomes arrive on the main thread.</summary>
         public event Action<string, string> SaveChanged;
 
-        public ReturnPoint ReturnPoint { get { lock (_gate) return _seat.Saves.Point; } }
+        /// <summary>The newest save of the game with this Mac, also after it is over; null if none of it is safe.</summary>
+        public ReturnPoint ReturnPoint { get { lock (_gate) return _seat.Saves.Here; } }
+        /// <summary>The newest from any Mac, also from before the app was closed.</summary>
+        public ReturnPoint LastFromAMac { get { lock (_gate) return _seat.Saves.Point; } }
         public DateTime? LastSavedUtc { get { lock (_gate) return _seat.Saves.LastSavedUtc; } }
         public string SaveError { get { lock (_gate) return _seat.Saves.LastError; } }
         public bool SavingNow { get { lock (_gate) return _seat.Saves.HasPending; } }
@@ -328,10 +331,11 @@ namespace ImagineVR
         public (long? SafeG, long? SafeRev, long? LastG, long? LastRev, bool Unsaved)? LastEnd { get { lock (_gate) return _seat.LastEnd ?? _lastEnd; } }
 
         public IReadOnlyList<(string Path, string Name)> ListSoloSaves() => _saveDisk != null ? _saveDisk.ListNamed() : Array.Empty<(string, string)>();
-        public string PathOfReturnPoint()
+        /// <summary>Its file, or null if that is not there any more.</summary>
+        public string PathOf(ReturnPoint point)
         {
-            ReturnPoint point = ReturnPoint;
-            return point != null && _saveDisk != null ? _saveDisk.PathOf(point.File) : null;
+            string path = point != null && _saveDisk != null ? _saveDisk.PathOf(point.File) : null;
+            return path != null && (File.Exists(path) || File.Exists(path + ".bak")) ? path : null;
         }
 
         public string SaveWorld(string name, bool overwrite = false)
@@ -896,14 +900,21 @@ namespace ImagineVR
             string sha256 = null;
             try
             {
-                data = await Task.Run(() => attempt.Carrier.Fetch("/v1/hosted/snapshot/" + what.Id, pass, what.Bytes)).ConfigureAwait(false);
+                data = await Task.Run(() => attempt.Carrier.Fetch("/v1/hosted/snapshot/" + what.Snapshot, pass, what.Bytes)).ConfigureAwait(false);
                 if (data != null) sha256 = Crypto.Hex(Crypto.Sha256(data));
             }
             catch (Exception e) { SessionLog.Write("hosted", "what", "save_not_fetched", "type", Kinds(e)); }
+            HostedShelf.Writing file;
             lock (_gate)
             {
                 if (_now != attempt) return;
-                _seat.Saves.Fetched(what.Id, data, sha256);
+                file = _seat.Saves.Arrived(what.Id, data, sha256);
+            }
+            // (the picture waits for that lock in every frame, and the disk of a headset takes many of them)
+            if (file != null) await Task.Run(() => _seat.Saves.Write(file)).ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (file != null) _seat.Saves.Written(file);
                 while (_seat.Saves.Notices.Count > 0) _saveNotices.Enqueue(_seat.Saves.Notices.Dequeue());
                 _seat.PumpSaves();
             }

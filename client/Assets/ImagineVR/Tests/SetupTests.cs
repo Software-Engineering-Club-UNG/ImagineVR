@@ -77,6 +77,12 @@ namespace ImagineVR.Tests
 
         HostService Service => _host.Service;
         int Posted(string path) => _played.Http.To(path).Count(r => r.Method == "POST");
+        /// <summary>So often and not more: it is on its way for some frames after a button was pressed.</summary>
+        IEnumerator Asked(int times, string path)
+        {
+            yield return Until(() => Posted(path) >= times, "never asked " + times + " times: " + path);
+            Assert.AreEqual(times, Posted(path));
+        }
         HostField Field => Screens.Order.OfType<HostField>().Single();
 
         IEnumerator At(HostPage page)
@@ -487,7 +493,7 @@ namespace ImagineVR.Tests
 
             Assert.AreEqual("Download", Screens.Focus.name);
             yield return Press(Key.Enter);
-            Assert.AreEqual(1, Posted("/control/speech/download"));
+            yield return Asked(1, "/control/speech/download");
             Coming("running", 73e6);
             yield return UntilRead("Fetching the files for speech.*73 of 148 MB");
             CollectionAssert.AreEqual(new[] { "Cancel", "Back" }, Screens.Order.Select(b => b.name));
@@ -496,7 +502,7 @@ namespace ImagineVR.Tests
             Screens.Go(HostPage.Speech);
             yield return Choose("Cancel");
             yield return UntilRead("Nothing is fetched until you say so");
-            Assert.AreEqual(1, Posted("/control/speech/cancel"));
+            yield return Asked(1, "/control/speech/cancel");
 
             // it broke off: it goes on from there, or what came is removed
             Coming("failed", 90e6, "source_down", "The download of the speech recognition files broke off. Try again to go on from there.");
@@ -504,11 +510,11 @@ namespace ImagineVR.Tests
             Assert.AreEqual("Go on", ((HostButton)Button("Download")).Label.text);
             CollectionAssert.AreEqual(new[] { "Download", "Remove what came", "Back" }, Screens.Order.Select(b => b.name));
             yield return Choose("Remove what came");
-            Assert.AreEqual(2, Posted("/control/speech/cancel"));
+            yield return Asked(2, "/control/speech/cancel");
             Coming("none", 20e6);
             yield return UntilRead("20 of 148 MB are here already");
             yield return Choose("Download");
-            Assert.AreEqual(2, Posted("/control/speech/download"));
+            yield return Asked(2, "/control/speech/download");
             Coming("checking", 147769510);
             yield return UntilRead("All of it is here, and is being tried out");
             CollectionAssert.AreEqual(new[] { "Back" }, Screens.Order.Select(b => b.name), "it can't be stopped now");
@@ -550,7 +556,7 @@ namespace ImagineVR.Tests
                 int before = Posted("/control/speech/check");
                 _played.Answers["POST /control/speech/check"] = _ => (200, MiniJson.Serialize(_played.Speech));
                 yield return Choose("Try again");
-                Assert.AreEqual(before + 1, Posted("/control/speech/check"));
+                yield return Asked(before + 1, "/control/speech/check");
             }
             Speech("ready", copy: "shared");
             yield return UntilRead("another program had fetched, and only reads them");

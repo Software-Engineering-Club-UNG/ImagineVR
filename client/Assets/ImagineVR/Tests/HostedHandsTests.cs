@@ -107,6 +107,46 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator WhatTheHandPointsAtIsTakenFromTheGroundAndFromCloseByButNotThroughAWall()
+        {
+            _mac.Play("{'op':'give','asset':'ball','id':'ball'}");
+            Prop ball = _mac.Only("ball");
+            GameObject wall = null;
+            long a = 0;
+            string Points(Vector3 thing, Vector3 hand, float aside = 0f)
+            {
+                if (ball.Held) _mac.Authority.Wearer.RightGrabber.ForceRelease();
+                ball.Body.isKinematic = true;
+                ball.transform.position = ball.Body.position = thing;
+                Physics.SyncTransforms();
+                _wearer.Right.At = hand - _wearer.Rig;
+                _wearer.Jump++;
+                _mac.Authority.Posed(_wearer, 1000 + a * 33);
+                Dictionary<string, object> act = Act(++a, "grab", ball, hand);
+                Quaternion turn = Quaternion.LookRotation(thing - hand) * Quaternion.Euler(0f, aside, 0f);
+                act["at"] = HostedState.Numbers(hand.x, hand.y, hand.z, turn.x, turn.y, turn.z, turn.w);
+                act["how"] = "point";
+                return _mac.Authority.Acted(act).Text("code");
+            }
+            try
+            {
+                Vector3 hand = _wearer.Rig + new Vector3(0.2f, 1.2f, 0.3f);
+                float ground = _mac.World.Terrain.HeightAt(0f, 4f), radius = ball.Shape.bounds.extents.y;
+                Assert.AreEqual("done", Points(new Vector3(0.2f, ground + radius, 4f), hand), "it lies on the ground, four metres off");
+                Assert.AreEqual("done", Points(hand + new Vector3(0f, 0f, 0.3f + radius), hand), "it is a hand's breadth from the fingers");
+                Assert.AreEqual("done", Points(new Vector3(0.2f, ground + radius, 7f), hand, 1f), "seven metres, and not quite at it");
+                Assert.AreEqual("too_far", Points(new Vector3(0.2f, ground + radius, 4f), hand, 25f), "the hand points past it");
+                Assert.AreEqual("too_far", Points(hand + new Vector3(0f, 0f, 12f), hand), "nobody reaches as far as that");
+                wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                wall.transform.position = new Vector3(0f, 1.5f, 2f);
+                wall.transform.localScale = new Vector3(6f, 3f, 0.2f);
+                Assert.AreEqual("too_far", Points(new Vector3(0.2f, ground + radius, 4f), hand), "there is a wall between");
+            }
+            finally { if (wall != null) Object.DestroyImmediate(wall); }
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator ARepeatedUseDoesNotFireTheRuleAgain()
         {
             _mac.Play("{'op':'give','asset':'ball','id':'ball'}");

@@ -12,6 +12,7 @@ import io
 import json
 import os
 import plistlib
+import re
 import shutil
 import signal
 import struct
@@ -105,7 +106,7 @@ class PairTest(unittest.TestCase):
         repo = cls.base / "repo"
         for name, text in (("openrouter-api/imagine/version.py", "LANGUAGE_VERSION = 3\n"), ("openrouter-api/imagine/pairing.py", "SPEAKS = (1, 1)   # versions\n"),
                            ("client/Assets/ImagineVR/Resources/CatalogVersion.txt", CATALOG + "\n"), ("client/Packages/manifest.json", "{}"), ("client/ProjectSettings/a", "a"),
-                           ("shared/a", "a"), ("scripts/a", "a"), (".gitignore", "client/Builds/\n")):
+                           ("shared/a", "a"), ("scripts/a", "a"), (".gitignore", "client/Builds/\n"), *((f"docs/play/{each}", f"# {each}\n") for each in pairing.PAPERS)):
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
             (repo / name).write_text(text)
         for command in (("init", "-q"), ("add", "."), ("-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "a")):
@@ -207,13 +208,24 @@ class PairTest(unittest.TestCase):
         self.assertEqual(made["quest"]["package"], pairing.QUEST)
         self.assertEqual(made["tried"]["service_with_speech"]["spoken_request"], "heard and answered, without a model")
         self.assertEqual((made["tried"]["app"]["doors"], made["mac"]["app_sha256"]), (2, json.loads((self.root / "mac" / "app.json").read_text())["sha256"]))
+        for each in pairing.PAPERS:
+            self.assertEqual((place / each).read_text(), f"# {each}\n")
+            self.assertIn(each, (place / "SHA256SUMS").read_text())
         told = (place / "INSTALL.md").read_text()
-        for says in ("adb install -r", "On a Quest 3S: **not tried**", "On a Mac, by hand: **not tried**", "server tests: 5 passed", made["sha256"][made["files"]["mac"]], made["mac"]["app_sha256"]):
+        for says in ("adb install -r", "(START-HERE.md)", "On a Quest 3S: **not tried**", "On a Mac, by hand: **not tried**", "server tests: 5 passed", made["sha256"][made["files"]["mac"]], made["mac"]["app_sha256"]):
             self.assertIn(says, told)
         pack_service.said("ditto", "-x", "-k", place / made["files"]["mac"], self.root / "out")
         self.assertTrue(os.access(self.root / "out" / "Test Beta.app" / "Contents" / "MacOS" / "Test", os.X_OK))
         with self.assertRaisesRegex(pairing.Failed, "nothing is written over"):
             self.pair()
+
+    def test_the_papers_that_go_with_it_are_there_and_lead_to_each_other(self):
+        """Those of this checkout: in the folder that is handed over they stand beside each other, with nothing else of the docs."""
+        docs = Path(__file__).resolve().parent.parent / "docs" / "play"
+        self.assertEqual(sorted(each.name for each in docs.iterdir()), sorted(pairing.PAPERS))
+        for each in docs.iterdir():
+            for link in re.findall(r"\]\(([^)]+)\)", each.read_text(encoding="utf-8")):
+                self.assertIn(link, pairing.PAPERS, f"{each.name} leads to what is not there")
 
     def test_what_was_tried_on_hardware_is_said_only_of_this_revision(self):
         for name, revision, seen in (("hardware-quest", self.revision, "stood in a room for ten minutes"), ("hardware-mac", "0" * 40, "of another day")):

@@ -197,7 +197,7 @@ and not only what is new, so one that is late or comes twice changes nothing. Ea
 
 ## Client
 
-For the beta pairing flow, open **Host a session** on the Mac, then **Open to nearby headsets** and **Pair a headset**. In the beta Quest app, choose **Nearby computers** and enter the six digits or choose **Scan desktop QR**. Both devices need to be on the same private network. The Quest's **Play standalone** option opens the standalone player. During hosted play the headset handles walking, climbing and immediate grip feedback. The Mac resolves throws, tool use, doors and shared effects. See [Hosted play](docs/hosted-play.md) for development status and verification commands.
+For the beta pairing flow, open **Host a session** on the Mac, then **Open to nearby headsets** and **Pair a headset**. In the beta Quest app, choose **Nearby computers** and enter the six digits or choose **Scan desktop QR**. Both devices need to be on the same private network. The Quest's **Play standalone** option opens the standalone player. During hosted play the headset handles walking, climbing and immediate grip feedback. The Mac resolves throws, tool use, doors and shared effects. See [Hosted play](docs/hosted-play.md) for development status and verification commands. When the wearer allows watching, **Live view** on the Mac opens **Through their eyes** and also offers **Follow**, **Free flight**, and **Tabletop**.
 
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
 Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw
@@ -421,13 +421,13 @@ client/Assets/ImagineVR/Scripts/
              Vehicle (ride), Conductor (plays statements at a readable pace), Hints,
              SessionLog, SnapshotRunner (pictures, in the editor or a built player)
   Host/      HostApp (the Mac app that hosts), Opening and Clearing (what it begins with, drawn in code), HostWorld (the hosted Unity world and spectator lifecycle),
-             SpectatorCamera (read-only Follow/Free/Tabletop camera with zero colliders/triggers/tags),
+             SpectatorCamera (read-only Through their eyes/Follow/Free flight/Tabletop camera with zero colliders/triggers/tags),
              HostScreens (Home, settings, help), Readiness (what Home is told of the service),
              HostSetup (the key, speech), HostChoices (quality, models, spending), HostingSheet, WatchSheet, ReviewSheet, FeedbackSheet, ExportSheet: each a HostSheet, made of what is in HostLook, HostField and HostList,
              HostService (starts the service, watches it and ends it; what is asked of it is in .Key and .Asks), ServiceProcess and ServiceDoor (its process, and the way to ask it),
              MacKeychain (where the key is remembered),
              MacSystem (asks the Mac whether it wants less motion, and not to slow the host down)
-  Hosted/    the headset's end of the line to a Mac and the Mac's hosted authority (docs/hosted-play.md): MacLink, QuestLobby, HostedPlay, Nearby, Knock and Passkey,
+  Hosted/    the headset's end of the line to a Mac and the Mac's hosted authority (docs/hosted-play.md): MacLink, QuestLobby, KeyPad, HostedPlay, Nearby, Knock and Passkey,
              Carrier and SpareCarrier (TLS held to one certificate), Seat, HostedSaves (headset save shelf & return point), HostedWorld (+ Checkpoints), Authority (+ Actions, Load), Follower, Wire,
              IReplica, HostedKeep, Trouble, HeadsetTrace (headset and host allowlisted traces)
   Core/      MiniJson, Statement

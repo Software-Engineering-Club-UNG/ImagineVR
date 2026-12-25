@@ -219,7 +219,7 @@ namespace ImagineVR
         {
             Beside(("Stays on this Mac", "What is said in the headset is turned into text here. The sound isn't sent anywhere, and nothing else takes over by itself."),
                 ("What it needs", "One set of files, fetched once from huggingface.co and free to use (MIT licence). As with any download, they see this Mac's address on the internet."),
-                ("Without it", "Everything can be typed, and everything else works."));
+                ("Without it", "Requests can be typed in the headset, and everything else works."));
             _state = new Notice(At, "State", 17f);
             _bar = HostLook.Block(At, "Bar", 0f, 0f, Main, 14f, HostLook.Raised, 5f);
             _bar.Set(HostLook.Raised, HostLook.Edge, 1.25f, 5f);

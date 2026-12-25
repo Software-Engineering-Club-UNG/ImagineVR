@@ -26,8 +26,8 @@ namespace ImagineVR
         IReadOnlyList<Dictionary<string, object>> _eventItems = Array.Empty<Dictionary<string, object>>();
         readonly Stack<string> _afterHistory = new Stack<string>();
         string _selectedId, _currentAfter, _nextCursor, _error, _show = "";
-        int _totalEvents, _visit;
-        bool _loading, _timelineMode, _researchOn, _notesOn;
+        int _totalEvents, _visit, _inFlight;
+        bool _timelineMode, _researchOn, _notesOn;
 
         public ReviewSheet(HostScreens host) : base(host, HostPage.Review, "Session review")
         {
@@ -82,7 +82,7 @@ namespace ImagineVR
         public override void Closed()
         {
             _visit++;
-            _loading = false;
+            _inFlight = 0;
         }
 
         void ToggleResearch()
@@ -100,13 +100,13 @@ namespace ImagineVR
         void LoadSessions()
         {
             if (!Service.Runs) { _error = NotUp; Again(); return; }
-            _loading = true;
+            _inFlight++;
             _error = null;
             int visit = _visit;
             Service.ReadReviews(answer =>
             {
                 if (_visit != visit) return;
-                _loading = false;
+                _inFlight = Math.Max(0, _inFlight - 1);
                 if (!answer.Good) { _error = answer.Message; _sessionRows = Array.Empty<Dictionary<string, object>>(); Again(); return; }
                 _sessionRows = answer.Said.Each("sessions").ToArray();
                 int idx = 0;
@@ -146,14 +146,15 @@ namespace ImagineVR
         {
             if (_selectedId == null || !Service.Runs) return;
             _overview = null;
-            _loading = true;
+            _inFlight++;
             _error = null;
             int visit = _visit;
             string sid = _selectedId;
             Service.ReadReview(sid, answer =>
             {
-                if (_visit != visit || _selectedId != sid) return;
-                _loading = false;
+                if (_visit != visit) return;
+                _inFlight = Math.Max(0, _inFlight - 1);     // (whatever it was about, it is not being read any more)
+                if (_selectedId != sid) { Again(); return; }
                 if (answer.Good) _overview = answer.Said;
                 else _error = answer.Message;
                 Again();
@@ -166,14 +167,15 @@ namespace ImagineVR
             if (_selectedId == null || !Service.Runs) return;
             if (resetHistory) _afterHistory.Clear();
             _currentAfter = after;
-            _loading = true;
+            _inFlight++;
             _error = null;
             int visit = _visit;
             string sid = _selectedId;
             Service.ReadReviewEvents(sid, _show, after, _researchOn, _notesOn, answer =>
             {
-                if (_visit != visit || _selectedId != sid) return;
-                _loading = false;
+                if (_visit != visit) return;
+                _inFlight = Math.Max(0, _inFlight - 1);     // (whatever it was about, it is not being read any more)
+                if (_selectedId != sid) { Again(); return; }
                 if (!answer.Good) { _error = answer.Message; _eventItems = Array.Empty<Dictionary<string, object>>(); Again(); return; }
                 _eventItems = answer.Said.Each("items").ToArray();
                 _totalEvents = (int)(answer.Said.Number("total") ?? _eventItems.Count);
@@ -228,7 +230,7 @@ namespace ImagineVR
         {
             _includeResearch.Label.text = "Research words: " + (_researchOn ? "On" : "Off");
             _includeNotes.Label.text = "Feedback notes: " + (_notesOn ? "On" : "Off");
-            string head = _error != null ? _error : _loading ? "Reading session files…" : _sessionRows.Count == 0 ? "No recorded sessions found on this Mac." : $"{_sessionRows.Count} session{(_sessionRows.Count == 1 ? "" : "s")} · read-only";
+            string head = _error != null ? _error : _inFlight > 0 ? "Reading session files…" : _sessionRows.Count == 0 ? "No recorded sessions found on this Mac." : $"{_sessionRows.Count} session{(_sessionRows.Count == 1 ? "" : "s")} · read-only";
             Say(_status, head, Pad, y, 360f, 0f);
             Put(_sessions, Pad, y + 52f);
 
