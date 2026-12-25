@@ -442,6 +442,7 @@ namespace ImagineVR
         void Ride()
         {
             int riding = Wearer.Ride;
+            if (riding == 0 && _ridden == 0) return;        // (who gets off is put on their feet, and who rode nothing stays where they are)
             string armed = _world.Vehicle.Guns, gauge = riding != 0 ? _world.Play.Gauge : "";
             // (the dashboard changes all the time: twice a second is enough for that)
             if (riding == _ridden && armed == _armed && (gauge == _gauge || Tick - _gauged < 45)) return;
