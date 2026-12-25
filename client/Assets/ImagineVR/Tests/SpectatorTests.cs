@@ -370,7 +370,7 @@ namespace ImagineVR.Tests
                 wearer.Right.Holds = ball.Number;
                 world.Authority.Posed(wearer, 1000);
                 Vector3 palm = world.Authority.Wearer.RightHand.position;
-                ball.Body.position = palm;
+                ball.transform.position = palm;
                 Physics.SyncTransforms();
                 Quaternion palmTurn = world.Authority.Wearer.RightHand.rotation;
                 var grab = Hosted.Said("k", "act", "g", 1, "a", 1, "do", "grab", "hand", "r", "in", 0, "jump", 0,
