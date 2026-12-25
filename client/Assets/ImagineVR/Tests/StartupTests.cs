@@ -28,7 +28,7 @@ namespace ImagineVR.Tests
         static readonly Type[] OfAPlayer =
         {
             typeof(ImagineApp), typeof(Rig), typeof(Grabber), typeof(World), typeof(Terminal), typeof(Vehicle), typeof(TurnClient), typeof(Conductor),
-            typeof(Saves), typeof(Voice), typeof(Hints), typeof(HeldHelp), typeof(Halt), typeof(ReadBack), typeof(Hud), typeof(AudioListener)
+            typeof(Saves), typeof(Voice), typeof(Hints), typeof(HeldHelp), typeof(VoiceTrial), typeof(Halt), typeof(ReadBack), typeof(Hud), typeof(AudioListener)
         };
 
         string _data, _dataBefore;

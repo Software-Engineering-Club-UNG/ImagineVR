@@ -11,13 +11,13 @@ using UnityEngine.Android;
 namespace ImagineVR
 {
     /// <summary>The beta headset starts here, before any world of its own or save owner is made: from here into the world of a Mac, or to play alone.</summary>
-    public sealed class QuestLobby : MonoBehaviour
+    public sealed partial class QuestLobby : MonoBehaviour
     {
         const int Rows = 8, MacsPerPage = 4;
         const float Width = 900f, Height = 720f;
         const float ScanSeconds = 25f;
 
-        enum Page { Home, Nearby, Known, Scan, Saves, Privacy, Feedback, Typing, Connecting }
+        enum Page { Home, Nearby, Known, Scan, Saves, Privacy, Feedback, Typing, Microphone, Connecting }
 
         readonly List<(string Label, Action Do)> _options = new List<(string, Action)>(Rows);
         readonly TextMeshProUGUI[] _labels = new TextMeshProUGUI[Rows];
@@ -93,6 +93,7 @@ namespace ImagineVR
             _link.Sent += _play.Sees;
             _play.SendsAway = _link.Dismiss;
             _link.SaveChanged += OnSaveChanged;
+            BuildMicrophone();
             ClearCode();
         }
 
@@ -135,6 +136,7 @@ namespace ImagineVR
             if (_switching) return;
             if ((!_placed || _placedInXr != _rig.XrActive) && _rig.Tracked) Place();
             _link.Tick(Wearing());
+            TickMicrophone(_focused && !_paused && _worn());
             if (_page == Page.Scan && !_paused && _focused) ReadScan();
             LinkState state = _link.State;
             World world = _play.Follower.World;
@@ -143,7 +145,7 @@ namespace ImagineVR
                 _menu = _reset = _workshopDoneOpen = false;
                 if (_page == Page.Typing) Go(Page.Connecting);      // what is written stays for when they are back
             }
-            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = _workshopDoneOpen = _looked = false; if (_page == Page.Typing) Go(Page.Connecting); }
+            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = _workshopDoneOpen = _looked = false; if (_page is Page.Typing or Page.Microphone) Go(Page.Connecting); }
             // in the world the panel is only there when they want it
             _play.Workshop = _link.Workshop;
             _play.WatchLabel = _link.WatchLabel;
@@ -174,6 +176,7 @@ namespace ImagineVR
                 if (state is LinkState.Idle or LinkState.Lobby) _play.Forget();
                 if (_last == LinkState.WantsCode) ClearCode();
                 if (_leaving && state == LinkState.Idle && !_hadSession) Go(Page.Home);
+                if (_page == Page.Microphone && _microphoneFrom == Page.Connecting) Go(Page.Connecting);
                 _last = state;
                 _selected = 0;
                 _looked = false;
@@ -215,6 +218,7 @@ namespace ImagineVR
                 if (_labels[i].text != text) _labels[i].text = text;
                 _labels[i].color = at == _selected ? HostLook.Accent : HostLook.Bright;
             }
+            DrawMicrophone();
             _focus.gameObject.SetActive(_options.Count > 0);
             HostLook.Move(_focus.rectTransform, 40f, 258f + (_selected - _first) * 48f, 820f, 43f);
             _foot.text = _page == Page.Typing
@@ -300,6 +304,7 @@ namespace ImagineVR
                     title = "Type a request";
                     text = (_typeNotice ?? "It goes to the AI, as if you had said it.") + "\n" + _letters.Draft;
                     break;
+                case Page.Microphone: Microphone(out title, out text); break;
                 case Page.Scan:
                     title = "Scan desktop QR";
                     text = _scanNotice ?? (_scanning
@@ -317,6 +322,7 @@ namespace ImagineVR
                     Option("Scan desktop QR", () => Go(Page.Scan));
                     if (_link.Known.Count > 0) Option("Remembered Macs", () => Go(Page.Known));
                     Option("Play standalone", Standalone);
+                    Option("Try the microphone", () => OpenMicrophone(Page.Home));
                     // the app may have been closed, or the Mac gone, before they could say what is to become of it
                     if (_olderFile != null) Option("Last world from a Mac · saved " + When(_older.SavedUtc), () => Standalone(_olderFile, NameOf(_older)));
                     break;
@@ -348,6 +354,7 @@ namespace ImagineVR
                     Option("Enter world", _link.Enter);
                     Option("Try local workshop", () => { _wantWorkshop = true; _link.Enter(); });
                     if (_saves.Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
+                    Option("Try the microphone", () => OpenMicrophone(Page.Connecting));
                     Option("Watching & privacy", () => OpenPrivacy(Page.Connecting));
                     if (_link.WatchEnabled) Option("Return to Host only", _link.ReturnToHostOnly);
                     if (_link.Remembered == false) Option("Remember this Mac", _link.Remember);
@@ -401,6 +408,7 @@ namespace ImagineVR
                                 (_link.ResearchEnabled ? "Research recording: ON · " : "") + SavedStatusText();
                             Option("Back to the world", () => _menu = false);
                             Option("Type a request", () => { _typeNotice = null; Go(Page.Typing); });
+                            Option("Try the microphone", () => OpenMicrophone(Page.Connecting));
                             Option("Mark feedback", () => { _feedbackFromMenu = true; _feedbackNotice = null; Go(Page.Feedback); });
                             Option("Watching & privacy", () => OpenPrivacy(Page.Connecting));
                             if (_link.WatchEnabled) Option("Return to Host only", _link.ReturnToHostOnly);
@@ -570,6 +578,7 @@ namespace ImagineVR
                 if (_page == Page.Saves) Go(_savesFrom);
                 else if (_page == Page.Privacy) Go(_privacyFrom);
                 else if (_page == Page.Feedback) Go(Page.Connecting);
+                else if (_page == Page.Microphone) Go(_microphoneFrom);
                 else if (_menu) _menu = false;
                 else if (_page == Page.Connecting) Leave();
                 else Go(Page.Home);
@@ -607,6 +616,7 @@ namespace ImagineVR
                 StopScan(null);
                 _startAfterPermission = false;
             }
+            if (_page == Page.Microphone) DropSample();
             _page = page;
             _link.Nearby.Search(this, page == Page.Nearby && !_paused);
             _selected = _listPage = 0;
@@ -727,12 +737,14 @@ namespace ImagineVR
             Destroy(this);
         }
 
+        /// <summary>The headset is on a head, as far as it says so. (A test takes it off.)</summary>
+        Func<bool> _worn = () => !InputDevices.GetDeviceAtXRNode(XRNode.Head).TryGetFeatureValue(CommonUsages.userPresence, out bool present) || present;
+
         Wearer Wearing()
         {
             var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
-            bool worn = !head.TryGetFeatureValue(CommonUsages.userPresence, out bool present) || present;
             bool tracked = head.TryGetFeatureValue(CommonUsages.isTracked, out bool valid) && valid && _rig.Tracked;
-            return _play.Wearing(_focused && !_paused && _rig.XrActive && worn, _focused && !_paused, tracked, Held(XRNode.LeftHand), Held(XRNode.RightHand));
+            return _play.Wearing(_focused && !_paused && _rig.XrActive && _worn(), _focused && !_paused, tracked, Held(XRNode.LeftHand), Held(XRNode.RightHand));
         }
 
         /// <summary>The headset knows where that hand is.</summary>
@@ -744,6 +756,7 @@ namespace ImagineVR
             if (!focused && _link != null)
             {
                 if (_scanning) StopScan("The scan was paused. Choose Start scan when you're ready.");
+                TickMicrophone(false);
                 _link.Tick(Wearing());
             }
         }
@@ -756,6 +769,7 @@ namespace ImagineVR
             if (paused)
             {
                 if (_scanning) StopScan("The scan was paused. Choose Start scan when you're ready.");
+                TickMicrophone(false);
                 _link.Tick(Wearing());
                 _link.Away();
             }
@@ -764,6 +778,7 @@ namespace ImagineVR
         void OnDestroy()
         {
             if (_scanning) QuestFeature.Qr?.Stop();
+            _check?.Close();
             _link?.Dispose();
         }
     }
