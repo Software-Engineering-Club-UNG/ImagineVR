@@ -202,6 +202,11 @@ Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose`
 | `cannot` | W→S | ordered | `id`, `code` |
 | `watch` | H→S | ordered | `watch`, `help`, `mischief` booleans set by the current wearer only (`watch: false` clears all three) |
 | `watch_state` | S→H, S→W | ordered | `watch`, `help`, `mischief`, `version`, `g` for the current seat |
+| `effect` | W→S, S→H and W | ordered | a thing to see from the friend at the Mac: see Play along. For this and the next four |
+| `effect_no` | S→W | ordered | `id`, `code`, and `wait_ms` when the code is `cooldown` |
+| `effect_end` | W→S | ordered | `id`, `why` |
+| `effect_over` | S→H and W | ordered | `id`, `why` |
+| `dismiss` | H→S | ordered | no fields. All effects are over |
 | `research` | H→S | ordered | `enabled` boolean, an explicit choice by the current wearer |
 | `research_state` | S→H, S→W | ordered | `enabled`, `version` for the current seat |
 | `research_delete` | H→S | ordered | no fields. Deletes service research for the current seat only |
@@ -986,7 +991,7 @@ The service records bounded typed requests, recognized speech and user-facing `s
 
 ## Watching and play along (#286 #287 #315)
 
-Every fresh session starts in Host only (`watch: false, help: false, mischief: false, version: 0`). Only the paired headset connection (`H`) may send `watch` while `connected`, `recovering`, or `active`. Setting `watch: false` clears `help` and `mischief` in one action. Help and Mischief may be revoked separately while leaving Watch on. Nothing on the Mac helps or teases yet (#288, #289), so the headset shows no switch for either. The Mac's `/control/*` door has no route that grants or changes these permissions; `GET /control/room` reports the read-only `watch` object (`watch`, `help`, `mischief`, `version`, `g`).
+Every fresh session starts in Host only (`watch: false, help: false, mischief: false, version: 0`). Only the paired headset connection (`H`) may send `watch` while `connected`, `recovering`, or `active`. Setting `watch: false` clears `help` and `mischief` in one action. Help and Mischief may be revoked separately while leaving Watch on. What they allow is under "Play along"; the headset shows a switch for either only once both apps can show what it allows. The Mac's `/control/*` door has no route that grants or changes these permissions; `GET /control/room` reports the read-only `watch` object (`watch`, `help`, `mischief`, `version`, `g`).
 
 Any revocation, disconnect, identity change, world replacement (`world`), or session end immediately clears `watch`, `help`, and `mischief`, bumps `version`, drops queued spectator actions/frames, and broadcasts `watch_state` to both `H` and `W`. When `watch` is `true`, the Mac may render its own local copy of the world using a dedicated spectator camera with no collider, trigger, audio listener, player slot, or simulation writes — never a headset video feed, private terminal text, microphone audio, saves, or credentials. A hidden desktop view controls app UI only and does not make a computer controlled by another person a trusted environment.
 
@@ -995,6 +1000,68 @@ Any revocation, disconnect, identity change, world replacement (`world`), or ses
 **Through their eyes** uses the existing authoritative wearer transforms. The camera looks from the tracked head with a wide field of view and a level horizon. Its local smoothing settles after a small shake or continuous turn. A change of `jump`, a move by the world, boarding or leaving a ride, and reacquiring tracking start from the new pose. During a pause the camera holds its framing. A lost head leaves the last framing, with the wearer figure hidden until tracking returns.
 
 Follow, Free flight and Tabletop can show the wearer's head, body and tracked hands. Through their eyes hides the head and body and shows the tracked hands in the same world frame as held props, drawn as the wearer’s own headset draws them (`Rig.HandShape`). From above a person is a speck, so Tabletop puts a pin over them that takes the same part of the picture at every distance. Live view reads the game’s labelled counters from the local world. Watching adds no field, message, render pass on the headset or provider request. The existing `pose` fixture in `shared/hosted-wire.json` is the wire reference for tracked parts, the ride frame and `jump`. World replacement still clears the grant before the Mac can show the new world.
+
+## Play along (#288)
+
+The friend at the Mac sends the wearer something to see: a trail of fireflies (leave: `help`), a row of ducks or a silly hat (`mischief`). No model is asked, nothing costs anything, nothing is in a save, a commit, a rule or the score, and everything is over by itself.
+
+**Who decides what.** W knows the place: what is clear ground, where a safe way leads, what may wear a hat, that nothing is put on the wearer, on what they hold, on a control or a panel. It asks only for what is good by that. S holds the leave, the wait and the count. H shows what S says.
+
+```
+W ─ effect ─────▶ S ─ effect ──────▶ H and W      or S ─ effect_no ─▶ W
+H ─ dismiss ────▶ S ─ effect_over ─▶ H and W
+W ─ effect_end ─▶ S ─ effect_over ─▶ H and W
+```
+
+W asks:
+
+```json
+{"k":"effect","e":7,"n":90,"id":"c41f…","g":3,"v":2,"kind":"fireflies","points":[[0,0.2,1],[1,0.2,3]],"seed":81321,"ms":12000}
+```
+
+`e`, `g` and `v` are the epoch, the generation and the `version` of the `watch_state` that W acts on. `id` is 16 hex, new for every click. `seed` is a whole number up to 2³²-1. `ms` is how long it lasts: more than 15 000 is taken for 15 000.
+
+| `kind` | What says where, in the world's frame |
+|---|---|
+| `fireflies` | `points`, 1 to 16: the way, from near the wearer to the spot. One point alone: there is no safe way, show a light over that spot |
+| `ducks` | `points`, 2: from where to where they walk |
+| `hat` | `i`, the thing that wears it. It goes where the thing goes |
+
+S says the same to both, without `v` (each message has its own `e` and `n`, as all have), and with `start`: S's clock in ms, the one of `at` in `beat` and `lease`. W starts at once. H, which knows that clock from its beats, may start as far in as it is late.
+
+```json
+{"k":"effect","id":"c41f…","g":3,"kind":"fireflies","points":[[0,0.2,1],[1,0.2,3]],"seed":81321,"start":4021500,"ms":12000}
+```
+
+H and W draw it from these fields alone, so that both see the same: what moves by chance is by `seed`.
+
+**Refused** (`effect_no`), looked at in this order. Nothing is kept to be tried later.
+
+| `code` | |
+|---|---|
+| `not_playing` | the room is not `active` |
+| `watch_off`, `help_off`, `mischief_off` | no leave for it |
+| `wrong_scope` | `e` or `g` is not that of the room |
+| `stale_grant` | `v` is not the version of the leave as it is |
+| `replayed` | this `id` has been taken already |
+| `bad_effect` | a kind that there is none of, or a place that does not fit it |
+| `cooldown` | the last one that was taken began less than 5 s ago: `wait_ms` says how long still |
+| `too_many` | two are on show already |
+
+**Over** (`effect_over`), by the `why`:
+
+| `why` | |
+|---|---|
+| `expired` | its time is up. H and W also let go of it by themselves after `ms` |
+| `dismissed` | the wearer pressed them all away |
+| `revoked` | the leave for it was taken back. Taking back one of the two leaves what the other allows |
+| `new_world` | a load, a reset |
+| `not_playing` | paused, the line lost, the headset off, leaving, the end |
+| `gone`, `held`, `blocked` | said by W in `effect_end`: the thing is not there any more (also after undo or redo), somebody has it in a hand, something is in the way |
+
+H and W let go of everything as soon as `room` says any state but `active`, whether or not `effect_over` has come, and pass over an `effect_over` for an `id` that they do not have. A headset or Mac from before this never sends and never gets any of these, and an older service passes over them.
+
+The cases that both halves are tested against are in `shared/hosted-play-along.json`.
 
 ## What stays as it is
 

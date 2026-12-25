@@ -1,0 +1,101 @@
+{
+ "_comment": [
+  "Play along (#288): docs/hosted-play.md, 'Play along'. Played by openrouter-api/tests/test_hosted_play_along.py against the service; Unity plays the same: the headset is given `to_h` and the Mac `to_w`, and `shows` is what is on show in both after the step.",
+  "At 0 the room is active in a world of `g` 1, and the wearer allows watch, help and mischief. `at` is in seconds. `do`: ask (the Mac sends `effect`, with the fields of `asks` for that kind but for any that the step gives, and the current `e`, `g` and `v`; `v` \"old\": the version before), dismiss, allow (the headset sends `watch`), world (a new one, `why_world`), lost, back (and in the world again), off (the headset is taken off), leave, end (the Mac sends `effect_end` with `why_end`). No `do`: time passes.",
+  "`to_w` and `to_h`: all the effect messages since the step before, by the fields given. An `id` is written short here (`a` for sixteen hex). `start` is left out: it is the service's clock."
+ ],
+ "asks": {"fireflies": {"points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}, "ducks": {"points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}, "hat": {"i": 1007, "seed": 9, "ms": 15000}},
+ "cases": [
+  {"why": "allowed: each kind, and it is over by itself when its time is up", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "fireflies", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "shows": ["a"]},
+   {"at": 11.9, "to_w": [], "to_h": [], "shows": ["a"]},
+   {"at": 12, "to_w": [{"k": "effect_over", "id": "a", "why": "expired"}], "to_h": [{"k": "effect_over", "id": "a", "why": "expired"}], "shows": []},
+   {"at": 13, "do": "ask", "id": "b", "kind": "ducks", "to_w": [{"k": "effect", "id": "b", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "to_h": [{"k": "effect", "id": "b", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "shows": ["b"]},
+   {"at": 28, "to_w": [{"k": "effect_over", "id": "b", "why": "expired"}], "to_h": [{"k": "effect_over", "id": "b", "why": "expired"}], "shows": []},
+   {"at": 29, "do": "ask", "id": "c", "kind": "hat", "to_w": [{"k": "effect", "id": "c", "g": 1, "kind": "hat", "i": 1007, "seed": 9, "ms": 15000}], "to_h": [{"k": "effect", "id": "c", "g": 1, "kind": "hat", "i": 1007, "seed": 9, "ms": 15000}], "shows": ["c"]},
+   {"at": 44, "to_w": [{"k": "effect_over", "id": "c", "why": "expired"}], "to_h": [{"k": "effect_over", "id": "c", "why": "expired"}], "shows": []}
+  ]},
+  {"why": "longer than 15 s is taken for 15 s", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "ducks", "ms": 60000, "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "shows": ["a"]},
+   {"at": 15, "to_w": [{"k": "effect_over", "id": "a", "why": "expired"}], "to_h": [{"k": "effect_over", "id": "a", "why": "expired"}], "shows": []}
+  ]},
+  {"why": "refused without leave, each by its own name", "steps": [
+   {"at": 0, "do": "allow", "watch": true, "help": false, "mischief": true, "to_w": [], "to_h": [], "shows": []},
+   {"at": 1, "do": "ask", "id": "a", "kind": "fireflies", "to_w": [{"k": "effect_no", "id": "a", "code": "help_off"}], "to_h": [], "shows": []},
+   {"at": 2, "do": "allow", "watch": true, "help": true, "mischief": false, "to_w": [], "to_h": [], "shows": []},
+   {"at": 3, "do": "ask", "id": "b", "kind": "ducks", "to_w": [{"k": "effect_no", "id": "b", "code": "mischief_off"}], "to_h": [], "shows": []},
+   {"at": 3, "do": "ask", "id": "c", "kind": "hat", "to_w": [{"k": "effect_no", "id": "c", "code": "mischief_off"}], "to_h": [], "shows": []},
+   {"at": 4, "do": "allow", "watch": false, "help": true, "mischief": true, "to_w": [], "to_h": [], "shows": []},
+   {"at": 5, "do": "ask", "id": "d", "kind": "fireflies", "to_w": [{"k": "effect_no", "id": "d", "code": "watch_off"}], "to_h": [], "shows": []}
+  ]},
+  {"why": "one shared wait of five seconds; a refusal does not begin it anew", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "fireflies", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "shows": ["a"]},
+   {"at": 2, "do": "ask", "id": "b", "kind": "ducks", "to_w": [{"k": "effect_no", "id": "b", "code": "cooldown", "wait_ms": 3000}], "to_h": [], "shows": ["a"]},
+   {"at": 4.5, "do": "ask", "id": "c", "kind": "hat", "to_w": [{"k": "effect_no", "id": "c", "code": "cooldown", "wait_ms": 500}], "to_h": [], "shows": ["a"]},
+   {"at": 5, "do": "ask", "id": "d", "kind": "ducks", "to_w": [{"k": "effect", "id": "d", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "to_h": [{"k": "effect", "id": "d", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "shows": ["a", "d"]}
+  ]},
+  {"why": "two at once, no more", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "ducks", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "shows": ["a"]},
+   {"at": 5, "do": "ask", "id": "b", "kind": "hat", "to_w": [{"k": "effect", "id": "b", "g": 1, "kind": "hat", "i": 1007, "seed": 9, "ms": 15000}], "to_h": [{"k": "effect", "id": "b", "g": 1, "kind": "hat", "i": 1007, "seed": 9, "ms": 15000}], "shows": ["a", "b"]},
+   {"at": 10, "do": "ask", "id": "c", "kind": "fireflies", "to_w": [{"k": "effect_no", "id": "c", "code": "too_many"}], "to_h": [], "shows": ["a", "b"]},
+   {"at": 15, "to_w": [{"k": "effect_over", "id": "a", "why": "expired"}], "to_h": [{"k": "effect_over", "id": "a", "why": "expired"}], "shows": ["b"]},
+   {"at": 16, "do": "ask", "id": "d", "kind": "fireflies", "to_w": [{"k": "effect", "id": "d", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "to_h": [{"k": "effect", "id": "d", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "shows": ["b", "d"]}
+  ]},
+  {"why": "the same id counts once", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "fireflies", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "shows": ["a"]},
+   {"at": 6, "do": "ask", "id": "a", "kind": "fireflies", "to_w": [{"k": "effect_no", "id": "a", "code": "replayed"}], "to_h": [], "shows": ["a"]}
+  ]},
+  {"why": "a place that does not fit its kind; one point of fireflies is a light over the spot", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "ducks", "points": [[0, 0, 0]], "to_w": [{"k": "effect_no", "id": "a", "code": "bad_effect"}], "to_h": [], "shows": []},
+   {"at": 0, "do": "ask", "id": "b", "kind": "hat", "i": null, "to_w": [{"k": "effect_no", "id": "b", "code": "bad_effect"}], "to_h": [], "shows": []},
+   {"at": 0, "do": "ask", "id": "c", "kind": "fireflies", "points": [], "to_w": [{"k": "effect_no", "id": "c", "code": "bad_effect"}], "to_h": [], "shows": []},
+   {"at": 0, "do": "ask", "id": "d", "kind": "fireflies", "points": [[1, 0, 1]], "to_w": [{"k": "effect", "id": "d", "g": 1, "kind": "fireflies", "points": [[1, 0, 1]], "seed": 81321, "ms": 12000}], "to_h": [{"k": "effect", "id": "d", "g": 1, "kind": "fireflies", "points": [[1, 0, 1]], "seed": 81321, "ms": 12000}], "shows": ["d"]}
+  ]},
+  {"why": "the wearer presses them all away, and nothing waits to come after", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "ducks", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "shows": ["a"]},
+   {"at": 5, "do": "ask", "id": "b", "kind": "hat", "to_w": [{"k": "effect", "id": "b", "g": 1, "kind": "hat", "i": 1007, "seed": 9, "ms": 15000}], "to_h": [{"k": "effect", "id": "b", "g": 1, "kind": "hat", "i": 1007, "seed": 9, "ms": 15000}], "shows": ["a", "b"]},
+   {"at": 6, "do": "dismiss", "to_w": [{"k": "effect_over", "id": "a", "why": "dismissed"}, {"k": "effect_over", "id": "b", "why": "dismissed"}], "to_h": [{"k": "effect_over", "id": "a", "why": "dismissed"}, {"k": "effect_over", "id": "b", "why": "dismissed"}], "shows": []},
+   {"at": 7, "do": "ask", "id": "c", "kind": "fireflies", "to_w": [{"k": "effect_no", "id": "c", "code": "cooldown", "wait_ms": 3000}], "to_h": [], "shows": []},
+   {"at": 20, "to_w": [], "to_h": [], "shows": []}
+  ]},
+  {"why": "one leave taken back midway ends what it allowed, and the other goes on", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "fireflies", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "shows": ["a"]},
+   {"at": 5, "do": "ask", "id": "b", "kind": "ducks", "to_w": [{"k": "effect", "id": "b", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "to_h": [{"k": "effect", "id": "b", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "shows": ["a", "b"]},
+   {"at": 6, "do": "allow", "watch": true, "help": true, "mischief": false, "to_w": [{"k": "effect_over", "id": "b", "why": "revoked"}], "to_h": [{"k": "effect_over", "id": "b", "why": "revoked"}], "shows": ["a"]},
+   {"at": 7, "do": "allow", "watch": false, "help": true, "mischief": true, "to_w": [{"k": "effect_over", "id": "a", "why": "revoked"}], "to_h": [{"k": "effect_over", "id": "a", "why": "revoked"}], "shows": []}
+  ]},
+  {"why": "a stale version: the leave was changed and the Mac has not heard it yet", "steps": [
+   {"at": 0, "do": "allow", "watch": true, "help": true, "mischief": false, "to_w": [], "to_h": [], "shows": []},
+   {"at": 1, "do": "allow", "watch": true, "help": true, "mischief": true, "to_w": [], "to_h": [], "shows": []},
+   {"at": 2, "do": "ask", "id": "a", "kind": "fireflies", "v": "old", "to_w": [{"k": "effect_no", "id": "a", "code": "stale_grant"}], "to_h": [], "shows": []},
+   {"at": 3, "do": "ask", "id": "b", "kind": "fireflies", "to_w": [{"k": "effect", "id": "b", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "to_h": [{"k": "effect", "id": "b", "g": 1, "kind": "fireflies", "points": [[0, 0.2, 1], [1, 0.2, 3]], "seed": 81321, "ms": 12000}], "shows": ["b"]}
+  ]},
+  {"why": "a new world midway, as by a load", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "ducks", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "shows": ["a"]},
+   {"at": 3, "do": "world", "why_world": "load", "to_w": [{"k": "effect_over", "id": "a", "why": "new_world"}], "to_h": [{"k": "effect_over", "id": "a", "why": "new_world"}], "shows": []},
+   {"at": 9, "do": "ask", "id": "b", "kind": "ducks", "to_w": [{"k": "effect_no", "id": "b", "code": "not_playing"}], "to_h": [], "shows": []}
+  ]},
+  {"why": "the line is lost midway: the Mac hears it, and nothing is said again to whoever comes back", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "hat", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "hat", "i": 1007, "seed": 9, "ms": 15000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "hat", "i": 1007, "seed": 9, "ms": 15000}], "shows": ["a"]},
+   {"at": 2, "do": "lost", "to_w": [{"k": "effect_over", "id": "a", "why": "not_playing"}], "to_h": [], "shows": []},
+   {"at": 8, "do": "ask", "id": "b", "kind": "hat", "to_w": [{"k": "effect_no", "id": "b", "code": "not_playing"}], "to_h": [], "shows": []},
+   {"at": 9, "do": "back", "to_w": [], "to_h": [], "shows": []},
+   {"at": 10, "do": "ask", "id": "c", "kind": "hat", "to_w": [{"k": "effect_no", "id": "c", "code": "watch_off"}], "to_h": [], "shows": []}
+  ]},
+  {"why": "the headset is taken off midway", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "ducks", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "shows": ["a"]},
+   {"at": 2, "do": "off", "to_w": [{"k": "effect_over", "id": "a", "why": "not_playing"}], "to_h": [{"k": "effect_over", "id": "a", "why": "not_playing"}], "shows": []}
+  ]},
+  {"why": "the wearer leaves midway", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "ducks", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "shows": ["a"]},
+   {"at": 2, "do": "leave", "to_w": [{"k": "effect_over", "id": "a", "why": "not_playing"}], "to_h": [], "shows": []}
+  ]},
+  {"why": "the Mac ends one itself: held, gone, blocked", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "kind": "hat", "to_w": [{"k": "effect", "id": "a", "g": 1, "kind": "hat", "i": 1007, "seed": 9, "ms": 15000}], "to_h": [{"k": "effect", "id": "a", "g": 1, "kind": "hat", "i": 1007, "seed": 9, "ms": 15000}], "shows": ["a"]},
+   {"at": 1, "do": "end", "id": "a", "why_end": "held", "to_w": [{"k": "effect_over", "id": "a", "why": "held"}], "to_h": [{"k": "effect_over", "id": "a", "why": "held"}], "shows": []},
+   {"at": 2, "do": "end", "id": "a", "why_end": "gone", "to_w": [], "to_h": [], "shows": []},
+   {"at": 5, "do": "ask", "id": "b", "kind": "ducks", "to_w": [{"k": "effect", "id": "b", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "to_h": [{"k": "effect", "id": "b", "g": 1, "kind": "ducks", "points": [[-1, 0, 2], [1, 0, 2]], "seed": 7, "ms": 15000}], "shows": ["b"]},
+   {"at": 6, "do": "end", "id": "b", "why_end": "blocked", "to_w": [{"k": "effect_over", "id": "b", "why": "blocked"}], "to_h": [{"k": "effect_over", "id": "b", "why": "blocked"}], "shows": []}
+  ]}
+ ]
+}
