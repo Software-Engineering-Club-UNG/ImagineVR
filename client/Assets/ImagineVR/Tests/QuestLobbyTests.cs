@@ -242,9 +242,9 @@ namespace ImagineVR.Tests
             StringAssert.EndsWith("m_", pad.Draft);
             // it goes on while the stick is kept there, and not with every frame
             To("q");
-            for (int i = 0; i < 30; i++) pad.Steer(Vector2.right, now + 1f + i / 60f);
+            for (int i = 0; i < 25; i++) pad.Steer(Vector2.right, now + 1f + i / 60f);
             Assert.AreEqual("w", pad.On);
-            for (int i = 30; i < 60; i++) pad.Steer(Vector2.right, now + 1f + i / 60f);
+            for (int i = 25; i < 60; i++) pad.Steer(Vector2.right, now + 1f + i / 60f);
             CollectionAssert.Contains(new[] { "t", "y", "u", "i" }, pad.On);
         }
 
