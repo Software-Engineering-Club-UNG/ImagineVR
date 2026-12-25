@@ -28,7 +28,7 @@ namespace ImagineVR.Tests
             Assert.AreEqual("This may have cost something.", view.Current.CostNote);
 
             view.Apply(new WishNotice { Request = "req2", State = "failed", Code = "speech_not_ready", MayHaveCost = false });
-            Assert.AreEqual("Set up speech on the Mac. Typing still works.", view.Current.Message);
+            Assert.AreEqual("Set up speech on the Mac, or press X and choose Type a request.", view.Current.Message);
             Assert.AreEqual("Nothing was billed.", view.Current.CostNote);
 
             view.Apply(new WishNotice { Request = "req3", State = "unknown", MayHaveCost = true });

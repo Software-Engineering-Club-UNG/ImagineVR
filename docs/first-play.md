@@ -7,7 +7,7 @@ How to install the two apps is in `INSTALL.md` beside them. Words in **bold** ar
 
 1. Open the app. The opening can be skipped with a click or a key.
 2. **Settings**, then **AI key**. Paste a key from OpenRouter and press **Check the key**, which is free. **Remember on this Mac** keeps it in the Keychain; otherwise it is gone when the app closes.
-3. **Settings**, then **Speech**. **Download** fetches the files that understand speech, about 148 MB, once. If they are on this Mac already they are found and only read. Without them you can still type.
+3. **Settings**, then **Speech**. **Download** fetches the files that understand speech, about 148 MB, once. If they are on this Mac already they are found and only read. Without them you can still type in the headset.
 4. **Settings**, then **Spending**. Set a limit in dollars before you build anything. Building costs money at OpenRouter; opening the app, pairing, the workshop, saving and watching cost nothing.
 
 The home screen says under *What is ready* how each part is. You can go on with speech or the AI missing: the workshop needs neither.
@@ -25,6 +25,7 @@ If one way does not work, try the other. Neither needs the Mac's keyboard once t
 
 - **Try local workshop** first. A ball, a goal and a switch show how to take, throw and press. It costs nothing and is never saved over a world of yours.
 - **Enter world** begins with an empty place. Hold **A** and say what you want, then let go. What was heard is printed on the board in front of you, and things appear while it is still being built.
+- If you can't or won't speak: X, then **Type a request**. Point at a letter and pull the trigger, or go there with the right stick and press A. **Send** sends it.
 - Say what should change, in the same way: "make the tower red", "take the boat away", "put a hoop next to the ramp".
 
 | In a world | What it does |
@@ -36,7 +37,7 @@ If one way does not work, try the other. Neither needs the Mac's keyboard once t
 | Click the right stick | Get off a ride. |
 | Menu | Stops what is being built. What is there stays. Hold it to undo; with B it redoes. |
 | Y | Folds the board away. |
-| X | The session's panel: saves, watching, feedback, the workshop, and leaving. |
+| X | The session's panel: typing, saves, watching, feedback, starting over, and leaving. |
 
 ## 4. Saves, and coming back
 
@@ -65,7 +66,7 @@ On the Mac, **Live view** then shows the world: **Follow** goes behind the playe
 | Neither way connects | Both on the same Wi-Fi, and not a guest network: those keep devices apart. If the Mac's firewall asks, allow ImagineVR. |
 | "It was made of another version" or the like | The two apps have to come from the same folder. Install both again; your saves stay. |
 | It hears you, and nothing is built | **Settings**, **AI key**: **Check the key**. Then **Spending**: the limit may be reached. |
-| It does not hear you | **Settings**, **Speech**. Until then, type on the Mac or use the workshop. |
+| It does not hear you | On the Mac: **Settings**, **Speech**. Until then, X and **Type a request**. |
 | The world stands still | The connection is broken and being mended. Wait, and do not start over: that is not what it is for. |
 
 ## What this beta does not do

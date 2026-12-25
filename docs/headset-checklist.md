@@ -36,26 +36,27 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 13 | Watch it being built | The first thing is there within seconds. Nothing appears inside you |
 | 14 | Look around, walk, turn | Smooth. Nothing stutters while it is building |
 | 15 | "Make it red", "take that away", undo, redo | Only that changes |
-| 16 | Stop it halfway | What is there stays, and no more comes |
-| 17 | Get on a ride, drive, get off | You sit where you should, and stand on the ground after |
-| 18 | Minimise the app on the Mac, play for ten minutes | It goes on as before |
+| 16 | X, **Type a request**, write a short one and send it | The letters are easy to hit. It is built like one that was said |
+| 17 | Stop it halfway | What is there stays, and no more comes |
+| 18 | Get on a ride, drive, get off | You sit where you should, and stand on the ground after |
+| 19 | Minimise the app on the Mac, play for ten minutes | It goes on as before |
 
 ## D. Keep it (10 minutes)
 
 | | What to do | Good if |
 |---|---|---|
-| 19 | Note where something lies, a door and a score. **Save current world** | It says that it is saved |
-| 20 | Switch the headset's Wi-Fi off for ten seconds | It says that it is paused, and comes back to the same place |
-| 21 | Quit the app on the Mac, open **Last world from a Mac** | All three are as you noted them |
-| 22 | Connect again, **Bring a saved world** | The same again, on the Mac |
+| 20 | Note where something lies, a door and a score. **Save current world** | It says that it is saved |
+| 21 | Switch the headset's Wi-Fi off for ten seconds | It says that it is paused, and comes back to the same place |
+| 22 | Quit the app on the Mac, open **Last world from a Mac** | All three are as you noted them |
+| 23 | Connect again, **Bring a saved world** | The same again, on the Mac |
 
 ## E. Somebody watching
 
 | | What to do | Good if |
 |---|---|---|
-| 23 | Before allowing it, look at **Live view** on the Mac | Nothing can be seen |
-| 24 | Allow it, let somebody follow you, fly about and drag the view | You notice nothing, but for the note in the corner |
-| 25 | End it while they are looking | The picture is gone at once |
+| 24 | Before allowing it, look at **Live view** on the Mac | Nothing can be seen |
+| 25 | Allow it, let somebody follow you, fly about and drag the view | You notice nothing, but for the note in the corner |
+| 26 | End it while they are looking | The picture is gone at once |
 
 ## Known, and put off until now
 

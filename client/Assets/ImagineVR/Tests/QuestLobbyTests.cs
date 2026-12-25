@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
@@ -145,6 +146,7 @@ namespace ImagineVR.Tests
                 CollectionAssert.Contains(pauseLabels, "Return to Host only");
                 CollectionAssert.Contains(pauseLabels, "Watching & privacy");
                 CollectionAssert.Contains(pauseLabels, "Saves");
+                CollectionAssert.Contains(pauseLabels, "Type a request");
 
                 // Worst-case Privacy subpage
                 fPage.SetValue(lobby, pagePrivacy);
@@ -205,6 +207,179 @@ namespace ImagineVR.Tests
                 Assert.That(row, Is.InRange(0, 7), "choice " + chosen + " can't be seen");
                 StringAssert.StartsWith("›", labels[row].text);
                 Assert.Less(Mathf.Abs(((RectTransform)focus.transform).anchoredPosition.y - labels[row].rectTransform.anchoredPosition.y), 24f, "another one is lit than is chosen");
+            }
+        }
+
+        [Test]
+        public void EveryLetterCanBeReachedWithTheStickAndAsMuchCanBeWrittenAsOneWishMayHave()
+        {
+            _app = new GameObject("App", typeof(RectTransform), typeof(Canvas));
+            var pad = new KeyPad(_app.transform);
+            float now = 0f;
+            void Step(float x, float y) { pad.Steer(new Vector2(x, y), now += 1f); pad.Steer(Vector2.zero, now += 1f); }
+            void To(string label)
+            {
+                for (int row = 0; row < 5; row++, Step(0f, -1f))
+                    for (int i = 0; i < 10; i++, Step(1f, 0f))
+                        if (pad.On == label) return;
+                Assert.Fail("there is no way to " + label);
+            }
+            To("Send");
+            Assert.AreEqual(KeyPad.Act.None, pad.Press(), "nothing is written yet");
+            foreach (string each in new[] { "2", "Space", "r", "e", "d", "Space", "d", "o", "g", "g", "Delete", "s", ".", "'", "z" }) { To(each); Assert.AreEqual(KeyPad.Act.Wrote, pad.Press(), each); }
+            Assert.AreEqual("2 red dogs.'z", pad.Text);
+            To("Send");
+            Assert.AreEqual((KeyPad.Act.Send, "2 red dogs.'z"), (pad.Press(), pad.Text), "it is kept until it went");
+            pad.Clear();
+            To("Space");
+            Assert.AreEqual(KeyPad.Act.Wrote, pad.Press());
+            To("Send");
+            Assert.AreEqual(KeyPad.Act.None, pad.Press(), "a blank is no wish");
+            To("m");
+            for (int i = 0; i < 700; i++) pad.Press();
+            Assert.AreEqual(KeyPad.Longest, pad.Text.Length);
+            Assert.Less(pad.Draft.Length, 92, "two lines are all there is room for");
+            StringAssert.EndsWith("m_", pad.Draft);
+            // it goes on while the stick is kept there, and not with every frame
+            To("q");
+            for (int i = 0; i < 30; i++) pad.Steer(Vector2.right, now + 1f + i / 60f);
+            Assert.AreEqual("w", pad.On);
+            for (int i = 30; i < 60; i++) pad.Steer(Vector2.right, now + 1f + i / 60f);
+            CollectionAssert.Contains(new[] { "t", "y", "u", "i" }, pad.On);
+        }
+
+        /// <summary>Who can't or won't speak writes it, by pointing, and the world hears nothing of that but the wish.</summary>
+        [UnityTest]
+        public IEnumerator AWishCanBeTypedInTheHeadsetAndGoesOnceAndWhatDidNotGoIsKept()
+        {
+            const BindingFlags Inst = BindingFlags.Instance | BindingFlags.NonPublic;
+            FieldInfo Field(string name) => typeof(QuestLobby).GetField(name, Inst);
+            Gamepad pad = InputSystem.AddDevice<Gamepad>();
+            var actions = new List<InputAction>();
+            var focus = InputSystem.settings.editorInputBehaviorInPlayMode;
+            var behind = InputSystem.settings.backgroundBehavior;
+            InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            var eye = new RenderTexture(1280, 1024, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            try
+            {
+                _app = new GameObject("App");
+                QuestLobby lobby = _app.AddComponent<QuestLobby>();
+                yield return null;
+                lobby.enabled = false;
+                var rig = (Rig)Field("_rig").GetValue(lobby);
+                var play = (HostedPlay)Field("_play").GetValue(lobby);
+                var letters = (KeyPad)Field("_letters").GetValue(lobby);
+                var panel = (RectTransform)Field("_panel").GetValue(lobby);
+                rig.enabled = false;
+                Application.onBeforeRender -= (UnityEngine.Events.UnityAction)Delegate.CreateDelegate(typeof(UnityEngine.Events.UnityAction), rig, "UpdateHandPoses");
+                void Is(string field, InputActionType type, string control)
+                {
+                    var action = new InputAction("Test" + field, type, "<Gamepad>/" + control);
+                    action.Enable();
+                    actions.Add(action);
+                    typeof(Rig).GetField(field, Inst).SetValue(rig, action);
+                }
+                Is("_stickR", InputActionType.Value, "rightStick");
+                Is("_triggerR", InputActionType.Value, "rightTrigger");
+                Is("_talk", InputActionType.Button, "buttonSouth");
+                Is("_alt", InputActionType.Button, "buttonEast");
+                typeof(Rig).GetField("<XrActive>k__BackingField", Inst).SetValue(rig, true);
+                Type pages = typeof(QuestLobby).GetNestedType("Page", BindingFlags.NonPublic);
+                object typing = Enum.Parse(pages, "Typing"), connecting = Enum.Parse(pages, "Connecting");
+                MethodInfo go = typeof(QuestLobby).GetMethod("Go", Inst), write = typeof(QuestLobby).GetMethod("Write", Inst), choices = typeof(QuestLobby).GetMethod("Choices", Inst),
+                    draw = typeof(QuestLobby).GetMethod("Draw", Inst);
+                object Page() => Field("_page").GetValue(lobby);
+                bool Menu() => (bool)Field("_menu").GetValue(lobby);
+                string text = "";
+                IEnumerator Frames(int n)
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        yield return null;
+                        if (!Page().Equals(typing)) continue;
+                        var said = new object[] { null, null };
+                        choices.Invoke(lobby, said);
+                        text = (string)said[1];
+                        ((TMPro.TextMeshProUGUI)Field("_heading").GetValue(lobby)).text = (string)said[0];
+                        ((TMPro.TextMeshProUGUI)Field("_detail").GetValue(lobby)).text = text;
+                        letters.Show(true);
+                        write.Invoke(lobby, null);
+                        draw.Invoke(lobby, new object[] { LinkState.Playing });
+                    }
+                }
+                IEnumerator Pulls(float much) { InputSystem.QueueDeltaStateEvent(pad.rightTrigger, much); return Frames(3); }
+                void PointAt(string label)
+                {
+                    var key = (RectTransform)panel.Find("Letters/Key " + label);
+                    Vector3 at = key.TransformPoint(key.rect.center);
+                    rig.RightHand.position = at - panel.forward * 1.2f + new Vector3(0.2f, -0.4f, 0f);
+                    rig.RightHand.rotation = Quaternion.LookRotation(at - rig.RightHand.position);
+                }
+                IEnumerator Taps(string label)
+                {
+                    PointAt(label);
+                    yield return Pulls(1f);
+                    yield return Pulls(0f);
+                }
+
+                var sent = new List<string>();
+                bool goes = false;
+                play.Types = wish => { sent.Add(wish); return goes ? "1111222233334444" : null; };
+                Field("_menu").SetValue(lobby, true);
+                // the trigger that is held as it opens writes nothing
+                PointAt("a");
+                InputSystem.QueueDeltaStateEvent(pad.rightTrigger, 1f);
+                yield return null;
+                go.Invoke(lobby, new[] { typing });
+                yield return Frames(4);
+                Assert.AreEqual("", letters.Text);
+                yield return Pulls(0f);
+                foreach (string each in new[] { "a", "Space", "c", "a", "t" }) yield return Taps(each);
+                Assert.AreEqual("a cat", letters.Text);
+                StringAssert.EndsWith("a cat_", text);
+
+                rig.Cam.targetTexture = eye;
+                rig.Head.SetPositionAndRotation(panel.position - panel.forward * 0.95f, panel.rotation);
+                rig.Cam.Render();
+                RenderTexture was = RenderTexture.active;
+                RenderTexture.active = eye;
+                var picture = new Texture2D(eye.width, eye.height, TextureFormat.RGB24, false);
+                picture.ReadPixels(new Rect(0, 0, eye.width, eye.height), 0, 0);
+                picture.Apply();
+                RenderTexture.active = was;
+                rig.Cam.targetTexture = null;
+                if (Environment.GetEnvironmentVariable("CHECK_OUT") is string kept) File.WriteAllBytes(Path.Combine(kept, "letters.png"), picture.EncodeToPNG());
+                Object.DestroyImmediate(picture);
+
+                // it doesn't get through: nothing of it is lost, and they are told
+                yield return Taps("Send");
+                Assert.AreEqual((1, "a cat", typing, true), (sent.Count, letters.Text, Page(), Menu()));
+                StringAssert.StartsWith("Not sent", text);
+                goes = true;
+                PointAt("Send");
+                yield return Pulls(1f);
+                Assert.AreEqual((2, "a cat", ""), (sent.Count, sent[1], letters.Text));
+                yield return Frames(5);
+                Assert.IsTrue(Menu(), "what the hand holds would go off with the pull that sent it");
+                yield return Pulls(0f);
+                Assert.AreEqual((2, connecting, false), (sent.Count, Page(), Menu()));
+
+                // back, and nothing is sent; what is written is there the next time
+                Field("_menu").SetValue(lobby, true);
+                go.Invoke(lobby, new[] { typing });
+                yield return Taps("b");
+                InputSystem.QueueStateEvent(pad, new UnityEngine.InputSystem.LowLevel.GamepadState().WithButton(UnityEngine.InputSystem.LowLevel.GamepadButton.East));
+                yield return Frames(3);
+                Assert.AreEqual((2, "b", connecting, true), (sent.Count, letters.Text, Page(), Menu()));
+            }
+            finally
+            {
+                foreach (InputAction action in actions) action.Dispose();
+                InputSystem.RemoveDevice(pad);
+                InputSystem.settings.editorInputBehaviorInPlayMode = focus;
+                InputSystem.settings.backgroundBehavior = behind;
+                Object.DestroyImmediate(eye);
             }
         }
     }
