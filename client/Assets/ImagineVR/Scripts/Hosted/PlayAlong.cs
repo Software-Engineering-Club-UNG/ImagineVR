@@ -98,8 +98,11 @@ namespace ImagineVR
         /// <summary>It is gone at once.</summary>
         public void Release()
         {
-            Root.SetActive(false);
-            Object.Destroy(Root);
+            if (Root != null)       // (else its world has gone, and it with that)
+            {
+                Root.SetActive(false);
+                Object.Destroy(Root);
+            }
             foreach (Object each in _own) Object.Destroy(each);
             _own.Clear();
         }
@@ -161,6 +164,9 @@ namespace ImagineVR
             _root.SetParent(world.transform, false);
         }
 
+        /// <summary>How long this frame is on the wall, whatever the world's own clock does. (Frames that are made to order say how long they are.)</summary>
+        public static float Passed => Time.captureDeltaTime > 0f ? Time.captureDeltaTime : Time.unscaledDeltaTime;
+
         public World World => _world;
         public int Count => _shown.Count;
         public Effect At(int i) => _shown[i].Is;
@@ -198,6 +204,14 @@ namespace ImagineVR
             _shown[i].Looks.Release();
             _shown.RemoveAt(i);
             return true;
+        }
+
+        /// <summary>As the headset is told: one, which began so many seconds ago; or one that is over; or neither, and then all of them are.</summary>
+        public void Hears(Effect effect, float late, string over)
+        {
+            if (effect != null) Show(effect, late);
+            else if (over != null) Over(over);
+            else Clear();
         }
 
         public void Clear()

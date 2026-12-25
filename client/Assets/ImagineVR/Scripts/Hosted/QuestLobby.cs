@@ -45,8 +45,6 @@ namespace ImagineVR
         string _scanNotice, _saveNotice, _feedbackNotice;
         float _saveNoticeEnds;
         double _scanEnds;
-        /// <summary>Whether there is anything on the Mac yet that helps or teases (#288, #289). The leave for it is there and is tested; a switch that does nothing is not shown.</summary>
-        static readonly bool PlaysAlong = false;
         int _first;      // the first choice that is on show, of more than there are rows
         bool _looked;    // at the disk, since the panel turned to what it shows
         IReadOnlyList<(string Path, string Name)> _saves;
@@ -92,6 +90,8 @@ namespace ImagineVR
             _play.WorkshopFinished += () => { _workshopDoneOpen = _menu = true; _selected = 0; };
             _play.Follower.FirstShown += _link.NoteFirstShown;
             _link.WishChanged += _play.Hears;
+            _link.Sent += _play.Sees;
+            _play.SendsAway = _link.Dismiss;
             _link.SaveChanged += OnSaveChanged;
             ClearCode();
         }
@@ -267,12 +267,13 @@ namespace ImagineVR
                 case Page.Privacy:
                     title = "Watching & privacy";
                     text = (_link.WatchLabel != null ? _link.WatchLabel + " · " : "")
-                        + "Watch shares the accepted world on the Mac (never mic audio, saves or keys). Research stores words on paired devices only.";
+                        + (_link.WatchEnabled ? "Help lets a friend at the Mac light your way with fireflies. Mischief lets them send ducks and silly hats. " + Controls.Alt.Name(_rig.XrActive) + " sends it all away. Research stores words on paired devices only."
+                        : "Watch shares the accepted world on the Mac (never mic audio, saves or keys). Research stores words on paired devices only.");
                     Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
                     if (_link.WatchEnabled)
                     {
-                        if (PlaysAlong) Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled));
-                        if (PlaysAlong) Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled));
+                        Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled));
+                        Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled));
                         Option("Return to Host only", _link.ReturnToHostOnly);
                     }
                     Option(_link.ResearchEnabled ? "Research recording: On" : "Research recording: Off", () => _link.SetResearch(!_link.ResearchEnabled));

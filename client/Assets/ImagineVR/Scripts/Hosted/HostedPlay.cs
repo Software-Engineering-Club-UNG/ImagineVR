@@ -21,6 +21,10 @@ namespace ImagineVR
         public bool Workshop;
         /// <summary>Persistent unobtrusive Quest badge text while Watch/Help/Mischief is active (#286 #315). Never hidden by Mac Clean View.</summary>
         public string WatchLabel;
+        /// <summary>What the friend at the Mac has sent to be seen, in the world that is shown; and what tells the Mac that the wearer sent all of it away (#288).</summary>
+        public PlayAlong Along { get; private set; }
+        public Action SendsAway = () => { };
+        int _sentAway = -1;
         /// <summary>Raised once when the workshop reaches step 6 so the lobby can show next choices.</summary>
         public event Action WorkshopFinished;
 
@@ -104,6 +108,8 @@ namespace ImagineVR
             Hud.transform.SetParent(transform, false);
             Hud.Build(_rig.Head, _font, world.Play, world);
             world.Play.Hud = Hud;
+            Along?.Dispose();
+            Along = new PlayAlong(world);
             if (_walk == null)
             {
                 _walk = _rig.gameObject.AddComponent<Vehicle>();
@@ -194,7 +200,14 @@ namespace ImagineVR
             Acts("use", fields);
         }
 
-        internal void Colour(Grabber hand) => Acts("colour", HandFields(hand, hand.Held.Number));
+        internal void Colour(Grabber hand)
+        {
+            if (Along != null && Along.Count > 0 || _sentAway == Time.frameCount) return;      // the button is for that first
+            Acts("colour", HandFields(hand, hand.Held.Number));
+        }
+
+        /// <summary>Of the friend at the Mac: one to be seen, which began so many seconds ago; or one that is over; or all of them are.</summary>
+        public void Sees(Effect effect, float late, string over) => Along?.Hears(effect, late, over);
 
         Dictionary<string, object> HandFields(Grabber hand, int number)
         {
@@ -252,6 +265,14 @@ namespace ImagineVR
             if (plays != _plays) Play(plays);
             if (world != null) UpdateWorkshopGuides(world, plays);
             else HideWorkshopGuides();
+            if (world == null && Along != null) { Along.Dispose(); Along = null; }
+            Along?.Tick(PlayAlong.Passed);
+            if (plays && Along != null && Along.Count > 0 && _rig.AltPressed)
+            {
+                _sentAway = Time.frameCount;
+                Along.Clear();
+                SendsAway();
+            }
             UpdateWatchBadge();
             if (!plays)
             {
@@ -522,6 +543,19 @@ namespace ImagineVR
             _ => "Could not finish \"" + name + "\" (" + code + ")."
         };
 
+        /// <summary>Who sent what is to be seen there, and what sends it away.</summary>
+        string FromTheMac()
+        {
+            if (Along == null || Along.Count == 0) return "";
+            string what = "";
+            for (int i = 0; i < Along.Count; i++)
+            {
+                string one = Along.At(i).Kind switch { Effect.Fireflies => "fireflies", Effect.Ducks => "ducks", _ => "a silly hat" };
+                if (!what.Contains(one)) what += (what.Length > 0 ? " and " : "") + one;
+            }
+            return "\n" + char.ToUpperInvariant(what[0]) + what.Substring(1) + " from the Mac" + (_plays ? " · " + Controls.Alt.Name(_rig.XrActive) + " sends that away" : "");
+        }
+
         void UpdateWatchBadge()
         {
             if (string.IsNullOrEmpty(WatchLabel))
@@ -541,11 +575,12 @@ namespace ImagineVR
                 _watchBadge.color = Pal.Hex(Terminal.Yellow);
                 _watchBadge.alignment = TextAlignmentOptions.TopLeft;
                 _watchBadge.rectTransform.sizeDelta = new Vector2(0.8f, 0.14f);
+                _watchBadge.textWrappingMode = TextWrappingModes.NoWrap;
             }
             if (_watchBadge != null)
             {
                 _watchBadge.gameObject.SetActive(true);
-                _watchBadge.text = WatchLabel;
+                _watchBadge.text = WatchLabel + FromTheMac();
             }
         }
 
