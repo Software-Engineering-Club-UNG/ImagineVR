@@ -13,7 +13,7 @@ namespace ImagineVR
     /// Has no rig, microphone or keys, and nobody has to look at it.
     /// </summary>
     [DefaultExecutionOrder(1000)]       // when everything else in the frame is done with
-    public sealed class Authority : MonoBehaviour, IAuthority
+    public sealed partial class Authority : MonoBehaviour, IAuthority
     {
         public const float Step = 1f / 90f;
         /// <summary>The most that one frame makes good, of what a slow one before it took.</summary>
@@ -49,7 +49,14 @@ namespace ImagineVR
 
         World _world;
         Ledger _ledger;
+        Saves _history;
+        bool _landed, _replaced;
+        string _replacing;
+        Vector3 _historyFeet;
+        float _historyYaw;
         IUplink _up;
+        /// <summary>Whoever plays in it.</summary>
+        public Proxy Wearer { get; private set; }
         bool _goes;
         float _stepWas, _longestWas, _scaleWas;
         long _looked, _moved;
@@ -60,7 +67,7 @@ namespace ImagineVR
         Dictionary<string, (bool Open, bool Locked)> _doors = new Dictionary<string, (bool, bool)>();
         readonly Dictionary<string, string> _joints = new Dictionary<string, string>(), _game = new Dictionary<string, string>(), _vars = new Dictionary<string, string>();
         readonly Dictionary<string, (double Value, double Rate, float At)> _clocks = new Dictionary<string, (double, double, float)>();
-        int _dug;
+        int _dug, _ridden;
 
         readonly List<HostedState.Thing> _now = new List<HostedState.Thing>();
         readonly HostedMotion _motion = new HostedMotion();
@@ -76,7 +83,7 @@ namespace ImagineVR
         public long Revision { get; private set; }
         /// <summary>The clock of the world: steps really taken.</summary>
         public long Tick { get; private set; }
-        public bool Stands => !_world.Terrain.Generating;
+        public bool Stands => _replacing == null && !_world.Terrain.Generating;
         /// <summary>It goes on in this frame.</summary>
         public bool Goes => _goes;
 
@@ -86,6 +93,10 @@ namespace ImagineVR
             var it = world.gameObject.AddComponent<Authority>();
             it._world = world;
             it._ledger = ledger;
+            it._history = world.gameObject.AddComponent<Saves>();
+            it._history.InMemory(world, ledger);
+            it._history.Stepped += _ => it._replaced = true;
+            it.Wearer = Proxy.Of(world);
             return it;
         }
 
@@ -134,16 +145,24 @@ namespace ImagineVR
         void Pace()
         {
             _up.Tick();
-            bool goes = _up.HasLease;
-            if (_goes && !goes) Look(true);     // what the last steps changed is kept until it is asked for
+            bool replacing = _replacing != null;
+            if (replacing && !_history.Loading && !_world.Terrain.Generating) Replaced();
+            bool goes = !replacing && _up.HasLease;
+            if (_goes && !goes && !replacing) Look(true);     // what the last steps changed is kept until it is asked for
             // the frame before the first one that goes was none of the world's time
             Time.maximumDeltaTime = _goes ? Longest : Step;
             Time.timeScale = goes ? _world.Play.Rate : 0f;
             Time.fixedDeltaTime = Step * _world.Play.Rate;
             _goes = goes;
+            if (goes) Wearer.PutsDownUntracked();
         }
 
-        void FixedUpdate() { if (_goes) Tick++; }
+        void FixedUpdate()
+        {
+            if (!_goes) return;
+            Tick++;
+            if (_world.Vehicle.Riding) _world.Vehicle.Drive(Time.fixedDeltaTime);
+        }
 
         void LateUpdate()
         {
@@ -156,7 +175,13 @@ namespace ImagineVR
 
         public WorldWishQueue.Applied Play(Statement s, string request, int line)
         {
-            if (request != _request) { _ready = null; _private = false; }
+            if (request != _request)
+            {
+                EndHistoryTurn();
+                _ready = null;
+                _private = _landed = false;
+                _history.BeginTurn(null);
+            }
             (_request, _line) = (request, line);
             _private |= s.Flag("private");
             string said = MiniJson.Serialize(s.Fields);
@@ -167,7 +192,12 @@ namespace ImagineVR
             {
                 s.Line = line;
                 var left = new List<string>();
-                foreach (Statement each in _world.Locks.Within(s, left, out _)) landed |= Build(each);
+                foreach (Statement each in _world.Locks.Within(s, left, out _))
+                {
+                    _history.Mark();
+                    landed |= Build(each);
+                }
+                _landed |= landed;
                 if (left.Count > 0) _world.Note("locked, and left as it was: " + string.Join(", ", left.ConvertAll(id => id.Replace('_', ' '))));
                 Look();
             }
@@ -194,12 +224,72 @@ namespace ImagineVR
             if (_request == null) return;
             _request = null;
             _world.EndTurn();
-            _ledger.EndTurn();
+            EndHistoryTurn(true);
             _puts.Add("{\"c\":\"ends\"}");
             Look();
         }
 
+        void EndHistoryTurn(bool ending = false)
+        {
+            if (_request == null && !ending) return;
+            if (!_landed) _history.Unmark();
+            _history.TurnEnded();
+        }
+
+        string Replace(string what)
+        {
+            if (!Wearer.Here) return "not_tracked";
+            if (what == "undo" && !_history.CanUndo || what == "redo" && !_history.CanRedo) return "no_such";
+            if (_request != null)
+            {
+                EndHistoryTurn();
+                _request = null;
+            }
+            _replacing = what == "reset" ? "reset" : "history";
+            _historyFeet = Wearer.Feet;
+            _historyYaw = Wearer.transform.eulerAngles.y;
+            _world.RebuildingHosted = true;
+            if (what == "reset")
+            {
+                _world.ResetEverything(0.1f);
+                _history.ForgetUndo();
+                _replaced = true;
+            }
+            else if (what == "undo") _history.Undo();
+            else _history.Redo();
+            return "done";
+        }
+
+        void Replaced()
+        {
+            string why = _replacing;
+            _replacing = null;
+            _world.RebuildingHosted = false;
+            if (!_replaced) return;
+            _replaced = false;
+            Generation++;
+            Revision = Tick = _looked = _moved = 0;
+            _dug = _ridden = 0;
+            _things.Clear();
+            _stood.Clear();
+            _hurt.Clear();
+            _doors.Clear();
+            _joints.Clear();
+            _game.Clear();
+            _vars.Clear();
+            _clocks.Clear();
+            _puts.Clear();
+            _changes.Clear();
+            _events.Clear();
+            _actions.Clear();
+            if (why == "history") Wearer.Goes(_historyFeet, _historyYaw);
+            Wearer.Unposed();
+            _up.NewWorld(Generation, why);
+        }
+
         public string Statements() => Saves.ForServer(_ledger.Lines(true));
+
+        public void Posed(in Wearer wearer, long t) { Wearer.Posed(wearer, t); }
 
         public void Holding(long? left, long? right)
         {
@@ -235,6 +325,7 @@ namespace ImagineVR
 
         void Sent(Vector3 feet, float yaw)
         {
+            Wearer.Goes(feet, yaw);
             _puts.Add(MiniJson.Serialize(new Dictionary<string, object> { ["c"] = "player", ["at"] = HostedState.Numbers(feet.x, feet.y, feet.z), ["yaw"] = float.IsNaN(yaw) ? null : (object)Math.Round(yaw, 2) }));
         }
 
@@ -249,12 +340,13 @@ namespace ImagineVR
         /// Finds what is not as it was told last, and tells it: as one commit, or as several of the same step if it is too much for one. When the world comes to
         /// `stand`, that is also where everything is that was on its way.
         /// </summary>
-        void Look(bool stand = false)
+        void Look(bool stand = false, long? act = null)
         {
             _looked = Tick;
             Ground();
             Scenery();
             Loose(stand);
+            Ride();
             Rest();
             Game();
             _puts.RemoveAll(put => put == null);
@@ -275,17 +367,37 @@ namespace ImagineVR
                 }
                 all.Clear();
             }
-            void Commit()
+            void Commit(long? action = null)
             {
                 Revision++;
-                _up.Commit(Revision, "{\"k\":\"commit\",\"g\":" + Generation + ",\"prev\":" + (Revision - 1) + ",\"rev\":" + Revision + ",\"tick\":" + Tick + ",\"acts\":[],\"changes\":[" + changes + "],\"events\":[" + events + "]}");
+                _up.Commit(Revision, "{\"k\":\"commit\",\"g\":" + Generation + ",\"prev\":" + (Revision - 1) + ",\"rev\":" + Revision + ",\"tick\":" + Tick + ",\"acts\":[" + action + "],\"changes\":[" + changes + "],\"events\":[" + events + "]}");
                 changes.Clear();
                 events.Clear();
                 bytes = 0;
             }
             Add(_puts, changes);
             Add(_events, events);
-            if (bytes > 0) Commit();
+            if (bytes > 0 || act.HasValue) Commit(act);
+        }
+
+        void Ride()
+        {
+            int riding = Wearer.Ride;
+            if (riding == _ridden) return;
+            _ridden = riding;
+            if (riding != 0)
+            {
+                Vector3 seat = -_world.Vehicle.BodyRest;
+                Change("ride", "i", (double)riding, "seat", HostedState.Numbers(seat.x, seat.y, seat.z));
+            }
+            else
+            {
+                Change("ride", "i", null, "seat", null);
+                Vector3 feet = Wearer.Feet;
+                float yaw = Wearer.transform.eulerAngles.y;
+                Wearer.Goes(feet, yaw);
+                Change("player", "at", HostedState.Numbers(feet.x, feet.y, feet.z), "yaw", Math.Round(yaw, 2));
+            }
         }
 
         void Ground()
@@ -549,6 +661,18 @@ namespace ImagineVR
             foreach (var pair in _world.Rules.History()) game[pair.Key] = pair.Value;
             if (!_world.Sky.IsDark) game["hour"] = (double)_world.Sky.Hour;
             Line("game", game);
+            if (Wearer.Known)
+            {
+                Vector3 feet = Wearer.Feet;
+                var player = new Dictionary<string, object> { ["at"] = HostedState.Numbers(feet.x, feet.y, feet.z), ["yaw"] = Math.Round(Wearer.transform.eulerAngles.y, 2) };
+                if (Wearer.Put) player["put"] = true;
+                Line("player", player);
+            }
+            if (Wearer.Ride != 0)
+            {
+                Vector3 seat = -_world.Vehicle.BodyRest;
+                Line("ride", new Dictionary<string, object> { ["i"] = (double)Wearer.Ride, ["seat"] = HostedState.Numbers(seat.x, seat.y, seat.z) });
+            }
             Line("joints", new Dictionary<string, object> { ["holds"] = _world.Joints.Holds() });
             var open = new List<object>();
             var locked = new List<object>();

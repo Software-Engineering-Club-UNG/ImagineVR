@@ -41,6 +41,19 @@ namespace ImagineVR.Tests
                 var into = new byte[Wire.PoseSize];
                 Assert.IsTrue(Wire.Pose(into, wearer, (long)fields.Number("e"), (long)fields.Number("g"), (long)fields.Number("n"), (long)fields.Number("t")));
                 Assert.AreEqual(each.Text("hex"), Crypto.Hex(into), each.Text("why"));
+
+                // and as the Mac's world has it from there
+                (long e, long g, long n, long t) = Wire.Pose(into, into.Length, out Wearer read);
+                Assert.AreEqual((fields.Number("e"), fields.Number("g"), fields.Number("n"), fields.Number("t")), ((double?)e, (double?)g, (double?)n, (double?)t));
+                Assert.AreEqual((wearer.Tracked, wearer.Focus, wearer.Left.Tracked, wearer.Right.Tracked, wearer.In, wearer.Jump), (read.Tracked, read.Focus, read.Left.Tracked, read.Right.Tracked, read.In, read.Jump));
+                var again = new byte[Wire.PoseSize];
+                Assert.IsTrue(Wire.Pose(again, read, e, g, n, t));
+                Assert.AreEqual(each.Text("hex"), Crypto.Hex(again), each.Text("why"));
+            }
+            foreach (Dictionary<string, object> each in Said.Under("bad").Each("pose"))
+            {
+                byte[] bad = Hosted.Hex(each.Text("hex"));
+                Assert.Throws<WireFault>(() => Wire.Pose(bad, bad.Length, out _), each.Text("why"));
             }
         }
 

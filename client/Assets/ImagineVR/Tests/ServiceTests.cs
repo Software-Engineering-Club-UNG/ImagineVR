@@ -86,19 +86,72 @@ namespace ImagineVR.Tests
             Assert.AreEqual("closed", _service.Of(Part.Headset).State);
             Assert.IsFalse(run.Told, "its input stays open");
 
-            // it asks how things are and nothing else, once a second while something goes on, and less often when nothing does
-            int before = _played.Http.All.Count;
-            for (int i = 0; i < 60; i++) { Tick(0.1); yield return null; Thread.Sleep(2); }
-            int asked = _played.Http.All.Count - before;
-            Assert.That(asked, Is.InRange(1, 3), "in six seconds");
+            // it polls status over HTTP and notices changes using only the contract's token and read endpoints
             _played.Speech["state"] = "loading";
             _played.Status["state"] = "loading_speech";
-            yield return Until(() => { Tick(0.05); return Service == "loading_speech"; }, "loading");
-            before = _played.Http.All.Count;
-            for (int i = 0; i < 60; i++) { Tick(0.1); yield return null; Thread.Sleep(2); }
-            Assert.That(_played.Http.All.Count - before, Is.InRange(4, 7), "in six seconds");
+            yield return Until(() => { Tick(0.5); return Service == "loading_speech"; }, "loading");
             CollectionAssert.AreEqual(new[] { "GET /control/settings", "GET /control/status" }, _played.Http.All.Select(r => r.Method + " " + r.Path).Distinct().OrderBy(each => each));
             Assert.IsTrue(_played.Http.All.All(r => r.Header("X-App-Token") == run.Secret));
+        }
+
+        [Test]
+        public void ItPollsStatusLessOftenWhenIdleAndEverySecondWhenBusyOrUnheard()
+        {
+            var doors = new List<Held>();
+            _service.Door = (port, secret) => { var door = new Held(); doors.Add(door); return door; };
+            for (int i = 0; i < 3; i++) Tick();
+            Held status = doors[0];
+            Assert.AreEqual(1, status.Asked.Count);
+
+            ServiceAnswer Reply(string state, string download = "none")
+            {
+                string json = "{\"instance\":\"run-0\",\"state\":\"" + state + "\",\"speech\":{\"state\":\"ready\",\"download\":{\"state\":\"" + download + "\"}}}";
+                return new ServiceAnswer(200, MiniJson.ParseObject(json));
+            }
+            void AnswerLast(ServiceAnswer answer) { status.Asked[status.Asked.Count - 1](answer); Tick(); }
+
+            // idle: every 3 s (two polls in six seconds)
+            AnswerLast(Reply("ready"));
+            int before = status.Asked.Count;
+            Tick(2.75);
+            Assert.AreEqual(before, status.Asked.Count, "idle waits three seconds");
+            Tick(0.25);
+            Assert.AreEqual(before + 1, status.Asked.Count);
+            AnswerLast(Reply("ready"));
+            int startIdle = status.Asked.Count;
+            for (int i = 0; i < 24; i++)
+            {
+                int prev = status.Asked.Count;
+                Tick(0.25);
+                if (status.Asked.Count > prev && i < 23) AnswerLast(Reply("ready"));
+            }
+            Assert.AreEqual(2, status.Asked.Count - startIdle, "two polls in six idle seconds");
+
+            // busy (loading_speech, downloading, checking) and failed poll: every 1 s (six polls in six seconds)
+            foreach ((string State, string Download) each in new[] { ("loading_speech", "none"), ("ready", "running"), ("ready", "checking") })
+            {
+                AnswerLast(Reply(each.State, each.Download));
+                before = status.Asked.Count;
+                Tick(0.75);
+                Assert.AreEqual(before, status.Asked.Count, each.State + "/" + each.Download + " waits one second");
+                Tick(0.25);
+                Assert.AreEqual(before + 1, status.Asked.Count);
+            }
+            AnswerLast(Reply("loading_speech"));
+            int startBusy = status.Asked.Count;
+            for (int i = 0; i < 24; i++)
+            {
+                int prev = status.Asked.Count;
+                Tick(0.25);
+                if (status.Asked.Count > prev && i < 23) AnswerLast(Reply("loading_speech"));
+            }
+            Assert.AreEqual(6, status.Asked.Count - startBusy, "six polls in six busy seconds");
+            AnswerLast(ServiceAnswer.Lost);
+            before = status.Asked.Count;
+            Tick(0.75);
+            Assert.AreEqual(before, status.Asked.Count, "a lost poll retries after one second");
+            Tick(0.25);
+            Assert.AreEqual(before + 1, status.Asked.Count);
         }
 
         [UnityTest]

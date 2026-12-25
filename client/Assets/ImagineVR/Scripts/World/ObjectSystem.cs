@@ -624,12 +624,14 @@ namespace ImagineVR
         }
 
         /// <summary>Leaves a thing standing where its rider got off it, to be got back onto.</summary>
-        public Group Park(AssetDef def, Vector3 position, float yaw, Color tint, float over = 0f)
+        public Group Park(AssetDef def, Vector3 position, float yaw, Color tint, float over = 0f, int number = 0)
         {
             Group g = Begin("parked_" + def.Id, "spawn", Statement.Make("spawn", "id", "parked_" + def.Id, "asset", def.Id), 0.3f);
             g.Asset = def.Id;
             g.Tint = tint;
-            g.Add(new Placement { Mesh = def.Mesh, Position = new Vector3(position.x, over, position.z), Rotation = Quaternion.Euler(0f, yaw, 0f), Scale = Vector3.one, Tint = Color.white, Grounded = true, OnWater = def.OnWater });
+            var parked = new Placement { Number = number, Mesh = def.Mesh, Position = new Vector3(position.x, over, position.z), Rotation = Quaternion.Euler(0f, yaw, 0f), Scale = Vector3.one, Tint = Color.white, Grounded = true, OnWater = def.OnWater };
+            if (number > 0) Put(g, parked);
+            else g.Add(parked);
             return g;
         }
 

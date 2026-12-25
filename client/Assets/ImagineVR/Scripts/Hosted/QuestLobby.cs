@@ -33,6 +33,7 @@ namespace ImagineVR
         Trouble _trouble;
         int _selected, _listPage, _digit;
         bool _stickHeld, _placed, _placedInXr, _paused, _switching, _leaving, _focused = true, _menu;
+        bool _reset;
         bool _scanning, _askedPermission, _permissionPending, _startAfterPermission;
         string _scanNotice;
         double _scanEnds;
@@ -65,6 +66,7 @@ namespace ImagineVR
             _play.Types = text => _link.Wish(text);
             _play.Speaks = wav => _link.Wish(wav);
             _play.Stops = _link.StopWishes;
+            _play.Acts = _link.Act;
             _link.WishChanged += _play.Hears;
             ClearCode();
         }
@@ -89,8 +91,8 @@ namespace ImagineVR
             if (_page == Page.Scan && !_paused && _focused) ReadScan();
             LinkState state = _link.State;
             World world = _play.Follower.World;
-            if (state != LinkState.Playing) _menu = false;
-            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; }
+            if (state != LinkState.Playing) _menu = _reset = false;
+            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = false; }
             // in the world the panel is only there when they want it
             bool plays = state == LinkState.Playing && world != null && !_menu;
             _play.Tick(Time.deltaTime, plays && _focused && !_paused);
@@ -214,7 +216,24 @@ namespace ImagineVR
                     break;
                 case LinkState.Playing:
                     title = "Playing on " + alias;
-                    if (_menu) Option("Back to the world", () => _menu = false);
+                    if (_menu)
+                    {
+                        if (_reset)
+                        {
+                            title = "Start over?";
+                            text = "This clears the hosted world and its undo history.";
+                            Option("Keep playing", () => { _reset = false; _selected = 0; });
+                            Option("Clear world", () =>
+                            {
+                                if (_link.Act("reset", null) != null) _menu = _reset = false;
+                            });
+                        }
+                        else
+                        {
+                            Option("Back to the world", () => _menu = false);
+                            Option("Start over…", () => { _reset = true; _selected = 0; });
+                        }
+                    }
                     break;
                 case LinkState.Paused:
                     title = "Session paused";
@@ -430,16 +449,11 @@ namespace ImagineVR
             var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
             bool worn = !head.TryGetFeatureValue(CommonUsages.userPresence, out bool present) || present;
             bool tracked = head.TryGetFeatureValue(CommonUsages.isTracked, out bool valid) && valid && _rig.Tracked;
-            return new Wearer
-            {
-                Ready = _focused && !_paused && _rig.XrActive && worn,
-                Focus = _focused && !_paused,
-                Tracked = tracked,
-                Head = _rig.transform.InverseTransformPoint(_rig.Head.position),
-                Turn = Quaternion.Inverse(_rig.transform.rotation) * _rig.Head.rotation,
-                Rig = _rig.transform.position
-            };
+            return _play.Wearing(_focused && !_paused && _rig.XrActive && worn, _focused && !_paused, tracked, Held(XRNode.LeftHand), Held(XRNode.RightHand));
         }
+
+        /// <summary>The headset knows where that hand is.</summary>
+        static bool Held(XRNode node) => InputDevices.GetDeviceAtXRNode(node).TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && tracked;
 
         void OnApplicationFocus(bool focused)
         {

@@ -182,6 +182,35 @@ namespace ImagineVR
             return true;
         }
 
+        /// <summary>Reads how the wearer is, with its generation, number and time, or a WireFault. What is not tracked is nowhere: nobody may ask where.</summary>
+        public static (long E, long G, long N, long T) Pose(byte[] data, int length, out Wearer wearer)
+        {
+            if (length != PoseSize || data[0] != 1 || data[1] != 1) throw new WireFault("not_understood");
+            int bits = BinaryPrimitives.ReadUInt16LittleEndian(new ReadOnlySpan<byte>(data, 2, 2));
+            wearer = new Wearer
+            {
+                Ready = true, Tracked = (bits & 1) != 0, Focus = (bits & 8) != 0, In = Read32(data, 20), Jump = BinaryPrimitives.ReadUInt16LittleEndian(new ReadOnlySpan<byte>(data, 24, 2)),
+                Rig = Read3(data, 28), Yaw = ReadF(data, 40), Head = Read3(data, 44), Turn = ReadTurn(data, 56),
+                Left = ReadHand(data, 64, (bits & 2) != 0, 0), Right = ReadHand(data, 92, (bits & 4) != 0, 1)
+            };
+            if (!Good(wearer.Rig) || !Good(wearer.Yaw) || !Good(wearer.Head) || !Good(wearer.Left.At) || !Good(wearer.Right.At)) throw new WireFault("not_understood");
+            return (Read32(data, 4), Read32(data, 8), Read32(data, 12), Read32(data, 16));
+        }
+
+        static Wearer.Hand ReadHand(byte[] data, int at, bool tracked, int k) => new Wearer.Hand
+        {
+            Tracked = tracked, At = Read3(data, at), Turn = ReadTurn(data, at + 12), Points = ReadTurn(data, at + 20), Grip = data[120 + k] / 255f, Trigger = data[122 + k] / 255f,
+            Stick = new Vector2(unchecked((sbyte)data[124 + 2 * k]), unchecked((sbyte)data[125 + 2 * k])) / 127f
+        };
+
+        static Vector3 Read3(byte[] data, int at) => new Vector3(ReadF(data, at), ReadF(data, at + 4), ReadF(data, at + 8));
+
+        static Quaternion ReadTurn(byte[] data, int at)
+        {
+            var q = new Quaternion(Read16(data, at) / 32767f, Read16(data, at + 2) / 32767f, Read16(data, at + 4) / 32767f, Read16(data, at + 6) / 32767f);
+            return Quaternion.Dot(q, q) < 0.5f ? Quaternion.identity : q.normalized;
+        }
+
         static void Hand(byte[] into, int at, bool tracked, in Wearer.Hand hand)
         {
             if (!tracked) return;

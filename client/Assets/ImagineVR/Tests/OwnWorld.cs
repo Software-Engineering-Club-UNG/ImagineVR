@@ -22,6 +22,8 @@ namespace ImagineVR.Tests
         public Action<byte[]> Moved = _ => { };
         public int Frames;
         int _line;
+        long _committed;
+        public long NewGeneration { get; private set; }
 
         public bool HasLease { get; set; }
 
@@ -38,10 +40,16 @@ namespace ImagineVR.Tests
         void IUplink.Tick() { Frames++; }
         void IUplink.Commit(long rev, string commit)
         {
-            Assert.AreEqual(Commits.Count + 1, rev);
+            Assert.AreEqual(++_committed, rev);
             Commits.Add(commit);
             Told(commit);
         }
+        void IUplink.NewWorld(long generation, string why)
+        {
+            _committed = 0;
+            NewGeneration = generation;
+        }
+
         void IUplink.Moves(HostedMotion moves)
         {
             (moves.E, moves.N) = (1, Motions.Count + 1);

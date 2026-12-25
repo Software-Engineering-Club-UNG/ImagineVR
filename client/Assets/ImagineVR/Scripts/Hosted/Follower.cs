@@ -34,6 +34,7 @@ namespace ImagineVR
             public HostedState.Thing Is;
             public Component Shown;
             public readonly List<Sample> Was = new List<Sample>();
+            public (Vector3 Speed, Vector3 Spin, float Age)? Flight;
         }
 
         /// <summary>A group of scenery as the commits have it.</summary>
@@ -70,7 +71,15 @@ namespace ImagineVR
             }
 
             public bool Stands => !World.Terrain.Generating;
+            /// <summary>Where the wearer stands on the Mac, and which way: null if it knows of none. `Put`: it put them there itself, and they have not been there yet.</summary>
+            public (Vector3 Feet, float Yaw, bool Put)? Wearer;
             public double Clock => _clock;
+            int _ride;
+            Vector3 _seat;
+
+            public (int I, Transform Frame, Vector3 Seat)? Riding =>
+                _ride > 0 && _things.TryGetValue(_ride, out Known known) && known.Shown != null
+                    ? (_ride, known.Shown.transform, _seat) : null;
 
             // -------------------------------------------------------------- what is told
 
@@ -103,8 +112,15 @@ namespace ImagineVR
                     case "joint": _holds[s.Str("id", "")] = List(said, "holds"); break;
                     case "ground": Dig(said); break;
                     case "game": World.Play.Keep(said, (float)((_clock - tick) / 90.0)); break;
-                    case "player": if (s.TryVec3("at", out Vector3 at)) World.Play.MovePlayer(at, s.Has("yaw") ? s.Num("yaw") : float.NaN); break;
+                    case "ride": Ride(said); break;
+                    case "player": if (s.TryVec3("at", out Vector3 at)) World.Send(at, s.Has("yaw") ? s.Num("yaw") : float.NaN); break;
                 }
+            }
+
+            void Ride(Dictionary<string, object> said)
+            {
+                _ride = (int)(said.Number("i") ?? 0);
+                _seat = Statement.Wrap(said).Vec("seat", Vector3.zero);
             }
 
             static List<object> List(Dictionary<string, object> said, string name) => said.Get(name) as List<object> ?? new List<object>();
@@ -135,7 +151,13 @@ namespace ImagineVR
                 int i = (int)(said.Number("i") ?? 0);
                 if (_things.TryGetValue(i, out Known known))
                 {
+                    string held = known.Is.Held;
                     known.Is = HostedState.Read(said, known.Is);
+                    if (held != null && known.Is.Held == null)
+                    {
+                        known.Was.Clear();
+                        known.Flight = null;
+                    }
                     if (said.Get("at") != null) Lies(known, tick, said.Get("v") == null);
                     if (known.Shown != null) Dress(known);
                 }
@@ -256,6 +278,22 @@ namespace ImagineVR
 
             void Show(Known known, double tick, float dt)
             {
+                if (known.Shown is Prop prop)
+                {
+                    if (prop.Held) return;
+                    if (known.Flight is { } flight)
+                    {
+                        var (speed, spin, age) = flight;
+                        float step = Mathf.Min(dt, Mathf.Max(0f, 0.35f - age));
+                        Transform t = prop.transform;
+                        Vector3 at = t.position + (speed + Physics.gravity * (step * 0.5f)) * step;
+                        Quaternion q = spin.sqrMagnitude > 0f ? Quaternion.AngleAxis(spin.magnitude * step * Mathf.Rad2Deg, spin) * t.rotation : t.rotation;
+                        t.SetPositionAndRotation(at, q);
+                        (prop.Body.position, prop.Body.rotation) = (at, q);
+                        known.Flight = (speed + Physics.gravity * step, spin, age + step);
+                        return;
+                    }
+                }
                 List<Sample> was = known.Was;
                 while (was.Count > 1 && was[1].Tick <= tick) was.RemoveAt(0);
                 if (known.Shown == null || was.Count == 0) return;
@@ -286,6 +324,27 @@ namespace ImagineVR
                         m.Follow(pace);
                         return;
                 }
+            }
+
+            public Prop HeldBy(bool right)
+            {
+                string side = right ? "r" : "l";
+                foreach (Known known in _things.Values) if (known.Is.Held == side) return known.Shown as Prop;
+                return null;
+            }
+
+            public void Throws(Prop prop, Vector3 speed, Vector3 spin)
+            {
+                if (_things.TryGetValue(prop.Number, out Known known)) known.Flight = (speed, spin, 0f);
+            }
+
+            public void Restore(int number)
+            {
+                if (!_things.TryGetValue(number, out Known known)) return;
+                known.Flight = null;
+                known.Was.Clear();
+                Lies(known, _newest);
+                Show(known, _newest, 0f);
             }
 
             /// <summary>It looks as a commit has it, but for where it is.</summary>
@@ -484,6 +543,8 @@ namespace ImagineVR
                             if (line.Get("src") is Dictionary<string, object> source && MiniJson.Serialize(source) != Said(World.Objects.Get(id)?.Source ?? World.Play.Source(id))) Put(source);
                             break;
                         case "game": World.Play.Keep(line, 0f); break;
+                        case "ride": Ride(line); break;
+                        case "player": if (Statement.Wrap(line) is Statement p && p.TryVec3("at", out Vector3 at)) Wearer = (at, p.Num("yaw"), p.Flag("put")); break;
                         case "joints":
                             if (line.Get("holds") is Dictionary<string, object> holds) foreach (var each in holds) if (each.Value is List<object> links) _holds[each.Key] = links;
                             break;
@@ -501,23 +562,33 @@ namespace ImagineVR
         }
 
         readonly Func<World> _make;
+        readonly Rig _rig;
+        readonly List<(HostedAct Act, Grabber Hand, int Prop)> _hands = new List<(HostedAct, Grabber, int)>();
+        readonly List<HostedAct> _answers = new List<HostedAct>();
+        readonly int[] _letGo = new int[2];
+        readonly bool[] _sendDrop = new bool[2];
         readonly Queue<HostedCommit> _waits = new Queue<HostedCommit>();
         Place _shown, _next;
         Action<bool> _then;
 
         /// <summary>The world that is shown, or null.</summary>
         public World World => _shown?.World;
+        /// <summary>Where the wearer stood in it when it was put down, and which way: null if the Mac knew of none. `Put`: it had put them there itself, and they were not there yet.</summary>
+        public (Vector3 Feet, float Yaw, bool Put)? Wearer => _shown?.Wearer;
         /// <summary>The step of the Mac's world that its clocks are at.</summary>
         public double Clock => _shown != null ? _shown.Clock : 0;
+        public (int I, Transform Frame, Vector3 Seat)? Riding => _shown?.Riding;
         /// <summary>Another one is shown from now on.</summary>
         public event Action<World> Shown;
         /// <summary>Something that happens once, and is not for the world to show: a pulse in a hand.</summary>
         public event Action<Dictionary<string, object>> Happened;
+        public event Action<HostedAct> Refused;
 
         /// <param name="make">A world with nothing in it, as the app has one.</param>
-        public Follower(Func<World> make)
+        public Follower(Func<World> make, Rig rig = null)
         {
             _make = make;
+            _rig = rig;
             Rules.Elsewhere();
         }
 
@@ -537,17 +608,122 @@ namespace ImagineVR
         public void Commit(HostedCommit commit) { _waits.Enqueue(commit); Plays(); }
 
         /// <summary>One after another. What comes after new ground waits until that is there.</summary>
-        void Plays() { while (_shown != null && _waits.Count > 0 && _shown.Stands) _shown.Commit(_waits.Dequeue(), Happened); }
+        void Plays()
+        {
+            while (_shown != null && _waits.Count > 0 && _shown.Stands) _shown.Commit(_waits.Dequeue(), Happened);
+            Answers();
+            Hands();
+        }
 
         public void Moves(HostedMotion motion) { _shown?.Moves(motion); }
 
-        /// <summary>What the wearer does is #281's.</summary>
-        public void Came(HostedAct act) { }
+        public void Came(HostedAct act)
+        {
+            _answers.Add(act);
+            Answers();
+            Hands();
+        }
+
+        internal void Takes(HostedAct act, Grabber hand, Prop prop)
+        {
+            _hands.Add((act, hand, prop.Number));
+            hand.ShowHold(prop, true);
+        }
+
+        internal void Drops(HostedAct act, Grabber hand, Prop prop, bool thrown, Vector3 speed, Vector3 spin)
+        {
+            int side = hand.Right ? 1 : 0;
+            _letGo[side] = prop.Number;
+            _sendDrop[side] = act == null;
+            if (act != null)
+            {
+                _hands.Add((act, hand, prop.Number));
+                if (thrown) _shown?.Throws(prop, speed, spin);
+            }
+            hand.HideHold(act != null, thrown);
+        }
+
+        internal int OwesDrop(bool right)
+        {
+            int side = right ? 1 : 0;
+            if (!_sendDrop[side]) return 0;
+            Prop prop = _shown?.HeldBy(right);
+            return prop != null && prop.Number == _letGo[side] ? prop.Number : 0;
+        }
+
+        internal void SentDrop(HostedAct act, Grabber hand, int number)
+        {
+            _sendDrop[hand.Right ? 1 : 0] = false;
+            _hands.Add((act, hand, number));
+        }
+
+        void Answers()
+        {
+            for (int i = 0; i < _answers.Count;)
+            {
+                HostedAct act = _answers[i];
+                if (act.Rev.HasValue && (_shown == null || _shown.G == act.G && _shown.Rev < act.Rev.Value)) { i++; continue; }
+                _answers.RemoveAt(i);
+                int pending = _hands.FindIndex(input => input.Act == act);
+                if (pending >= 0)
+                {
+                    var (_, hand, number) = _hands[pending];
+                    _hands.RemoveAt(pending);
+                    int side = hand.Right ? 1 : 0;
+                    if (act.Do == "release" && _letGo[side] == number && act.Code is "not_now" or "missing" or "given_up") _sendDrop[side] = true;
+                    if (act.Code != "done" && _shown?.G == act.G && !_hands.Exists(input => input.Hand == hand))
+                    {
+                        if (act.Do == "grab" && hand.Held != null && hand.Held.Number == number) hand.HideHold(false, false);
+                        _shown.Restore(number);
+                    }
+                }
+                if (act.Code != "done" && _shown?.G == act.G) Refused?.Invoke(act);
+            }
+        }
+
+        void Hands()
+        {
+            if (_rig == null || _shown == null) return;
+            Hand(_rig.LeftGrabber);
+            Hand(_rig.RightGrabber);
+        }
+
+        void Hand(Grabber hand)
+        {
+            if (_hands.Exists(input => input.Hand == hand)) return;
+            Prop prop = _shown.HeldBy(hand.Right);
+            int side = hand.Right ? 1 : 0;
+            if (prop == null || prop.Number != _letGo[side])
+            {
+                _letGo[side] = 0;
+                _sendDrop[side] = false;
+            }
+            if (prop != null && prop.Number == _letGo[side]) prop = null;
+            if (prop == hand.Held) return;
+            Prop old = hand.Held;
+            hand.HideHold(false, false);
+            if (old != null) _shown.Restore(old.Number);
+            if (prop != null && !prop.Held) hand.ShowHold(prop, false);
+        }
+
+        void ClearsHands()
+        {
+            if (_rig != null)
+            {
+                _rig.LeftGrabber.HideHold(false, false);
+                _rig.RightGrabber.HideHold(false, false);
+            }
+            _hands.Clear();
+            _answers.Clear();
+            Array.Clear(_letGo, 0, _letGo.Length);
+            Array.Clear(_sendDrop, 0, _sendDrop.Length);
+        }
 
         public void Gone()
         {
             Drop();
             _waits.Clear();
+            ClearsHands();
             if (_shown != null && _shown.World != null) Object.Destroy(_shown.World.gameObject);
             _shown = null;
         }
@@ -594,6 +770,7 @@ namespace ImagineVR
             if (good)
             {
                 Place old = _shown;
+                ClearsHands();
                 (_shown, _next) = (_next, null);
                 if (old != null)
                 {
@@ -605,6 +782,7 @@ namespace ImagineVR
                 _shown.World.Hide(false);
                 _shown.World.Structures.Lit();
                 Shown?.Invoke(_shown.World);
+                Hands();
             }
             else Drop();
             then(good);

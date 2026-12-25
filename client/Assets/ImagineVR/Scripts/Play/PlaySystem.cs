@@ -354,8 +354,7 @@ namespace ImagineVR
             PlayerHealth = Mathf.Clamp(PlayerHealth - amount, 0f, PlayerMax);
             if (Hud != null) { Hud.Changed(); if (amount > 0f) Hud.Hurt(from); }
             if (amount > 0f) _world.Tell("hurt", from);
-            ImagineApp app = ImagineApp.Instance;
-            if (amount > 0f && app != null && app.Rig != null) { app.Rig.Haptic(true, 0.8f, 0.12f); app.Rig.Haptic(false, 0.8f, 0.12f); }
+            if (amount > 0f) { _world.Pulse(true, 0.8f, 0.12f); _world.Pulse(false, 0.8f, 0.12f); }
             if (amount > 0f) { Sfx.Play("hurt", _world.Player.Eyes, 0.7f); _world.Rules.Fire("hurt", _world.Rules.OfPlayer()); }
             _world.Rules.Changed();
             // (what a `hurt` rule did may have healed them, killed them already, or cleared the place)
@@ -388,11 +387,10 @@ namespace ImagineVR
         public void Shake(float amount)
         {
             _world.Tell("shake", null, "amount", amount);
+            if (_world.Told) return;        // whoever is told of it does this for themselves
             // never a moving camera in a headset: it is felt in both hands instead
-            ImagineApp app = ImagineApp.Instance;
-            if (app == null || app.Rig == null) return;
-            app.Rig.Haptic(true, Mathf.Clamp01(amount), 0.25f);
-            app.Rig.Haptic(false, Mathf.Clamp01(amount), 0.25f);
+            _world.Pulse(true, Mathf.Clamp01(amount), 0.25f);
+            _world.Pulse(false, Mathf.Clamp01(amount), 0.25f);
         }
 
         public void SlowMotion(float scale, float seconds)
@@ -551,9 +549,9 @@ namespace ImagineVR
                 case "inside": return _zones.Inside(a, args.Count > 1 ? args[1] : "player") ? 1 : 0;
                 case "holding":
                 {
-                    ImagineApp app = ImagineApp.Instance;
-                    if (!AskOfPlayer() || app == null || app.Rig == null) return 0;
-                    foreach (Grabber g in new[] { app.Rig.LeftGrabber, app.Rig.RightGrabber })
+                    Rig rig = _world.Rig;
+                    if (!AskOfPlayer() || rig == null) return 0;
+                    foreach (Grabber g in new[] { rig.LeftGrabber, rig.RightGrabber })
                         if (g != null && g.Held != null && (a == null || Rules.Names(a, Rules.Of(g.Held)))) return 1;
                     return 0;
                 }

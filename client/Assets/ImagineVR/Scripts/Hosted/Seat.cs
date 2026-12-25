@@ -424,6 +424,13 @@ namespace ImagineVR
             _building = null;
             Proceeds();
             if (!good) { Broken(); return; }
+            if (_g != 0 && what.G != _g)
+            {
+                _acts.Clear();
+                _probing = null;
+                _back = long.MaxValue;
+                _counts = false;
+            }
             _g = what.G;
             _rev = _shown = what.Rev;
             _blank = false;

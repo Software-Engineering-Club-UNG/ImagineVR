@@ -25,6 +25,10 @@ namespace ImagineVR
         void Ends();
         /// <summary>The place as statements, for a builder that has forgotten it.</summary>
         string Statements();
+        /// <summary>How whoever wears the headset is now, and when that was by its clock, in ms.</summary>
+        void Posed(in Wearer wearer, long t);
+        void Unposed();
+        Dictionary<string, object> Acted(Dictionary<string, object> said);
         /// <summary>What the wearer has in which hand, or null. Whatever else is in a hand is put down.</summary>
         void Holding(long? left, long? right);
         /// <summary>All of it as it is now, for a headset that has nothing.</summary>
@@ -39,6 +43,7 @@ namespace ImagineVR
         void Tick();
         void Commit(long rev, string commit);
         void Moves(HostedMotion moves);
+        void NewWorld(long generation, string why);
     }
 
     /// <summary>
@@ -149,6 +154,7 @@ namespace ImagineVR
         readonly HttpClient _http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
         readonly ConcurrentQueue<Action> _came = new ConcurrentQueue<Action>();
         readonly CancellationTokenSource _over = new CancellationTokenSource();
+        Dictionary<string, object> _replacement;
         readonly List<(long Rev, string Text)> _kept = new List<(long, string)>();
         readonly List<Dictionary<string, object>> _held = new List<Dictionary<string, object>>();       // what waits behind them
         readonly string _authority = Crypto.Hex(Crypto.Random(8));
@@ -156,7 +162,7 @@ namespace ImagineVR
         Link _link;                     // null: there is none
         Dictionary<string, object> _prepare;
         Answer _answer;
-        long _e, _moves, _refused;
+        long _e, _moves, _refused, _posed;
         long _has, _sent;               // the last commit that the service is known to have, and the last that was said on this connection
         double _renewed = double.NegativeInfinity;
         bool _disposed;
@@ -170,10 +176,6 @@ namespace ImagineVR
         public string Session { get; private set; } = Guid.NewGuid().ToString("N");
         /// <summary>Whether the world may be stepped at this moment.</summary>
         public bool HasLease => !_disposed && RoomState == "active" && _lease.Holds(_clock());
-
-        /// <summary>What a wearer does once, and where their head and hands are (#281).</summary>
-        public event Action<Dictionary<string, object>> Acted;
-        public event Action<byte[]> Posed;
 
         /// <param name="clock">Milliseconds, by a clock that goes on while the Mac sleeps if it has one.</param>
         /// <param name="day">Milliseconds, by the time of day.</param>
@@ -240,7 +242,7 @@ namespace ImagineVR
                 {
                     var data = new byte[length];
                     Buffer.BlockCopy(buffer, 0, data, 0, length);
-                    _came.Enqueue(() => { if (link == _link && RoomState == "active") Posed?.Invoke(data); });
+                    _came.Enqueue(() => { if (link == _link) Poses(data); });
                 }
             }
         }
@@ -258,6 +260,7 @@ namespace ImagineVR
             _link = null;
             Connected = false;
             RoomState = "";
+            _world.Unposed();
             _prepare = null;
             _held.Clear();          // the queue says it all again
             _lease.Over();
@@ -295,6 +298,8 @@ namespace ImagineVR
                     // (nought: it has nothing of this world, and takes it from where it was said to be)
                     if (said.Number("g") == _world.Generation) _has = (long)(said.Number("rev") ?? 0);
                     _sent = _has;
+                    if (said.Number("g") == _world.Generation) _replacement = null;
+                    else if (_replacement != null) Say(_replacement);
                     _queue.Again();
                     break;
                 case "room": Room(said); break;
@@ -304,9 +309,11 @@ namespace ImagineVR
                     Has(said);
                     break;
                 case "prepare": _prepare = said; break;
+                case "act":
+                    if (RoomState == "active" && said.Number("e") == _e) Say(_world.Acted(said));
+                    break;
                 case "wish": _queue.Arrives(said.Text("request"), said.Text("to")); break;
                 case "stop": _queue.Stop(said.Text("request")); break;
-                case "act": Acted?.Invoke(said); break;
                 case "no":
                     SessionLog.Write("hosted_world", "what", "no", "code", said.Text("code"));
                     // a commit that doesn't follow the last one: the two have lost each other, and find out where they are by a new hello
@@ -319,17 +326,41 @@ namespace ImagineVR
         {
             long e = (long)(said.Number("e") ?? 0);
             string state = said.Text("state") ?? "", participant = said.Text("participant");
-            if (state != "active" || e != _e) { _lease.Over(); _renewed = double.NegativeInfinity; }
-            if (e != _e) _prepare = null;
+            if (state != "active" || e != _e)
+            {
+                _lease.Over();
+                _world.Unposed();
+                _renewed = double.NegativeInfinity;
+            }
+            if (e != _e)
+            {
+                _prepare = null;
+                _posed = 0;        // a restarted headset may resume the same seat with new pose numbers
+            }
             _e = e;
             RoomState = state;
+            if (said.Number("g") == _world.Generation) _replacement = null;
             Has(said);
             if (Participant != null && participant != Participant)
             {
                 _queue.Gone();
+                _posed = 0;
                 Session = Guid.NewGuid().ToString("N");
             }
             Participant = participant;
+        }
+
+        /// <summary>Only the newest counts, of this connection of the headset's and of this world.</summary>
+        void Poses(byte[] data)
+        {
+            if (RoomState != "active") return;
+            (long e, long g, long n, long t) said;
+            Wearer wearer;
+            try { said = Wire.Pose(data, data.Length, out wearer); }
+            catch (WireFault) { return; }
+            if (said.e != _e || said.g != _world.Generation || said.n <= _posed) return;
+            _posed = said.n;
+            _world.Posed(wearer, said.t);
         }
 
         void Has(Dictionary<string, object> said)
@@ -358,6 +389,19 @@ namespace ImagineVR
             moves.E = _e;
             moves.N = ++_moves;
             _link.Newest(Wire.Motion(moves));
+        }
+
+        public void NewWorld(long generation, string why)
+        {
+            _queue.Gone();
+            _lease.Over();
+            _prepare = null;
+            _kept.Clear();
+            _held.Clear();
+            _has = _sent = 0;
+            RoomState = "recovering";
+            _replacement = new Dictionary<string, object> { ["k"] = "world", ["g"] = generation, ["why"] = why };
+            if (_link != null) Say(_replacement);
         }
 
         void Say(Dictionary<string, object> said)

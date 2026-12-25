@@ -38,17 +38,19 @@ namespace ImagineVR
     ///                      turns 45 degrees
     ///   get off a ride     click right thumbstick      hold Q
     ///   look                                           hold right mouse button
+    ///
+    /// Somebody who wears a headset elsewhere is another one of these, which hears none of that (Proxy.cs).
     /// </summary>
     [DefaultExecutionOrder(-50)]      // the hands are where the user's are before anything asks: climbing pulls by them
-    public sealed class Rig : MonoBehaviour
+    public class Rig : MonoBehaviour
     {
-        public Transform Head { get; private set; }
+        public Transform Head { get; protected set; }
         public Camera Cam { get; private set; }
-        public Transform LeftHand { get; private set; }
-        public Transform RightHand { get; private set; }
-        public Grabber LeftGrabber { get; private set; }
-        public Grabber RightGrabber { get; private set; }
-        public bool XrActive { get; private set; }
+        public Transform LeftHand { get; protected set; }
+        public Transform RightHand { get; protected set; }
+        public Grabber LeftGrabber { get; protected set; }
+        public Grabber RightGrabber { get; protected set; }
+        public bool XrActive { get; protected set; }
 
         /// <summary>
         /// Roughly where the A button is on the right controller, in the hand's own space, for the
@@ -58,6 +60,7 @@ namespace ImagineVR
 
         /// <summary>Whatever hangs in front of the world, which an empty hand points at first: given the hand and whether its trigger was just pulled, true when it took that for itself.</summary>
         public System.Func<Grabber, bool, bool> Pointing;
+        internal HostedPlay Elsewhere;
 
         /// <summary>Something was taken into a hand (true for the right one), or let go of.</summary>
         public event System.Action<Prop, bool> Grabbed, Released;
@@ -75,13 +78,14 @@ namespace ImagineVR
         GameObject _handVisualL, _handVisualR;
 
         // On the desktop, keys typed into the prompt box must not also act as controller buttons.
-        internal bool Blocked => !XrActive && ImagineApp.Typing;
+        internal virtual bool Remote => false;
+        internal virtual bool Blocked => !XrActive && ImagineApp.Typing;
 
         public bool TalkHeld => !Blocked && _talk.IsPressed();
         public bool TalkPressed => !Blocked && _talk.WasPressedThisFrame();
         public bool TalkReleased => _talk.WasReleasedThisFrame();
         /// <summary>B, for whatever it does where they are. While menu is held it is to redo, and does nothing else.</summary>
-        public bool AltPressed => !Blocked && !HaltHeld && _alt.WasPressedThisFrame();
+        public virtual bool AltPressed => !Blocked && !HaltHeld && _alt.WasPressedThisFrame();
         public bool MenuPressed => !Blocked && _menu.WasPressedThisFrame();
         public bool MenuHeld => !Blocked && _menu.IsPressed();
         public bool FoldPressed => !Blocked && _fold.WasPressedThisFrame();
@@ -108,17 +112,17 @@ namespace ImagineVR
             }
         }
         public Vector2 Stick => _stickR.ReadValue<Vector2>();
-        public Vector2 MoveStick => Blocked ? Vector2.zero : _stickL.ReadValue<Vector2>();
-        public Vector2 TurnStick => Blocked ? Vector2.zero : _stickR.ReadValue<Vector2>();
-        public bool StickClicked => !Blocked && _stickClick.WasPressedThisFrame();
+        public virtual Vector2 MoveStick => Blocked ? Vector2.zero : _stickL.ReadValue<Vector2>();
+        public virtual Vector2 TurnStick => Blocked ? Vector2.zero : _stickR.ReadValue<Vector2>();
+        public virtual bool StickClicked => !Blocked && _stickClick.WasPressedThisFrame();
 
-        public float Grip(bool right) => Blocked ? 0f : (right ? _gripR : _gripL).ReadValue<float>();
-        public float Trigger(bool right) => Blocked ? 0f : (right ? _triggerR : _triggerL).ReadValue<float>();
+        public virtual float Grip(bool right) => Blocked ? 0f : (right ? _gripR : _gripL).ReadValue<float>();
+        public virtual float Trigger(bool right) => Blocked ? 0f : (right ? _triggerR : _triggerL).ReadValue<float>();
         /// <summary>The grip itself, even while its key is only a letter being typed: what the hands go by then (see Grabber.Rests).</summary>
-        internal float Squeeze(bool right) => (right ? _gripR : _gripL).ReadValue<float>();
+        internal virtual float Squeeze(bool right) => (right ? _gripR : _gripL).ReadValue<float>();
 
         /// <summary>Is the head where the user's is? Not while the headset has lost track of it.</summary>
-        public bool Tracked { get; private set; } = true;
+        public bool Tracked { get; protected set; } = true;
 
         /// <summary>Does the headset say that it knows where the head is? From one that has never said so it is no news that it does not.</summary>
         public bool Knows()
@@ -157,8 +161,7 @@ namespace ImagineVR
             _known = Heard(new InputAction("HeadKnown", InputActionType.Value, "<XRHMD>/trackingState", expectedControlType: "Integer"));
             _headDriver.enabled = false;   // switched on once a headset is actually running
 
-            LeftHand = MakeHand(offset.transform, "LeftHand", false, out _handVisualL);
-            RightHand = MakeHand(offset.transform, "RightHand", true, out _handVisualR);
+            Hands(offset.transform);
 
             _talk = Button("Talk", Controls.Talk);
             _alt = Button("Alt", Controls.Alt);
@@ -187,15 +190,21 @@ namespace ImagineVR
             _look = Heard(new InputAction("Look", InputActionType.Value, "<Mouse>/delta", expectedControlType: "Vector2"));
             _lookHold = Button("LookHold", Controls.LookHold);
 
+            Application.onBeforeRender += UpdateHandPoses;
+        }
+
+        /// <summary>Two hands that can take things.</summary>
+        protected void Hands(Transform parent)
+        {
+            LeftHand = MakeHand(parent, "LeftHand", false, out _handVisualL);
+            RightHand = MakeHand(parent, "RightHand", true, out _handVisualR);
             LeftGrabber = LeftHand.gameObject.AddComponent<Grabber>();
             LeftGrabber.Init(this, false);
             RightGrabber = RightHand.gameObject.AddComponent<Grabber>();
             RightGrabber.Init(this, true);
-
-            Application.onBeforeRender += UpdateHandPoses;
         }
 
-        void OnDestroy()
+        protected virtual void OnDestroy()
         {
             Application.onBeforeRender -= UpdateHandPoses;
             // nobody else does it, and until it is done the input system goes on listening for a player who has gone
@@ -258,7 +267,7 @@ namespace ImagineVR
             if (v != null && v.activeSelf != show) v.SetActive(show);
         }
 
-        void Update()
+        protected virtual void Update()
         {
             bool xr = XRSettings.isDeviceActive;
             if (xr != XrActive)
@@ -352,7 +361,7 @@ namespace ImagineVR
         /// a gun held like a sword has its barrel in the air. Nothing to turn by when no headset
         /// is on, or when the controller does not say where it points.
         /// </summary>
-        public Quaternion AimOffset(bool right)
+        public virtual Quaternion AimOffset(bool right)
         {
             if (!XrActive) return Quaternion.identity;
             Quaternion aim = (right ? _aimR : _aimL).ReadValue<Quaternion>();
@@ -363,7 +372,7 @@ namespace ImagineVR
         /// <summary>When the user last did something in the world with their hands or the stick.</summary>
         public float ActedAt { get; internal set; } = -100f;
 
-        public void Haptic(bool right, float amplitude, float seconds)
+        public virtual void Haptic(bool right, float amplitude, float seconds)
         {
             if (!XrActive) return;
             UnityEngine.XR.InputDevice device = InputDevices.GetDeviceAtXRNode(right ? XRNode.RightHand : XRNode.LeftHand);
@@ -398,7 +407,9 @@ namespace ImagineVR
         TrailRenderer _stroke;
         Transform _tip;
         int _paintIndex;
-        float _lastShot;
+        double _lastShot;
+        double _actionTime = double.NegativeInfinity, _actionReceived;
+        bool _remoteUse;
         static readonly Collider[] Hits = new Collider[16];
 
         /// <summary>A hand moving at least this fast when it lets go is throwing; slower, it is putting the thing down.</summary>
@@ -450,6 +461,25 @@ namespace ImagineVR
             _lastHere = rig.transform.InverseTransformPoint(transform.position);
         }
 
+        /// <summary>The hand is somewhere else all at once, with what it holds. It has not moved there, and nothing in between was struck.</summary>
+        public void Leaps()
+        {
+            _lastPos = transform.position;
+            _lastRot = transform.rotation;
+            _lastHere = _rig.transform.InverseTransformPoint(transform.position);
+            _velocity = _swing = _angular = Vector3.zero;
+            for (int i = 0; i < Samples; i++) _recentAt[i] = float.NegativeInfinity;
+            _swung = null;
+            SeatHeld();
+        }
+
+        internal void SeatHeld()
+        {
+            if (_held == null || _held.Body == null) return;
+            _held.transform.SetPositionAndRotation(TargetPosition, TargetRotation);
+            (_held.Body.position, _held.Body.rotation) = (TargetPosition, TargetRotation);
+        }
+
         void Update()
         {
             float dt = Mathf.Max(Time.deltaTime, 0.0001f);
@@ -467,6 +497,20 @@ namespace ImagineVR
             _lastPos = transform.position;
             _lastRot = transform.rotation;
 
+            if (_rig.Remote)
+            {
+                if (Time.deltaTime > 0f && _remoteUse && _held != null && _rig.Trigger(_right) > 0.4f)
+                    Use(true, _rig.Trigger(_right), _actionTime + Time.timeAsDouble - _actionReceived);
+                return;
+            }
+            HostedPlay elsewhere = _rig.Elsewhere;
+            if (elsewhere != null && !elsewhere.HandReady(_right))
+            {
+                if (_held != null && elsewhere.MustDrop(_right)) elsewhere.Drop(this, false);
+                _gripDown = _triggerDown = _waitTrigger = true;
+                Near(null);
+                return;
+            }
             if (Rests()) return;
             float trigger = _rig.Trigger(_right);
             bool trig = trigger > 0.4f;
@@ -478,7 +522,11 @@ namespace ImagineVR
                 if (_held == null) TryGrab();
             }
             // Grip owns the hold, for tools and ordinary props alike. Releasing never needs a timer or swing.
-            if (!grip && _held != null) Release(true);
+            if (!grip && _held != null)
+            {
+                if (elsewhere == null) Release(true);
+                else elsewhere.Drop(this, true);
+            }
             Climber climber = Climbs;
             if (climber != null)
             {
@@ -489,6 +537,14 @@ namespace ImagineVR
 
             if (_held == null)
             {
+                if (elsewhere != null)
+                {
+                    if (trig && !_triggerDown && elsewhere.Interact(this)) { _triggerDown = trig; return; }
+                    Reach();
+                    climber?.Feel(_right);
+                    _triggerDown = trig;
+                    return;
+                }
                 if (_rig.XrActive && _rig.Pointing != null && _rig.Pointing(this, trig && !_triggerDown)) { _triggerDown = trig; return; }
                 if (_rig.XrActive && World.Instance != null && World.Instance.Structures.TryInteract(transform, trig && !_triggerDown))
                 { _triggerDown = trig; return; }
@@ -498,6 +554,14 @@ namespace ImagineVR
                 if (_held == null && trig && !_triggerDown && World.Instance != null && World.Instance.TryBoard(transform)) { _triggerDown = trig; return; }
                 if (_held == null) { Reach(); climber?.Feel(_right); }
             }
+            if (elsewhere != null)
+            {
+                if (!trig) _waitTrigger = false;
+                if (!_waitTrigger && trig != _triggerDown) elsewhere.Use(this, trig);
+                if (_held != null && _held.Def.Behavior == "paint" && _rig.AltPressed && _right) elsewhere.Colour(this);
+                _triggerDown = trig;
+                return;
+            }
             if (!trig) _waitTrigger = false;
             if (_held != null && !_waitTrigger) Use(trig, trigger);
             if (_held != null && !trig) EndUse(_held);
@@ -505,9 +569,7 @@ namespace ImagineVR
 
             if (_held != null && _held.Def.Behavior == "paint" && _rig.AltPressed && _right)
             {
-                _paintIndex++;
-                _held.SetTint(PropSystem.PaintColor(_paintIndex));
-                Sfx.Play("blip", transform.position, 0.4f, 1.3f);
+                Colour();
             }
         }
 
@@ -562,6 +624,7 @@ namespace ImagineVR
         void TryGrab()
         {
             Prop best = Touching(0.16f);
+            bool touch = best != null;
             if (best == null && Climbs != null && Climbs.TryTake(_right)) return;
             if (best == null && Physics.SphereCast(transform.position, 0.14f, transform.forward, out RaycastHit hit, 9f))
             {
@@ -573,7 +636,8 @@ namespace ImagineVR
                 SessionLog.Write("grab", "hand", _right ? "right" : "left", "result", "nothing in reach");
                 return;
             }
-            Grab(best, "grip");
+            if (_rig.Elsewhere == null) Grab(best, "grip");
+            else _rig.Elsewhere.Take(this, best, touch);
         }
 
         /// <summary>Touch previews a pickup, but never takes an item without a grip press.</summary>
@@ -592,7 +656,7 @@ namespace ImagineVR
             _rig.Haptic(_right, 0.18f, 0.02f);
         }
 
-        void Grab(Prop prop, string how)
+        internal void Grab(Prop prop, string how)
         {
             Near(null);
             _aimed = prop.Def.Tool && prop.Def.HasMuzzle;
@@ -600,11 +664,25 @@ namespace ImagineVR
                 "aim", _aimed ? (object)_rig.AimOffset(_right).eulerAngles : null);
             _rig.ActedAt = Time.time;
             if (World.Instance != null) World.Instance.Rules.Fire("grab", Rules.Of(prop));
-            _held = prop;
-            prop.Holder = this;
+            Fit(prop);
             prop.GetComponent<HeldItemRuntime>()?.Grabbed();
             prop.Floating = false;
             prop.Body.isKinematic = true;
+            _fly = 0f;
+            if (!_rig.Remote) GrabFeedback();
+            _rig.OnGrabbed(prop, _right);
+        }
+
+        void Fit(Prop prop)
+        {
+            _held = prop;
+            prop.Holder = this;
+            if (_rig.Remote)
+            {
+                _lastShot = double.NegativeInfinity;
+                _triggerDown = false;
+            }
+            _aimed = prop.Def.Tool && prop.Def.HasMuzzle;
             if (prop.Def.Tool)
             {
                 // a tool's handle sits in the fist and its length runs out of the top of it, as a sword's does
@@ -625,16 +703,51 @@ namespace ImagineVR
                 if (_gripOffset.magnitude > 0.35f) _gripOffset = _gripOffset.normalized * 0.3f;
                 _gripRotation = Quaternion.Inverse(transform.rotation) * prop.transform.rotation;
             }
-            _fly = 0f;
             _waitTrigger = _rig.Trigger(_right) > 0.4f;
             _rig.ShowHand(_right, false);
+        }
+
+        internal void ShowHold(Prop prop, bool pickedUp)
+        {
+            Near(null);
+            Fit(prop);
+            _fly = 1f;
+            SeatHeld();
+            if (pickedUp) GrabFeedback();
+        }
+
+        void GrabFeedback()
+        {
             _rig.Haptic(_right, 0.5f, 0.05f);
             Sfx.Play("grab", transform.position, 0.6f);
-            _rig.OnGrabbed(prop, _right);
+        }
+
+        internal void HideHold(bool released, bool thrown)
+        {
+            Prop prop = _held;
+            _held = null;
+            _waitTrigger = false;
+            if (prop != null)
+            {
+                prop.Holder = null;
+                prop.Visual.localPosition = Vector3.zero;
+                prop.Visual.localRotation = Quaternion.identity;
+            }
+            _rig.ShowHand(_right, true);
+            if (!released) return;
+            if (thrown) _rig.Haptic(_right, 0.5f, 0.04f);
+            Sfx.Play("release", transform.position, 0.4f);
         }
 
 
         void Release(bool thrown)
+        {
+            Vector3 flung = ThrowVelocity();
+            bool really = thrown && flung.magnitude >= ThrowSpeed;
+            Drop(thrown, really, really ? flung : _velocity, _angular);
+        }
+
+        internal void Drop(bool voluntary, bool really, Vector3 speed, Vector3 spin)
         {
             Prop prop = _held;
             _held = null;
@@ -642,10 +755,8 @@ namespace ImagineVR
             EndUse(prop);
             if (prop == null) return;
             prop.LetGoAt = Time.time;
-            Vector3 flung = ThrowVelocity();
-            bool really = thrown && flung.magnitude >= ThrowSpeed;
             prop.Thrown = really;
-            SessionLog.Write("release", "hand", _right ? "right" : "left", "asset", prop.Def.Id, "thrown", really, "speed", flung.magnitude);
+            SessionLog.Write("release", "hand", _right ? "right" : "left", "asset", prop.Def.Id, "thrown", really, "speed", really ? speed.magnitude : ThrowVelocity().magnitude);
             _rig.OnReleased(prop, _right);
             prop.Holder = null;
             prop.Visual.localPosition = Vector3.zero;
@@ -654,24 +765,31 @@ namespace ImagineVR
             prop.Body.position = prop.transform.position;
             if (really)
             {
-                // it leaves as its own middle was moving, which for a long thing swung by its handle is faster than the fist
-                Vector3 arm = prop.Body.worldCenterOfMass - transform.position;
-                prop.Body.linearVelocity = (flung + Vector3.ClampMagnitude(Vector3.Cross(_angular, arm), flung.magnitude * 0.5f)) * 1.2f;
-                prop.Body.angularVelocity = Vector3.ClampMagnitude(_angular, 25f);
-                _rig.Haptic(_right, 0.5f, 0.04f);
+                prop.Body.linearVelocity = LaunchVelocity(prop, speed, spin);
+                prop.Body.angularVelocity = Vector3.ClampMagnitude(spin, 25f);
+                if (!_rig.Remote) _rig.Haptic(_right, 0.5f, 0.04f);
             }
-            else if (thrown)
+            else if (voluntary)
             {
-                prop.Body.linearVelocity = _velocity;
+                prop.Body.linearVelocity = speed;
                 prop.Body.angularVelocity = Vector3.zero;
             }
             // Native item logic receives Israel's final launch velocity; never replace the hand/COM calculation.
             // A deliberate slow drop arms grenades, but only an actual throw starts disc/boomerang flight.
-            prop.GetComponent<HeldItemRuntime>()?.Released(thrown, prop.Body.linearVelocity, transform, really);
+            prop.GetComponent<HeldItemRuntime>()?.Released(voluntary, prop.Body.linearVelocity, transform, really);
             if (World.Instance != null) World.Instance.Rules.Fire("drop", Rules.Of(prop));
             _rig.ShowHand(_right, true);
-            Sfx.Play("release", transform.position, 0.4f);
+            if (!_rig.Remote) Sfx.Play("release", transform.position, 0.4f);
         }
+
+        internal Vector3 LaunchVelocity(Prop prop, Vector3 speed, Vector3 spin)
+        {
+            // it leaves as its own middle was moving, which for a long thing swung by its handle is faster than the fist
+            Vector3 arm = prop.Body.worldCenterOfMass - transform.position;
+            return (speed + Vector3.ClampMagnitude(Vector3.Cross(spin, arm), speed.magnitude * 0.5f)) * 1.2f;
+        }
+
+        internal Vector3 Angular => _angular;
 
         /// <summary>Where what is held sits in the hand.</summary>
         public Pose Hold => new Pose(_gripOffset, _gripRotation);
@@ -688,7 +806,8 @@ namespace ImagineVR
 
         public void ForceRelease()
         {
-            if (_held != null) Release(false);
+            if (_rig.Elsewhere != null) HideHold(false, false);
+            else if (_held != null) Release(false);
         }
 
         Vector3 TargetPosition => transform.TransformPoint(_gripOffset);
@@ -698,6 +817,7 @@ namespace ImagineVR
         {
             if (_held == null) return;
             if (_held.Body == null) { _held = null; _rig.ShowHand(_right, true); return; }
+            if (_rig.Elsewhere != null) { SeatHeld(); return; }
             _fly = Mathf.MoveTowards(_fly, 1f, Time.fixedDeltaTime / 0.14f);
             Vector3 target = Vector3.Lerp(_held.Body.position, TargetPosition, Mathf.Lerp(0.25f, 1f, _fly));
             _held.Body.MovePosition(target);
@@ -752,7 +872,24 @@ namespace ImagineVR
 
         // ------------------------------------------------------------------ using what is held
 
-        void Use(bool pressed, float amount)
+        internal void Colour()
+        {
+            _paintIndex++;
+            _held.SetTint(PropSystem.PaintColor(_paintIndex));
+            Sfx.Play("blip", transform.position, 0.4f, 1.3f);
+        }
+
+        internal void UseFromHeadset(bool on, float amount, double t)
+        {
+            if (_remoteUse == on) return;
+            Use(on, amount, t);
+            _triggerDown = _remoteUse = on;
+            _actionTime = t;
+            _actionReceived = Time.timeAsDouble;
+            if (!on) EndUse(_held);
+        }
+
+        void Use(bool pressed, float amount, double? at = null)
         {
             Prop prop = _held;
             if (pressed && !_using)
@@ -790,9 +927,10 @@ namespace ImagineVR
                     break;
                 case "blaster":
                     AssetDef gun = prop.Def;
-                    if (pressed && (!_triggerDown || gun.Automatic) && Time.time - _lastShot > gun.FireEvery)
+                    double time = at ?? Time.time;
+                    if (pressed && (!_triggerDown || gun.Automatic) && time - _lastShot > gun.FireEvery)
                     {
-                        _lastShot = Time.time;
+                        _lastShot = time;
                         Color c = prop.Tint != Color.white ? prop.Tint : gun.ShotColored ? gun.ShotColor : Pal.Neon;
                         Vector3 muzzle = gun.HasMuzzle ? TargetPosition + TargetRotation * Vector3.Scale(gun.Muzzle, prop.transform.localScale) : tipPosition + aim * 0.1f;
                         prop.System.Fire(muzzle, aim, c, gun, prop);
@@ -824,10 +962,12 @@ namespace ImagineVR
             }
         }
 
+        internal void StopUsing() { EndUse(_held); _triggerDown = false; }
+
         void EndUse(Prop prop)
         {
             if (prop != null) prop.GetComponent<HeldItemRuntime>()?.EndUse();
-            _using = _replaceUse = false;
+            _using = _replaceUse = _remoteUse = false;
             if (_stroke != null && prop != null) prop.System.EndStroke(_stroke);
             _stroke = null;
         }

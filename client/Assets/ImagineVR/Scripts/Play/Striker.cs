@@ -30,8 +30,7 @@ namespace ImagineVR
             ball.Body.linearVelocity = v;
             ball.Body.angularVelocity = Vector3.Cross(Vector3.up, flat) * (speed * 2f);
             Sfx.Play(speed > 12f ? "strike" : "click", ball.transform.position, Mathf.Clamp01(0.3f + speed / 30f), Mathf.Clamp(1.4f - speed / 60f, 0.8f, 1.4f));
-            ImagineApp app = ImagineApp.Instance;
-            if (app != null && app.Rig != null) app.Rig.Haptic(tool.Holder == app.Rig.RightGrabber, Mathf.Clamp01(0.3f + speed / 25f), 0.06f);
+            if (tool.Holder != null) tool.System.World.Pulse(tool.Holder.Right, Mathf.Clamp01(0.3f + speed / 25f), 0.06f);
             SessionLog.Write("strike", "ball", ball.Def.Id, "tool", tool.Def.Id, "speed", speed, "loft", loft);
         }
     }

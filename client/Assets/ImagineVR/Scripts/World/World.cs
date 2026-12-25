@@ -91,6 +91,7 @@ namespace ImagineVR
         /// It only shows another one, on the Mac (docs/hosted-play.md, Follower.cs). No rule fires here, nobody is hurt, nothing falls, thinks or travels: all of that is told.
         /// </summary>
         public bool Follows;
+        internal bool RebuildingHosted;
         /// <summary>The seconds that went by in that other world since the frame before: its clocks run here as well.</summary>
         public float Passes;
         /// <summary>It is being built while another one is shown: nobody sees or hears it yet, and `Instance` is the other.</summary>
@@ -279,7 +280,7 @@ namespace ImagineVR
                 case "spawn": EnsureLight(); Pictures.Hang(this, s, Objects.Spawn(s)); Structures.TrackFurnishing(s); Play.AfterSpawn(s); break;
                 case "scatter": EnsureLight(); Pictures.Hang(this, s, Objects.Scatter(s)); Play.AfterSpawn(s); break;
                 case "give": EnsureLight(); Props.Give(s); break;
-                case "ride": EnsureLight(); if (Vehicle != null) Vehicle.Apply(s); break;
+                case "ride": EnsureLight(); if (!Follows && Vehicle != null) Vehicle.Apply(s); break;
                 case "player":
                     if (Vehicle != null && s.Has("scale")) Vehicle.Resize(s.Num("scale", 1f));
                     if (Vehicle != null) Vehicle.Abilities(s);
@@ -315,8 +316,22 @@ namespace ImagineVR
         void Home()
         {
             if (Follows) return;
-            if (Vehicle != null) Vehicle.Home();
-            else Send(Vector3.zero, 0f);
+            if (Vehicle != null && !(Rig is Proxy)) { Vehicle.Home(); return; }
+            // as they stand in their own room they are to look along the place
+            Rig rig = Rig;
+            Vector3 look = rig != null ? Quaternion.Inverse(rig.transform.rotation) * Head.forward : Vector3.forward;
+            Send(Vector3.zero, new Vector2(look.x, look.z).sqrMagnitude < 0.01f ? 0f : -Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg);
+        }
+
+        /// <summary>The one that `Head` is of: whoever plays here, or stands here for one who wears a headset elsewhere. Null in a world drawn without.</summary>
+        public Rig Rig => Head == null ? null : _rig != null && _rig.Head == Head ? _rig : _rig = Head.GetComponentInParent<Rig>();
+        Rig _rig;
+
+        /// <summary>Felt in a hand of theirs.</summary>
+        public void Pulse(bool right, float amplitude, float seconds)
+        {
+            Rig rig = Rig;
+            if (rig != null) rig.Haptic(right, amplitude, seconds);
         }
 
         /// <summary>Defines a thing, and makes what already goes by that name into it where it stands.</summary>
@@ -330,32 +345,46 @@ namespace ImagineVR
         /// An empty hand pointed at something to ride, and the trigger pulled: the user is in or on it,
         /// where it stood. A car parked by a `spawn`, one of a scattered herd, a creature walking past.
         /// </summary>
-        public bool TryBoard(Transform hand)
+        public bool TryBoard(Transform hand, int? expected = null, float allowance = 0f)
         {
             if (Vehicle == null || Vehicle.Riding || hand == null) return false;
-            const float reach = 3.5f;
-            if (Objects.PointedAt(hand.position, hand.forward, reach, out Group group, out int index))
+            int number = PointedRide(hand, out Group group, out int index, out Creature creature, allowance);
+            if (number == 0 || expected.HasValue && expected.Value != number) return false;
+            if (group != null)
             {
                 AssetDef def = Library.FindAsset(group.Asset);
                 Placement p = Objects.Take(group, index);
                 Vector3 at = new Vector3(p.Position.x, SurfaceHeight(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
-                Vehicle.Board(def, group.Tint, at, p.Rotation.eulerAngles.y);
-                return true;
+                Vehicle.Board(def, group.Tint, at, p.Rotation.eulerAngles.y, number);
             }
+            else
+            {
+                Vector3 at = creature.transform.position;
+                float yaw = creature.transform.eulerAngles.y;
+                AssetDef def = creature.Def;
+                creature.Vanish();
+                Vehicle.Board(def, Color.white, at, yaw, number);
+            }
+            return true;
+        }
+
+        internal int PointedRide(Transform hand) => PointedRide(hand, out _, out _, out _);
+
+        int PointedRide(Transform hand, out Group group, out int index, out Creature creature, float allowance = 0f)
+        {
+            creature = null;
+            float reach = 3.5f + allowance;
+            if (Objects.PointedAt(hand.position, hand.forward, reach, out group, out index)) return group.Items[index].Number;
             foreach (Creature c in Creature.All)
             {
-                if (c == null || !c.Up || !ObjectSystem.Rideable(c.Def)) continue;
+                if (c == null || !c.Up || !HostedState.Of(this, c) || !ObjectSystem.Rideable(c.Def)) continue;
                 Vector3 centre = c.transform.position + Vector3.up * (c.Height * 0.5f);
                 float along = Vector3.Dot(centre - hand.position, hand.forward), radius = Mathf.Max(c.Height * 0.7f, 0.5f);
                 if (along < -radius || along > reach + radius || (hand.position + hand.forward * Mathf.Max(along, 0f) - centre).magnitude > radius) continue;
-                Vector3 at = c.transform.position;
-                float yaw = c.transform.eulerAngles.y;
-                AssetDef def = c.Def;
-                c.Vanish();
-                Vehicle.Board(def, Color.white, at, yaw);
-                return true;
+                creature = c;
+                return c.Number;
             }
-            return false;
+            return 0;
         }
 
         /// <summary>Ids of what grows on the ground by itself. Not the model's: it never sees, counts or removes them.</summary>
@@ -565,6 +594,12 @@ namespace ImagineVR
                 Hide(true);
                 return;
             }
+            if (RebuildingHosted)
+            {
+                Terrain.Tick(Time.unscaledDeltaTime);
+                Objects.Tick(Time.unscaledDeltaTime);
+                return;
+            }
             Player.Tick();
             Structures.Tick();
             Sky.Tick(dt, Follows ? Passes : dt);
@@ -594,11 +629,25 @@ namespace ImagineVR
         /// chest, a planet in a museum. Only things a `press` rule is about answer; anything else is
         /// left to the next use of the trigger (getting into a car, opening a door).
         /// </summary>
-        public bool TryPress(Transform hand)
+        public bool TryPress(Transform hand, int? expected = null, float allowance = 0f)
         {
+            if (!PointedSwitch(hand, out Rules.Subject subject, out Vector3 at, allowance)) return false;
+            if (expected.HasValue && expected.Value != NumberOf(subject)) return false;
+            Rules.Fire("press", subject);
+            Sfx.Play("click", at, 0.6f);
+            return true;
+        }
+
+        internal int PointedSwitch(Transform hand) => PointedSwitch(hand, out Rules.Subject subject, out _) ? NumberOf(subject) : 0;
+
+        static int NumberOf(in Rules.Subject subject) => subject.Prop?.Number ?? subject.Creature?.Number ?? subject.Hit?.Number ?? 0;
+
+        bool PointedSwitch(Transform hand, out Rules.Subject subject, out Vector3 at, float allowance = 0f)
+        {
+            (subject, at) = (default, default);
             if (hand == null || Rules.Count == 0) return false;
-            if (!Physics.SphereCast(hand.position, 0.06f, hand.forward, out RaycastHit hit, 3.5f, ~0, QueryTriggerInteraction.Ignore)) return false;
-            Rules.Subject subject;
+            if (!Physics.SphereCast(hand.position, 0.06f, hand.forward, out RaycastHit hit, 3.5f + allowance, ~0, QueryTriggerInteraction.Ignore)) return false;
+            at = hit.point;
             Prop prop = hit.collider.GetComponentInParent<Prop>();
             Creature creature = hit.collider.GetComponentInParent<Creature>();
             Hittable h = hit.collider.GetComponentInParent<Hittable>();
@@ -606,10 +655,7 @@ namespace ImagineVR
             else if (creature != null) subject = Rules.Of(creature);
             else if (h != null) subject = Rules.Of(h);
             else return false;
-            if (!Rules.Handles("press", subject)) return false;
-            Rules.Fire("press", subject);
-            Sfx.Play("click", hit.point, 0.6f);
-            return true;
+            return Rules.Handles("press", subject);
         }
 
         static readonly int RealId = Shader.PropertyToID("_ImReal");

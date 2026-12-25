@@ -60,6 +60,8 @@ namespace ImagineVR.Tests
                 Assert.IsTrue(_socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, _over.Token).Wait(2000));
             }
 
+            public void Poses(byte[] pose) => Assert.IsTrue(_socket.SendAsync(new ArraySegment<byte>(pose), WebSocketMessageType.Binary, true, _over.Token).Wait(2000));
+
             public void Cuts() { _socket.Abort(); }
 
             async Task Serves(Stream stream)
@@ -146,6 +148,11 @@ namespace ImagineVR.Tests
                 Revision++;
                 At.Commit(Revision, "{\"k\":\"commit\",\"g\":" + Generation + ",\"prev\":" + (Revision - 1) + ",\"rev\":" + Revision + ",\"changes\":[]}");
             }
+
+            public readonly List<long> Poses = new List<long>();
+            public void Posed(in Wearer wearer, long t) { Poses.Add(t); }
+            public void Unposed() { }
+            public Dictionary<string, object> Acted(Dictionary<string, object> said) => throw new NotSupportedException();
 
             public void Ends() { Ended++; }
             public string Statements() => "{\"op\":\"sky\",\"time\":\"day\"}\n";
@@ -416,6 +423,41 @@ namespace ImagineVR.Tests
             _leases = true;
             Until(() => { _clock += 50; _day += 50; return _service.Said("played").Any(said => said.Text("over") == "done"); }, "it is done");
             Assert.AreEqual(2, _service.Calls("/v1/turn").Count);
+        }
+
+        [Test]
+        public void OnlyTheNewestPoseOfThisConnectionAndThisWorldSaysWhereTheyAre()
+        {
+            void Poses(long e, long g, long n, long t)
+            {
+                var pose = new byte[Wire.PoseSize];
+                Assert.IsTrue(Wire.Pose(pose, Hosted.Wearing(), e, g, n, t));
+                _service.Poses(pose);
+            }
+            Enters();
+            Poses(2, 1, 5, 100);
+            Poses(2, 1, 4, 101);        // late
+            Poses(2, 1, 5, 102);        // twice
+            Poses(1, 1, 6, 103);        // of the connection before
+            Poses(2, 2, 7, 104);        // of another world
+            _service.Poses(new byte[Wire.PoseSize]);
+            Poses(2, 1, 8, 105);
+            Until(() => _stand.Poses.Contains(105), "the newest is there");
+            Assert.AreEqual(new List<long> { 100, 105 }, _stand.Poses);
+
+            Room(2, "suspended");
+            Poses(2, 1, 9, 106);
+            Goes(200);
+            Assert.AreEqual(2, _stand.Poses.Count, "the world stands");
+            // The same wearer can restart the app and start its samples at one again.
+            Room(3, "active");
+            Poses(2, 1, 200, 109);
+            Poses(3, 1, 1, 107);
+            Until(() => _stand.Poses.Contains(107), "the same wearer is back with new pose numbers");
+            Assert.IsFalse(_stand.Poses.Contains(109), "a late packet from the old epoch");
+            Room(4, "active", "cccc3333dddd4444");
+            Poses(4, 1, 1, 108);
+            Until(() => _stand.Poses.Contains(108), "somebody else is there");
         }
 
         [Test]

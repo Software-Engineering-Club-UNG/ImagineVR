@@ -15,6 +15,7 @@ namespace ImagineVR
         public Func<string, string> Types = _ => null;
         public Func<byte[], string> Speaks = _ => null;
         public Action Stops = () => { };
+        public Func<string, Dictionary<string, object>, HostedAct> Acts = (_, _) => null;
 
         public Follower Follower { get; private set; }
         public Terminal Terminal { get; private set; }
@@ -23,10 +24,15 @@ namespace ImagineVR
 
         readonly HostedWishView _view = new HostedWishView();
         readonly Dictionary<string, object> _open = new Dictionary<string, object>();       // what has had no end yet, and its place in the terminal
+        readonly Worn _worn = new Worn();
         Rig _rig;
+        Vehicle _walk;
+        (int I, Transform Frame, Vector3 Seat)? _ride;
+        Wearer _wearer;
         TMP_FontAsset _font;
         TypeBox _box;
-        bool _plays, _told;
+        float _haltAt = -1f;
+        bool _plays, _told, _stood;       // `_stood`: they have been in the place of this seat, and stand where they do in it by their own feet
 
         public static HostedPlay Of(Transform parent, Rig rig)
         {
@@ -56,9 +62,10 @@ namespace ImagineVR
             _box = gameObject.AddComponent<TypeBox>();
             _box.Init(rig, Type);
 
-            // the hands don't do anything yet to what is the Mac's
-            rig.LeftGrabber.enabled = rig.RightGrabber.enabled = false;
-            Follower = new Follower(Make);
+            rig.Elsewhere = this;
+            Follower = new Follower(Make, rig);
+            Follower.Refused += action => Terminal.Note(action.Code == "no_such" && action.Do is "undo" or "redo"
+                ? "There is nothing to " + action.Do + "." : Refusal(action.Code));
             Follower.Shown += Shows;
             Follower.Happened += once =>
             {
@@ -88,18 +95,140 @@ namespace ImagineVR
             Hud.transform.SetParent(transform, false);
             Hud.Build(_rig.Head, _font, world.Play, world);
             world.Play.Hud = Hud;
+            if (_walk == null)
+            {
+                _walk = _rig.gameObject.AddComponent<Vehicle>();
+                _walk.Init(_rig, world, Terminal, true);
+                _walk.enabled = false;
+            }
+            else _walk.Follows(world);
+            world.Vehicle = _walk;
+            // an app that has been closed since doesn't know where they stood, and the Mac may have put them elsewhere while it could not say so
+            if (Follower.Wearer is (Vector3 feet, float yaw, bool put) && (put || !_stood)) Goes(feet, yaw);
+            _stood = true;
         }
+
+        /// <summary>How they are now, for the Mac. `head`, `left` and `right`: whether the headset knows where that is.</summary>
+        public Wearer Wearing(bool ready, bool focus, bool head, bool left, bool right)
+        {
+            _wearer = _worn.Of(_rig, ready, focus, head, left, right, Time.unscaledDeltaTime, _ride?.Frame, _ride?.I ?? 0);
+            if (!focus || !head) _wearer.Left.Holds = _wearer.Right.Holds = 0;
+            return _wearer;
+        }
+
+        internal bool HandReady(bool right) => _plays && Tracks(right);
+        bool Tracks(bool right) => _wearer.Focus && _wearer.Tracked && (right ? _wearer.Right.Tracked : _wearer.Left.Tracked);
+        internal bool MustDrop(bool right) => !Tracks(right) || _rig.Grip(right) <= 0.55f;
+
+        internal void Take(Grabber hand, Prop prop, bool touch)
+        {
+            Dictionary<string, object> fields = HandFields(hand, prop.Number);
+            fields["how"] = touch ? "touch" : "point";
+            HostedAct act = Acts("grab", fields);
+            if (act != null) Follower.Takes(act, hand, prop);
+        }
+
+        internal void Drop(Grabber hand, bool voluntary)
+        {
+            Prop prop = hand.Held;
+            if (prop == null) return;
+            Vector3 speed = hand.ThrowVelocity();
+            bool thrown = voluntary && speed.magnitude >= Grabber.ThrowSpeed;
+            speed = thrown ? Vector3.ClampMagnitude(speed, 30f) : voluntary ? Vector3.ClampMagnitude(hand.Velocity, Grabber.ThrowSpeed) : Vector3.zero;
+            Vector3 spin = Vector3.ClampMagnitude(hand.Angular, 25f);
+            Dictionary<string, object> fields = HandFields(hand, prop.Number);
+            fields["thrown"] = thrown;
+            fields["v"] = HostedState.Numbers(speed.x, speed.y, speed.z);
+            fields["spin"] = HostedState.Numbers(spin.x, spin.y, spin.z);
+            fields["lost"] = !voluntary;
+            hand.SeatHeld();
+            HostedAct act = Acts("release", fields);
+            Follower.Drops(act, hand, prop, thrown, thrown ? hand.LaunchVelocity(prop, speed, spin) : speed, spin);
+        }
+
+        void DropsOwed(Grabber hand)
+        {
+            int number = Follower.OwesDrop(hand.Right);
+            if (number == 0) return;
+            var fields = HandFields(hand, number);
+            fields["lost"] = true;
+            fields["thrown"] = false;
+            fields["v"] = HostedState.Numbers(0, 0, 0);
+            fields["spin"] = HostedState.Numbers(0, 0, 0);
+            HostedAct act = Acts("release", fields);
+            if (act != null) Follower.SentDrop(act, hand, number);
+        }
+
+        internal bool Interact(Grabber hand)
+        {
+            World world = Follower.World;
+            if (world == null) return false;
+            StructureDoor door = world.Structures.PointedDoor(hand.transform);
+            if (door != null)
+            {
+                var fields = HandFields(hand, 0);
+                fields["id"] = door.Id;
+                return Acts("door", fields) != null;
+            }
+            int number = world.PointedSwitch(hand.transform);
+            if (number != 0) return Acts("press", HandFields(hand, number)) != null;
+            if (_ride.HasValue) return false;
+            number = world.PointedRide(hand.transform);
+            return number != 0 && Acts("board", HandFields(hand, number)) != null;
+        }
+
+        internal void Use(Grabber hand, bool on)
+        {
+            var fields = HandFields(hand, hand.Held.Number);
+            fields["on"] = on;
+            fields["amount"] = (double)_rig.Trigger(hand.Right);
+            Acts("use", fields);
+        }
+
+        internal void Colour(Grabber hand) => Acts("colour", HandFields(hand, hand.Held.Number));
+
+        Dictionary<string, object> HandFields(Grabber hand, int number)
+        {
+            Vector3 at = hand.transform.position;
+            Quaternion q = hand.transform.rotation;
+            if (_ride is { } ride && ride.Frame != null)
+            {
+                at = ride.Frame.InverseTransformPoint(at);
+                q = Quaternion.Inverse(ride.Frame.rotation) * q;
+            }
+            return new Dictionary<string, object>
+            {
+                ["hand"] = hand.Right ? "r" : "l", ["i"] = (double)number,
+                ["at"] = HostedState.Numbers(at.x, at.y, at.z, q.x, q.y, q.z, q.w), ["in"] = (double)(_ride?.I ?? 0), ["jump"] = (double)_worn.Jump
+            };
+        }
+
+        static string Refusal(string code) => code switch
+        {
+            "held" => "That is already held.",
+            "too_far" => "That is out of reach.",
+            "not_tracked" => "The Mac lost track of your hand.",
+            "no_such" => "That is gone.",
+            "not_yours" => "Your hand no longer holds that.",
+            "locked" => "That door is locked.",
+            "aloft" => "Land before getting off.",
+            _ => "The Mac could not do that just now."
+        };
 
         /// <summary>Somebody else decides that the wearer stands there: their head is over it, and looks that way.</summary>
         void Goes(Vector3 feet, float yaw)
         {
             Transform rig = _rig.transform;
             Vector3 old = rig.position;
-            float turn = Mathf.DeltaAngle(rig.eulerAngles.y, yaw);
+            float turn = float.IsNaN(yaw) ? 0f : Mathf.DeltaAngle(rig.eulerAngles.y, yaw);
             rig.RotateAround(_rig.Head.position, Vector3.up, turn);
             Vector3 head = _rig.Head.position;
             rig.position += new Vector3(feet.x - head.x, feet.y - rig.position.y, feet.z - head.z);
             Terminal.Carry(rig.position - old, turn, feet);
+            if (_walk != null) _walk.PutHere();
+            _worn.Leaps();
+            _rig.LeftGrabber.Leaps();
+            _rig.RightGrabber.Leaps();
         }
 
         /// <summary>
@@ -108,20 +237,79 @@ namespace ImagineVR
         public void Tick(float dt, bool plays)
         {
             Follower.Tick(dt);
+            Rides(dt);
             World world = Follower.World;
             if (world == null && Hud != null) { Destroy(Hud.gameObject); Hud = null; }
             if (plays != _plays) Play(plays);
-            if (!plays) return;
+            if (!plays)
+            {
+                if (_walk != null && !_ride.HasValue) _walk.HoldWalking();
+                _haltAt = -1f;
+                return;
+            }
 
+            DropsOwed(_rig.LeftGrabber);
+            DropsOwed(_rig.RightGrabber);
             Terminal.StopKey = _open.Count > 0 ? Controls.Halt.Name(_rig.XrActive) : null;
             Terminal.SetFoldKey(Controls.Fold.Name(_rig.XrActive));
-            if (_rig.HaltPressed) { Voice.Cancel(); Stops(); }
+            if (_rig.HaltPressed)
+            {
+                Voice.Cancel();
+                Stops();
+                _haltAt = Time.unscaledTime;
+            }
+            if (_rig.RedoHeld || _rig.RedoPressed) History("redo");
+            else if (_rig.UndoPressed || _haltAt >= 0f && _rig.HaltHeld && Time.unscaledTime - _haltAt >= Halt.UndoHold) History("undo");
+            else if (!_rig.HaltHeld) _haltAt = -1f;
             if (_rig.FoldPressed) Terminal.Toggle();
-            if (world == null || world.Terrain.Settling) return;
-            // they stand on what is there, whatever has become of it
+            if (world == null || world.Terrain.Settling || _rig.XrActive && !_wearer.Tracked) return;
+            if (_ride.HasValue)
+            {
+                if (_rig.StickClicked)
+                {
+                    var fields = HandFields(_rig.RightGrabber, 0);
+                    fields["i"] = null;
+                    Acts("board", fields);
+                }
+                return;
+            }
+            float yaw = _rig.transform.eulerAngles.y;
+            _walk.WalkHere();
+            if (Mathf.Abs(Mathf.DeltaAngle(yaw, _rig.transform.eulerAngles.y)) > 20f)
+            {
+                _worn.Leaps();
+                _rig.LeftGrabber.Leaps();
+                _rig.RightGrabber.Leaps();
+            }
+        }
+
+        void Rides(float dt)
+        {
+            int before = _ride?.I ?? 0;
+            _ride = Follower.Riding;
+            if (_ride is not { } ride) return;
             Transform rig = _rig.transform;
-            Vector3 at = _rig.Head.position;
-            rig.position = new Vector3(rig.position.x, world.Footing(new Vector3(at.x, rig.position.y, at.z), world.SurfaceHeight(at.x, at.z)), rig.position.z);
+            Vector3 old = rig.position;
+            float yaw = ride.Frame.eulerAngles.y;
+            float turn = Mathf.DeltaAngle(rig.eulerAngles.y, yaw);
+            Vector3 now = ride.Frame.TransformPoint(ride.Seat);
+            rig.SetPositionAndRotation(now, Quaternion.Euler(0f, yaw, 0f));
+            if (now != old || turn != 0f) Terminal.Carry(now - old, turn, now);
+            if (before != ride.I)
+            {
+                _walk.PutHere();
+                _worn.Leaps();
+                _rig.LeftGrabber.Leaps();
+                _rig.RightGrabber.Leaps();
+            }
+            float seconds = Mathf.Max(dt, 0.001f);
+            _walk.ShowsRide((now - old).magnitude / seconds, Mathf.Abs(turn) / seconds, dt);
+        }
+
+        void History(string what)
+        {
+            _haltAt = -1f;
+            Acts(what, null);
         }
 
         void Play(bool plays)
@@ -144,7 +332,7 @@ namespace ImagineVR
         {
             _view.Clear();
             _open.Clear();
-            _told = false;
+            _told = _stood = false;
             Terminal.Clear();
             Terminal.SetState(TerminalState.Ready);
         }
@@ -214,7 +402,8 @@ namespace ImagineVR
         void OnDestroy()
         {
             Follower?.Dispose();
-            if (_rig != null && _rig.LeftGrabber != null) _rig.LeftGrabber.enabled = _rig.RightGrabber.enabled = true;
+            if (_walk != null) _walk.HoldWalking();
+            if (_rig != null && _rig.Elsewhere == this) _rig.Elsewhere = null;
         }
     }
 }

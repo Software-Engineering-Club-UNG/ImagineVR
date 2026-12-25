@@ -248,8 +248,10 @@ Metres, seconds, degrees where a field says yaw. Unity's axes: left-handed, y up
 - **H owns the rig on foot.** Walking, climbing and snap turns are done in the headset at once, and W learns of them by the poses. W never answers with a correction of where the wearer is.
 - **In or on something**, the rig is measured in *that* thing: `in` is its `i`. W moves the thing, H draws itself on the thing as it draws it, so a delay never makes the wearer slide on their seat. On foot `in` is 0, the world.
 - **W moves the wearer** only by the change `player` (a rule's teleport, getting up again, the middle of a new place) or `ride`. H does it at the next frame, with its fade.
-- **`jump`** counts every place where the poses do not go on from the one before: a snap turn, recentring, a teleport, getting on or off, tracking that was lost. Nobody interpolates or takes a speed across a change of it. After `player` W counts no pose with the old `jump`.
+- **`jump`** counts every place where the poses do not go on from the one before: a snap turn, recentring, a teleport, getting on or off, tracking that was lost. Nobody interpolates or takes a speed across a change of it. After `player` W has them there at once, and counts no pose with the old `jump`; nor, for a second, one with another that is over 2 m from there: that is a turn they made on the spot before they heard of it.
 - **Recentring** by the system moves head and hands in the rig all at once. H either moves the rig against it, so that the wearer stays where they were in the world, or counts `jump`.
+- **Here** is the wearer for W only while the newest pose has a tracked head and is not older than 1 s. Else nobody is in the world: nothing is entered or left, and nobody is chased or hurt.
+- **Between two poses** W takes the hands from the one to the next in the time that lay between them on H's clock, 0.1 s at most.
 - A hand or head that is not tracked has no pose: W takes no target from it, not the last one, not the rig, and not 0,0,0. A tracked player at 0,0,0 is one.
 
 ### `pose`, 128 bytes, little-endian
@@ -342,7 +344,7 @@ It is NDJSON, all of one tick, in this order:
 
 1. `{"op":"snapshot","v":1,"g":3,"rev":43,"tick":90431,"catalog":"…","language":3,"lines":214}`
 2. the statements, as `Ledger.Lines()` writes them, with `seed`;
-3. what the statements do not say, as state lines: `{"op":"state","k":"thing","id":…,"src":{…}}` with the statement that made it for each thing or group that is in no line of 2 (a rule's, a stage's); then one each of `game` (the fields of the change, and `spent`, `off` and `fired` of a save, with which H does nothing), `joints` with `holds`, `doors` with `open` and `locked`, and `ground` with `edits`;
+3. what the statements do not say, as state lines: `{"op":"state","k":"thing","id":…,"src":{…}}` with the statement that made it for each thing or group that is in no line of 2 (a rule's, a stage's); then one each of `game` (the fields of the change, and `spent`, `off` and `fired` of a save, with which H does nothing), `player` with `at` and `yaw` as in the change, where the wearer stands (H goes there if it has not been in this room's world yet, as after its app was closed; or with `put` true, when W has put them there and they have not come: else it stays where it is), `joints` with `holds`, `doors` with `open` and `locked`, `ride` with `i` and `seat` when the wearer is riding, and `ground` with `edits`;
 4. `{"op":"state","k":"scenery",…}` with the fields of the change for what stands, `{"op":"state","k":"hurt","list":[[i,left,most],…]}` for what of that is hurt, and `{"op":"state","k":"now","list":[…]}` with every thing as in `made`, where it is **now**. Where these and the lines of 3 say something different about a thing, these hold.
 
 Two worlds are the same when they have the same `i`, and for each the same `asset`, `held` and `flags`, `hp` to a thousandth, places within 1 cm, turns within 1°, and the same doors, joints, ground and `game` (`elapsed`, and what else runs by itself, within three ticks of what it is at the same `tick`).
@@ -374,12 +376,13 @@ What a wearer does once. H sends it at once, shows its own hand doing it, and wa
 | `grab` | `i`, `how`: `touch`, `point` | it is in nobody's hand and within 0.16 m, or pointed at within 9 m |
 | `release` | `i`, `thrown`, `v`, `spin` | that hand holds it. `v` is cut to 30 m/s |
 | `use` | `i`, `on` | that hand holds it. `on: false` is the trigger let go |
+| `colour` | `i` | that hand holds a brush |
 | `press` | `i` | it is pointed at within 3.5 m and a rule is about it |
 | `door` | `id` | it is pointed at within 2 m |
 | `board` | `i` | it is within 3.5 m and can be ridden. `i` null: get off |
 | `undo`, `redo`, `reset` | no hand | |
 
-To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked, and `at` within 1 m of where the newest pose has it.
+To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked, and `at` within 1 m of where the newest pose has it. Across a new `jump`, W checks the hand against the wearer's feet within 2.5 m. A release can put down what an untracked hand owns. Optional `lost: true` puts it down without a throw or a tool's deliberate-release effect. A use edge may include `amount` from 0 to 1. The headset's `t` spaces distinct trigger pulls that reach the Mac together.
 
 - **Once.** W does each `a` once, in order, when its turn comes, and looks again at everything at that moment. The outcome is kept. The same `a` with the same content (all but `e`, `n` and `again`), on any connection, gets the same outcome with `"again":true` and does nothing. With another content: `reused`. No longer kept: `too_old`. If one is missing before it: `missing` with `from`, and it is not done.
 - `rev` in the outcome is the commit it is in; H gets that commit first. Without a commit `rev` is null. An outcome that comes to S while the world stands is dropped there: H asks after it when it is back.
@@ -395,6 +398,7 @@ To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked,
 | `not_yours` | that hand does not hold it |
 | `no_such` | it is gone, or is none that this can be done with |
 | `locked` | the door is |
+| `aloft` | the ride must land before the wearer can get off |
 | `old_world` | another generation |
 | `not_now` | the room is not `active`. S says so itself, and the number is not used |
 | `given_up` | it was asked after, and had never come |
@@ -875,7 +879,9 @@ On Quest, the beta app opens the lobby before creating a standalone world or mic
 
 The Mac app has a world (`HostWorld`) as long as the service runs and the room is not `closed`. It stands until somebody is in it. When their seat is given up it makes another, with another `authority`, for whoever comes next; also when the service was started again.
 
-On Quest the world takes the lobby's place once it stands (`HostedPlay`), with the terminal in front of the wearer. Holding A sends what is said as a wish; at a desk, so does the text box. The left menu button stops all that is asked for, Y folds the terminal, and X opens and closes the lobby's panel, where one can disconnect. While the panel is there, or the room is not `active`, the buttons are the panel's. `told` lines are printed as they come. What is said aloud (`audio`) is not fetched yet, and the grip and trigger do nothing until #281.
+On Quest the world takes the lobby's place once it stands (`HostedPlay`), with the terminal in front of the wearer. Holding A sends what is said as a wish; at a desk, so does the text box. The left menu button stops all that is asked for, Y folds the terminal, and X opens and closes the lobby's panel, where one can disconnect. While the panel is there, or the room is not `active`, the buttons are the panel's. `told` lines are printed as they come. Reading `audio` aloud remains pending.
+
+Grip shows an item in the hand as soon as it is taken. Release drops it or throws it using the movement of that hand. Pull the trigger to use a held tool or to interact with a door or a switch. The Mac checks reach and ownership and confirms shared effects once. If it refuses a grab, the item returns to its committed position and the headset explains why. The wearer walks, climbs and snap turns locally. Hold the stop control to undo, or use its redo chord. **Start over** in the connection panel asks before clearing the world and its history. Undo, redo and reset bring the headset into a new world generation. Point at a ride with an empty hand and pull the trigger to get on. The Mac drives it from the headset’s controls. On a cart, the right trigger accelerates and the left stick steers. The headset follows the displayed seat and keeps head and hand tracking local. Press the right thumbstick to get off when the vehicle is near the ground.
 
 ## Codes
 

@@ -54,7 +54,9 @@ namespace ImagineVR.Tests
         IEnumerator Frames(int n, bool plays = true) { for (int i = 0; i < n; i++) { yield return null; _play.Tick(Time.deltaTime, plays); } }
 
         /// <summary>They are in a world of these lines.</summary>
-        IEnumerator Enters(params string[] lines)
+        IEnumerator Enters(params string[] lines) => EntersAs(_ => { }, lines);
+
+        IEnumerator EntersAs(Action<OwnWorld> does, params string[] lines)
         {
             HostedSnapshot all;
             using (var mac = new OwnWorld())
@@ -65,6 +67,7 @@ namespace ImagineVR.Tests
                     mac.Play(line);
                 }
                 yield return PlayedService.Until(() => mac.Authority.Stands && !mac.World.Terrain.Settling, "all of it is there");
+                does(mac);
                 all = new HostedSnapshot { Id = "0", G = 1, Rev = _rev = mac.Authority.Revision, Tick = mac.Authority.Tick, Lines = mac.Authority.Snapshot() };
             }
             bool? stands = null;
@@ -110,7 +113,6 @@ namespace ImagineVR.Tests
             yield return Frames(2);
             Assert.IsTrue(_play.Terminal.gameObject.activeSelf && _play.Voice.enabled);
             Assert.IsNotNull(_play.Follower.World.Objects.Get("lamp"));
-            Assert.IsFalse(_rig.RightGrabber.enabled, "their hands take nothing of the Mac's");
 
             _play.Type("a lighthouse");
             CollectionAssert.AreEqual(new[] { "a lighthouse" }, typed);
@@ -157,24 +159,147 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
-        public IEnumerator TheyStandOnTheGroundOfTheMacsWorldAndWhereItPutsThem()
+        public IEnumerator ARefusedGripReturnsThePropWithoutMovingTheWearer()
         {
-            yield return Enters("{'op':'terrain','type':'hills','height':1,'t':0.1,'seed':3}");
+            yield return Enters("{'op':'give','id':'ball','asset':'ball'}");
+            Prop ball = _play.Follower.World.Props.All.Single(p => p.GroupId == "ball");
+            Vector3 at = ball.transform.position;
+            _rig.transform.position += new Vector3(at.x - _rig.RightHand.position.x, 0f, at.z - _rig.RightHand.position.z);
+            _play.Wearing(true, true, true, true, true);
+            yield return Frames(3);
+            // Put the ball at the hand using a commit, so the test can distinguish the original from the grip pose.
+            at = _rig.RightHand.position + Vector3.forward * 0.08f;
+            Commit("c", "set", "i", (double)ball.Number, "at", HostedState.Numbers(at.x, at.y, at.z));
+            yield return Frames(15);
+            Physics.SyncTransforms();
+
+            var sent = new HostedAct { Do = "grab", G = 1, Number = 1 };
+            int sentFrame = -1;
+            _play.Acts = (what, fields) =>
+            {
+                Assert.AreEqual("grab", what);
+                Assert.AreEqual((double)ball.Number, fields["i"]);
+                sentFrame = Time.frameCount;
+                return sent;
+            };
+            InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.E));
+            yield return Frames(2);
+            Assert.AreSame(ball, _rig.RightGrabber.Held, "an outcome has not come yet");
+            Assert.That(Time.frameCount - sentFrame, NUnit.Framework.Is.InRange(0, 1), "local grip feedback is visible by the next test frame");
+            Vector3 head = _rig.Head.position, hand = _rig.RightHand.position;
+            sent.Code = "too_far";
+            _play.Follower.Came(sent);
+            Assert.IsNull(_rig.RightGrabber.Held);
+            Assert.Less(Vector3.Distance(at, ball.transform.position), 0.01f);
+            Assert.AreEqual(head, _rig.Head.position);
+            Assert.AreEqual(hand, _rig.RightHand.position);
+            yield return Reads("That is out of reach.");
+        }
+
+        static string Stands(Rig rig) => new Vector3(rig.Head.position.x, rig.transform.position.y, rig.Head.position.z).ToString("F1") + " " + rig.transform.eulerAngles.y.ToString("F0");
+
+        [UnityTest]
+        public IEnumerator WhoComesBackWithAnAppThatWasClosedStandsWhereTheyStood()
+        {
+            void At(OwnWorld mac, float x, float z, float yaw)
+            {
+                Wearer wearer = Hosted.Wearing();
+                (wearer.Rig, wearer.Yaw) = (new Vector3(x, 0f, z), yaw);
+                mac.Authority.Posed(wearer, 1000);
+            }
+            const string ground = "{'op':'terrain','type':'flat','t':0.1}";
+            yield return EntersAs(mac => At(mac, 5f, -8f, 90f), ground);
+            Assert.AreEqual("(5.0, 0.0, -8.0) 90", Stands(_rig));
+
+            // one who was there all the time stands where they do by now, whatever the last pose to arrive said
+            _rig.transform.position = new Vector3(6f, 0f, -8f);
+            yield return EntersAs(mac => At(mac, 5f, -8f, 90f), ground);
+            Assert.AreEqual("(6.0, 0.0, -8.0) 90", Stands(_rig));
+
+            // unless the Mac has put them elsewhere since
+            Wearer before = _play.Wearing(true, true, true, true, true), after = default;
+            yield return EntersAs(mac => { At(mac, 6f, -8f, 90f); mac.World.Play.MovePlayer(new Vector3(0f, 0f, 3f), 0f); }, ground);
+            Assert.AreEqual("(0.0, 0.0, 3.0) 0", Stands(_rig));
+            after = _play.Wearing(true, true, true, true, true);
+            Assert.AreNotEqual(before.Jump, after.Jump, "and the poses say so");
+
+            // another room is another matter
+            _play.Follower.Gone();
+            _play.Forget();
+            yield return EntersAs(mac => At(mac, -4f, 1f, 180f), ground);
+            Assert.AreEqual("(-4.0, 0.0, 1.0) 180", Stands(_rig));
+        }
+
+        [UnityTest]
+        public IEnumerator TheHeadsetFollowsTheDrawnSeatWithItsOwnTrackingFrame()
+        {
+            yield return Enters("{'op':'terrain','type':'flat','t':0.1}", "{'op':'ride','asset':'golf_cart'}");
+            yield return Frames(2);
+            Assert.IsTrue(_play.Follower.Riding.HasValue);
+            var ride = _play.Follower.Riding.Value;
+            Vector3 before = _rig.transform.position;
+            Assert.Less(Vector3.Distance(ride.Frame.TransformPoint(ride.Seat), before), 0.001f);
+            Wearer sampled = _play.Wearing(true, true, true, true, true);
+            Assert.AreEqual(ride.I, sampled.In);
+            Assert.Less(Vector3.Distance(ride.Seat, sampled.Rig), 0.001f);
+
+            Vector3 next = ride.Frame.position + Vector3.forward * 3f;
+            Commit("c", "set", "i", (double)ride.I, "at", HostedState.Numbers(next.x, next.y, next.z));
+            yield return PlayedService.Until(() =>
+            {
+                _play.Tick(Time.deltaTime, true);
+                return Vector3.Distance(before, _rig.transform.position) > 2.9f;
+            }, "the drawn seat did not move the rig");
+            Wearer moved = _play.Wearing(true, true, true, true, true);
+            Assert.AreEqual(sampled.Jump, moved.Jump);
+            Assert.Less(Vector3.Distance(sampled.Head, moved.Head), 0.001f);
+            Assert.Less(Vector3.Distance(sampled.Right.At, moved.Right.At), 0.001f);
+        }
+
+        [UnityTest]
+        public IEnumerator WalkingMovesTheTrackedRigAndTheNextPoseUsesThatFrame()
+        {
+            yield return Enters("{'op':'sky','preset':'day','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}");
+            yield return Frames(3);
+            Wearer before = _play.Wearing(true, true, true, true, true);
+            InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.W));
+            yield return PlayedService.Until(() =>
+            {
+                _play.Tick(Time.deltaTime, true);
+                return _rig.transform.position.z > before.Rig.z + 0.25f;
+            }, "the local rig did not walk");
+            InputSystem.QueueStateEvent(_keys, new KeyboardState());
+            Wearer after = _play.Wearing(true, true, true, true, true);
+            Assert.AreEqual(before.Jump, after.Jump);
+            Assert.AreEqual(_rig.transform.position, after.Rig);
+            Assert.AreEqual(_rig.Head.position, after.Rig + Quaternion.Euler(0f, after.Yaw, 0f) * after.Head);
+        }
+
+        [UnityTest]
+        public IEnumerator TheyStandOnTheGroundOfTheMacsWorldAndWhereItPutsThem([Values(GroundEdit.Raise, GroundEdit.Dig)] GroundEdit edit)
+        {
+            yield return Enters("{'op':'terrain','type':'flat','t':0.1}");
             yield return Frames(3);
             World world = _play.Follower.World;
             Commit("c", "player", "at", new List<object> { 12.0, (double)world.SurfaceHeight(12f, -7f), -7.0 }, "yaw", 90.0);
-            yield return Frames(3);
             Vector3 head = _rig.Head.position;
             Assert.AreEqual(12f, head.x, 0.01f);
             Assert.AreEqual(-7f, head.z, 0.01f);
             Assert.AreEqual(90f, _rig.transform.eulerAngles.y, 0.1f);
             Assert.AreEqual(world.SurfaceHeight(12f, -7f), _rig.transform.position.y, 0.01f);
 
-            // the ground under them is raised
+            yield return Frames(3);
+            // Reach the edited surface using the local character controller on dry, level ground.
             float was = _rig.transform.position.y;
-            Commit("c", "ground", "edits", new List<object> { new List<object> { 0.0, 12.0, -7.0, 6.0, 2.0 } });
-            yield return PlayedService.Until(() => { _play.Tick(Time.deltaTime, true); return Mathf.Abs(_rig.transform.position.y - was) > 0.5f; }, "they are not where it was");
-            Assert.AreEqual(world.SurfaceHeight(12f, -7f), _rig.transform.position.y, 0.05f);
+            Commit("c", "ground", "edits", new List<object> { new List<object> { (double)edit, 12.0, -7.0, 6.0, 2.0 } });
+            yield return PlayedService.Until(() =>
+            {
+                _play.Tick(Time.deltaTime, true);
+                Vector3 feet = _rig.transform.position, eye = _rig.Head.position;
+                // The character controller stands on the coarser collision triangles in a cut.
+                float ground = Mathf.Max(world.SurfaceHeight(eye.x, eye.z), world.Terrain.SolidHeightAt(eye.x, eye.z));
+                return !world.Terrain.Settling && Mathf.Abs(feet.y - was) > 0.5f && Mathf.Abs(ground - feet.y) < 0.1f;
+            }, "the wearer did not settle on the edited ground");
 
             _play.Follower.Gone();
             yield return Frames(2, false);

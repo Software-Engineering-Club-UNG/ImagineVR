@@ -61,6 +61,7 @@ namespace ImagineVR.Tests
         public int Beats, Poses, Ordered;
         public bool Answers = true;
         public Wearer Wearer = Hosted.Wearing();
+        public Action<byte[]> Posed;
 
         public PlainMac(HeadsetTrace trace = null) { Seat = new Seat(trace); }
 
@@ -109,7 +110,7 @@ namespace ImagineVR.Tests
         {
             while (Seat.Next(Now) is object said)
             {
-                if (said is byte[]) { Poses++; continue; }
+                if (said is byte[] pose) { Poses++; Posed?.Invoke((byte[])pose.Clone()); continue; }
                 Dictionary<string, object> read = MiniJson.ParseObject((string)said);
                 Assert.AreEqual((double)E, read.Number("e"), (string)said);
                 if (read.Text("k") != "beat")

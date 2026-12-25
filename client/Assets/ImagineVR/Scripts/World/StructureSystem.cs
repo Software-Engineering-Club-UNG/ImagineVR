@@ -163,7 +163,7 @@ namespace ImagineVR
                 PublishLighting();
                 Physics.SyncTransforms();
                 world.Objects.Resettle();
-                if (s.Flag("enter") && world.Vehicle != null) world.Vehicle.PlaceAt(RoomPosition(entry, Vector3.zero), root.transform.eulerAngles.y);
+                if (!world.Follows && s.Flag("enter") && world.Vehicle != null) world.Vehicle.PlaceAt(RoomPosition(entry, Vector3.zero), root.transform.eulerAngles.y);
                 SessionLog.Write("structure", "id", Id, "rooms", zones.Count, "doors", doors.Count, "theme", theme);
                 return true;
             }
@@ -483,21 +483,34 @@ namespace ImagineVR
         }
         public bool TryInteract(Transform hand, bool pressed)
         {
-            if (!Active || hand == null) return false;
-            Physics.SyncTransforms();
-            if (!Physics.Raycast(hand.position, hand.forward, out RaycastHit hit, 2f, ~0, QueryTriggerInteraction.Ignore)) return false;
-            StructureDoor door = hit.collider.GetComponentInParent<StructureDoor>();
+            StructureDoor door = PointedDoor(hand);
             if (door == null) return false;
             door.Highlight();
-            if (pressed && locked.Contains(door.Id))
+            if (!pressed) return false;
+            UseDoor(door);
+            return true;
+        }
+
+        internal StructureDoor PointedDoor(Transform hand, float allowance = 0f)
+        {
+            if (!Active || hand == null) return null;
+            Physics.SyncTransforms();
+            if (!Physics.Raycast(hand.position, hand.forward, out RaycastHit hit, 2f + allowance, ~0, QueryTriggerInteraction.Ignore)) return null;
+            return hit.collider.GetComponentInParent<StructureDoor>();
+        }
+
+        internal bool IsLocked(string id) => locked.Contains(id);
+
+        internal void UseDoor(StructureDoor door)
+        {
+            if (IsLocked(door.Id))
             {
                 // locked: it rattles, and the user is told so, in place of nothing happening
                 Sfx.Play("lock", door.transform.position, 0.8f);
                 world.Emit("locked");
-                return true;
+                return;
             }
-            if (pressed) door.Set("toggle");
-            return pressed;
+            door.Set("toggle");
         }
 
         public bool HeadBlocked(Vector3 head)
@@ -510,8 +523,8 @@ namespace ImagineVR
         public void Tick()
         {
             if (!Active) return;
-            Rig rig = world.Head != null ? world.Head.GetComponentInParent<Rig>() : null;
-            if (rig != null && !rig.XrActive && !ImagineApp.Typing && Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
+            Rig rig = world.Rig;
+            if (!world.Follows && rig != null && !rig.XrActive && !ImagineApp.Typing && Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame)
                 TryInteract(rig.Head, true);
             PublishLighting();
         }
@@ -542,7 +555,7 @@ namespace ImagineVR
         public void Clear()
         {
             locked.Clear();
-            if (Active && world.Vehicle != null && Contains(world.Player.Eyes))
+            if (!world.Follows && Active && world.Vehicle != null && Contains(world.Player.Eyes))
             {
                 Vector3 local = zones[0].Center - Vector3.forward * (zones[0].Size.z / 2 + 2);
                 Vector3 outside = root.transform.TransformPoint(local); outside.y = world.Terrain.HeightAt(outside.x, outside.z);
