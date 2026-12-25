@@ -84,6 +84,7 @@ An error is `{"code": "…", "message": "…"}`, with a sentence that can be sho
 | `GET /control/models` | the last list of models that was fetched. Asks nobody |
 | `POST /control/models/refresh` | fetches it (free, without the key) and answers with it. `catalogue.state` is `stale` if that did not work |
 | `GET /control/spending` | what was spent since this start |
+| `GET /control/claude`, `POST /control/claude` | how Claude stands, and on and off: "Who builds" (#325) |
 | `GET /control/room`, `POST /control/room/open`, `POST /control/room/close`, `POST /control/room/end`, `POST /control/room/alias` | a headset that plays here: `docs/hosted-play.md`, for these and the next two |
 | `GET /control/pairing`, `POST /control/pairing/open`, `POST /control/pairing/close` | the code on the screen |
 | `GET /control/devices`, `POST /control/devices/forget` | the headsets that this Mac knows |
@@ -217,6 +218,95 @@ wrong nothing is changed and the answer is a 422 `refused` with `problems`, one 
 `confirmed` is what OpenRouter said, `calculated` is its tokens at its prices, `estimated` is a guess for requests that broke off, and `unpriced` is how many requests nobody has a price for. **Show them apart, or
 say in a sum what is in it.** `unresolved_at_most` is how much more the estimated ones may have cost. It begins at nothing with every start: call it "since ImagineVR was opened".
 
+## Who builds (#325)
+
+OpenRouter with a key of one's own, or the Claude that somebody already uses on this Mac, which comes in through an MCP server (`docs/beta/claude.md`). The answers that the Mac's page is tested against are `shared/desktop-claude.json`.
+
+**The choice** is `by` in the settings: `openrouter` (as it comes) or `claude`. `POST /control/settings {"by": "claude"}`, with the other fields or alone, is kept like them and counts from the next wish. Anything else is a 422 with the problem `unknown_builder` for `by`. The key is kept and forgotten as ever, and not used while `by` is `claude`.
+
+**Never a silent change.** While `by` is `claude`, OpenRouter is asked nothing by a wish, a character, an event or a voice, with or without a key: no model, no picture and no paid voice (`optional` is not looked at). Speech is made out on this computer as ever. What the app itself asks for (`/control/key/check`, `/control/models/refresh`) still goes where it says.
+
+**On and off** is separate from the choice, and off as it comes: choosing Claude lets nobody in. `POST /control/claude {"on": true}` opens Claude's door; `{"on": false}` (**Disconnect**) shuts it at once, also halfway through a job. Choosing `openrouter` shuts it and switches it off. `on` is kept from one start to the next; the pass and the port are new at each. Answers of `GET` and `POST`:
+
+```json
+{"by": "claude", "on": true, "state": "listening", "seconds": 12,
+ "command": ["/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service", "mcp"],
+ "line": "claude mcp add --scope user imaginevr -- '/Applications/ImagineVR Beta.app/Contents/Helpers/ImagineVR Service.app/Contents/MacOS/ImagineVR Service' mcp",
+ "bundle": "/Applications/ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb",
+ "move_first": false,
+ "say": "Build for ImagineVR: …"}
+```
+
+- `command` is what an MCP client starts, `line` the same as one line for Claude Code, quoted as a shell needs it (the packed program's path has spaces). `bundle` is the file that **Add to the Claude app** opens, `ImagineVR Beta.app/Contents/Resources/ImagineVR.mcpb`, made by `scripts/pack_app.py`; `null` when there is none (run from source): offer no button then. The bundle holds no program: it starts the one of the app in `/Applications` or `~/Applications`. `say` is what to tell Claude, to be copied as it is. The service changes no settings of Claude's.
+- `move_first`: macOS runs the app from a passing place (`/AppTranslocation/`), so there is no lasting address: `command`, `line` and `bundle` are null, say that the app has to be moved to Applications first. `on: true` is a 409 `move_first` then.
+- `on: true` while `by` is `openrouter` is a 409 `not_chosen`. A door that cannot be opened (its file cannot be written) is a 500 `cannot_write`, and it stays off. What is not `{"on": true|false}` is a 422 `not_understood`.
+
+| `state` | | Say |
+|---|---|---|
+| `off` | switched off, or `by` is `openrouter` | |
+| `waiting` | on, and no Claude has come in, or it is gone (not heard from for 15 s) | Waiting for Claude |
+| `connected` | Claude has the tools and is not waiting for a wish | Tell Claude to build |
+| `listening` | it waits for the next wish, or did within the last 20 s | Ready |
+| `building` | it has a job | Building |
+
+`seconds`: how long it has been so. The status (`GET /control/status`) has `"builder": {"by": "claude", "state": "listening"}`, and its `generation` speaks of whoever is chosen, with `"by"`:
+
+| `by` is `claude` and Claude is | `generation.state` | `why` | `message` |
+|---|---|---|---|
+| `off` | `not_ready` | `claude_off` | Claude is switched off. |
+| `waiting` | `not_ready` | `claude_not_listening` | No Claude is connected yet. |
+| `connected` | `not_ready` | `claude_not_listening` | Claude is connected and not waiting for wishes. |
+| `listening`, `building` | `ready` | null | Claude is listening. / Claude is building. |
+
+`generation.key` says `set` or `none` as ever and decides nothing then. So "AI provider" on Home is ready when `generation.state` is `ready`, whoever builds. `GET /control/spending` adds nothing for a wish that Claude builds: say that nothing is spent on OpenRouter and that Claude's own limits apply.
+
+### Claude's door
+
+On the same port on the loopback address, under `/claude/`. It takes its own pass and nothing else: not the app's token, and the pass opens no other route. While it is on, `claude.json` in the data folder (mode 0600: port, pass, instance) is how the program started with `mcp` finds it (with `--data <folder>`, which `command` has when the folder is not one it would find itself: `ImagineVR*/service` in `~/Library/Application Support`, or one level below); switched off, stopping or gone, there is no file and every `/claude/` route is refused. A file that a service which was killed left behind is removed at the next start. One Claude builds at a time, and it is the one that asks for jobs: being there takes nothing (the Claude app and every window of Claude Code that has the server say that they are there), `next_job` takes the seat unless the one that has it is at a job, waits for one or did within 20 s, and then the other is told that one is building. The routes are between the service and its own `mcp` side; what Claude sees are the tools of `docs/beta/claude.md`.
+
+The words of a wish come to Claude as `"player_said"`, apart from anything that tells it what to do.
+
+What keeps a long answer whole and a careless one useful:
+
+- `how_to_build` is longer than the 50,000 characters after which Claude Code puts a tool's answer into a file (code.claude.com/docs/en/mcp). It comes in parts that are each under that (`part`, and the answer says how many there are), and its entry in `tools/list` says `anthropic/maxResultSizeChars` besides.
+- `lines` of `build` may be statements written out, statements as objects, or several in one string (a list, side by side or one under another), with or without a fence of code around them; `lines` may be one such string alone. The answer says of each by `line`, its number in the list, and by `part` when one string held several. What cannot be read of one string is said once.
+- A call that is given up (Esc, a client that lets it go) ends the wait: nothing is taken for it, and lines already handed in stay. `next_job` asked again by the one that has the seat, while its job is still open, gives the same job; once something has been built for it, with `"open": true` and what to do. A newer `next_job` ends an older one that still waits.
+
+### A wish that Claude builds
+
+It is a turn like any other: the same lines to the world, the same checker, repairs, saves and undo, Stop and a new world end it as ever. One job at a time. Besides:
+
+- While it lasts, the turn sends `{"op": "status", "state": "waiting", "by": "claude", "at_most": 600}` every 5 s until Claude takes the job (**say that Claude is being waited for, not that something is built**), then the same with `thinking`, and with `building` once the first line is there. With a headset the same is the `state` of `turn` (`docs/hosted-play.md`).
+- The limits (to be measured with a real Claude; these are to begin with): 45 s for a listening or connected Claude to take the job, 180 s from then to its first line, 180 s between two `build` calls, 600 s in all. They stand still while the world does.
+- Somebody stands there and watches, which is worth more than any limit: `how_to_build` and the prompt say to hand in the ground, the sky and the first few big things at once in a small `build`, then to go on in pieces of some 10 to 20 lines.
+
+**The other clocks along the way of a wish**, and which give way:
+
+| Clock | Where | For a turn that Claude builds |
+|---|---|---|
+| `TotalTimeout`, 90 s | the app, `TurnClient` | **gives way**: `at_most` seconds and 30 more, as soon as a `status` line has `at_most` |
+| `LineTimeout`, 15 s | the app, `TurnClient` | stays: a `status` comes every 5 s |
+| `TURN_SECONDS`, 70 s | the service, `deadline.py` | gives way to the limits above (the service's work) |
+| no word from the world about a wish, 30 s | the service, `wishes.py` | stays: the world says `played` at least every 10 s for the wish whose turn it is |
+| the lease, 1 s | the world | stays: it is about the room, not the turn. The limits stand still while the room is not `active` |
+| the headset | `Seat`, `HostedPlay` | has none for a wish. It shows the `state` it is given, and needs words for `waiting` |
+- A character's words are a job as well. A world's own event is one only if Claude is listening at that moment; else it is left out without a word.
+
+How it can end badly. Each is an `error` of the turn with this `kind`; `retryable` is true. The sentence is what the wearer reads:
+
+| `kind` | When | `message` |
+|---|---|---|
+| `claude_off` | switched off, before or during | Claude is switched off on the Mac. Switch it on there, then ask again. |
+| `claude_not_listening` | no Claude is connected (at once), or it did not take the job in 45 s | Claude isn't waiting for wishes. On the Mac, tell Claude to build for ImagineVR, then ask again. |
+| `claude_busy` | a job is still being built after 45 s of waiting | Claude is still building the last one. Ask again when it is done. |
+| `claude_gone` | it went away with the job | Claude went away. What's built so far stays; ask again. |
+| `claude_slow` | a limit of time | Claude took too long, so I stopped waiting. What's built so far stays; ask again. |
+| `claude_gave_up` | `give_up` | Claude's own sentence, 200 characters at most |
+
+For Claude, a job that is over says why when it is spoken of again: `done`, `stopped`, `new_world`, `headset_gone`, `too_slow`, `switched_off`; an id that was never a job is `no_such_job`. The next `next_job` goes on as ever.
+
+The traces say who built (`dispatched` with `who: "claude"`) and how long it took, and nothing of what was said. A turn that Claude builds costs nothing on OpenRouter: its `turn_over` has no requests.
+
 ## Reviewing a session
 
 Made of what is on the disk of this Mac: the traces (`docs/hosted-play.md`, "Traces"), the markers and what was said with them. A review reads: it changes no file and asks nobody, and it works for a session that is over, also after the service was started anew. `session` is the `trace` of the room; without it, the one that goes on now. Reading a long session takes some seconds: ask when somebody wants to see it, not every second. Errors: `bad_session`, `bad_show`, `bad_request`, `bad_after` (422), `no_such` (404: nothing of that session, or of that marker), `not_now` (409: no `session` and none is going on).
@@ -261,6 +351,37 @@ Nothing of this is a judgement. An undo, a stop or leaving early is counted as w
 **Words.** No answer has any, unless it is asked for them: `include_research=1` adds `words`, by request, of the wishes in that page, from what was recorded with the wearer's consent; `include_notes=1` puts its `note` on a marker.
 
 The archive's `summary.txt` has the same figures, one line `figures.<field>: <JSON>` for each but `session_id`, from the same function.
+
+## Session notes (#324)
+
+After a session the service writes one page about what went wrong in it. It is for whoever mends ImagineVR, and it is read on the Mac and nowhere else. The host switches it on; it is off until they have.
+
+**The switch.** `notes` in the settings, `true` or `false`, kept like the rest; `POST /control/settings {"notes": true}`. `GET /control/settings` tells `"notes": {"on", "model", "chosen", "price", "at_most"}`: `price` as that of a model, `at_most` the most in US dollars that the notes of one session can cost with that model (`null`: nobody knows, or Claude is the builder). Another model is chosen with `{"models": {"notes": "..."}}`; it is not among `models` in what is told, and it does not follow the builder's.
+
+**When.** A session is what the traces call one: from a headset being admitted until the room is closed or ended, or another is admitted. Some seconds after its end the service makes the notes, when the switch is on. Nothing else starts them by itself: no empty room, no restart, no session from before. Closing the app while they are made ends that; what was on its way is not sent again. **Make notes** (below) does it for any session that is on the disk.
+
+**The case.** Made by our code out of what a review reads, at most 12,000 characters:
+- `figures`: the session in short, with a review's names (`wishes`, `asked_to_shown_ms` and the others as `median_ms` and `worst_ms`, `transcribed_ms`, `frames`, `breaks` with each `recovery_ms`, `refused_actions`, `saves`).
+- `groups`, at most 24: one kind of line with one code, with a sentence for it (`means`), how often (what two ends saw of one thing within a second is once), when, `every_ms` when the distances are even, `always_with` for groups that come within a second of it, `took_ms` where the time is the trouble, `refused_between` (tries refused while what was late to use could already be seen), `follows` for a group that only comes of another (it has no `around`; the same refusal seen at the other end also says so in `also`), three of its lines with their `details`, and `around` the first of them: the nearest lines of all three ends, and of its wish, with how many ms away. Speech that took 4 s or more, and something seen 3 s or more before it could be used, are trouble too.
+- the marks that are not `liked`.
+
+When it is too long, what goes is, in this order and the least of the trouble first: `around`, `details`, words, marks beyond eight, all but one line of each, then groups. No group and no such mark: the page says so in two lines, nobody is asked. Words of the player, and what they wrote with a mark, are in it only if research recording was on in that session, only for the wishes of the case, and cut to 200 characters each. Without that there is no word of theirs in it.
+
+**Who is asked.** With OpenRouter: one request, no tools, a short answer, counted against the spending limit and on its own line in `GET /control/spending` (`"notes": {...}`, in the shape of `session`). It is asked again only when the failed one cannot have been paid for. With Claude as the builder: a job of the kind `notes` for a connected Claude in place of that request (`next_job` hands the case as `what_happened`, and `build` takes one object a note). A wish comes before it: the job then ends and the groups are the page.
+
+**What comes of it.** At most five notes. Each has to name lines or marks of the case (`evidence`); one that names none, or one that is not there, is dropped. The counts, times, "seen in N of the last M", the order and the area's name from the fixed list are put in by our code. **Stopped play** is what ended the session or kept it from going on: a program that ended without closing, a world that could not be saved, a headset that was not back within 15 s. A wish that failed, and a line that came back, **hurt** it.
+
+If nobody could be asked, or nothing of the answer can be used, the groups themselves are the notes and `why` says which: `off`, `no_key`, `limit`, `price_unknown`, `failed`, `bad_answer`, `claude_not_listening`, `wish_first` (a wish came while Claude was writing them). Their titles are the sentences (`openrouter-api/imagine/trouble.py`; a kind or code without one reads `kind: code`), what only follows from another is told with it, and the page says how often and how far into the session, with the ids short at the end of the line. "seen in" is left out while there is only one session. Closing the app while they are made leaves none; **Make notes** does it then.
+
+**Where.** `data/notes/notes-<session>.json` and `.md` (40 lines at most). They are kept as long as the session and go with it. Export takes the page along as `notes.md`; if words went into the case, only when words are exported too.
+
+| | |
+|---|---|
+| `GET /control/notes` `?session_id=<16 hex>` | `{"session_id", "state": "none" or "making" or "made", ...the page's parts when made}` |
+| `POST /control/notes` `{"session_id"}` | makes them, or makes them again. Answers at once with `state: "making"`. Asks an AI only when the switch is on; else the groups, `why: "off"`. 404 `no_such`, 409 `busy` while notes are being made or a headset is playing that very session |
+| `GET /control/reviews` | each session has `"notes": true` or `false` |
+
+When `made`: `shared/desktop-notes.json` has the whole shape, for the Mac's pages. `page` is the markdown that **Copy for an agent** copies. A note's `evidence` are ids of the timeline (`GET /control/review/events`), so a note leads to its place.
 
 ## The headset's door
 

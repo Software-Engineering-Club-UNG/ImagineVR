@@ -19,6 +19,7 @@ _DIAGNOSTICS = (
     ("trace", re.compile(r"held-([0-9a-f]{16})-(?:headset|host|service)-[0-9a-f]{16}-[ab]\.ndjson")),       # what a killed process leaves (#323)
     ("research", re.compile(r"research-([0-9a-f]{16})\.ndjson")),
     ("feedback", re.compile(r"(?:markers|notes)-([0-9a-f]{16})\.ndjson")),
+    ("notes", re.compile(r"notes-([0-9a-f]{16})\.(?:json|md)")),                                            # the page about it (#324)
 )
 
 

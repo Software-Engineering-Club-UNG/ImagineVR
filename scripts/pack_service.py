@@ -194,6 +194,7 @@ def rehearse(app: Path, weights: Path | None = None, seconds: float = 90) -> dic
         if (status["state"], status["speech"]["state"]) != wanted:
             raise Failed(f"it is {status['state']}, and speech is {json.dumps(status['speech'])}")
         facts |= _used(heard["port"], secret, there if weights else None)
+        facts |= _built_by_claude(heard["port"], secret, [str(there / "Contents" / "MacOS" / NAME), "mcp"], walls(work), home, seconds)
         process.stdin.close()
         try:
             code = process.wait(15)
@@ -271,6 +272,43 @@ def _used(port: int, secret: str, app: Path | None) -> dict:
     if HEARD not in heard.lower() or said[-1].get("op") != "done":
         raise Failed(f"a request spoken to it was not heard and answered: {json.dumps(said)[:500]}")
     return {"diagnostics": "packed", "spoken_request": "heard and answered, without a model"}
+
+
+def _built_by_claude(port: int, secret: str, program: list[str], behind: str, home: Path, seconds: float) -> dict:
+    """The other way it is started (#325), as a Claude does it: it has to find the service by itself and answer in the protocol."""
+    for path, body in (("/control/settings", {"by": "claude"}), ("/control/claude", {"on": True})):
+        _asked(port, secret, path, json.dumps(body).encode())
+    asks = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "rehearsal", "version": "1"}}},
+            {"method": "notifications/initialized"}, {"id": 2, "method": "tools/list"}, {"id": 3, "method": "tools/call", "params": {"name": "how_to_build", "arguments": {}}}]
+    process = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", behind, *program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd="/",
+                               env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, start_new_session=True)
+    late, answers = _alarm(process, seconds), {}
+    try:
+        for ask in asks:
+            process.stdin.write(json.dumps({"jsonrpc": "2.0", **ask}).encode() + b"\n")
+            process.stdin.flush()
+            while "id" in ask and ask["id"] not in answers:
+                if not (line := process.stdout.readline()):
+                    raise Failed("its MCP server did not answer: " + process.stderr.read().decode(errors="replace")[-1500:])
+                said_ = json.loads(line)
+                answers[said_.get("id")] = said_
+        tools = [tool["name"] for tool in answers[2]["result"]["tools"]]
+        told = answers[3]["result"]["content"][0]["text"]
+        if len(tools) != 6 or not told.startswith("Part 1 of ") or "# Rules of the format" not in told:
+            raise Failed(f"its MCP server does not do what Claude asks of it: {tools}: {told[:500]}")
+        process.stdin.close()
+        process.wait(15)
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+        raise Failed(f"its MCP server does not do what Claude asks of it: {type(exc).__name__}: {exc}") from None
+    finally:
+        late.cancel()
+        _end(process)
+        process.wait()
+        for stream in (process.stdin, process.stdout, process.stderr):
+            with contextlib.suppress(OSError):
+                stream.close()
+    _asked(port, secret, "/control/settings", json.dumps({"by": "openrouter"}).encode())
+    return {"claude": "found the service and answered"}
 
 
 def weights_here() -> Path | None:

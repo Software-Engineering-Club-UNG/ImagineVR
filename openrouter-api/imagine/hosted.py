@@ -895,7 +895,7 @@ class Hosting:
     async def wrote(self, request: str, stmt: dict) -> dict | None:
         said = self.wishes.wrote(request, stmt)
         grant, _ = self.wishes.research(request)
-        if grant is not None and grant == self._research_grant() and said is not None and not said.get("private"):
+        if grant is not None and grant == self._research_grant() and said is not None and not said.get("private") and stmt.get("by") != "claude":
             self.research.write(grant, request, stmt["op"], stmt.get("text"))
         self.flush()
         return said

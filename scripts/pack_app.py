@@ -22,6 +22,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,6 +33,7 @@ from pack_service import walls  # noqa: E402
 FOLDERS = ("openrouter-api", "shared", "client/Assets", "client/Packages", "client/ProjectSettings")
 FINDS = "ImagineVR finds your headset on your network, and lets it in when you pair it. Nothing goes further than that network."
 HELPER = Path("Contents") / "Helpers" / f"{NAME}.app"
+BUNDLE = Path("Contents") / "Resources" / "ImagineVR.mcpb"
 SIZES = (16, 32, 128, 256, 512)
 SYMBOLS = re.compile(rb"(RSDS.{20})(/[^\0]*/([^/\0]+\.pdb))(?=\0)", re.S)       # in the debug directory of an assembly
 LINGERS = 15            # seconds that the service may take to go after the app
@@ -73,6 +75,31 @@ def tidy(app: Path) -> None:
             path.write_bytes(now)
 
 
+def bundle(into: Path, app: str, version: str) -> None:
+    """
+    For the Claude app (#325): docs/desktop-service.md, "Who builds". It holds no program, only where the one of the app lies, which
+    is in Applications (run from a passing place the app says that it has to be moved there first).
+    """
+    start = f"""#!/bin/sh
+# Starts the MCP server of the ImagineVR that is on this Mac.
+for apps in "/Applications" "$HOME/Applications"; do
+  program="$apps/{app}/{HELPER}/Contents/MacOS/{NAME}"
+  [ -x "$program" ] && exec "$program" mcp
+done
+echo "ImagineVR is not in Applications. Put {app} there, then try again." >&2
+exit 1
+"""
+    manifest = {"manifest_version": "0.3", "name": "imaginevr", "display_name": "ImagineVR", "version": ".".join((version.split(".") + ["0", "0"])[:3]),
+                "description": "Build in your ImagineVR world: Claude waits for what is wished there and writes it.", "author": {"name": "ImagineVR"},
+                "server": {"type": "binary", "entry_point": "server/start.sh", "mcp_config": {"command": "/bin/sh", "args": ["${__dirname}/server/start.sh"]}},
+                "tools_generated": True, "prompts_generated": True, "compatibility": {"platforms": ["darwin"]}}
+    with zipfile.ZipFile(into, "w", zipfile.ZIP_DEFLATED) as out:
+        for name, data in (("manifest.json", json.dumps(manifest, indent=1) + "\n"), ("server/start.sh", start)):
+            entry = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))       # the same bytes from the same source
+            entry.external_attr, entry.compress_type = 0o100755 << 16, zipfile.ZIP_DEFLATED
+            out.writestr(entry, data)
+
+
 def assemble(built: Path, service: Path, app: Path, work: Path, number: int) -> None:
     said("cp", "-cR", built, app)
     tidy(app)
@@ -83,6 +110,7 @@ def assemble(built: Path, service: Path, app: Path, work: Path, number: int) -> 
     least = max(MINIMUM, facts.get("LSMinimumSystemVersion", "0"), key=_version)
     facts |= {"CFBundleIconFile": "ImagineVR.icns", "CFBundleVersion": str(number), "LSMinimumSystemVersion": least, "NSLocalNetworkUsageDescription": FINDS, "NSBonjourServices": ["_imaginevr._tcp"]}
     (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(facts))
+    bundle(app / BUNDLE, app.name, facts.get("CFBundleShortVersionString", "1.0"))
     sign(app)
 
 
@@ -97,6 +125,8 @@ def look(app: Path) -> None:
     catalog = json.loads((SHARED / "catalog.json").read_text(encoding="utf-8"))["catalog_version"]
     if json.loads((app / HELPER / "Contents" / "Resources" / "shared" / "catalog.json").read_text(encoding="utf-8"))["catalog_version"] != catalog:
         faults.append("the service in it has another catalog")
+    if not (app / BUNDLE).is_file():
+        faults.append("the bundle for the Claude app is not in it")
     home = str(Path.home()).encode()
     for path in sorted(app.rglob("*")):
         name = str(path.relative_to(app))

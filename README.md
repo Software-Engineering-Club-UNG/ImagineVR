@@ -29,7 +29,9 @@ The headset is thin. It records push-to-talk audio, sends it to the server, and 
 comes back.
 
 1. The server transcribes the audio (faster-whisper, on its own CPU).
-2. It sends the text, the current world and what the user is holding to a model through OpenRouter.
+2. It sends the text, the current world and what the user is holding to a model through OpenRouter. In the Mac app the host can choose their own
+   Claude instead: the packed service is then also an MCP server, Claude waits for wishes and writes them, and nothing goes to OpenRouter
+   (`docs/desktop-service.md`, "Who builds").
 3. It repairs the reply and streams it back as **ImagineScript**: one JSON statement per line.
 4. The headset plays each statement into the terminal and the world as it arrives.
 

@@ -93,6 +93,7 @@ EXAMPLES = _int("IMAGINE_EXAMPLES", 2, 0, 3)             # worked examples shown
 CRAFT_MODEL = _env("IMAGINE_CRAFT_MODEL") or MODEL       # who models assets
 PASS_MODEL = _env("IMAGINE_PASS_MODEL") or MODEL         # who dresses places and writes their games
 NPC_MODEL = _env("IMAGINE_NPC_MODEL") or MODEL           # who speaks for characters
+NOTES_MODEL = _env("IMAGINE_NOTES_MODEL") or MODEL       # who writes the notes of a session (notes.py)
 TURN_SECONDS = float(_env("IMAGINE_TURN_SECONDS", "70")) # all of that must be done by then; what is not is left out
 OPTIONAL_SHARE = 0.07       # with less of it left than this (5 seconds of 70) only the answer itself is begun: the rest would be paid for and cut off
 
@@ -161,3 +162,6 @@ def stt_model_path(cache: str | None = STT_CACHE, model: str = STT_MODEL) -> str
 
 
 STT_MODEL_PATH = stt_model_path()
+
+# Who builds (#325): set from the settings. While it is Claude, no model, no picture and no paid voice is asked for.
+BY_CLAUDE = False

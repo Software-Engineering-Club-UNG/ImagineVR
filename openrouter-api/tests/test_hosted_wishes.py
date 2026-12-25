@@ -33,7 +33,7 @@ def test_a_wish_from_end_to_end(tmp_path):
         assert (status, turn["state"], turn["request"], turn["by"], turn["asked"]) == (200, "heard", A, "wearer", 0) and "k" not in turn
         said = await app.hears("wish")
         assert {key: value for key, value in said.items() if key not in ("e", "n")} == {"k": "wish", "request": A, "to": "rosa"}
-        words = wishes.begins(A, lambda: None)
+        words = wishes.begins(A, lambda *_: None)
         assert (words.text, words.to, words.preferences) == ("I prefer a lighthouse", "rosa", "soft=stone")
         wishes.goes(A)
         wishes.wrote(A, {"op": "sky", "time": "dusk"})
@@ -190,7 +190,7 @@ def test_another_world_that_came_of_a_wish(tmp_path):
         port, wishes = mac.hosting.headset_door.port, mac.hosting.wishes
         for request in (A, B):
             await wearer.wishes(port, request, "undo that")
-        wishes.begins(A, lambda: None)
+        wishes.begins(A, lambda *_: None)
         wishes.goes(A)
         app.world.g, app.world.rev = 2, 0
         await app.say({"k": "world", "g": 2, "why": "history", "request": A})
@@ -212,7 +212,7 @@ def test_a_headset_that_is_behind_asks_after_what_was_thrown_away(tmp_path, monk
         app, wearer = await in_the_world(mac)
         wishes = mac.hosting.wishes
         await wearer.wishes(mac.hosting.headset_door.port, A, "a harbour")
-        wishes.begins(A, lambda: None)
+        wishes.begins(A, lambda *_: None)
         wishes.goes(A)
         for n in range(30):
             wishes.wrote(A, {"op": "note", "text": str(n)})
@@ -246,7 +246,7 @@ def test_what_the_world_says_of_a_wish_is_taken_while_it_stands(tmp_path):
     async def test(mac):
         app, wearer = await in_the_world(mac)
         await wearer.wishes(mac.hosting.headset_door.port, A, "how do I sail?")
-        mac.hosting.wishes.begins(A, lambda: None)
+        mac.hosting.wishes.begins(A, lambda *_: None)
         mac.hosting.wishes.goes(A)
         was = app.e
         back = await mac.wearer(before=wearer)

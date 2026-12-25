@@ -153,7 +153,7 @@ class Wishes:
         for wish in self._open():
             self._mark(wish, "turn_over", **self._sum(wish, "stopped", self.room.why))
             if wish.cut is not None and not wish.written:
-                wish.cut()
+                wish.cut("headset_gone")
         had = self.participant
         self._anew()
         if had is not None:
@@ -221,7 +221,7 @@ class Wishes:
     def _cut(wish: Wish) -> None:
         if wish.cut is not None and not wish.written:
             wish.written = True
-            wish.cut()
+            wish.cut("new_world" if wish.code == "old_world" else "stopped")
 
     # ---- the words
 
@@ -306,8 +306,13 @@ class Wishes:
         wish.trying, wish.begun = False, True
         if wish.workshop:
             self.room.stands = "workshop"
-        self._is(wish, "transcribing" if wish.words is not None and wish.words.kind == "audio/wav" else "asking")
+        self._is(wish, "transcribing" if wish.words is not None and wish.words.kind == "audio/wav" else self._asked_of())
         return True
+
+    @staticmethod
+    def _asked_of() -> str:
+        """Claude is waited for until it takes the job (#325); a model is at work at once."""
+        return "waiting" if config.BY_CLAUDE else "asking"
 
     def turned_down(self, request: str, status: int) -> None:
         """The builder did not take it. Nothing was asked of anybody."""
@@ -330,11 +335,13 @@ class Wishes:
             return None
         wish.lines += 1
         op, bare = stmt["op"], stmt
+        if op == "status" and stmt.get("by") == "claude" and not wish.landed:
+            self._is(wish, "waiting" if stmt["state"] == "waiting" else "asking")
         if op == "transcript":
             self._mark(wish, "transcribed", seconds=round(self._clock.now() - wish.begun_at, 3), outcome="heard" if stmt["text"] else "not_heard")
             self._tell(wish, stmt)
             if stmt["text"]:
-                self._is(wish, "asking")
+                self._is(wish, self._asked_of())
         elif op in FOR_THE_WEARER:
             wish.pending.append((wish.lines, stmt))
         elif op == "ready":
@@ -376,6 +383,11 @@ class Wishes:
         """The first word of it."""
         if wish := self._all.get(request):
             self._mark(wish, "first_token", call=call, who=who)
+
+    def by_other(self, request: str | None, who: str) -> None:
+        """Somebody who is no provider has taken it: it is written down, and nothing was asked that could cost."""
+        if wish := self._all.get(request):
+            self._mark(wish, "dispatched", call=1, who=who)
 
     def turned_away(self, request: str | None) -> None:
         """The provider did not take it, so it has cost nothing."""

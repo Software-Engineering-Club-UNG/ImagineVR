@@ -1,0 +1,25 @@
+{
+ "settings": {"on": false, "model": "anthropic/claude-haiku-5.5", "chosen": false, "price": {"in": 1.0, "out": 5.0}, "at_most": 0.012},
+ "none": {"session_id": "8f21c04b5a9d3e17", "state": "none"},
+ "making": {"session_id": "8f21c04b5a9d3e17", "state": "making"},
+ "made": {
+  "session_id": "8f21c04b5a9d3e17", "state": "made", "by": "openrouter", "model": "anthropic/claude-haiku-5.5", "why": null,
+  "began_utc_ms": 1798164000000, "ms": 1260000, "build": "beta-1", "words": false, "cost": 0.0041,
+  "notes": [
+   {"title": "The door was there four seconds before it could be opened", "weight": "hurts", "area": "hands and use", "seen": 3, "of": 5,
+    "what": "Three tries were refused with not_ready before one worked.", "likely": "The door is shown when it is placed and not when it is ready.",
+    "next": "Compare first_shown and usable for that wish.", "evidence": ["host-9c1d-412", "host-9c1d-418", "host-9c1d-425"], "times": 3, "first_ms": 184000, "last_ms": 188200},
+   {"title": "A save was not written", "weight": "stopped", "area": "saves", "seen": 1, "of": 5,
+    "what": "saved: failed, once, after the boat was added.", "likely": null, "next": null, "evidence": ["host-9c1d-903"], "times": 1, "first_ms": 902000, "last_ms": 902000}
+  ],
+  "liked": 2,
+  "page": "# Session of 2026-12-24 21:00, 21 minutes\n\n**A save was not written** - stopped play - seen in 1 of the last 5\n..."
+ },
+ "calm": {"session_id": "8f21c04b5a9d3e17", "state": "made", "by": "nobody", "model": null, "why": null, "began_utc_ms": 1798164000000, "ms": 600000, "build": "beta-1", "words": false, "cost": 0,
+  "notes": [], "liked": 0, "page": "# Session of 2026-12-24 21:00, 10 minutes\n\nNothing went wrong and nothing was marked. Nobody was asked."},
+ "without_ai": {"session_id": "8f21c04b5a9d3e17", "state": "made", "by": "nobody", "model": null, "why": "limit", "began_utc_ms": 1798164000000, "ms": 600000, "build": "beta-1", "words": false, "cost": 0,
+  "notes": [{"title": "Something done by hand was refused: it was not there any more", "weight": "hurts", "area": "hands and use", "seen": 1, "of": 1, "what": null, "likely": null, "next": null, "evidence": ["host-9c1d-412"], "times": 1, "first_ms": 184000, "last_ms": 184000, "every_ms": null, "measured": null}],
+  "liked": 0, "page": "# Session of 2026-12-24 21:00, 10 minutes\n\nNo AI was asked: the spending limit is reached.\n\n..."},
+ "areas": ["speech", "building", "provider", "hosting", "connection", "saves", "hands and use", "frame rate", "watching", "app"],
+ "weights": ["stopped", "hurts", "odd"]
+}

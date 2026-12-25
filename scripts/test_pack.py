@@ -25,7 +25,20 @@ import pack_service as packing  # noqa: E402
 # Perl, because every Mac has it, and the walls of the rehearsal keep out whatever Python a developer has
 PLAYED = r"""#!/usr/bin/perl
 use strict; use IO::Socket::INET; use FindBin; $| = 1;
-my $how = '%s'; my $hello = <STDIN>;
+my $how = '%s';
+if (@ARGV and $ARGV[0] eq 'mcp') {           # the other way it is started
+  exit 1 if $how eq 'no mcp';
+  $| = 1;
+  while (my $ask = <STDIN>) {
+    my ($id) = $ask =~ /"id": *(\d+)/ or next;
+    my $result = '{}';
+    $result = '{"tools":[' . join(',', map { qq({"name":"t$_"}) } 1..6) . ']}' if $id == 2;
+    $result = '{"content":[{"type":"text","text":"Part 1 of 2, version a.\\n# Rules of the format"}]}' if $id == 3;
+    print qq({"jsonrpc":"2.0","id":$id,"result":$result}\n);
+  }
+  exit 0;
+}
+my $hello = <STDIN>;
 if ($how eq 'silent') { exit 3 }
 if ($how eq 'hangs') { sleep 60 }
 if ($how eq 'reads the source') { open(my $f, '<', '%s') or do { print "{\"event\":\"failed\",\"code\":\"damaged_installation\"}\n"; exit 1 } }
@@ -152,6 +165,10 @@ class PackTest(unittest.TestCase):
             packing.rehearse(self.make(self.root / "deaf.app", "deaf", "ready", "ready"), weights=packing.SHARED / "playbook")
         with self.assertRaisesRegex(packing.Failed, "/control/export:"):
             packing.rehearse(self.make(self.root / "unpacked.app", "cannot pack diagnostics"))
+
+    def test_one_that_cannot_be_started_as_an_mcp_server_is_not_taken(self):
+        with self.assertRaisesRegex(packing.Failed, "its MCP server"):
+            packing.rehearse(self.make(self.root / "mute.app", "no mcp"))
 
     def test_one_that_takes_a_moment_to_leave_nothing_is_waited_for(self):
         app = self.make(self.root / "lingers.app", "lingers")

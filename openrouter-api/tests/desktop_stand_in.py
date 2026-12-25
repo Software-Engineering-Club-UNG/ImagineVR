@@ -49,6 +49,10 @@ def main() -> None:
     weights.FILES = {name: tuple(entry) for name, entry in how["files"].items()} if "files" in how else weights.FILES
     if "free" in how:
         weights.free = lambda _folder: how["free"]
+    if "claude" in how:             # its limits, so that a test need not wait three minutes
+        from imagine import claude
+        for name, value in how["claude"].items():
+            setattr(claude, name, value)
     if "hosting" in how:            # so many seconds, and then its thread falls over
         from imagine import hosted
         looks, begun = hosted.Hosting.look, time.monotonic()

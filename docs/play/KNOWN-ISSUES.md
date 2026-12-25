@@ -20,6 +20,10 @@ Meeting one of these is no news, but how much it bothers you is.
 - No choice of worlds with the controllers while playing alone (#86), no comfort menu (#88), no pointing at a thing and saying "this" (#82), no drawing of roads by hand (#87).
 - Frame rate has never been measured on a Quest 3S (#96, #97), nor memory after many worlds (#98). If it gets slower over an hour, say after how long.
 
+## Building with Claude
+
+Tried with a scripted client that speaks as Claude does, never with a real Claude. Not known: how long the Claude app lets a tool wait, what it does with the long instructions (they come in parts), how good and how quick the building is.
+
 ## Not in this beta
 
 - Somebody at the Mac can watch, and send fireflies, ducks and hats (#288). The toy car that they drive and you can pick up is not there yet (#289). They can't talk or write to you, or build.

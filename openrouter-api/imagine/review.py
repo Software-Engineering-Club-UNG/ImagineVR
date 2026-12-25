@@ -592,6 +592,6 @@ def sessions(data: Path) -> dict:
         notes = {item.get("event_id") for item in _records(data, "feedback", f"notes-{session_id}.ndjson", session_id) if isinstance(item.get("event_id"), str)}
         times = next((spans[role] for role in ("service", "host", "headset") if role in spans), None)
         out.append({"session_id": session_id, "began_utc_ms": round(min(began)) if began else None, "ms": round(sum(times), 1) if times else None,
-                    "sources": {role: roles[role] for role in ROLES}, "markers": len(notes)})
+                    "sources": {role: roles[role] for role in ROLES}, "markers": len(notes), "notes": ("notes", f"notes-{session_id}.json") in files})
     out.sort(key=lambda one: (one["began_utc_ms"] or 0, one["session_id"]), reverse=True)
     return {"sessions": out[:MOST_SESSIONS], "more": max(len(out) - MOST_SESSIONS, 0)}

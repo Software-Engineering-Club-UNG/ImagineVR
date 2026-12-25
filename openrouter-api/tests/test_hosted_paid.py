@@ -289,4 +289,4 @@ def test_there_is_no_request_that_costs_anything_but_by_leave():
             if who in ("client.post", "client.get", "client.stream", "client.request", "client.send", "client().stream", "client().post", "llm.stream_lines", "httpx.post", "httpx.get", "httpx.stream") and path.name not in free:
                 seen.append((path.name, who, id(call) in gated))
     assert ("llm.py", "client().stream", False) in seen         # which only turn.py asks for, and by leave
-    assert [each for each in seen if not each[2]] == [("llm.py", "client().stream", False)] and {each[0] for each in seen} == {"gen.py", "llm.py", "tts.py", "turn.py"}
+    assert [each for each in seen if not each[2]] == [("llm.py", "client().stream", False)] and {each[0] for each in seen} == {"gen.py", "llm.py", "notes.py", "tts.py", "turn.py"}

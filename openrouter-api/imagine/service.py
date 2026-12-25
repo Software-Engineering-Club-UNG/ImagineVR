@@ -32,7 +32,7 @@ from typing import NamedTuple
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from . import LANGUAGE_VERSION, account, config, llm, main as server, offered, private, provider, settings, spending, stt, weights
+from . import LANGUAGE_VERSION, account, claude, config, llm, main as server, notes, offered, private, provider, settings, spending, stt, weights
 from .doors import Listener, Problem, listen
 from .host import Host
 from .hosted_turn import HostedTurns
@@ -241,6 +241,9 @@ class Door(Listener):
             return
         given = next((value for name, value in scope["headers"] if name == b"x-app-token"), b"")
         method, path = scope["method"], scope["path"]
+        if path.startswith("/claude/"):        # Claude's, behind a pass of its own (claude.py)
+            await claude.desk.door(scope, receive, send)
+            return
         # A sound file has a name that cannot be guessed, and Unity asks for it with no header.
         if not hmac.compare_digest(given, self._secret) and (method != "GET" or not path.startswith("/v1/audio/")):
             await JSONResponse({"code": "not_allowed", "message": "bad app token"}, 401)(scope, receive, send)
@@ -389,6 +392,7 @@ def _here_to_stay() -> None:
 class Service:
     def __init__(self, hello: Hello, folder: Folder, instance: str):
         self.hello, self.folder, self.instance = hello, folder, instance
+        claude.forget()
         self.speech = Speech(folder.path)
         self.local: Door | None = None
         self.host: Host | None = None
@@ -413,6 +417,8 @@ class Service:
             raise Failed("cannot_listen", "ImagineVR can't open a connection on this computer.", retry=True, detail=type(exc).__name__) from exc
         self._turns = HostedTurns(server.app, self.host)       # before anybody can be told where a door is
         self.local = Door(listener, self.hello.secret, self._route)
+        claude.desk.serve(self.folder.path, self.local.port, self.instance)
+        self.notes = notes.Maker(self.folder.path, lambda: self.host.hosting.room.trace)
         await self.local.open()
         _here_to_stay()
         say({"event": "listening", "contract": CONTRACT, "port": self.local.port, "world": world, "pid": os.getpid(), "instance": self.instance})
@@ -424,6 +430,9 @@ class Service:
                 raise RuntimeError("the app's listener ended")
             if self.host.broken:
                 raise RuntimeError("hosting ended")
+            self.notes.follow(self.host.hosting.room.trace)
+        await self.notes.close()
+        claude.desk.close()
         await asyncio.gather(self.host.stop(), self.local.shut())
         if llm._client is not None:
             await llm._client.aclose()
@@ -445,8 +454,8 @@ class Service:
 
     def generation(self) -> dict:
         chosen = settings.now()
-        return {"key": "set" if config.OPENROUTER_API_KEY else "none", "model": chosen.model, "preset": chosen.preset, "revision": chosen.revision,
-                **provider.known.tell(chosen.model, not config.OFFLINE)}
+        return {"by": chosen.by, "key": "set" if config.OPENROUTER_API_KEY else "none", "model": chosen.model, "preset": chosen.preset, "revision": chosen.revision,
+                **(claude.desk.generation() if chosen.by == "claude" else provider.known.tell(chosen.model, not config.OFFLINE))}
 
     async def status(self) -> dict:
         return {
@@ -455,6 +464,7 @@ class Service:
             "previous_exit": self.folder.previous_exit,
             "speech": self.speech.told(),
             "generation": self.generation(),
+            "builder": {"by": settings.now().by, "state": claude.desk.state()},
             "room": await self.host.ask(self.host.told()),
         }
 
@@ -540,6 +550,28 @@ async def check_key(request: Request):
     return {**found, "generation": _service(request).generation()}
 
 
+@control.get("/control/claude")
+async def claude_stands():
+    return claude.desk.told()
+
+
+@control.post("/control/claude")
+async def claude_switch(request: Request):
+    on = (await _said(request)).get("on")
+    if not isinstance(on, bool):
+        raise Problem(422, "not_understood", "Say whether Claude is to be on.")
+    if on and settings.now().by != "claude":
+        raise Problem(409, "not_chosen", "Choose Claude as the builder first.")
+    if on and claude.desk.told()["move_first"]:
+        raise Problem(409, "move_first", "Move ImagineVR to the Applications folder first.")
+    try:
+        claude.desk.switch(on)
+    except OSError:
+        raise Problem(500, "cannot_write", "ImagineVR can't write to its folder, so Claude stays switched off.") from None
+    log.info("Claude is switched %s", "on" if on else "off")
+    return claude.desk.told()
+
+
 @control.post("/control/speech/check")
 async def check_speech(request: Request):
     await _service(request).speech.check()
@@ -570,6 +602,8 @@ async def write_settings(request: Request):
         settings.change(said)
     except settings.Refused as exc:
         raise Problem(409 if exc.problems[0]["code"] == "changed_since" else 422, "refused", "Nothing was changed.", problems=exc.problems) from None
+    if settings.now().by != "claude":
+        claude.desk.switch(False)
     return settings.described()
 
 
@@ -651,6 +685,32 @@ async def read_reviews(request: Request):
 async def read_review(request: Request):
     host = _host(request)
     return await host.ask(host.review(request.query_params.get("session")))
+
+
+@control.get("/control/notes")
+async def read_notes(request: Request):
+    return _notes(lambda: _service(request).notes.told(_session(request.query_params.get("session_id"))))
+
+
+@control.post("/control/notes")
+async def make_notes(request: Request):
+    said = await _said(request)
+    return _notes(lambda: _service(request).notes.ask(_session(said.get("session_id"))))
+
+
+def _session(said) -> str:
+    if not isinstance(said, str) or not re.fullmatch(r"[0-9a-f]{16}", said):
+        raise Problem(422, "not_understood", "Which session is not said.")
+    return said
+
+
+def _notes(ask):
+    try:
+        return ask()
+    except LookupError:
+        raise Problem(404, "no_such", "There is nothing of that session.") from None
+    except notes.Refused as exc:
+        raise Problem(exc.status, exc.code, exc.message) from None
 
 
 @control.get("/control/review/events")
