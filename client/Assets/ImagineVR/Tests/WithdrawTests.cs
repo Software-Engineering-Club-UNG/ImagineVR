@@ -257,5 +257,21 @@ namespace ImagineVR.Tests
             yield return Keys();
             Assert.AreEqual(2, Foot().Count, "it had only just come under the hand");
         }
+
+        [UnityTest]
+        public IEnumerator TheBuildersPoseFollowsAWorldMoveWhileTheRequestWaits()
+        {
+            Play("{\"op\":\"terrain\",\"type\":\"flat\"}");
+            yield return Until(() => !_app.World.Terrain.Settling, "the ground");
+            _app.World.Play.MovePlayer(new Vector3(7f, 0f, 7f), 0f);
+            _app.Conductor.SubmitText("the first request");
+            yield return Until(() => Turns.Count == 1, "the first request");
+            _app.Conductor.SubmitText("put a pine tree in front of me");
+            _app.World.Play.MovePlayer(new Vector3(12f, 0f, 15f), 0f);
+            Turns[0].Answer(200, Done + "\n");
+            yield return Until(() => Turns.Count == 2, "the queued request");
+            StringAssert.StartsWith("12.00,15.00,", Turns[1].Header("X-User-Pose"));
+            Turns[1].Answer(200, Done + "\n");
+        }
     }
 }

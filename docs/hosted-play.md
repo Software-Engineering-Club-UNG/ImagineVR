@@ -490,8 +490,8 @@ The context contract below is in progress. The Mac supplies the same context as 
 | `X-User-Pose` | The last tracked position and facing when W receives the wish, as `x,z,yaw` in world coordinates. `home` is the unbuilt room. |
 | `X-User-State` | What the wearer holds and rides, and their surroundings when the request is sent. |
 | `X-Play-State` | The counters, stage and player condition at sending. |
-| `X-History` | How many changes can be undone and redone. |
-| `X-Outcomes` | What landed or changed from earlier numbered requests. For a stopped stream, W sends this with `X-Continues-Session` on restore so the builder keeps the conversation and learns how much of its answer was played. |
+| `X-History` | How many changes can be undone and redone. W applies a `history` answer after finishing its wish. The resulting `world` message includes the request so the wishes still waiting can go on. |
+| `X-Outcomes` | What landed or changed from earlier numbered requests. After Stop or an answer that W had to filter against locks, W sends this with `X-Continues-Session` on restore so the builder keeps the conversation and learns how much of its answer was played. |
 | `X-Session-Expected` | `yes` when the Mac has statements the builder should know. |
 
 For **Build it** and **Tell**, S includes `checked` in `wish`, with the original request ID. W keeps the original place where it heard the words. If the world was replaced, the wearer was repositioned, or their ride changed, W takes the current tracked pose when it asks. A lost pose is omitted. The headset sends poses separately, so at the time a wish reaches W it can use the newest sample it has received. The context is for the turn and stays out of ordinary logs.

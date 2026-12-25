@@ -123,5 +123,37 @@ namespace ImagineVR.Tests
             yield return Until(() => _real.Authority.Generation == g + 2 && _link.State == LinkState.Playing && BothHave(true), "redo did not reach both worlds");
             yield return Same("after redo");
         }
+
+        [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
+        [Timeout(300000)]
+        public IEnumerator ThisRoomMeansTheRoomWhereTheWordsWereSpoken([Values(false, true)] bool spare)
+        {
+            const string words = "add a table only in this room";
+            string scene = Path.Combine(Application.dataPath, "..", "..", "shared", "interior-examples", "house.ndjson");
+            yield return Meets(spare, File.ReadLines(scene).Take(2).Concat(new[] { "{'op':'door','id':'house_door_1_hall','state':'open'}" }).ToArray(), words);
+            _provider.Auto = request =>
+            {
+                if (request.Path != "/chat/completions") { request.Answer(404, "{}"); return; }
+                string room = request.Body.Contains("; room entry;") ? "entry" : "hall";
+                request.Answer(200, Writes("{'op':'spawn','id':'room_table','asset':'table','room':'" + room + "','at':[1,0,1]}"));
+            };
+            bool In(string room) => _real.World.Structures.CurrentRoom(_real.Authority.Wearer.Head.position) == room;
+            yield return Until(() => In("entry"), "there is nobody in the first room");
+            _link.ChecksWords = true;
+            _play.Say(Voice.EncodeWav(new float[16000], 1, 16000));
+            yield return Until(() => _link.Draft != null, "the recording was not shown");
+            Vector3 hall = _rig.transform.position + Vector3.forward * 12f;
+            yield return Until(() =>
+            {
+                _rig.transform.position = Vector3.MoveTowards(_rig.transform.position, hall, Mathf.Min(Time.unscaledDeltaTime * 6f, 0.10f));
+                return _rig.transform.position == hall;
+            }, "the wearer did not walk into the hall");
+            yield return Until(() => In("hall"), "the Mac did not see them reach the hall");
+            Assert.IsNotNull(_link.Build(_link.Draft));
+            yield return Until(() => _real.World.Objects.Get("room_table") != null && _follower.World.Objects.Get("room_table") != null,
+                "the table did not reach the two worlds", 40.0);
+            foreach (ImagineVR.World world in new[] { _real.World, _follower.World })
+                Assert.AreEqual("entry", world.Structures.CurrentRoom(world.Objects.Get("room_table").Items.Single().Position));
+        }
     }
 }
