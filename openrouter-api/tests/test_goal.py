@@ -55,8 +55,8 @@ def test_a_rule_s_objective_is_repaired_the_same_way():
 
 
 def test_the_board_stands_where_it_is_said_to():
-    sent, _ = played(WorldState(), {"op": "scoreboard", "at": [0, 3, 9], "show": ["score"], "objective": "Win"})
-    assert sent["board"]["at"] == [0.0, 3.0, 9.0] and "at" not in sent
+    sent, remark = played(WorldState(), {"op": "scoreboard", "at": [0, 3, 9], "show": ["score"], "objective": "Win"})
+    assert sent["board"]["at"] == [0.0, 3.0, 9.0] and "at" not in sent and remark is None
 
 
 def test_only_a_headset_of_the_third_language_that_says_so_marks():
@@ -120,4 +120,5 @@ def test_a_mark_on_what_is_there_or_comes_later_in_the_turn_is_no_fault(stmt, th
 
 def test_what_was_taken_away_on_purpose_or_was_wrong_before_is_not_asked_about_again():
     assert game({"op": "remove", "id": "lighthouse"}, before=[THERE, HUD])[0].faults() == []
+    assert game(STAGE, {"op": "remove", "id": "lighthouse"}, before=[THERE])[0].faults() == [], "marked and then taken away, in one turn"
     assert game({"op": "sky", "preset": "night"}, before=[HUD])[0].faults() == []
