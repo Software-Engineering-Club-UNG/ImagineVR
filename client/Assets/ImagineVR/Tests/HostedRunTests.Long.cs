@@ -201,6 +201,9 @@ namespace ImagineVR.Tests
                 if (round == 4) early = Kinds.Select(Named).ToArray();
                 if (file != null) File.AppendAllText(file, "{\"round\":" + round + ",\"at_s\":" + (int)(Time.realtimeSinceStartupAsDouble - from) + ",\"took_s\":" + (Time.realtimeSinceStartupAsDouble - began).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
                     + "," + string.Join(",", Kinds.Select((kind, i) => "\"" + kind.Name + "\":" + now[i])) + ",\"native_kb\":" + now[Kinds.Length] + ",\"managed_kb\":" + now[Kinds.Length + 1] + "}\n");
+                // three wishes in a round, and no more in a minute than the service takes from anybody (TURNS_PER_MINUTE): nobody speaks as fast as this
+                double rest = began + 12.0 - Time.realtimeSinceStartupAsDouble;
+                if (round >= 5 && rest > 0.0) yield return Waits(rest);
                 round++;
             }
             while (round < 3 || Time.realtimeSinceStartupAsDouble - from < seconds);
