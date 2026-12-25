@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Threading.Tasks;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
@@ -29,6 +28,7 @@ namespace ImagineVR.Tests
         StandInMac _mac;
         Gamepad _pad;
         float _volume;
+        bool _worn;
         InputSettings.EditorInputBehaviorInPlayMode _focus;
         InputSettings.BackgroundBehavior _behind;
         readonly List<InputAction> _actions = new List<InputAction>();
@@ -90,6 +90,10 @@ namespace ImagineVR.Tests
             Is("_talk", InputActionType.Button, "buttonSouth");
             Is("_alt", InputActionType.Button, "buttonEast");
             Is("_menu", InputActionType.Button, "buttonWest");
+            _rig.enabled = false;       // it would find that there is no headset
+            typeof(Rig).GetField("<XrActive>k__BackingField", Inst).SetValue(_rig, true);
+            _worn = true;
+            Field("_head").SetValue(_lobby, (Func<(bool, bool)>)(() => (_worn, true)));
             yield return Frames(3);
         }
 
@@ -234,7 +238,7 @@ namespace ImagineVR.Tests
             {
                 if (away == "asleep") _app.SendMessage("OnApplicationPause", gone);
                 else if (away == "another app") _app.SendMessage("OnApplicationFocus", !gone);
-                else Field("_worn").SetValue(_lobby, (Func<bool>)(() => !gone));
+                else _worn = !gone;
             }
             Goes(true);
             if (away == "the headset is off") yield return null;        // the others may be the last that is heard of it

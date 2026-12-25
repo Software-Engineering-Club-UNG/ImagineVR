@@ -136,7 +136,7 @@ namespace ImagineVR
             if (_switching) return;
             if ((!_placed || _placedInXr != _rig.XrActive) && _rig.Tracked) Place();
             _link.Tick(Wearing());
-            TickMicrophone(_focused && !_paused && _worn());
+            TickMicrophone(_focused && !_paused && _head().Worn);
             if (_page == Page.Scan && !_paused && _focused) ReadScan();
             LinkState state = _link.State;
             World world = _play.Follower.World;
@@ -737,14 +737,17 @@ namespace ImagineVR
             Destroy(this);
         }
 
-        /// <summary>The headset is on a head, as far as it says so. (A test takes it off.)</summary>
-        Func<bool> _worn = () => !InputDevices.GetDeviceAtXRNode(XRNode.Head).TryGetFeatureValue(CommonUsages.userPresence, out bool present) || present;
+        /// <summary>The headset is on a head, as far as it says so, and it knows where it is. (No test has one, so it says this for itself.)</summary>
+        Func<(bool Worn, bool Tracked)> _head = () =>
+        {
+            var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+            return (!head.TryGetFeatureValue(CommonUsages.userPresence, out bool present) || present, head.TryGetFeatureValue(CommonUsages.isTracked, out bool valid) && valid);
+        };
 
         Wearer Wearing()
         {
-            var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
-            bool tracked = head.TryGetFeatureValue(CommonUsages.isTracked, out bool valid) && valid && _rig.Tracked;
-            return _play.Wearing(_focused && !_paused && _rig.XrActive && _worn(), _focused && !_paused, tracked, Held(XRNode.LeftHand), Held(XRNode.RightHand));
+            (bool worn, bool tracked) = _head();
+            return _play.Wearing(_focused && !_paused && _rig.XrActive && worn, _focused && !_paused, tracked && _rig.Tracked, Held(XRNode.LeftHand), Held(XRNode.RightHand));
         }
 
         /// <summary>The headset knows where that hand is.</summary>

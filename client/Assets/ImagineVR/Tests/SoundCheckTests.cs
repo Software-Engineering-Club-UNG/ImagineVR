@@ -307,6 +307,20 @@ namespace ImagineVR.Tests
             yield return Frames(2);
             Assert.AreEqual((false, true), (_ear.IsOpen, _app.Voice.enabled));
 
+            // away from it, by whichever way, and also while it is played
+            foreach (string away in new[] { "OnApplicationFocus", "OnApplicationPause" })
+                foreach (bool plays in new[] { false, true })
+                {
+                    yield return Press(Key.H);
+                    if (plays) { yield return Hears(3.5f, FakeEar.Speech()); yield return Press(Key.H); }
+                    Assert.AreEqual((!plays, plays ? "plays" : "is silent"), (_ear.IsOpen, Speaker()));
+                    _app.Trial.SendMessage(away, away == "OnApplicationPause");
+                    Assert.AreEqual((false, "is silent"), (_ear.IsOpen, Speaker()), away);
+                    _app.Trial.SendMessage(away, away != "OnApplicationPause");
+                    yield return Frames(2);
+                    Assert.IsTrue(_app.Voice.enabled);
+                }
+
             int opened = _ear.Opened;
             Play("{\"op\":\"give\",\"id\":\"lamp\",\"asset\":\"tactical_flashlight\"}");
             yield return Frames(3);

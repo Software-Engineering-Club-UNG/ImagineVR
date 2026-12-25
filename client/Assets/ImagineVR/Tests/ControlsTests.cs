@@ -308,7 +308,7 @@ namespace ImagineVR.Tests
             yield return null;
             Sit(xr);
             _app.ResetEverything("test");
-            yield return Until(() => Printed().Contains("says what the thing in your hand does"), "the welcome");
+            yield return Until(() => Printed().Contains(Controls.Welcome(xr).Last().Last().Does), "the welcome");
             string welcome = Printed();
             foreach (Controls.Lesson each in Controls.Welcome(xr).SelectMany(row => row)) StringAssert.Contains(each.Do + " " + each.Does, welcome);
             foreach (Controls.Lesson[] row in Controls.Welcome(xr)) Assert.LessOrEqual(string.Join(Controls.Gap, row.Select(l => l.Do + " " + l.Does)).Length + 2, _app.Terminal.Columns, "it fits its line");
