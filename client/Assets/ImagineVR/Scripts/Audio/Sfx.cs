@@ -43,7 +43,7 @@ namespace ImagineVR
             if (World.Instance != null && World.Instance.Quiet) return;
             Creature.Heard(Known(name), position);
             if (World.Instance != null) World.Instance.Tell("sound", position, "name", name, "volume", volume, "pitch", pitch);
-            if (_pool == null) return;
+            if (_root == null) return;
             AudioClip clip = Get(name);
             if (clip == null) return;
             AudioSource src = _pool[_next];

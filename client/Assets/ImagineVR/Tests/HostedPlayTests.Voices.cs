@@ -136,7 +136,9 @@ namespace ImagineVR.Tests
             yield return Hears(() => _voices.Count == 3, "the third is not heard");
             _g = 2;
             yield return Enters(Place, Guide);
-            Assert.IsFalse(_voices[2].Source, "it is still heard");
+            Assert.IsFalse(_voices[2].Source != null && _voices[2].Source.isPlaying, "it is still heard");
+            yield return Frames(2);
+            Assert.IsFalse(_voices[2].Source, "the old source was left in the scene");
             _asked.Single(each => each.Text == "Fourth.").Says("/v1/audio/Fourth.");
             Assert.AreEqual(3, _fetched.Count, "a voice is fetched that nobody will hear");
             yield return Waits(0.4f);

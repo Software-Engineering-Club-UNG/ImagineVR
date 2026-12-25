@@ -122,7 +122,11 @@ namespace ImagineVR
                 if (line.Clip != null) Destroy(line.Clip);
             }
             _said.Clear();
-            if (_heard != null) Destroy(_heard.gameObject);
+            if (_heard != null)
+            {
+                _heard.Stop();
+                Destroy(_heard.gameObject);
+            }
             _heard = null;
         }
 
@@ -132,7 +136,12 @@ namespace ImagineVR
             Hushed++;       // (which is how a voice on its way finds that it is not wanted)
             _builder.Stop();
             Unsay();
-            foreach (GameObject speech in _speeches) if (speech != null) Destroy(speech);
+            foreach (GameObject speech in _speeches)
+            {
+                if (speech == null) continue;
+                speech.GetComponent<AudioSource>().Stop();
+                Destroy(speech);
+            }
             _speeches.Clear();
         }
 
