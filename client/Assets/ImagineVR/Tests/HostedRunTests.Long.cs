@@ -198,6 +198,10 @@ namespace ImagineVR.Tests
                 yield return Alike("round " + round + ", emptied");
                 yield return Waits(1.0);
 
+                // (what this test alone keeps: all that was sent, and all that was asked of the model)
+                _commits.Clear();
+                _provider.Forget();
+                ended.Clear();
                 GC.Collect();
                 long[] now = Kinds.Select(kind => (long)Resources.FindObjectsOfTypeAll(kind).Length).Concat(new[] { Profiler.GetTotalAllocatedMemoryLong() >> 10, GC.GetTotalMemory(true) >> 10 }).ToArray();
                 counts.Add(now);

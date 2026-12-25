@@ -57,6 +57,9 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>Every request so far, oldest first.</summary>
+        /// <summary>What has been asked so far is let go, by a test that asks for hours.</summary>
+        public void Forget() { lock (_requests) _requests.Clear(); }
+
         public List<Request> All { get { lock (_requests) return new List<Request>(_requests); } }
 
         /// <summary>Every request so far to a path, oldest first.</summary>
