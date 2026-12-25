@@ -729,7 +729,10 @@ namespace ImagineVR
             Fit(prop);
             _fly = 1f;
             SeatHeld();
-            if (pickedUp) GrabFeedback();
+            if (!pickedUp) return;
+            GrabFeedback();
+            _rig.ActedAt = Time.time;
+            _rig.OnGrabbed(prop, _right);
         }
 
         void GrabFeedback()
@@ -748,6 +751,7 @@ namespace ImagineVR
                 prop.Holder = null;
                 prop.Visual.localPosition = Vector3.zero;
                 prop.Visual.localRotation = Quaternion.identity;
+                _rig.OnReleased(prop, _right);
             }
             _rig.ShowHand(_right, true);
             if (!released) return;

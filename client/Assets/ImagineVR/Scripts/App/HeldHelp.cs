@@ -30,6 +30,8 @@ namespace ImagineVR
             return label != null ? label.Said : null;
         }
 
+        void OnDisable() { Put(Left); Put(Right); }
+
         void Update()
         {
             if (_rig == null) return;

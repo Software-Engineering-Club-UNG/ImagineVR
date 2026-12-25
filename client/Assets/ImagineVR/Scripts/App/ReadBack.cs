@@ -19,22 +19,22 @@ namespace ImagineVR
 
         Rig _rig;
         Terminal _terminal;
-        World _world;
+        System.Func<bool> _riding;
         int _way;
         float _again;
 
-        public void Init(Rig rig, Terminal terminal, World world)
+        public void Init(Rig rig, Terminal terminal, System.Func<bool> riding)
         {
             _rig = rig;
             _terminal = terminal;
-            _world = world;
+            _riding = riding;
         }
 
         void Update()
         {
             _terminal.SetPageKey(_rig.XrActive ? Controls.StickR.Name(true) + " up" : Controls.Earlier.Name(false));
             if (_rig.LatestPressed && _terminal.Reading) _terminal.Latest();
-            int way = _rig.XrActive && _world.Vehicle != null && _world.Vehicle.Riding ? 0 : _rig.Paging;
+            int way = _rig.XrActive && _riding() ? 0 : _rig.Paging;
             if (way != 0 && (way != _way || Time.unscaledTime >= _again))
             {
                 _again = Time.unscaledTime + (way != _way ? First : Then);

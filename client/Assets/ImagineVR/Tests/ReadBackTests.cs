@@ -244,6 +244,7 @@ namespace ImagineVR.Tests
         public IEnumerator StartingOverLeavesNothingToReadBackTo()
         {
             yield return null;
+            System.IO.File.WriteAllText(System.IO.Path.Combine(ImagineApp.Data, "first-build.json"), "{}");      // nobody is shown a first build
             yield return Printed(90);
             yield return Press(Key.PageUp);
             Assert.IsTrue(Terminal.Reading);

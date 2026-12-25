@@ -70,6 +70,8 @@ namespace ImagineVR
         readonly Dictionary<string, (double Value, double Rate, float At)> _clocks = new Dictionary<string, (double, double, float)>();
         int _dug, _ridden;
         string _armed;      // what fires the guns of the ride, as it was told last
+        string _gauge;      // and its dashboard, and the step at which that was told
+        long _gauged;
 
         readonly List<HostedState.Thing> _now = new List<HostedState.Thing>();
         readonly HostedMotion _motion = new HostedMotion();
@@ -430,17 +432,26 @@ namespace ImagineVR
             if (bytes > 0 || act.HasValue) Commit(act);
         }
 
+        /// <summary>What the wearer rides, as the headset is told of it.</summary>
+        Dictionary<string, object> Rides()
+        {
+            Vector3 seat = -_world.Vehicle.BodyRest;
+            DriveModel drive = _world.Vehicle.Model;
+            return new Dictionary<string, object>
+            {
+                ["i"] = (double)Wearer.Ride, ["seat"] = HostedState.Numbers(seat.x, seat.y, seat.z), ["guns"] = _world.Vehicle.Guns,
+                ["drive"] = drive?.Kind ?? "simple", ["flies"] = drive != null && drive.Flies, ["rails"] = _world.Vehicle.OnRails, ["gauge"] = _world.Play.Gauge
+            };
+        }
+
         void Ride()
         {
             int riding = Wearer.Ride;
-            string armed = _world.Vehicle.Guns;
-            if (riding == _ridden && armed == _armed) return;
-            (_ridden, _armed) = (riding, armed);
-            if (riding != 0)
-            {
-                Vector3 seat = -_world.Vehicle.BodyRest;
-                Change("ride", "i", (double)riding, "seat", HostedState.Numbers(seat.x, seat.y, seat.z), "guns", armed);
-            }
+            string armed = _world.Vehicle.Guns, gauge = riding != 0 ? _world.Play.Gauge : "";
+            // (the dashboard changes all the time: twice a second is enough for that)
+            if (riding == _ridden && armed == _armed && (gauge == _gauge || Tick - _gauged < 45)) return;
+            (_ridden, _armed, _gauge, _gauged) = (riding, armed, gauge, Tick);
+            if (riding != 0) _changes.Add(MiniJson.Serialize(new Dictionary<string, object>(Rides()) { ["c"] = "ride" }));
             else
             {
                 Change("ride", "i", null, "seat", null);
@@ -752,11 +763,7 @@ namespace ImagineVR
                 if (Wearer.Put) player["put"] = true;
                 Line("player", player);
             }
-            if (Wearer.Ride != 0)
-            {
-                Vector3 seat = -_world.Vehicle.BodyRest;
-                Line("ride", new Dictionary<string, object> { ["i"] = (double)Wearer.Ride, ["seat"] = HostedState.Numbers(seat.x, seat.y, seat.z), ["guns"] = _world.Vehicle.Guns });
-            }
+            if (Wearer.Ride != 0) Line("ride", Rides());
             Line("joints", new Dictionary<string, object> { ["holds"] = _world.Joints.Holds() });
             var open = new List<object>();
             var locked = new List<object>();

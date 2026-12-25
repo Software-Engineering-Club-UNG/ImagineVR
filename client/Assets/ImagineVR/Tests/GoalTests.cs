@@ -211,8 +211,8 @@ namespace ImagineVR.Tests
             Grip(false);
             yield return Looks(0f, 0f, 0.8f);
             Assert.IsFalse(ball.Held);
-            yield return Looks(0f, 0f, 0.8f);
-            Assert.IsNotNull(_shown.Shown);
+            yield return Looks(0f, 25f, 0.8f);       // (it lies at their feet, almost)
+            Assert.IsNotNull(_shown.Shown, "it lies at " + ball.transform.position);
             Play("{'op':'remove','id':'ball'}");
             yield return Looks(0f, 0f, 0.5f);
             Assert.IsNull(_shown.Shown);
