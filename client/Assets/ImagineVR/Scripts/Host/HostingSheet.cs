@@ -112,7 +112,7 @@ namespace ImagineVR
         }
 
         string State => _room.Text("state");
-        static bool Seated(string state) => state == "connected" || state == "active" || state == "suspended" || state == "recovering";
+        static bool Seated(string state) => state == "connected" || state == "active" || state == "suspended" || state == "recovering" || state == "ending";
 
         void Room(ServiceAnswer answer)
         {
@@ -244,15 +244,18 @@ namespace ImagineVR
                 "waiting" => alias,
                 "connected" => "Headset connected",
                 "active" => "Session active",
+                "ending" => "Ending session",
                 "suspended" or "recovering" => "Reconnecting",
                 "closed" => "Ready to host",
                 _ => Service.Runs ? "Checking the room…" : "Service unavailable"
             };
             y = Say(_state, title, Pad, y, Main, 8f);
+            string saveLine = DescribeSave(_room.Under("save"));
             string about = _showDevices ? "Forgetting a headset ends its access. It can pair again with a new code."
                 : state == "closed" ? "Open the room when you're ready to connect a Quest 3S."
                 : state == "waiting" ? ShowDiscovery(_room.Text("advertised"))
-                : Seated(state) ? "Host only" + (label == null ? "" : " · Headset " + label) + (_room.Number("left_ms") is double left ? $" · {Mathf.CeilToInt((float)left / 1000f)} s left" : "")
+                : state == "ending" ? "Saving the world to the headset before closing…" + (saveLine != null ? "\n" + saveLine : "")
+                : Seated(state) ? "Host only" + (label == null ? "" : " · Headset " + label) + (_room.Number("left_ms") is double left ? $" · {Mathf.CeilToInt((float)left / 1000f)} s left" : "") + (saveLine != null ? "\n" + saveLine : "")
                 : Service.Runs ? null : NotUp;
             y = Say(_network, about, Pad, y, Main, 14f);
             y = Say(_notice, _ending || _closing ? "This will disconnect the headset and end its current session." : _error, Pad, y, Main, 10f);
@@ -374,5 +377,37 @@ namespace ImagineVR
             "failed" => "Nearby discovery is unavailable. Check your Mac's network connection.",
             _ => "Waiting for the local network."
         };
+
+        static string DescribeSave(Dictionary<string, object> save)
+        {
+            if (save == null) return null;
+            string state = save.Text("state");
+            string code = save.Text("code");
+            string baseText = state switch
+            {
+                "pending" => "Saving to headset…",
+                "interrupted" => "Save interrupted while headset was disconnected.",
+                "unsaved" => save.Number("ago_ms") is double ago ? $"Unsaved changes · last saved on headset {FormatAgo(ago)}" : "Unsaved changes",
+                "saved" => save.Number("ago_ms") is double ago ? $"Saved on headset {FormatAgo(ago)}" : "Saved on headset",
+                _ => null
+            };
+            string err = code switch
+            {
+                "no_space" => "The headset is out of storage space.",
+                "cannot_write" => "The headset could not write the save.",
+                "not_whole" => "The last save transfer to the headset was incomplete.",
+                "too_big" => "The world is too large to save on the headset.",
+                "too_slow" => "The last save took too long.",
+                "broke" => "The last save could not be prepared.",
+                _ => null
+            };
+            return baseText != null && err != null ? baseText + " · " + err : baseText ?? err;
+        }
+
+        static string FormatAgo(double ms)
+        {
+            int s = Mathf.Max(0, Mathf.FloorToInt((float)(ms / 1000.0)));
+            return s < 5 ? "just now" : s < 60 ? s + " s ago" : (s / 60) + " min ago";
+        }
     }
 }

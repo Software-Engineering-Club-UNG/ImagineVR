@@ -174,22 +174,25 @@ namespace ImagineVR
         }
 
         /// <summary>Writes a file beside the old one and puts it in its place. The old one becomes the one before it, or if `instead` is gone.</summary>
-        void Put(string folder, string path, byte[] bytes, bool instead = false)
+        void Put(string folder, string path, byte[] bytes, bool instead = false) => WriteBytesAtomic(folder, path, bytes, Step, !instead);
+
+        /// <summary>Shared atomic write used by both solo saves and hosted saves. Leaves the existing file intact on any failure.</summary>
+        internal static void WriteBytesAtomic(string folder, string path, byte[] bytes, Action<string, string> step = null, bool keepBefore = true)
         {
             string temporary = path + ".tmp";
             try
             {
-                Step?.Invoke("create", path);
+                step?.Invoke("create", path);
                 Directory.CreateDirectory(folder);
                 using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write))
                 {
-                    Step?.Invoke("write", path);
+                    step?.Invoke("write", path);
                     stream.Write(bytes, 0, bytes.Length);
-                    Step?.Invoke("flush", path);
+                    step?.Invoke("flush", path);
                     stream.Flush(true);
                 }
-                Step?.Invoke("replace", path);
-                if (instead) Instead(temporary, path); else Move(temporary, path);
+                step?.Invoke("replace", path);
+                if (!keepBefore) InsteadFile(temporary, path); else MoveFile(temporary, path);
             }
             catch (Exception)
             {
@@ -198,6 +201,25 @@ namespace ImagineVR
                 throw;
             }
         }
+
+        internal static bool IsDiskFull(Exception e)
+        {
+            for (Exception each = e; each != null; each = each.InnerException)
+            {
+                int code = each.HResult & 0xFFFF;
+                if (code == 28 || code == 69 || code == 0x27 || code == 0x70) return true; // ENOSPC, EDQUOT, Windows disk-full
+                string msg = each.Message ?? "";
+                if (msg.IndexOf("No space", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    msg.IndexOf("Disk full", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    msg.IndexOf("quota", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
+        }
+
+        internal static int FitLines(List<string> lines, List<string> state, int room) => Fit(lines, state, room);
+
+        internal static string SaveHeader(string name, DateTime savedUtc, int count, int omitted = 0) =>
+            Header(new Words { Name = name, Saved = savedUtc.ToString("o", CultureInfo.InvariantCulture) }, count, omitted);
 
         /// <summary>Acts on the writes that are over. Never waits for one that is not.</summary>
         void Conclude()

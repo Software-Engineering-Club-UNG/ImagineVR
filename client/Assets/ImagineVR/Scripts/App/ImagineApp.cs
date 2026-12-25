@@ -363,6 +363,9 @@ namespace ImagineVR
             Rig.Haptic(false, 0.7f, 0.12f);
         }
 
+        /// <summary>One-shot save file to open when transitioning from hosted play to solo ("Go on alone with that world").</summary>
+        public static string StartWithSave, StartWithSaveLabel;
+
         IEnumerator Start()
         {
             yield return null;
@@ -372,7 +375,13 @@ namespace ImagineVR
             Rig.Haptic(true, 0.3f, 0.5f);
             Rig.Haptic(false, 0.3f, 0.5f);
             Welcome();
-            Saves.Offer();
+            if (StartWithSave != null)
+            {
+                string path = StartWithSave, label = StartWithSaveLabel ?? "your hosted world";
+                StartWithSave = StartWithSaveLabel = null;
+                Saves.LoadFromPath(path, label);
+            }
+            else Saves.Offer();
             Preferences.Offer();
             NextIdea();
             Hints.Arm();

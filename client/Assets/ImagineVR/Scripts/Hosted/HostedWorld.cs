@@ -33,6 +33,8 @@ namespace ImagineVR
         void Holding(long? left, long? right);
         /// <summary>All of it as it is now, for a headset that has nothing.</summary>
         byte[] Snapshot();
+        /// <summary>Validates a full snapshot before replacing the current world. Returns false with the current world untouched if invalid.</summary>
+        bool Load(byte[] data, string id, string request);
     }
 
     /// <summary>Who says whether the world may go on, and takes what it has to say.</summary>
@@ -43,7 +45,7 @@ namespace ImagineVR
         void Tick();
         void Commit(long rev, string commit);
         void Moves(HostedMotion moves);
-        void NewWorld(long generation, string why);
+        void NewWorld(long generation, string why, string id = null, string request = null);
     }
 
     /// <summary>
@@ -312,10 +314,14 @@ namespace ImagineVR
                 case "prepare": _prepare = said; break;
                 case "save": AskForCheckpoint(said); break;
                 case "safe": Safe(said); break;
+                case "load": LoadCheckpoint(said); break;
                 case "act":
                     if (RoomState == "active" && said.Number("e") == _e) Say(_world.Acted(said));
                     break;
-                case "wish": _queue.Arrives(said.Text("request"), said.Text("to")); break;
+                case "wish":
+                    _wishWorkshop = said.Yes("workshop");
+                    _queue.Arrives(said.Text("request"), said.Text("to"));
+                    break;
                 case "stop": _queue.Stop(said.Text("request")); break;
                 case "no":
                     SessionLog.Write("hosted_world", "what", "no", "code", said.Text("code"));
@@ -342,6 +348,7 @@ namespace ImagineVR
             }
             _e = e;
             RoomState = state;
+            _workshop = said.Yes("workshop");
             if (said.Number("g") == _world.Generation) _replacement = null;
             Has(said);
             if (Participant != null && participant != Participant)
@@ -396,7 +403,7 @@ namespace ImagineVR
             _link.Newest(Wire.Motion(moves));
         }
 
-        public void NewWorld(long generation, string why)
+        public void NewWorld(long generation, string why, string id = null, string request = null)
         {
             _queue.Gone();
             _lease.Over();
@@ -407,6 +414,11 @@ namespace ImagineVR
             NewCheckpointGeneration(why);
             RoomState = "recovering";
             _replacement = new Dictionary<string, object> { ["k"] = "world", ["g"] = generation, ["why"] = why };
+            if (why == "load")
+            {
+                _replacement["id"] = id;
+                _replacement["request"] = request;
+            }
             if (_link != null) Say(_replacement);
         }
 

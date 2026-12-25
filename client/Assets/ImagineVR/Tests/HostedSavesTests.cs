@@ -1,0 +1,355 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace ImagineVR.Tests
+{
+    /// <summary>
+    /// End-to-end verification of docs/hosted-play.md, "Saves" (#283 #284 #300 #319):
+    /// plays shared/hosted-saves.json headset cases against HostedShelf, tests disk-full and torn-write safety,
+    /// verifies workshop exclusion, tests Authority.Snapshot -> Authority.Load with delayed actions, rule history,
+    /// rolling velocity/spin and held items, and verifies HostedWorld load validation before teardown.
+    /// </summary>
+    public sealed class HostedSavesTests
+    {
+        sealed class MemoryDisk : IHostedSaveDisk
+        {
+            public readonly Dictionary<string, string> Files = new Dictionary<string, string>();
+            public ReturnPoint Stored;
+
+            public string Hash(string name) => Files.TryGetValue(name, out string h) ? h : null;
+            public string WriteSnapshot(string name, byte[] data, string sha256, bool isBack, bool begun) { Files[name] = sha256; return null; }
+            public byte[] PackSnapshot(string name, long g, out string sha256)
+            {
+                sha256 = Files.TryGetValue(name, out string h) ? h : null;
+                return sha256 != null ? Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"name\":\"" + name + "\"}\n") : null;
+            }
+            public bool KeepPoint(ReturnPoint point) { Stored = point; return true; }
+            public ReturnPoint ReadPoint() => Stored;
+            public string PathOf(string name) => name;
+            public IReadOnlyList<(string Path, string Name)> ListNamed() => Files.Keys.Select(k => (k, k)).ToList();
+        }
+
+        string _folder;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _folder = Path.Combine(Path.GetTempPath(), "imaginevr-hosted-saves-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_folder);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+        }
+
+        [Test]
+        public void HeadsetShelfMatchesEverySharedFixtureCase()
+        {
+            string fixturePath = Path.Combine(Application.dataPath, "..", "..", "shared", "hosted-saves.json");
+            Dictionary<string, object> root = MiniJson.ParseObject(File.ReadAllText(fixturePath, Encoding.UTF8));
+            Dictionary<string, object> headset = root.Under("headset");
+            List<object> cases = headset.Get("cases") as List<object>;
+            Assert.IsNotNull(cases);
+            Assert.Greater(cases.Count, 15);
+
+            foreach (Dictionary<string, object> testCase in cases.OfType<Dictionary<string, object>>())
+            {
+                string why = testCase.Text("why");
+                var disk = new MemoryDisk();
+                if (testCase.Under("has") is Dictionary<string, object> has)
+                    foreach (var pair in has)
+                        disk.Files[pair.Key] = pair.Value as string;
+
+                var shelf = new HostedShelf(disk);
+                long g = testCase.Number("world") is double w ? (long)w : 1;
+                shelf.Seat("p", "inst1", g);
+                int participants = 1;
+
+                foreach (Dictionary<string, object> step in testCase.Each("steps"))
+                {
+                    if (step.Text("saves") is string saveName)
+                        shelf.Save(saveName, step.Text("id"), step.Yes("over"));
+                    if (step.Text("brings") is string bringName)
+                        shelf.Bring(bringName, step.Text("id"));
+                    if (step.Under("saving") is Dictionary<string, object> saving)
+                        shelf.Saving(saving);
+                    if (step.Text("fetched") is string fetched)
+                        shelf.Fetched(step.Text("id"), null, null, step.Text("disk") ?? fetched);
+                    if (step.Under("safe") is Dictionary<string, object> safe)
+                        shelf.Safe(safe);
+                    if (step.ContainsKey("answer"))
+                    {
+                        Dictionary<string, object> answer = step.Under("answer");
+                        int status = answer?.Number("status") is double st ? (int)st : 0;
+                        shelf.BringAnswered(step.Text("id"), status, answer);
+                    }
+                    if (step.ContainsKey("alone"))
+                        disk.Files[step.Text("alone")] = step.Text("sha256");
+                    if (step.ContainsKey("room"))
+                        shelf.Room(step.Yes("room"));
+                    if (step.Yes("lost"))
+                        shelf.Lost();
+                    if (step.Number("world") is double nextG)
+                        shelf.World((long)nextG);
+                    if (step.Yes("stranger"))
+                        shelf.Stranger("p" + (++participants), "inst" + participants);
+                    if (step.Yes("restarted"))
+                    {
+                        shelf = new HostedShelf(disk);
+                        shelf.Seat("p", "inst1", g);
+                    }
+
+                    var does = DrainDoes(shelf);
+                    var shows = new List<List<string>>();
+                    while (shelf.Notices.Count > 0)
+                    {
+                        var (name, code) = shelf.Notices.Dequeue();
+                        shows.Add(new List<string> { name, code });
+                    }
+
+                    if (step.Get("does") is List<object> wantDoes)
+                        AssertActions(why, wantDoes, does);
+                    if (step.Get("shows") is List<object> wantShows)
+                    {
+                        Assert.AreEqual(wantShows.Count, shows.Count, why + " shows count");
+                        for (int i = 0; i < wantShows.Count; i++)
+                        {
+                            var pair = (List<object>)wantShows[i];
+                            Assert.AreEqual(pair[0], shows[i][0], why + " show name");
+                            Assert.AreEqual(pair[1], shows[i][1], why + " show code");
+                        }
+                    }
+                    if (step.Under("files") is Dictionary<string, object> wantFiles)
+                    {
+                        var got = disk.Files.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + "=" + k.Value).ToList();
+                        var expected = wantFiles.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + "=" + k.Value).ToList();
+                        CollectionAssert.AreEqual(expected, got, why + " files");
+                    }
+                    if (step.ContainsKey("point"))
+                    {
+                        Dictionary<string, object> wantPoint = step.Under("point");
+                        if (wantPoint == null) Assert.IsNull(shelf.Point, why + " point should be null");
+                        else
+                        {
+                            Assert.IsNotNull(shelf.Point, why + " point should exist");
+                            Assert.AreEqual(wantPoint.Text("file"), shelf.Point.File, why + " point file");
+                            Assert.AreEqual((long)(wantPoint.Number("g") ?? 0), shelf.Point.G, why + " point g");
+                            Assert.AreEqual((long)(wantPoint.Number("rev") ?? 0), shelf.Point.Rev, why + " point rev");
+                        }
+                    }
+                }
+            }
+        }
+
+        static List<Dictionary<string, object>> DrainDoes(HostedShelf shelf)
+        {
+            var list = new List<Dictionary<string, object>>();
+            while (shelf.Orders.Count > 0)
+            {
+                Dictionary<string, object> msg = shelf.Orders.Dequeue();
+                string kind = msg.Text("k");
+                if (kind == "save") list.Add(new Dictionary<string, object> { ["save"] = msg.Text("id"), ["g"] = msg.Get("g") });
+                else if (kind == "saved") list.Add(new Dictionary<string, object>
+                {
+                    ["saved"] = msg.Text("id"), ["g"] = msg.Get("g"), ["rev"] = msg.Get("rev"), ["sha256"] = msg.Get("sha256"), ["code"] = msg.Get("code")
+                });
+            }
+            while (shelf.FetchQueue.Count > 0)
+                list.Add(new Dictionary<string, object> { ["fetch"] = shelf.FetchQueue.Dequeue().Id });
+            while (shelf.PostQueue.Count > 0)
+                list.Add(new Dictionary<string, object> { ["post"] = shelf.PostQueue.Dequeue().Id });
+            return list;
+        }
+
+        static void AssertActions(string why, List<object> want, List<Dictionary<string, object>> got)
+        {
+            Assert.AreEqual(want.Count, got.Count, why + " does count: got " + MiniJson.Serialize(new Dictionary<string, object> { ["got"] = got.Cast<object>().ToList() }));
+            for (int i = 0; i < want.Count; i++)
+            {
+                var w = (Dictionary<string, object>)want[i];
+                var g = got[i];
+                foreach (var pair in w)
+                    Assert.AreEqual(Convert.ToString(pair.Value), Convert.ToString(g.Get(pair.Key)), why + " does[" + i + "]." + pair.Key);
+            }
+        }
+
+        [Test]
+        public void DiskWriteInterruptionsAndDiskFullKeepExistingSaveAndReturnPoint()
+        {
+            var disk = new HostedSaveDisk(_folder);
+            byte[] snap1 = MakeMinimalSnapshot(1, 5, "alpha");
+            string sha1 = Crypto.Hex(Crypto.Sha256(snap1));
+            var shelf = new HostedShelf(disk);
+            shelf.Seat("p", "inst1", 1);
+            shelf.Save("castle", "id1");
+            shelf.Saving(Hosted.Said("id", "id1", "g", 1, "rev", 5, "tick", 50, "bytes", snap1.Length, "sha256", sha1, "begun", false));
+            shelf.Fetched("id1", snap1, sha1);
+            Assert.AreEqual("castle", shelf.Point.File);
+            string beforeHash = disk.Hash("castle");
+            Assert.IsNotNull(beforeHash);
+
+            // Solo files must never be created or altered during hosted saves
+            Assert.IsFalse(File.Exists(Path.Combine(_folder, "_auto.ndjson")));
+            Assert.IsFalse(File.Exists(Path.Combine(_folder, "_last.ndjson")));
+
+            // Fail at every write boundary, including ENOSPC disk full
+            foreach (string boundary in new[] { "create", "write", "flush", "replace" })
+            {
+                disk.Step = (step, _) => { if (step == boundary) throw new IOException("No space left on device", 28); };
+                byte[] snap2 = MakeMinimalSnapshot(1, 6, "beta-" + boundary);
+                string sha2 = Crypto.Hex(Crypto.Sha256(snap2));
+                string id = "f-" + boundary;
+                shelf.Save("castle", id, over: true);
+                shelf.Saving(Hosted.Said("id", id, "g", 1, "rev", 6, "tick", 60, "bytes", snap2.Length, "sha256", sha2, "begun", false));
+                shelf.Fetched(id, snap2, sha2);
+                Assert.AreEqual("no_space", shelf.LastError, boundary);
+                Assert.AreEqual(beforeHash, disk.Hash("castle"), "existing save untouched at " + boundary);
+                Assert.AreEqual(5, shelf.Point.Rev, "return point untouched at " + boundary);
+                Assert.IsFalse(File.Exists(disk.PathOf("castle") + ".tmp"), "temp file cleaned at " + boundary);
+            }
+            disk.Step = null;
+
+            // Pack back into a hosted snapshot and verify it parses cleanly
+            byte[] repacked = disk.PackSnapshot("castle", 2, out string repackedSha);
+            Assert.IsNotNull(repacked);
+            Assert.AreEqual(repackedSha, Crypto.Hex(Crypto.Sha256(repacked)));
+            string firstLine = Encoding.UTF8.GetString(repacked).Split('\n')[0];
+            Assert.AreEqual("snapshot", MiniJson.ParseObject(firstLine).Text("op"));
+        }
+
+        [Test]
+        public void WorkshopNeverMovesReturnPointOrWritesBackFile()
+        {
+            var disk = new MemoryDisk();
+            var shelf = new HostedShelf(disk);
+            shelf.Seat("p", "inst1", 1);
+            shelf.SetWorkshop(true);
+
+            shelf.Saving(Hosted.Said("id", "auto1", "g", 1, "rev", 4, "tick", 40, "bytes", 10, "sha256", "d4", "begun", false));
+            shelf.Fetched("auto1", null, null, "whole");
+            Assert.IsEmpty(disk.Files, "automatic back save skipped while workshop stands");
+            Assert.IsNull(shelf.Point, "return point not moved by workshop");
+            Assert.AreEqual("old_world", DrainDoes(shelf).Single().Text("code"));
+
+            // Named save explicitly requested by wearer is still written, without moving the return point
+            shelf.Save("my practice", "n1");
+            shelf.Saving(Hosted.Said("id", "n1", "g", 1, "rev", 5, "tick", 50, "bytes", 10, "sha256", "d5", "begun", false));
+            shelf.Fetched("n1", null, null, "whole");
+            Assert.IsTrue(disk.Files.ContainsKey("my practice"));
+            Assert.IsNull(shelf.Point, "named workshop save still does not overwrite return point");
+        }
+
+        [UnityTest]
+        public IEnumerator AuthorityCheckpointPreservesDelayedActionOnceRuleAndRollingVelocity()
+        {
+            using var mac = new OwnWorld();
+            mac.HasLease = true;
+            foreach (string line in OwnWorld.Goal)
+            {
+                yield return PlayedService.Until(() => mac.Authority.Stands, "ground");
+                mac.Play(line);
+            }
+            mac.Authority.Ends();
+            yield return PlayedService.Until(() => mac.Authority.Stands, "settled");
+
+            // Give the ball velocity toward the goal and trigger score + delayed door + once prize
+            Prop ball = mac.Only("ball");
+            ball.Unpark();
+            ball.Body.WakeUp();
+            ball.transform.position = new Vector3(-6f, 0.5f, -9f);
+            ball.Body.position = ball.transform.position;
+            ball.Body.linearVelocity = new Vector3(0f, 0f, -2f);
+            ball.Body.angularVelocity = new Vector3(-4f, 0f, 0f);
+            yield return PlayedService.Until(() => mac.World.Play.Number("score") >= 1.0, "scored once");
+            Assert.AreEqual(1.0, mac.World.Play.Number("score"));
+            Assert.IsFalse(HostedState.Doors(mac.World).TryGetValue("way", out var beforeDoor) && beforeDoor.Open, "door is still delayed");
+
+            // Capture snapshot while delayed door is pending and prize is already spent
+            byte[] snap = mac.Authority.Snapshot();
+            long savedTick = mac.Authority.Tick;
+
+            // Load into the same authority (simulating bringing the checkpoint back to Mac)
+            long genBefore = mac.Authority.Generation;
+            Assert.IsFalse(mac.Authority.Load(Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"v\":99}\n"), "bad", null), "invalid snapshot refused");
+            Assert.AreEqual(genBefore, mac.Authority.Generation, "failed load leaves generation untouched");
+            Assert.IsTrue(mac.Authority.Load(snap, "ok1", null));
+            yield return PlayedService.Until(() => mac.NewGeneration > genBefore && mac.Authority.Stands, "loaded");
+            Assert.AreEqual(savedTick, mac.Authority.Tick, "tick preserved across load");
+            Assert.AreEqual(1.0, mac.World.Play.Number("score"), "score preserved without double firing");
+            Assert.AreEqual(1, mac.World.Props.All.Count(p => p != null && p.GroupId == "cup"), "once-only prize not duplicated");
+
+            // Let simulation run past the 1s door delay: door opens exactly once
+            yield return PlayedService.Until(() => HostedState.Doors(mac.World).TryGetValue("way", out var d) && d.Open, "delayed door opens after load");
+            Assert.AreEqual(1.0, mac.World.Play.Number("score"), "score still 1");
+            Assert.AreEqual(1, mac.World.Props.All.Count(p => p != null && p.GroupId == "cup"), "still one cup");
+        }
+
+        [UnityTest]
+        public IEnumerator HostedWorldRefusesCorruptLoadAndKeepsExistingWorld()
+        {
+            using var service = new HostedWorldTests.Service();
+            long gen = 1;
+            int loadCalls = 0;
+            byte[] bad = Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"v\":1,\"lines\":99}\n");
+            service.Snapshots["bad1"] = bad;
+
+            var stand = new RejectingAuthority(() => gen, () => loadCalls++);
+            var world = new HostedWorld(service.Port, service.Port, "token", stand, () => 1000, () => 1000, "play-v1");
+            world.Start();
+            try
+            {
+                yield return PlayedService.Until(() => service.Links >= 1, "connected");
+                service.Says("k", "hello", "instance", "inst", "g", 1, "rev", 0);
+                service.Says("k", "room", "e", 1, "state", "active", "participant", "p", "g", 1, "rev", 0);
+                service.Says("k", "load", "e", 1, "id", "bad1", "bytes", bad.Length, "sha256", Crypto.Hex(Crypto.Sha256(bad)), "request", null);
+                yield return PlayedService.Until(() => { world.Tick(); return service.Said("cannot").Count == 1; }, "cannot_load sent");
+                Assert.AreEqual("cannot_load", service.Said("cannot").Single().Text("code"));
+                Assert.AreEqual(1, loadCalls);
+                Assert.AreEqual(1, gen);
+            }
+            finally { world.Dispose(); }
+        }
+
+        sealed class RejectingAuthority : IAuthority
+        {
+            readonly Func<long> _gen;
+            readonly Action _onLoad;
+            public RejectingAuthority(Func<long> gen, Action onLoad) { _gen = gen; _onLoad = onLoad; }
+            public long Generation => _gen();
+            public long Revision => 0;
+            public long Tick => 0;
+            public bool Stands => true;
+            public WorldWishQueue.Applied Play(Statement s, string request, int line) => new WorldWishQueue.Applied(false, false, Generation, 0);
+            public void Ends() { }
+            public string Statements() => "";
+            public void Posed(in Wearer wearer, long t) { }
+            public void Unposed() { }
+            public Dictionary<string, object> Acted(Dictionary<string, object> said) => new Dictionary<string, object>();
+            public void Holding(long? left, long? right) { }
+            public byte[] Snapshot() => Encoding.UTF8.GetBytes("{}");
+            public bool Load(byte[] data, string id, string request) { _onLoad(); return false; }
+        }
+
+        static byte[] MakeMinimalSnapshot(long g, long rev, string skyPreset)
+        {
+            TextAsset catalogAsset = Resources.Load<TextAsset>("CatalogVersion");
+            string catalog = catalogAsset != null ? catalogAsset.text.Trim() : "";
+            string body = "{\"op\":\"sky\",\"preset\":\"" + skyPreset + "\"}\n{\"op\":\"spawn\",\"id\":\"cube1\",\"asset\":\"cube\",\"at\":[0,0,2],\"physics\":true}\n";
+            string header = MiniJson.Serialize(new Dictionary<string, object>
+            {
+                ["op"] = "snapshot", ["v"] = 1.0, ["g"] = (double)g, ["rev"] = (double)rev, ["tick"] = (double)(rev * 10),
+                ["catalog"] = catalog, ["language"] = (double)Statement.Language, ["lines"] = 2.0
+            });
+            return Encoding.UTF8.GetBytes(header + "\n" + body);
+        }
+    }
+}

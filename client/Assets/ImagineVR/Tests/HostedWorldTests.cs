@@ -30,6 +30,7 @@ namespace ImagineVR.Tests
             public int Port => ((IPEndPoint)_tcp.LocalEndpoint).Port;
             /// <summary>What becomes of a turn: its status and what is written of its answer at once. One that `Holds` is not ended there.</summary>
             public Func<Call, (int Status, string Body)> Turn = _ => (200, Built);
+            public readonly Dictionary<string, byte[]> Snapshots = new Dictionary<string, byte[]>();
             public volatile bool Holds;
             public volatile string Later = "";
 
@@ -81,7 +82,16 @@ namespace ImagineVR.Tests
                     More = Header("X-Preferences") != null || Header("X-Talk-To") != null
                 };
                 lock (_calls) _calls.Add(call);
-                (int status, string answer) = asked[0] == "PUT" ? (204, "") : call.Path == "/v1/turn" ? Turn(call) : (200, "{}");
+                (int status, string answer) = asked[0] == "PUT" ? (204, "")
+                    : asked[0] == "GET" && call.Path.StartsWith("/control/world/snapshot/", StringComparison.Ordinal) ? SnapshotAnswer(call.Path.Substring("/control/world/snapshot/".Length))
+                    : call.Path == "/v1/turn" ? Turn(call) : (200, "{}");
+                if (asked[0] == "GET" && call.Path.StartsWith("/control/world/snapshot/", StringComparison.Ordinal))
+                {
+                    byte[] raw = Encoding.UTF8.GetBytes(answer);
+                    await Write(stream, "HTTP/1.1 " + status + " Said\r\nContent-Type: application/x-ndjson\r\nContent-Length: " + raw.Length + "\r\nConnection: close\r\n\r\n");
+                    await stream.WriteAsync(raw, 0, raw.Length);
+                    return;
+                }
                 await Write(stream, "HTTP/1.1 " + status + " Said\r\nContent-Type: application/x-ndjson\r\n" + (status == 204 ? "" : "Transfer-Encoding: chunked\r\n") + "Connection: close\r\n\r\n");
                 if (status == 204) return;
                 await Chunk(stream, answer);
@@ -94,6 +104,11 @@ namespace ImagineVR.Tests
                     if (later.Length > 0) await Chunk(stream, later);
                 }
                 await Write(stream, "0\r\n\r\n");
+            }
+
+            (int, string) SnapshotAnswer(string id)
+            {
+                lock (Snapshots) return Snapshots.TryGetValue(id, out byte[] data) ? (200, Encoding.UTF8.GetString(data)) : (404, "");
             }
 
             static Task Write(Stream stream, string text) { byte[] bytes = Encoding.UTF8.GetBytes(text); return stream.WriteAsync(bytes, 0, bytes.Length); }
@@ -158,6 +173,7 @@ namespace ImagineVR.Tests
             public string Statements() => "{\"op\":\"sky\",\"time\":\"day\"}\n";
             public void Holding(long? left, long? right) { Held = (left, right); for (int i = 0; i < Commits; i++) Changes(); }
             public byte[] Snapshot() => Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"rev\":" + Revision + "}\n");
+            public bool Load(byte[] data, string id, string request) => true;
         }
 
         const string First = "1111222233334444", Second = "5555666677778888";

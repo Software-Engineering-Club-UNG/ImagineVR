@@ -20,17 +20,18 @@ namespace ImagineVR
         }
 
         readonly List<Checkpoint> _checkpoints = new List<Checkpoint>();
+        readonly HashSet<string> _known = new HashSet<string>();
         Checkpoint _uploading;
         long _changed = -1, _safeGeneration, _safeRevision = -1;
         double _savedAt = double.NegativeInfinity, _trySavingAt = double.NegativeInfinity;
-        bool _cannotAutoSave;
+        bool _cannotAutoSave, _workshop, _wishWorkshop;
         string _savedBeforeWish;
 
         void AskForCheckpoint(Dictionary<string, object> said)
         {
             if (said.Number("e") != _e || said.Number("g") != _world.Generation) return;
             string id = said.Text("id");
-            if (id == null || _checkpoints.Exists(save => save.Id == id)) return;
+            if (id == null || !_known.Add(id)) return;
             _checkpoints.Add(new Checkpoint { Id = id, G = _world.Generation, Asked = _clock() });
         }
 
@@ -60,9 +61,10 @@ namespace ImagineVR
         void CheckpointParticipant()
         {
             NewCheckpointGeneration("reset");
+            _known.Clear();
             (_safeGeneration, _safeRevision) = (0, -1);
             _savedAt = _trySavingAt = double.NegativeInfinity;
-            _cannotAutoSave = false;
+            _cannotAutoSave = _workshop = _wishWorkshop = false;
         }
 
         void CheckpointChange(long revision, string commit)
@@ -84,12 +86,14 @@ namespace ImagineVR
 
         void AutomaticCheckpoint(double now, bool beforeWish)
         {
-            if (_cannotAutoSave || _checkpoints.Count != 0 || now < _trySavingAt || Participant == null ||
+            if (_cannotAutoSave || _workshop || _wishWorkshop || _checkpoints.Count != 0 || now < _trySavingAt || Participant == null ||
                 RoomState != "active" && RoomState != "suspended" || !_world.Stands || _changed < 0 ||
                 _safeGeneration == _world.Generation && _changed <= _safeRevision) return;
             if (!beforeWish && (_queue.Current != null || now - _savedAt < SaveEvery)) return;
 
-            var save = new Checkpoint { Id = Crypto.Hex(Crypto.Random(8)), G = _world.Generation, Asked = now, Automatic = true };
+            string id = Crypto.Hex(Crypto.Random(8));
+            _known.Add(id);
+            var save = new Checkpoint { Id = id, G = _world.Generation, Asked = now, Automatic = true };
             _checkpoints.Add(save);
             Capture(save, false);
         }
@@ -97,7 +101,7 @@ namespace ImagineVR
         WorldWishQueue.Applied PlayLine(Statement line)
         {
             WorldWishQueue.Wish wish = _queue.Current;
-            if (line.IsWorld && wish.Request != _savedBeforeWish)
+            if (line.IsWorld && !Authority.Told(line.Op) && wish.Request != _savedBeforeWish)
             {
                 _savedBeforeWish = wish.Request;
                 AutomaticCheckpoint(_clock(), true);
@@ -172,6 +176,60 @@ namespace ImagineVR
             if (save.Automatic) _trySavingAt = _clock() + SaveBackoff;
             if (Connected && _link != null)
                 Say(new Dictionary<string, object> { ["k"] = "cannot", ["id"] = save.Id, ["code"] = code });
+        }
+
+        void LoadCheckpoint(Dictionary<string, object> said)
+        {
+            string id = said.Text("id"), sha = said.Text("sha256"), request = said.Text("request");
+            if (id == null || !_known.Add(id)) return;
+            int bytes = said.Number("bytes") is double size && size >= 0 && size <= CheckpointBytes ? (int)size : -1;
+            if (bytes <= 0 || sha == null) { CannotLoad(id); return; }
+            Link link = _link;
+            long epoch = _e;
+            string participant = Participant;
+            Task.Run(async () =>
+            {
+                byte[] data = await Gets(id, bytes).ConfigureAwait(false);
+                bool whole = data != null && data.Length == bytes && Crypto.Hex(Crypto.Sha256(data)) == sha;
+                _came.Enqueue(() =>
+                {
+                    if (_disposed || participant != Participant) return;
+                    if (!whole || !_world.Load(data, id, request))
+                    {
+                        if (link == _link && epoch == _e) CannotLoad(id);
+                        return;
+                    }
+                    _checkpoints.Clear();
+                });
+            });
+        }
+
+        void CannotLoad(string id)
+        {
+            if (Connected && _link != null)
+                Say(new Dictionary<string, object> { ["k"] = "cannot", ["id"] = id, ["code"] = "cannot_load" });
+        }
+
+        async Task<byte[]> Gets(string name, int expected)
+        {
+            try
+            {
+                using (var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, "http://127.0.0.1:" + _door.Port + "/control/world/snapshot/" + name))
+                {
+                    request.Headers.Add("X-App-Token", _token);
+                    using (var until = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(_over.Token))
+                    {
+                        until.CancelAfter(TimeSpan.FromSeconds(15));
+                        using (System.Net.Http.HttpResponseMessage answer = await _http.SendAsync(request, System.Net.Http.HttpCompletionOption.ResponseContentRead, until.Token).ConfigureAwait(false))
+                        {
+                            if ((int)answer.StatusCode != 200) return null;
+                            byte[] data = await answer.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                            return data.Length <= CheckpointBytes && data.Length == expected ? data : null;
+                        }
+                    }
+                }
+            }
+            catch (Exception) { return null; }
         }
     }
 }

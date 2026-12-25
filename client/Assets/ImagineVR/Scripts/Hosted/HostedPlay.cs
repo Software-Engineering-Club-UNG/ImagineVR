@@ -16,6 +16,8 @@ namespace ImagineVR
         public Func<byte[], string> Speaks = _ => null;
         public Action Stops = () => { };
         public Func<string, Dictionary<string, object>, HostedAct> Acts = (_, _) => null;
+        public Func<string, string> Saves = _ => null;
+        public Func<string> LastSaveLabel = () => null;
 
         public Follower Follower { get; private set; }
         public Terminal Terminal { get; private set; }
@@ -398,6 +400,28 @@ namespace ImagineVR
                 case "ready": if (text.Length > 0) Terminal.Note(text); break;
             }
         }
+
+        public void SaveNote(string name, string code)
+        {
+            Terminal.Note(SaveMessage(name, code));
+        }
+
+        public static string SaveMessage(string name, string code) => code switch
+        {
+            "saved" => "Saved \"" + name + "\" on this headset.",
+            "loaded" => "Loaded \"" + name + "\" on the Mac.",
+            "no_space" => "Could not save \"" + name + "\": this headset is out of storage space.",
+            "cannot_write" => "Could not save \"" + name + "\": this headset could not write the file.",
+            "not_whole" => "Could not finish \"" + name + "\": the transfer was incomplete.",
+            "old_world" => "That save belonged to an earlier world and was skipped.",
+            "cannot_load" => "This world can't be opened on the Mac.",
+            "too_big" => "That world is too large to save on this headset.",
+            "too_slow" => "The save took too long. Try again.",
+            "broke" => "The Mac could not prepare that save.",
+            "not_saved" => "The connection ended before \"" + name + "\" was saved.",
+            "not_loaded" => "The connection ended before \"" + name + "\" finished loading.",
+            _ => "Could not finish \"" + name + "\" (" + code + ")."
+        };
 
         void OnDestroy()
         {

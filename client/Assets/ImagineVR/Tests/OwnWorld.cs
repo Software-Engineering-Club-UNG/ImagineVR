@@ -44,7 +44,7 @@ namespace ImagineVR.Tests
             Commits.Add(commit);
             Told(commit);
         }
-        void IUplink.NewWorld(long generation, string why)
+        void IUplink.NewWorld(long generation, string why, string id, string request)
         {
             _committed = 0;
             NewGeneration = generation;

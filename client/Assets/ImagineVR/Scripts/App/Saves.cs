@@ -875,6 +875,51 @@ namespace ImagineVR
             return path;
         }
 
+        internal static List<(string Path, string Name)> ListSaved(string folder)
+        {
+            var result = new List<(string Path, string Name)>();
+            Guard("list", () =>
+            {
+                if (!Directory.Exists(folder)) return;
+                var paths = new SortedSet<string>(StringComparer.Ordinal);
+                foreach (string file in Directory.GetFiles(folder, Prefix + "*"))
+                {
+                    if (file.EndsWith(Extension, StringComparison.Ordinal)) paths.Add(file);
+                    else if (file.EndsWith(Extension + Before, StringComparison.Ordinal)) paths.Add(file.Substring(0, file.Length - 4));
+                }
+                foreach (string path in paths) result.Add((path, NameIn(path)));
+            });
+            return result;
+        }
+
+        internal static string PathForHostedName(string folder, string name) => Path.Combine(folder, FileName(Key(name)) + Extension);
+
+        internal static string FreePathForHosted(string folder, string name)
+        {
+            string key = Key(name);
+            if (key.Length == 0) key = "world";
+            string file = FileName(key), path = Path.Combine(folder, file + Extension);
+            for (int n = 2; There(path); n++) path = Path.Combine(folder, file + "_" + n + Extension);
+            return path;
+        }
+
+        internal bool LoadFromPath(string path, string label)
+        {
+            if (Loading) return false;
+            Flush();
+            Reading read = Read(path);
+            if (read == null || read.Place == 0)
+            {
+                _world.Note("that save is too damaged to read");
+                return false;
+            }
+            string amiss = Amiss(read, label);
+            if (amiss != null) _world.Note(amiss);
+            Loading = true;
+            _loading = StartCoroutine(Replay(read.Statements, label, null, null, null));
+            return true;
+        }
+
         /// <summary>
         /// Every save's path and the name it was given; those still being written for the first time only
         /// if `coming`. Nothing waits for the disk here: while something is being written the folder is

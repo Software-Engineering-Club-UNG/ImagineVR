@@ -248,6 +248,15 @@ namespace ImagineVR
             return ((int)status, whole ? into.Data.ToArray() : null);
         }
 
+        public async Task<(int Status, byte[] Body)> PostSave(HostedShelf.Upload save)
+        {
+            Whole into = null;
+            var headers = new List<string> { "X-Imagine-Pass", save.Pass, "X-Imagine-Sha256", save.Sha256 };
+            if (save.Request != null) { headers.Add("X-Imagine-Request"); headers.Add(save.Request); }
+            (long status, bool whole) = await Ask("POST", save.Path, () => into = new Whole(Wire.Longest), save.Body, "application/x-ndjson", 35, headers.ToArray()).ConfigureAwait(false);
+            return ((int)status, whole ? into.Data.ToArray() : null);
+        }
+
         /// <summary>The status, or 0 if none came, and whether everything did.</summary>
         Task<(long, bool)> Ask(string method, string path, Func<DownloadHandler> into, byte[] body, string type, int timeout, params string[] headers)
         {
