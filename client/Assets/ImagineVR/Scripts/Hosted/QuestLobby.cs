@@ -698,7 +698,9 @@ namespace ImagineVR
 
         void Leave()
         {
+            bool over = _link.State == LinkState.Idle;      // what became of the session has been read: nothing more will change by itself
             _link.Leave();
+            if (over) _hadSession = false;
             if (_link.State == LinkState.Idle && !_hadSession) Go(Page.Home);
             else _leaving = true;
         }

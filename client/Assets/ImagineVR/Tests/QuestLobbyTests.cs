@@ -210,6 +210,28 @@ namespace ImagineVR.Tests
             }
         }
 
+        /// <summary>The last world of a Mac is on the first panel, and there has to be a way there from the end of a session.</summary>
+        [UnityTest]
+        public IEnumerator BackLeadsToTheFirstPanelAfterASessionHasEnded()
+        {
+            _app = new GameObject("App");
+            QuestLobby lobby = _app.AddComponent<QuestLobby>();
+            yield return null;
+            const BindingFlags Inst = BindingFlags.Instance | BindingFlags.NonPublic;
+            FieldInfo Field(string name) => typeof(QuestLobby).GetField(name, Inst);
+            string Heading() => ((TMPro.TextMeshProUGUI)Field("_heading").GetValue(lobby)).text;
+            Type page = typeof(QuestLobby).GetNestedType("Page", BindingFlags.NonPublic);
+            typeof(QuestLobby).GetMethod("Go", Inst).Invoke(lobby, new[] { Enum.Parse(page, "Connecting") });
+            Field("_hadSession").SetValue(lobby, true);
+            yield return null;
+            Assert.AreEqual("Connection ended", Heading());
+            var options = (List<(string Label, Action Do)>)Field("_options").GetValue(lobby);
+            CollectionAssert.Contains(options.Select(each => each.Label), "Your own world");
+            options.Single(each => each.Label == "Back").Do();
+            for (int i = 0; i < 3; i++) yield return null;
+            Assert.AreEqual("ImagineVR", Heading(), "Back did nothing");
+        }
+
         [Test]
         public void EveryLetterCanBeReachedWithTheStickAndAsMuchCanBeWrittenAsOneWishMayHave()
         {
