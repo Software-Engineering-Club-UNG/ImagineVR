@@ -26,6 +26,7 @@ from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIO
 from . import keeping, prefs, spare, stt, wire
 from .devices import Devices
 from .doors import Listener
+from .effects import Effects
 from .fix import name_of
 from .gate import Gate, Strangers, before
 from .identity import Identity
@@ -229,6 +230,7 @@ class Hosting:
         self.traces = Traces(data, instance, about.build, self.clock.now)
         self.research = Research(data, self.clock.now)
         self.watch = Watch()
+        self.effects = Effects(self.watch)
         self.markers = MarkerStore(data, self.clock.now)
         self._counts: Counter = Counter()       # since the last sample
         self._late, self._looked, self._sampled = 0.0, self.clock.awake(), self.clock.now()
@@ -298,6 +300,7 @@ class Hosting:
             self._tell_research()
         if self.watch.follow(self.room.trace, self.room.e, self.room.g, self.room.state in ("connected", "recovering", "active")):
             self._tell_watch()
+        self._tell_effects(self.effects.look(g=self.room.g, playing=self.room.state == "active", now=self.clock.now()))
         conn = self.room.conn
         if conn is None:
             return
@@ -750,6 +753,8 @@ class Hosting:
             self.keeping.saved(_id(said, "id"), wire.whole(said, "g"), wire.whole(said, "rev"), _id(said, "sha256", _SHA256), said.get("code"))
         elif kind == "stop":
             self.wishes.stop(_id(said) if said.get("request") is not None else None)
+        elif kind == "dismiss":
+            self._tell_effects(self.effects.dismiss())
         elif kind == "research":
             if type(enabled := said.get("enabled")) is not bool:
                 raise Fault("not_understood")
@@ -775,6 +780,24 @@ class Hosting:
         for end in (self.room.conn, self.world):
             if end is not None:
                 end.line.say({"k": "watch_state", **self.watch.state}, self.room.e)
+
+    # ---- playing along (#288)
+
+    def _tell_effects(self, said: list[dict]) -> None:
+        for each in said:
+            for end in (self.room.conn, self.world):
+                if end is not None:
+                    end.line.say(each, self.room.e)
+
+    def _asked_effect(self, end: End, said: dict) -> None:
+        room = self.room
+        self.flush()        # what is over is over before it is counted
+        found = self.effects.ask(_id(said, "id"), said, trace=room.trace, g=room.g, playing=room.state == "active", now=self.clock.now())
+        if found["k"] == "effect_no":
+            end.line.say(found, room.e)
+            return
+        self.traces.write(room.trace, "effect", epoch=room.epoch, what=found["kind"])
+        self._tell_effects([found])
 
     def _research_grant(self) -> Grant | None:
         return self.research.grant(self.room.trace, self.room.e) if self.room.state == "active" else None
@@ -957,6 +980,10 @@ class Hosting:
             self.keeping.put_down(_id(said, "id"), said.get("e"), *(wire.whole(said, each) for each in ("g", "rev", "tick")), said.get("begun") is True, self._put_down.pop(_id(said, "snapshot"), None))
         elif kind == "cannot":
             self.keeping.cannot(_id(said, "id"), str(said.get("code")))
+        elif kind == "effect":          # one of an epoch that is over is refused by name, not dropped
+            self._asked_effect(end, said)
+        elif kind == "effect_end":
+            self._tell_effects(self.effects.end(_id(said, "id"), str(said.get("why"))))
         elif said.get("e") != room.e:
             return
         elif kind == "commit":

@@ -39,6 +39,7 @@ SPENT = ("requests", "confirmed", "calculated", "estimated", "unpriced", "beside
 # the service's events, by their category, and what each may say
 EVENTS = {
     "room": ("session", ("state", "why")), "link": ("session", ("what", "code")), "paired": ("session", ("way",)),
+    "effect": ("session", ("what",)),
     "transcribed": ("turn", ("seconds", "outcome")), "dispatched": ("turn", ("call", "who")), "first_token": ("turn", ("call", "who")), "turn_over": ("turn", ("seconds", "outcome", "code", "calls", *SPENT)),
     "spent": ("turn", SPENT),
     "saved": ("save", ("what", "code")),
