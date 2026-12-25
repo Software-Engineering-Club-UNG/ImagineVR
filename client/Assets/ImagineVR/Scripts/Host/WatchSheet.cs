@@ -400,7 +400,7 @@ namespace ImagineVR
                 _view.gameObject.SetActive(false);
                 _view.texture = null;
                 foreach (TextMeshProUGUI each in new[] { _legend, _title, _said, _goal }) each.gameObject.SetActive(false);
-                y = Say(_status, "Host only — watching is turned off on the headset. Permission can only be granted from VR.", Pad, y, Main, 14f);
+                y = Say(_status, "Nobody can watch yet: whoever wears the headset has to allow it. There: X, Watching & privacy, Watch on Mac. The picture then comes up here by itself.", Pad, y, Main, 14f);
                 Put(_back, Pad, y);
                 return y + 40f;
             }

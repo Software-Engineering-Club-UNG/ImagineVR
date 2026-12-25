@@ -176,7 +176,7 @@ namespace ImagineVR
                 List<string> included = (_preview.Get("included_files") as List<object> ?? new List<object>()).OfType<string>().ToList();
                 string includedText = string.Join(", ", included.Take(8)) + (included.Count > 8 ? $" (+{included.Count - 8} more)" : "");
                 string researchNote = _researchOn && !_preview.Yes("research_available") ? " · no research recorded" : "";
-                preview = $"Mode: {_preview.Text("export_mode")} · {(_preview.Yes("mac_only") ? "Mac-only (no headset trace)" : "Headset + Mac")}{researchNote} · ~{_preview.Number("estimated_bytes") ?? 0:0} B\n"
+                preview = $"Mode: {_preview.Text("export_mode")} · {(_preview.Yes("mac_only") ? "Mac-only (no headset trace)" : "Headset + Mac")}{researchNote} · about {HostWords.Megabytes(_preview.Number("estimated_bytes") ?? 0)}\n"
                     + "Included: " + includedText + "\n"
                     + "Excluded: " + string.Join(", ", (_preview.Get("excluded_categories") as List<object> ?? new List<object>()).OfType<string>());
             }

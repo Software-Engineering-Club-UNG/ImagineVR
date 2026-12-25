@@ -139,10 +139,13 @@ namespace ImagineVR.Tests
             yield return Open();
             _host.Camera.targetTexture = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             Screens.World = () => _world;
+            Screens.Go(HostPage.Watch);
+            yield return Passes(0.2f);
+            StringAssert.Contains("Nobody can watch yet", Read(), "and it says how that is allowed");
             Allows(true, help, mischief);
             yield return Until_(() => _world.Watch.Watch, "they let somebody watch");
-            Screens.Go(HostPage.Watch);
             yield return Passes(1.6f);
+            Assert.IsNotNull(View, "the picture comes up by itself");
             Assert.IsFalse(_world.Authority.Wearer.Put, "they stand where they stood: nothing has put them anywhere since");
         }
 

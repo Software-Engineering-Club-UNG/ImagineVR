@@ -57,7 +57,7 @@ namespace ImagineVR
                 _forget[i] = Button("Forget", Main, () => Forget(_deviceRows[row]), 42f);
             }
 
-            Beside(("HOST ONLY", "The Mac processes the world, speech and requests. Viewing and desktop interaction are off."),
+            Beside(("WATCHING ALONG", "Whoever wears the headset has to allow it: X, Watching & privacy, Watch on Mac. Then open Live view here."),
                 ("FROM YOUR QUEST 3S", "Open Nearby computers, select this Mac and enter the six digits. Join the world on the headset when ready."),
                 ("CONNECTION", "Use the same private Wi-Fi on both devices. If discovery is blocked, check Local Network permission for ImagineVR in Mac System Settings."));
             _qrCard = HostLook.Block(At, "Pairing QR", 696f, 16f, 428f, 474f, Pal.Hex("#0B0D12"));
@@ -289,7 +289,7 @@ namespace ImagineVR
             {
                 HostButton confirm = _ending ? _end : _closing ? _close : _deleteResearch;
                 confirm.Label.text = _ending ? "End this session" : _closing ? "Close room and end" : "Confirm delete research";
-                Put(confirm, Pad, y);
+                Put(confirm, Pad, y, width: 320f);
                 y += High + 10f;
             }
             else if (state == "closed" && !_busy) { Put(_open, Pad, y, true); y += High + 10f; }
