@@ -16,6 +16,7 @@ namespace ImagineVR
         readonly TextMeshProUGUI _status, _legend;
         readonly HostButton _follow, _free, _tabletop, _return, _pause, _clean, _hide, _back;
         bool _cleanView, _hidden, _dragging;
+        (SpectatorCamera.ViewMode, bool, bool, string) _told;       // what the caption was written for
 
         HostWorld ActiveWorld => Host.World?.Invoke();
 
@@ -70,7 +71,10 @@ namespace ImagineVR
             }
             Handles(Mouse.current);
             bool showing = SyncVisibility();
-            if (showing != _view.gameObject.activeSelf) Again();
+            SpectatorCamera cam = ActiveWorld?.Spectator;
+            var shown = cam != null ? (cam.Mode, cam.Paused, cam.Degraded, ActiveWorld.RoomState) : default;
+            if (showing != _view.gameObject.activeSelf || !shown.Equals(_told)) Again();
+            _told = shown;
         }
 
         /// <summary>Dragging over the picture turns it, with shift or the other button it moves, and two fingers or the wheel come nearer.</summary>
