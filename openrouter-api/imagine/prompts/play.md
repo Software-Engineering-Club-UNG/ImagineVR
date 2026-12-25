@@ -7,7 +7,7 @@ Counters
 Places that trigger
 - `{"op":"zone","id":"cup","at":[0,0.1,60],"radius":0.3}` an unseen volume (`radius`, or `size` [w,h,d]; `at` is its centre). `"show":"ring"`, `"beam"`, `"flag"` or `"glow"` marks it. `"on":"<id>"` fixes it to a thing's foot, or `offset` [x,y,z] from it. `"effect":{"damage":10}` works on what is inside: `damage`, `heal` (a second), `kill`, and on loose things, the user and their ride: `push` [x,y,z] (current, wind), `slow` 0.05..1 (mud), `boost` 1..5, `gravity` (0 floats, -0.3 lifts; a ride only below 0), `"water":true` (swim; light things float, heavy sink; unseen: lay a thin blue `glass` top on it).
 
-Stages
+Stages: rounds, waves
 - `{"op":"stage","id":"wave1","goal":"Hold the gate","first":true,"enter":[...actions...],"next":"wave2","timeout":90,"fail":"lost"}` Entering a stage shows its `goal` and runs `enter`. A rule with `"stage":"wave1"` only works during it.
 
 More rules

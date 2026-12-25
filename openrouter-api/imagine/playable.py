@@ -703,8 +703,13 @@ class Playable:
         return out
 
     def ask(self) -> str:
-        """What the model is asked, once, of what is left. Nothing when there is nothing to ask."""
+        """
+        What the model is asked, once, of what is left. Nothing when there is nothing to ask: a goal without its mark is told with
+        the rest, but by itself it is not worth a request that somebody pays for and waits for.
+        """
         faults = self.faults()
+        if all(fault.kind == "mark" for fault in faults):
+            return ""
         for fault in faults:
             log.warning("this game cannot be played as written: %s", fault.logged())
         return ASK.format(faults="\n".join(f"- {fault}" for fault in faults[:MOST]), most=MOST) if faults else ""

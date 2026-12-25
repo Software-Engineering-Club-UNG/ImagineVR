@@ -103,13 +103,18 @@ THERE = {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0, 0, 20]}
 
 
 @pytest.mark.parametrize("stmt", [HUD, STAGE, RULE], ids=["hud", "stage", "rule"])
-def test_a_mark_on_nothing_is_asked_about_and_never_said_to_the_wearer(stmt):
+def test_a_mark_on_nothing_is_no_request_of_its_own_and_is_never_said_to_the_wearer(stmt):
     turn, world = game(stmt)
     [fault] = turn.faults()
-    assert (fault.kind, fault.name) == ("mark", "lighthouse") and "lighthouse" in turn.ask()
+    assert (fault.kind, fault.name) == ("mark", "lighthouse") and turn.ask() == ""
     closing = {"op": "say", "text": "There you are."}
     assert turn.told(closing) is closing and turn.told(None) is None and turn.held(None, closing) is None
     assert turn.mend() == [] and (world.rules or world.extras or world.globals), "nothing is taken out to put it right"
+
+
+def test_it_is_told_with_what_else_has_to_be_put_right():
+    turn, _ = game(HUD, {"op": "when", "id": "home", "event": "drop", "do": [{"act": "teleport", "who": "player", "to": "nowhere"}]})
+    assert {fault.kind for fault in turn.faults()} == {"mark", "target"} and "lighthouse" in turn.ask() and "nowhere" in turn.ask()
 
 
 @pytest.mark.parametrize("there", [THERE, {"op": "zone", "id": "lighthouse", "at": [0, 0, 20], "radius": 2}], ids=["thing", "zone"])
