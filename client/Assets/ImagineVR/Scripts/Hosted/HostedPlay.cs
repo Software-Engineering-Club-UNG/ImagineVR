@@ -57,6 +57,15 @@ namespace ImagineVR
         readonly Dictionary<string, object> _drafted = new Dictionary<string, object>();    // what waits for a yes, and the same
         readonly bool[] _took = new bool[2];        // the trigger of that hand was pulled at the card
         readonly Worn _worn = new Worn();
+        readonly Folding _folding = new Folding();
+        readonly Ideas _ideas = new Ideas();
+        readonly Dictionary<string, Recap> _recaps = new Dictionary<string, Recap>();     // of what is being built for them, by the name of the request
+        readonly HashSet<string> _landed = new HashSet<string>();                         // and which of those have put something there
+        readonly List<(string Request, bool Partial, float At)> _ended = new List<(string, bool, float)>();   // that are over, and whose recap waits for the last of it
+        bool _lights;           // the statement being played lets light into the dark room
+        float _heardAt, _rideSpeed;
+        Hints _hints;
+        HeldHelp _help;
         HeardCard _card;
         Photos _photos;
         HostedDraft _over, _rang;       // the one that was before them as they began to speak; and the last that was heard to come
@@ -69,6 +78,7 @@ namespace ImagineVR
         Wearer _wearer;
         TMP_FontAsset _font;
         TypeBox _box;
+        ReadBack _readBack;
         float _haltAt = -1f;
         long _heard;                    // the world whose lines are heard
         bool _plays, _told, _stood, _workshopHinted, _workshopDone;
@@ -124,17 +134,33 @@ namespace ImagineVR
             {
                 Again = () => "To see it again: " + Controls.Menu.Name(_rig.XrActive) + ", then Help & voice."
             };
-            First.Went += () => { Voice.Idea = First.Idea; if (!Voice.Recording) Terminal.SetHint(Voice.HintText()); };
+            First.Went += NextIdea;
+            First.Went += () => _folding.Told(Terminal);
             Follower.Built += First.Built;
+            Follower.Wished += Wished;
             Follower.Happened += once =>
             {
                 Statement s = Statement.Wrap(once);
                 if (once.Text("act") == "haptic") rig.Haptic(once.Text("hand") == "r", s.Num("strength", 0.5f), s.Num("seconds", 0.05f));
+                else if (once.Text("act") == "note") BuildFeel.News(Terminal, rig, s.Str("text", ""));
             };
             gameObject.AddComponent<PressHint>().Init(rig, right => _ride == null && HandReady(right));
             _photos = gameObject.AddComponent<Photos>();
             _photos.Init(rig, Terminal, () => Follower.World);
             gameObject.AddComponent<GoalMark>().Init(rig, () => _plays);
+            _readBack = gameObject.AddComponent<ReadBack>();
+            _readBack.Init(rig, Terminal, () => _ride.HasValue);
+            _help = gameObject.AddComponent<HeldHelp>();
+            _help.Init(rig);
+            _hints = gameObject.AddComponent<Hints>();
+            _hints.Rig = rig;
+            _hints.Terminal = Terminal;
+            _hints.World = () => Follower.World;
+            _hints.Busy = () => _open.Count > 0;
+            _hints.Silent = () => !_plays || Workshop || First.On || _firstAt >= 0f;
+            _hints.Ride = () => _ride is { } ride && ride.Frame.GetComponent<Mover>() is Mover on
+                ? new Hints.Ridden(on.Def.Id, Follower.RideDrive == "simple" ? null : Follower.RideDrive, Follower.RideFlies, Follower.RideOnRails || Follower.RideDrive == null, _rideSpeed)
+                : (Hints.Ridden?)null;
             Play(false);
         }
 
@@ -148,6 +174,8 @@ namespace ImagineVR
             world.Music = new Music(world);
             world.Sent += Goes;
             world.Noted += Terminal.Note;
+            world.Emptied += () => Terminal.SetRecap(null);
+            world.Given += prop => { if (!world.Aside) _hints.Given(prop); };
             Lines.Of(world);
             world.Photographed += _photos.Take;
             return world;
@@ -156,7 +184,11 @@ namespace ImagineVR
         void Shows(World world)
         {
             // (the same one once more, after the connection was lost, goes on with what was being said)
-            if (_heard != Follower.G) Lines.Hush();
+            if (_heard != Follower.G)
+            {
+                Lines.Hush();
+                NoRecap();
+            }
             _heard = Follower.G;
             if (Hud != null) Destroy(Hud.gameObject);
             Hud = new GameObject("Hud").AddComponent<Hud>();
@@ -176,6 +208,55 @@ namespace ImagineVR
             // an app that has been closed since doesn't know where they stood, and the Mac may have put them elsewhere while it could not say so
             if (Follower.Wearer is (Vector3 feet, float yaw, bool put) && (put || !_stood)) Goes(feet, yaw);
             _stood = true;
+            NextIdea();
+        }
+
+        void NextIdea()
+        {
+            World world = Follower.World;
+            if (world == null) return;
+            Voice.Idea = First.Idea ?? _ideas.Next(world, _rig, _ride.HasValue);
+            if (!Voice.Recording) Terminal.SetHint(Voice.HintText());
+        }
+
+        // ------------------------------------------------------------------ what is built for them: heard, felt and counted
+
+        void Wished(World world, Statement s, string request, bool done)
+        {
+            if (!done)
+            {
+                _lights = s.Op == "sky" && world.IsDark;
+                if (!_recaps.TryGetValue(request, out Recap recap)) _recaps[request] = recap = new Recap(world, amiss: false);
+                recap.Before(s);
+                return;
+            }
+            if (_recaps.TryGetValue(request, out Recap counts)) counts.After(s, true);
+            _landed.Add(request);
+            _folding.Showing(Terminal);
+            // (many that come at once, after a gap, are not heard one by one)
+            if (!_lights && Time.unscaledTime - _heardAt < 0.08f) return;
+            _heardAt = Time.unscaledTime;
+            BuildFeel.Landed(s, _lights, world, _rig, Terminal.transform.position);
+        }
+
+        void Recounts()
+        {
+            // (the last of what was built may come after the word that it is over, and is put in its place a moment later)
+            if (_ended.Count == 0 || !Follower.CaughtUp || Time.unscaledTime < _ended[0].At) return;
+            var (request, partial, _) = _ended[0];
+            _ended.RemoveAt(0);
+            if (!_recaps.Remove(request, out Recap recap)) return;
+            recap.Close(partial);
+            SessionLog.Write("recap", "partial", partial, "of", string.Join("; ", recap.Whole()));
+            if (!recap.Idle) Terminal.SetRecap(recap);
+        }
+
+        void NoRecap()
+        {
+            _recaps.Clear();
+            _landed.Clear();
+            _ended.Clear();
+            Terminal.SetRecap(null);
         }
 
         /// <summary>How they are now, for the Mac. `head`, `left` and `right`: whether the headset knows where that is.</summary>
@@ -195,6 +276,7 @@ namespace ImagineVR
 
         internal void Take(Grabber hand, Prop prop, bool touch)
         {
+            _rig.ActedAt = Time.time;
             Dictionary<string, object> fields = HandFields(hand, prop.Number);
             fields["how"] = touch ? "touch" : "point";
             HostedAct act = Acts("grab", fields);
@@ -235,6 +317,12 @@ namespace ImagineVR
         internal bool Interact(Grabber hand)
         {
             if (Answers(hand)) return true;
+            if (Terminal.RecapAt(hand.transform.position, hand.transform.forward))
+            {
+                Terminal.TellRecap();
+                _rig.Haptic(hand.Right, 0.3f, 0.04f);
+                return true;
+            }
             World world = Follower.World;
             if (world == null) return false;
             StructureDoor door = world.Structures.PointedDoor(hand.transform);
@@ -343,6 +431,7 @@ namespace ImagineVR
                 SendsAway();
             }
             Firsts(plays);
+            Recounts();
             UpdateWatchBadge();
             if (!plays)
             {
@@ -355,6 +444,8 @@ namespace ImagineVR
             DropsOwed(_rig.RightGrabber);
             Terminal.StopKey = _open.Count > 0 ? Controls.Halt.Name(_rig.XrActive) : null;
             Terminal.SetFoldKey(Controls.Fold.Name(_rig.XrActive));
+            Terminal.SetRecapKey(_rig.XrActive ? Controls.Uses(true, true) : Controls.Recap.Name(false));
+            if (!_rig.XrActive && !ImagineApp.Typing && Controls.Recap.Struck) Terminal.TellRecap();
             if (_rig.HaltPressed)
             {
                 Voice.Cancel();
@@ -365,7 +456,7 @@ namespace ImagineVR
             if (_rig.RedoHeld || _rig.RedoPressed) History("redo");
             else if (_rig.UndoPressed || _haltAt >= 0f && _rig.HaltHeld && Time.unscaledTime - _haltAt >= Halt.UndoHold) History("undo");
             else if (!_rig.HaltHeld) _haltAt = -1f;
-            if (_rig.FoldPressed) Terminal.Toggle();
+            _folding.Tick(Terminal, _rig, _open.Count > 0, world == null || world.IsDark, holds: _card.Shown != null);
             if (world == null || world.Terrain.Settling || _rig.XrActive && !_wearer.Tracked) return;
             if (_ride.HasValue)
             {
@@ -412,6 +503,7 @@ namespace ImagineVR
         {
             int before = _ride?.I ?? 0;
             _ride = Follower.Riding;
+            if (Follower.World != null) Follower.World.Play.Gauge = Follower.Gauge;
             if (_ride is not { } ride) return;
             Transform rig = _rig.transform;
             Vector3 old = rig.position;
@@ -426,8 +518,10 @@ namespace ImagineVR
                 _worn.Leaps();
                 _rig.LeftGrabber.Leaps();
                 _rig.RightGrabber.Leaps();
+                _hints.Mounted(Follower.RideFlies);
             }
             float seconds = Mathf.Max(dt, 0.001f);
+            _rideSpeed = (now - old).magnitude / seconds;
             _walk.ShowsRide((now - old).magnitude / seconds, Mathf.Abs(turn) / seconds, dt);
         }
 
@@ -441,13 +535,15 @@ namespace ImagineVR
         {
             _plays = plays;
             if (!plays) { Voice.Cancel(); _photos.Away(); }
-            Voice.enabled = _box.enabled = plays;
+            Voice.enabled = _box.enabled = _readBack.enabled = _help.enabled = plays;
+            if (!plays) _hints.Away();
             Terminal.gameObject.SetActive(plays);
             if (!plays) return;
             Terminal.SetHint(Voice.HintText());
             Terminal.Recenter(true);
             if (_told) return;
             _told = true;
+            _hints.Arm();
             if (!FirstBuild.Known) _firstAt = Time.unscaledTime + Settled;
             bool xr = _rig.XrActive;
             Terminal.Note(Controls.Halt.Name(xr) + " stops what is being built. " + Controls.Menu.Name(xr) + " opens the panel, where you can type instead of speaking, save, or leave.");
@@ -463,6 +559,9 @@ namespace ImagineVR
             _over = _rang = null;
             _card.Show(null, false);
             Lines.Hush();
+            NoRecap();
+            _folding.Reset();
+            _hints.Away();
             _told = _stood = _workshopHinted = _workshopDone = false;
             Workshop = false;
             _firstAt = -1f;
@@ -717,11 +816,15 @@ namespace ImagineVR
             _drafted.Remove(entry.Request);
             bool wrong = entry.State is "failed" or "unknown" or "not_sent";
             string status = HostedWishView.StatusLabel(entry);
-            if (wrong) Terminal.Error(status);
+            if (wrong) { _folding.Showing(Terminal); Terminal.Error(status); }
             else if (entry.State == "stopped") Terminal.Note(status);
             if (entry.CostNote != null && entry.CostNote != status) Terminal.Note(entry.CostNote);
             First.Ended(wrong ? Helps(entry.Code) : entry.State == "stopped" ? "" : null);
             Now(wrong ? status : null);
+            if (_landed.Remove(entry.Request) && entry.State == "done") Sfx.Play("done", Terminal.transform.position, 0.5f);
+            _ended.Add((entry.Request, entry.State != "done", Time.unscaledTime + 0.7f));
+            _folding.Ended();
+            NextIdea();
         }
 
         void Reads(string request, Dictionary<string, object> line)
@@ -734,14 +837,15 @@ namespace ImagineVR
                     if (_open.TryGetValue(request, out object prompt) && prompt != null) Terminal.FillPrompt(prompt, text);
                     else Terminal.Prompt(text);
                     break;
-                case "think": Terminal.Think(text); break;
+                case "think": _folding.Showing(Terminal); Terminal.Think(text); break;
                 case "say":
+                    _folding.Showing(Terminal);
                     if (text.Length > 0) Terminal.Say(text);
                     if (line.Text("audio") != null) Lines.Builder(line.Text("audio"), Terminal.transform);
                     break;
-                case "ready": case "note": if (text.Length > 0) Terminal.Note(text); break;
-                case "prefs": Preferences.Handle(Statement.Wrap(line)); break;
-                case "saves": Shelves(Statement.Wrap(line)); break;
+                case "ready": case "note": if (text.Length > 0) { _folding.Showing(Terminal); Terminal.Note(text); } break;
+                case "prefs": _folding.Showing(Terminal); Preferences.Handle(Statement.Wrap(line)); break;
+                case "saves": _folding.Showing(Terminal); Shelves(Statement.Wrap(line)); break;
             }
         }
 

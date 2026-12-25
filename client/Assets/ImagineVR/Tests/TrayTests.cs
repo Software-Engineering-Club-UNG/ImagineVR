@@ -316,14 +316,13 @@ namespace ImagineVR.Tests
                 Assert.Less(points == 0f ? picture.xMax - at.x : at.x - picture.xMin, 40f, "at that edge of the picture");
                 Photo("goal-aside-" + yaw);
             }
-            // words that are too long for the line end in dots, and the metres are still there
+            // many words stay on one line, and the metres are still there
             _world.Authority.Play(Statement.Wrap(MiniJson.ParseObject("{\"op\":\"hud\",\"objective\":\"Find the lever behind the old oak tree, pull it twice before the lamp goes out, and be back at the snowman in time for tea\",\"at\":\"lever\"}")).WithOp("hud"), OwnWorld.Wish, 101);
             _wearer.Turn = Quaternion.Euler(8f, 0f, 0f);
             yield return Passes(1.5f);
             TextMeshProUGUI line = Words("Their goal");
             StringAssert.StartsWith("Their goal, " + off + " m: Find the lever", line.text);
-            Assert.IsTrue(line.isTextOverflowing && line.textInfo.lineCount == 1, "one line, that ends in dots");
-            Assert.AreEqual('…', line.textInfo.characterInfo[line.textInfo.characterCount - 1].character);
+            Assert.AreEqual(1, line.textInfo.lineCount);
             Whole("a long goal: ");
             Photo("goal-long");
             yield return Press(Key.C);

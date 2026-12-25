@@ -56,6 +56,11 @@ namespace ImagineVR.Tests
             }, "the Mac did not drive from the headset's throttle");
             yield return Until(() => (pair.Headset.Riding.Value.Frame.TransformPoint(pair.Headset.Riding.Value.Seat) - start).sqrMagnitude > 0.5f,
                 "the headset did not see the vehicle move");
+            yield return Until(() =>
+            {
+                pair.Mac.Authority.Posed(wearer, t += 16);
+                return pair.Headset.Gauge.Contains("km/h");
+            }, "the Mac did not tell the dashboard");
 
             Vector3 relativeHand = wearer.Rig + wearer.Right.At;
             Dictionary<string, object> off = Hosted.Said("k", "act", "g", 1, "a", 2, "do", "board", "hand", "r", "in", parked.Number, "jump", wearer.Jump,

@@ -272,19 +272,8 @@ namespace ImagineVR
             Announce();
             _nextAt = Time.time + (firstLight ? 1.1f : Pace);
 
-            if (firstLight)
-            {
-                // the signature moment: light enters the dark room
-                _firstLight = false;
-                Sfx.Play("reveal", World.Player.Eyes + World.Player.Look, 0.8f);
-                if (Rig != null) { Rig.Haptic(true, 0.4f, 0.4f); Rig.Haptic(false, 0.4f, 0.4f); }
-            }
-            else
-            {
-                if (s.Op == "make") Sfx.Play("assemble", Terminal.transform.position, 0.5f);
-                else Sfx.Play("blip", Terminal.transform.position, 0.35f, PitchFor(s.Op));
-                if (Rig != null) Rig.Haptic(true, 0.15f, 0.03f);
-            }
+            if (firstLight) _firstLight = false;
+            BuildFeel.Landed(s, firstLight, World, Rig, Terminal.transform.position);
         }
 
         /// <summary>As much of a statement as is about nothing that is locked, and the user is told of the rest. A server that knows of locks has seen to that already.</summary>
@@ -329,23 +318,6 @@ namespace ImagineVR
             SessionLog.Write("recap", "partial", partial, "of", string.Join("; ", _recap.Whole()));
             if (!_recap.Idle) Terminal.SetRecap(_recap);
             _recap = null;
-        }
-
-        static float PitchFor(string op)
-        {
-            switch (op)
-            {
-                case "sky": return 0.75f;
-                case "terrain": return 0.67f;
-                case "make": return 0.84f;
-                case "when": return 1.5f;
-                case "spawn": return 1.0f;
-                case "scatter": return 1.12f;
-                case "give": return 1.33f;
-                case "weather": return 1.26f;
-                case "remove": case "clear": return 0.56f;
-                default: return 0.94f;
-            }
         }
 
         /// <summary>Lets the dark-room reveal play again after a reset.</summary>

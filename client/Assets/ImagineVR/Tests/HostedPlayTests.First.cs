@@ -145,14 +145,14 @@ namespace ImagineVR.Tests
             // another thing is no change of one
             yield return Asks();
             yield return Shows(FirstBuild.Step.Change, "Nothing was changed by that. Name the thing and say what should be different:");
-            int before = _asked;
+            (int before, int did) = (_asked, _acts.Count);
             yield return Asks();
             yield return Shows(FirstBuild.Step.Off, "That is how everything here is made: say it, take it, change it.");
             yield return Reads("To see it again: X, then Help & voice.");
             yield return Waits(0.6f);
             Photo("4-done", "first");
             Assert.IsEmpty(Labels, "and nothing of it is left");
-            Assert.AreEqual((before + 1, 0), (_asked, _acts.Count), "it asks for nothing by itself");
+            Assert.AreEqual((before + 1, did), (_asked, _acts.Count), "it asks for nothing by itself");
             Assert.AreEqual("hold A to speak", _play.Voice.HintText());
             Assert.IsTrue(FirstBuild.Known);
         }

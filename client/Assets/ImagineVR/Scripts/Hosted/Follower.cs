@@ -76,7 +76,8 @@ namespace ImagineVR
             public (Vector3 Feet, float Yaw, bool Put)? Wearer;
             public double Clock => _clock;
             int _ride;
-            public string Guns;
+            public string Guns, Drive, Gauge;
+            public bool Flies, Rails;
             Vector3 _seat;
 
             public (int I, Transform Frame, Vector3 Seat)? Riding =>
@@ -85,7 +86,7 @@ namespace ImagineVR
 
             // -------------------------------------------------------------- what is told
 
-            public void Commit(HostedCommit commit, Action<Dictionary<string, object>> happened, Action<string, long, long> firstShown = null, Action<string, string> built = null)
+            public void Commit(HostedCommit commit, Action<Dictionary<string, object>> happened, Action<string, long, long> firstShown = null, Action<string, string> built = null, Action<World, Statement, string, bool> wished = null)
             {
                 Rev = commit.Rev;
                 _newest = Math.Max(_newest, commit.Tick);
@@ -97,7 +98,8 @@ namespace ImagineVR
                         {
                             if (c.Text("c") == "put" && c.Get("by") is List<object> by && by.Count > 0 && by[0] is string req && _shownRequests.Add(req))
                                 firstShown?.Invoke(req, G, Rev);
-                            Change(c.Text("c"), c, commit.Tick);
+                            string request = c.Get("by") is List<object> of && of.Count > 0 ? of[0] as string : null;
+                            Change(c.Text("c"), c, commit.Tick, request, wished);
                             if (c.Text("c") == "put" && c.Get("by") is List<object> && c.Under("s") is Dictionary<string, object> put) built?.Invoke(put.Text("op"), put.Text("id"));
                         }
                 }
@@ -108,13 +110,13 @@ namespace ImagineVR
                 if (_restAt < float.MaxValue) _restAt = Time.unscaledTime + Rest;
             }
 
-            void Change(string c, Dictionary<string, object> said, double tick)
+            void Change(string c, Dictionary<string, object> said, double tick, string request, Action<World, Statement, string, bool> wished)
             {
                 Statement s = Statement.Wrap(said);
                 switch (c)
                 {
                     // (only these two build something here, of which the Mac may have no more by now)
-                    case "put": _restAt = 0f; if (s.Obj("s") is Dictionary<string, object> put) Put(put); break;
+                    case "put": _restAt = 0f; if (s.Obj("s") is Dictionary<string, object> put) Put(put, request, wished); break;
                     case "ends": _restAt = 0f; World.EndTurn(); break;
                     case "made": foreach (Dictionary<string, object> row in said.Each("list")) Made(row, tick); break;
                     case "scenery": Stood(said); break;
@@ -135,6 +137,7 @@ namespace ImagineVR
                 _ride = (int)(said.Number("i") ?? 0);
                 _seat = Statement.Wrap(said).Vec("seat", Vector3.zero);
                 Guns = said.Text("guns");
+                (Drive, Flies, Rails, Gauge) = (said.Text("drive"), said.Yes("flies"), said.Yes("rails"), said.Text("gauge"));
             }
 
             static List<object> List(Dictionary<string, object> said, string name) => said.Get(name) as List<object> ?? new List<object>();
@@ -142,13 +145,16 @@ namespace ImagineVR
             static string Said(Statement s) => s == null ? null : MiniJson.Serialize(new Dictionary<string, object>(s.Fields) { ["op"] = s.Op });
 
             /// <summary>A statement as the Mac's world has played it, with the name that it made up for what has none.</summary>
-            void Put(Dictionary<string, object> said)
+            void Put(Dictionary<string, object> said, string request = null, Action<World, Statement, string, bool> wished = null)
             {
                 var fields = new Dictionary<string, object>(said);
                 string op = fields.Text("op"), name = fields.Text("_id");
                 fields.Remove("op");
                 fields.Remove("_id");
-                World.ApplyAgain(new Statement { Op = op ?? "", Fields = fields, AutoId = name });
+                var statement = new Statement { Op = op ?? "", Fields = fields, AutoId = name };
+                if (request != null) wished?.Invoke(World, statement, request, false);
+                World.ApplyAgain(statement);
+                if (request != null) wished?.Invoke(World, statement, request, true);
             }
 
             void Made(Dictionary<string, object> row, double tick)
@@ -253,7 +259,7 @@ namespace ImagineVR
                         else World.Play.Speak(s.Str("id"), s.Str("text"), s.Str("voice"), s.Str("audio"));
                         break;
                     case "photo": World.Photograph(once.Text("hand") == "r"); break;
-                    case "note": World.Note(s.Str("text", "")); break;
+                    case "note": if (s.Flag("news")) happened?.Invoke(once); else World.Note(s.Str("text", "")); break;
                     case "hurt": if (World.Play.Hud != null) World.Play.Hud.Hurt(at); happened?.Invoke(once); break;
                     default: happened?.Invoke(once); break;
                 }
@@ -614,6 +620,15 @@ namespace ImagineVR
         public event Action<string, long, long> FirstShown;
         /// <summary>A wish, and no rule, has put that into the world: what it does, and the name of what it is about, if it has one.</summary>
         public event Action<string, string> Built;
+        /// <summary>A statement of the wish of that name is about to be played here (false), and has been (true). Not when a whole world is put up.</summary>
+        public event Action<World, Statement, string, bool> Wished;
+        /// <summary>Everything that has come is played.</summary>
+        public bool CaughtUp => _waits.Count == 0;
+        public string RideDrive => _shown?.Drive;
+        public bool RideFlies => _shown != null && _shown.Flies;
+        public bool RideOnRails => _shown != null && _shown.Rails;
+        /// <summary>The dashboard of what they ride, as the Mac has it, or empty.</summary>
+        public string Gauge => _shown?.Riding != null ? _shown.Gauge ?? "" : "";
 
         /// <param name="make">A world with nothing in it, as the app has one.</param>
         public Follower(Func<World> make, Rig rig = null)
@@ -641,7 +656,7 @@ namespace ImagineVR
         /// <summary>One after another. What comes after new ground waits until that is there.</summary>
         void Plays()
         {
-            while (_shown != null && _waits.Count > 0 && _shown.Stands) _shown.Commit(_waits.Dequeue(), Happened, FirstShown, Built);
+            while (_shown != null && _waits.Count > 0 && _shown.Stands) _shown.Commit(_waits.Dequeue(), Happened, FirstShown, Built, Wished);
             Answers();
             Hands();
         }
