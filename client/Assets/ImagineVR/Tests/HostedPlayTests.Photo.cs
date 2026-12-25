@@ -25,8 +25,8 @@ namespace ImagineVR.Tests
         {
             foreach (string old in Kept()) File.Delete(old);
             yield return Enters("{'op':'sky','preset':'day','t':0.1}", "{'op':'terrain','type':'flat','material':'grass','t':0.1}",
-                "{'op':'spawn','id':'red','asset':'cube','at':[0,1,6],'color':'#e02020','size':1.2}", "{'op':'spawn','id':'green','asset':'cube','at':[-2,1,6],'color':'#20c020','size':1.2}",
-                "{'op':'spawn','id':'yellow','asset':'cube','at':[2,1,6],'color':'#e8d020','size':1.2}", "{'op':'give','id':'cam','asset':'camera'}");
+                "{'op':'spawn','id':'red','asset':'cube','at':[0,1,6],'tint':'#e02020','size':1.2}", "{'op':'spawn','id':'green','asset':'cube','at':[-2,1,6],'tint':'#20c020','size':1.2}",
+                "{'op':'spawn','id':'yellow','asset':'cube','at':[2,1,6],'tint':'#e8d020','size':1.2}", "{'op':'give','id':'cam','asset':'camera'}");
             Wears();
             yield return Waits(1.2f);       // (the light comes into the dark room first)
             yield return Holds("cam");
