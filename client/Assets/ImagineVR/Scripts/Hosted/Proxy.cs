@@ -37,6 +37,8 @@ namespace ImagineVR
         public bool Put => _put;
         /// <summary>It is known where they stand, or did last.</summary>
         public bool Known => _known || _put;
+        /// <summary>Changes when an accepted pose or a move by the world breaks continuity.</summary>
+        internal uint PoseCut { get; private set; }
         internal int Ride => _world.Vehicle.HostedNumber;
         /// <summary>Where they stand: their head is over it.</summary>
         public Vector3 Feet => new Vector3(Head.position.x, transform.position.y, Head.position.z);
@@ -80,6 +82,7 @@ namespace ImagineVR
                 _put = false;
             }
             bool leaps = !_known || _age > Stale || wearer.Jump != _is.Jump || wearer.In != _is.In;
+            if (leaps || wearer.Tracked && !_is.Tracked) PoseCut++;
             _from = Now;
             _to.Rig = wearer.Rig;
             _to.Yaw = wearer.Yaw;
@@ -111,6 +114,7 @@ namespace ImagineVR
             transform.position += new Vector3(feet.x - Head.position.x, feet.y - transform.position.y, feet.z - Head.position.z);
             _to = _from = Now;
             _put = true;
+            PoseCut++;
             _putAge = 0f;
             LeftGrabber.Leaps();
             RightGrabber.Leaps();

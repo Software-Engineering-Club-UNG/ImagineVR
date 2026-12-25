@@ -14,9 +14,9 @@ namespace ImagineVR
     {
         readonly RawImage _view;
         readonly TextMeshProUGUI _status, _legend;
-        readonly HostButton _follow, _free, _tabletop, _return, _pause, _clean, _hide, _back;
+        readonly HostButton _eyes, _follow, _free, _tabletop, _return, _pause, _clean, _hide, _back;
         bool _cleanView, _hidden, _dragging;
-        (SpectatorCamera.ViewMode, bool, bool, string) _told;       // what the caption was written for
+        (SpectatorCamera.ViewMode, bool, bool, bool, string) _told;       // what the caption was written for
 
         HostWorld ActiveWorld => Host.World?.Invoke();
 
@@ -31,6 +31,7 @@ namespace ImagineVR
             _view.color = Color.white;
             _view.gameObject.SetActive(false);
 
+            _eyes = Button("Through their eyes", 144f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Eyes), 40f);
             _follow = Button("Follow", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Follow), 40f);
             _free = Button("Free flight", 172f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Free), 40f);
             _tabletop = Button("Tabletop", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Tabletop), 40f);
@@ -69,11 +70,12 @@ namespace ImagineVR
                 if (kb.cKey.wasPressedThisFrame) { _cleanView = !_cleanView; Again(); }
                 if (kb.rKey.wasPressedThisFrame) ActiveWorld?.Spectator?.ReturnToPlayer();
             }
-            Handles(Mouse.current);
+            bool wasShowing = _view.gameObject.activeSelf;
             bool showing = SyncVisibility();
+            Handles(Mouse.current);
             SpectatorCamera cam = ActiveWorld?.Spectator;
-            var shown = cam != null ? (cam.Mode, cam.Paused, cam.Degraded, ActiveWorld.RoomState) : default;
-            if (showing != _view.gameObject.activeSelf || !shown.Equals(_told)) Again();
+            var shown = cam != null ? (cam.Mode, cam.Paused, cam.Degraded, cam.Tracking, ActiveWorld.RoomState) : default;
+            if (showing != wasShowing || !shown.Equals(_told)) Again();
             _told = shown;
         }
 
@@ -81,7 +83,7 @@ namespace ImagineVR
         void Handles(Mouse mouse)
         {
             SpectatorCamera cam = ActiveWorld?.Spectator;
-            if (mouse == null || cam == null || !cam.Visible) { _dragging = false; return; }
+            if (mouse == null || cam == null || !cam.Visible || cam.Mode == SpectatorCamera.ViewMode.Eyes) { _dragging = false; return; }
             Vector2 at = mouse.position.ReadValue();
             bool over = RectTransformUtility.RectangleContainsScreenPoint(_view.rectTransform, at, _view.canvas != null ? _view.canvas.worldCamera : null);
             bool left = mouse.leftButton.isPressed, other = mouse.rightButton.isPressed;
@@ -113,7 +115,7 @@ namespace ImagineVR
             }
             else _view.texture = null;
             _view.gameObject.SetActive(show && _view.texture != null);
-            return show;
+            return _view.gameObject.activeSelf;
         }
 
         protected override float Lay(float y)
@@ -122,6 +124,9 @@ namespace ImagineVR
             bool permitted = world != null && world.Watch.Watch;
             bool active = world != null && world.RoomState == "active";
             SpectatorCamera cam = world?.Spectator;
+            bool following = cam != null && (cam.Mode == SpectatorCamera.ViewMode.Eyes || cam.Mode == SpectatorCamera.ViewMode.Follow);
+            bool trackingLost = following && !cam.Tracking;
+            const string waiting = "Waiting for headset tracking…";
 
             if (!permitted)
             {
@@ -135,11 +140,12 @@ namespace ImagineVR
 
             if (_cleanView)
             {
-                HostLook.Move(_view.rectTransform, Pad, 24f, Width - 2f * Pad, 444f);
-                if (_hidden || !active)
-                    Say(_status, _hidden ? "View hidden. Simulation keeps running on this Mac." : "Reconnecting… waiting for live world state.", Pad, 224f, Width - 2f * Pad, 0f);
-                else
-                    _status.gameObject.SetActive(false);
+                const float high = 444f, wide = high * SpectatorCamera.DefaultWidth / SpectatorCamera.DefaultHeight;
+                HostLook.Move(_view.rectTransform, (Width - wide) * 0.5f, 24f, wide, high);
+                string cleanStatus = _hidden ? "View hidden. Simulation keeps running on this Mac."
+                    : !active ? "Reconnecting… waiting for live world state."
+                    : trackingLost ? waiting : "";
+                Say(_status, cleanStatus, Pad + 368f, 487f, Width - 2f * Pad - 368f, 0f);
                 _legend.gameObject.SetActive(false);
                 _clean.Label.text = "Show controls";
                 Put(_clean, Pad, 478f, width: 196f);
@@ -150,16 +156,15 @@ namespace ImagineVR
             HostLook.Move(_view.rectTransform, Pad, 82f, 748f, 420f);
             string statusText = _hidden ? "View hidden. Simulation keeps running on this Mac."
                 : !active ? "Reconnecting… waiting for live world state."
-                : $"Watching · {(cam != null ? cam.Mode.ToString() : "Follow")}{(cam != null && cam.Paused ? " (paused)" : "")}{(cam != null && cam.Degraded ? " · reduced rate" : "")}";
+                : $"{cam?.ModeName}{(cam != null && cam.Paused ? " · Paused" : "")}{(trackingLost ? " · " + waiting : "")}{(cam != null && cam.Degraded ? " · Reduced rate" : "")}";
             Say(_status, statusText, Pad, 60f, 748f, 0f);
 
             float sx = 804f, sy = 82f;
-            Put(_follow, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Follow, width: 120f);
-            Put(_free, sx + 128f, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Free, width: 168f);
+            Put(_eyes, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Eyes);
+            Put(_follow, sx + 152f, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Follow, width: 144f);
             sy += 50f;
-            Put(_tabletop, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Tabletop);
-            Put(_clean, sx + 148f, sy, width: 148f);
-            _clean.Label.text = "Clean";
+            Put(_free, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Free, width: 144f);
+            Put(_tabletop, sx + 152f, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Tabletop, width: 144f);
             sy += 50f;
             Put(_return, sx, sy);
             sy += 50f;
@@ -170,8 +175,12 @@ namespace ImagineVR
             Put(_hide, sx, sy, width: 296f);
             sy += 54f;
 
-            SayLines(_legend, "Drag to turn, with shift to move. Scroll to come nearer. Free flight: WASD and QE move, IJKL turn. R reframes, C is clean view.\nPermission is controlled on the headset only.", sx, sy, 296f, 0f);
-            Put(_back, sx, 462f);
+            string controls = cam?.Mode == SpectatorCamera.ViewMode.Eyes ? "The wearer aims this view. Dragging and scrolling are off."
+                : "Drag to turn, with Shift to move. Scroll to zoom. Free flight: WASD and QE move, IJKL turn.";
+            SayLines(_legend, controls + "\nR reframes. C hides the controls.", sx, sy, 296f, 0f);
+            Put(_clean, sx, 462f);
+            _clean.Label.text = "Clean view";
+            Put(_back, sx + 152f, 462f, width: 144f);
             return 504f;
         }
     }

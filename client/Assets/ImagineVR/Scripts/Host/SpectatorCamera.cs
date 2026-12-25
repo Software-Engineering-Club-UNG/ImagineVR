@@ -10,11 +10,12 @@ namespace ImagineVR
     /// </summary>
     public sealed class SpectatorCamera : MonoBehaviour
     {
-        public enum ViewMode { Follow, Free, Tabletop }
+        public enum ViewMode { Follow, Free, Tabletop, Eyes }
 
         public const int DefaultWidth = 960, DefaultHeight = 540;
         const float FollowDistance = 4.2f, FollowHeight = 2.0f, FollowSmooth = 7f, FollowTurn = 1.5f, ProbeRadius = 0.25f;
         const float Nearest = 0.35f, Furthest = 4f;     // how much of that distance somebody can choose
+        const float EyesSmooth = 13f, EyesFov = 76f, WorldFov = 62f;
         const float MinTabletop = 3f, MaxTabletop = 180f;
         const float FastInterval = 1f / 30f, SlowInterval = 1f / 15f;
         const float SpikeThreshold = 0.045f, RecoverThreshold = 0.025f;
@@ -25,7 +26,11 @@ namespace ImagineVR
         Proxy _wearer;
         GameObject _proxyRoot;
         Material _proxyMat;
-        ViewMode _mode = ViewMode.Follow;
+        ViewMode _mode = ViewMode.Eyes;
+        bool _eyesReady;
+        uint _eyesCut;
+        int _eyesRide;
+        float _eyesYaw, _eyesPitch;
         Vector3 _freePos = new Vector3(0f, 3.2f, -6f);
         float _freeYaw, _freePitch = 12f, _tabletopSpan = 16f;
         Vector3 _tabletopCenter = Vector3.zero;
@@ -38,6 +43,13 @@ namespace ImagineVR
         public bool Visible => _visible;
         public bool Paused => _paused;
         public bool Degraded => _degraded;
+        public bool Tracking => _wearer != null && _wearer.Here;
+        public string ModeName => _mode switch
+        {
+            ViewMode.Eyes => "Through their eyes",
+            ViewMode.Free => "Free flight",
+            _ => _mode.ToString()
+        };
         public RenderTexture Texture => _visible ? _target : null;
         public Camera Camera => _cam;
 
@@ -61,10 +73,9 @@ namespace ImagineVR
             _cam.clearFlags = CameraClearFlags.Skybox;
             _cam.backgroundColor = Color.black;
             _cam.cullingMask = ~(1 << HostLook.Layer);
-            _cam.nearClipPlane = 0.1f;
             _cam.farClipPlane = 3000f;
             _cam.allowHDR = false;
-            _cam.fieldOfView = 62f;
+            Lens();
             BuildProxy();
             ReturnToPlayer();
         }
@@ -73,7 +84,7 @@ namespace ImagineVR
         {
             if (_proxyRoot != null) return;
             _proxyRoot = new GameObject("Spectator wearer proxy");
-            _proxyRoot.transform.SetParent(transform, false);
+            _proxyRoot.transform.SetParent(transform.parent, false);
             Shader sh = Shader.Find("ImagineVR/Unlit");
             if (sh != null)
             {
@@ -99,8 +110,23 @@ namespace ImagineVR
 
         public void SetMode(ViewMode mode)
         {
+            bool changesEyes = mode != _mode && (mode == ViewMode.Eyes || _mode == ViewMode.Eyes);
             _mode = mode;
+            Lens();
             if (mode == ViewMode.Tabletop) FrameTabletop();
+            if (changesEyes)
+            {
+                _eyesReady = false;
+                if (Tracking) _lastFocus = _wearer.Head.position;
+                PositionImmediate();
+                UpdateProxy();
+            }
+        }
+
+        void Lens()
+        {
+            _cam.fieldOfView = _mode == ViewMode.Eyes ? EyesFov : WorldFov;
+            _cam.nearClipPlane = _mode == ViewMode.Eyes ? 0.04f : 0.1f;
         }
 
         public void SetPaused(bool paused) => _paused = paused;
@@ -119,8 +145,9 @@ namespace ImagineVR
             EnsureTarget();
             _nextRender = 0f;
             if (_proxyRoot != null) _proxyRoot.SetActive(true);
-            UpdateProxy();
+            _eyesReady = false;
             PositionImmediate();
+            UpdateProxy();
         }
 
         public void ReturnToPlayer()
@@ -142,20 +169,21 @@ namespace ImagineVR
                 _freePitch = 14f;
             }
             FrameTabletop();
+            _eyesReady = false;
             PositionImmediate();
         }
 
         /// <summary>Trackpad / pointer drag input for Free or Tabletop modes. Never touches gameplay state.</summary>
         public void Orbit(Vector2 deltaDegrees)
         {
-            if (_paused || !_visible) return;
+            if (_paused || !_visible || _mode == ViewMode.Eyes) return;
             _freeYaw += deltaDegrees.x;
             _freePitch = Mathf.Clamp(_freePitch - deltaDegrees.y, -80f, 80f);
         }
 
         public void Pan(Vector2 delta)
         {
-            if (_paused || !_visible) return;
+            if (_paused || !_visible || _mode == ViewMode.Eyes) return;
             if (_mode == ViewMode.Tabletop)
             {
                 Vector3 right = Quaternion.Euler(0f, _freeYaw, 0f) * Vector3.right;
@@ -171,7 +199,7 @@ namespace ImagineVR
 
         public void Zoom(float delta)
         {
-            if (_paused || !_visible) return;
+            if (_paused || !_visible || _mode == ViewMode.Eyes) return;
             if (_mode == ViewMode.Tabletop)
                 _tabletopSpan = Mathf.Clamp(_tabletopSpan * (1f - delta * 0.1f), MinTabletop, MaxTabletop);
             else if (_mode == ViewMode.Follow)
@@ -222,14 +250,14 @@ namespace ImagineVR
         void UpdateProxy()
         {
             if (_proxyRoot == null || _wearer == null) return;
-            bool show = _visible && _wearer.Known;
+            bool show = _visible && Tracking;
             _proxyRoot.SetActive(show);
             if (!show) return;
             Transform head = _proxyRoot.transform.Find("Head");
             Transform left = _proxyRoot.transform.Find("LeftHand");
             Transform right = _proxyRoot.transform.Find("RightHand");
-            if (head != null && _wearer.Head != null)
-                head.SetPositionAndRotation(_wearer.Head.position, _wearer.Head.rotation);
+            head.gameObject.SetActive(_mode != ViewMode.Eyes);
+            head.SetPositionAndRotation(_wearer.Head.position, _wearer.Head.rotation);
             if (left != null && _wearer.LeftHand != null)
             {
                 left.gameObject.SetActive(_wearer.Is.Left.Tracked);
@@ -247,12 +275,13 @@ namespace ImagineVR
             if (!_visible || _cam == null || _target == null) return;
             float dt = Time.unscaledDeltaTime;
             AdaptCadence(dt);
-            UpdateProxy();
+            if (!Tracking) _eyesReady = false;
             if (!_paused)
             {
                 if (_mode == ViewMode.Free) ReadFreeKeys(dt);
                 StepPose(dt);
             }
+            UpdateProxy();
             float now = Time.unscaledTime;
             if (now >= _nextRender)
             {
@@ -303,7 +332,11 @@ namespace ImagineVR
 
         void StepPose(float dt)
         {
-            if (_mode == ViewMode.Follow)
+            if (_mode == ViewMode.Eyes)
+            {
+                StepEyes(dt);
+            }
+            else if (_mode == ViewMode.Follow)
             {
                 if (_wearer != null && _wearer.Here && _wearer.Head != null)
                     _lastFocus = _wearer.Head.position;
@@ -336,6 +369,29 @@ namespace ImagineVR
                 transform.position = Vector3.Lerp(transform.position, pos, t);
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation((_tabletopCenter - pos).normalized, Vector3.up), t);
             }
+        }
+
+        void StepEyes(float dt)
+        {
+            if (!Tracking) { _eyesReady = false; return; }
+
+            Transform head = _wearer.Head;
+            Vector3 forward = head.forward;
+            bool cut = !_eyesReady || _eyesCut != _wearer.PoseCut || _eyesRide != _wearer.Ride;
+            _eyesReady = true;
+            (_eyesCut, _eyesRide) = (_wearer.PoseCut, _wearer.Ride);
+
+            // Filter heading and pitch independently to keep a level horizon. Straight up or down
+            // has no heading, so keep the last one as the wearer looks through the vertical.
+            float yaw = forward.x * forward.x + forward.z * forward.z > 0.0001f
+                ? Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg
+                : cut ? _wearer.transform.eulerAngles.y : _eyesYaw;
+            float pitch = Mathf.Asin(Mathf.Clamp(-forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+            float blend = cut ? 1f : 1f - Mathf.Exp(-dt * EyesSmooth);
+            _eyesYaw = Mathf.LerpAngle(_eyesYaw, yaw, blend);
+            _eyesPitch = Mathf.Lerp(_eyesPitch, pitch, blend);
+            transform.SetPositionAndRotation(Vector3.Lerp(transform.position, head.position, blend),
+                Quaternion.Euler(_eyesPitch, _eyesYaw, 0f));
         }
 
         void OnDestroy()
