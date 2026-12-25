@@ -85,8 +85,7 @@ namespace ImagineVR.Tests
             Line("{\"op\":\"var\",\"name\":\"score_frame\",\"value\":1,\"label\":\"Frame\"}");
             Line("{\"op\":\"var\",\"name\":\"pins_left\",\"value\":10}");
             Line("{\"op\":\"hud\",\"frame\":[2,3," + yaw + "],\"board\":{\"id\":\"wall\",\"at\":[0,2,10],\"title\":\"LANE 7\",\"show\":[\"score_frame\",\"pins_left\"]}}");
-            yield return null;
-            yield return null;
+            for (float until = Time.realtimeSinceStartup + 3f; string.IsNullOrEmpty(Board.text) && Time.realtimeSinceStartup < until;) yield return null;
             Vector3 eye = new Vector3(2f, 1.7f, 3f), way = Board.transform.position - eye;
             Assert.AreEqual(10f, new Vector2(way.x, way.z).magnitude, 0.1f, "ten metres in front of them");
             Assert.Greater(Vector3.Dot(way.normalized, Board.transform.forward), 0.95f, "they see its back");
