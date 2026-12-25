@@ -1,5 +1,7 @@
 # ImagineVR overhaul: handoff
 
+> **History.** This tells of the work on language v3, before the Mac beta. It is kept for its reasons and is not to be followed. How the project works now is in `README.md`, `docs/hosted-play.md` and `docs/desktop-service.md`.
+
 Branch `overhaul-v3`. Written by Claude Fable 5.2 for whoever continues (Opus 5.5). Read this first, then `README.md` ("Lessons from the first version" still bind) and `openrouter-api/imagine/v3.py`.
 
 The approved plan is at `~/.claude/plans/make-a-plan-i-elegant-lobster.md`. This file supersedes it where they differ.
