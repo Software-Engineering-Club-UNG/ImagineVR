@@ -98,7 +98,7 @@ namespace ImagineVR
     /// The Mac's world and its service, docs/hosted-play.md: the lease, the commits, what `prepare` asks for, and the turns. Threads of its own only
     /// carry bytes; all that is decided is decided in `Tick`, on Unity's. Has no rig, microphone, terminal or keys.
     /// </summary>
-    public sealed class HostedWorld : IUplink, IDisposable
+    public sealed partial class HostedWorld : IUplink, IDisposable
     {
         public const double RenewMs = 250, SilentMs = 15000;
         const int AgainMs = 250, MostLines = 256;
@@ -189,7 +189,7 @@ namespace ImagineVR
             _clock = clock ?? (() => HostedClock.Now * 1000);
             _day = day ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             _capabilities = capabilities ?? TurnClient.Capabilities;
-            _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, line => _world.Play(line, _queue.Current.Request, _queue.Current.Line + 1));
+            _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, PlayLine);
         }
 
         public void Start() { Task.Run(Connects); }
@@ -250,7 +250,7 @@ namespace ImagineVR
         void Opens(Link link)
         {
             _link = link;
-            link.Say(MiniJson.Serialize(new Dictionary<string, object> { ["k"] = "hello", ["authority"] = _authority, ["g"] = _world.Generation, ["rev"] = _has = _world.Revision }));
+            link.Say(MiniJson.Serialize(new Dictionary<string, object> { ["k"] = "hello", ["authority"] = _authority, ["saves"] = true, ["g"] = _world.Generation, ["rev"] = _has = _world.Revision }));
         }
 
         void Closed(Link link)
@@ -286,6 +286,7 @@ namespace ImagineVR
             _queue.Lease(HasLease && _lease.Last > _refused);
             _queue.Time(now / 1000);
             Listens(now);
+            SaveTick(now);
             if (_world.Stands) _queue.Play();
         }
 
@@ -309,6 +310,8 @@ namespace ImagineVR
                     Has(said);
                     break;
                 case "prepare": _prepare = said; break;
+                case "save": AskForCheckpoint(said); break;
+                case "safe": Safe(said); break;
                 case "act":
                     if (RoomState == "active" && said.Number("e") == _e) Say(_world.Acted(said));
                     break;
@@ -346,6 +349,7 @@ namespace ImagineVR
                 _queue.Gone();
                 _posed = 0;
                 Session = Guid.NewGuid().ToString("N");
+                CheckpointParticipant();
             }
             Participant = participant;
         }
@@ -379,6 +383,7 @@ namespace ImagineVR
         public void Commit(long rev, string commit)
         {
             _kept.Add((rev, commit));
+            CheckpointChange(rev, commit);
             if (RoomState == "active") Send();
         }
 
@@ -399,6 +404,7 @@ namespace ImagineVR
             _kept.Clear();
             _held.Clear();
             _has = _sent = 0;
+            NewCheckpointGeneration(why);
             RoomState = "recovering";
             _replacement = new Dictionary<string, object> { ["k"] = "world", ["g"] = generation, ["why"] = why };
             if (_link != null) Say(_replacement);
@@ -453,7 +459,11 @@ namespace ImagineVR
                 {
                     request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/x-ndjson");
                     request.Headers.Add("X-App-Token", _token);
-                    using (HttpResponseMessage answer = await _http.SendAsync(request, _over.Token).ConfigureAwait(false)) return (int)answer.StatusCode;
+                    using (var until = CancellationTokenSource.CreateLinkedTokenSource(_over.Token))
+                    {
+                        until.CancelAfter(TimeSpan.FromSeconds(8));
+                        using (HttpResponseMessage answer = await _http.SendAsync(request, until.Token).ConfigureAwait(false)) return (int)answer.StatusCode;
+                    }
                 }
             }
             catch (Exception) { return 0; }
