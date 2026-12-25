@@ -494,7 +494,10 @@ namespace ImagineVR
         /// zone's place must not be looked for in the places of zones: one fixed to itself, or two to
         /// each other, would never stop looking.
         /// </summary>
-        public Subject NearestThing(string target, out bool found, bool any = false)
+        public Subject NearestThing(string target, out bool found, bool any = false) => NearestThing(target, out found, any, out _);
+
+        /// <param name="number">Which one it is of all there are, scenery as well.</param>
+        internal Subject NearestThing(string target, out bool found, bool any, out int number)
         {
             Vector3 user = _world.Player.Eyes;
             Subject best = default;
@@ -502,6 +505,7 @@ namespace ImagineVR
             bool own = false;
             Group standing = null;      // the scenery it is, when it is that, and which of it
             int which = -1;
+            number = 0;
             if (target == "player") { found = _world.Player.Here; return OfPlayer(); }
             void Offer(in Subject s)
             {
@@ -537,7 +541,9 @@ namespace ImagineVR
                 Placement p = standing.Items[which];
                 var at = new Vector3(p.Position.x, _world.Terrain.HeightAt(p.Position.x, p.Position.z) + p.Position.y, p.Position.z);
                 best = new Subject { Asset = standing.Asset, Group = standing.Id, Position = at, Item = any ? p.Number : 0 };
+                number = p.Number;
             }
+            else number = World.NumberOf(best);
             found = bestD < float.MaxValue;
             return best;
         }
@@ -685,7 +691,7 @@ namespace ImagineVR
                     play.Banner(Expr.Fill(a.Str("text", ""), play), a.Num("seconds", 2.5f), a.TryColor("color", out Color banner) ? banner : (Color?)null);
                     if (a.Has("sound")) Sfx.Play(a.Str("sound"), _world.Player.Here ? _world.Player.Eyes : at, 0.8f);
                     break;
-                case "objective": play.SetObjective(Expr.Fill(a.Str("text", ""), play)); break;
+                case "objective": play.SetObjective(Expr.Fill(a.Str("text", ""), play), a.Has("at") ? a.Str("at") : null); break;
                 case "win": play.Finish(true, Expr.Fill(a.Str("text", "You win!"), play), a.Has("sound") ? a.Str("sound") : "fanfare"); break;
                 case "lose": play.Finish(false, Expr.Fill(a.Str("text", "Game over"), play), a.Has("sound") ? a.Str("sound") : "lose"); break;
                 case "reset": play.Reset(a.Str("target") ?? subject.Group); break;

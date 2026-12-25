@@ -12,6 +12,7 @@ namespace ImagineVR
             var vars = new Dictionary<string, object>();
             foreach (string name in _order) vars[name] = _vars[name];
             var all = new Dictionary<string, object> { ["vars"] = vars, ["objective"] = Objective };
+            if (Mark != null) all["mark"] = Mark;
             if (Stage != null) { all["stage"] = Stage; all["elapsed"] = (double)(Time.time - _stageStarted); all["goal"] = _goal; }
             if (PlayerMax > 0f) { all["hp"] = (double)PlayerHealth; all["max"] = (double)PlayerMax; }
             if (_deadUntil > 0f) all["down"] = (double)Mathf.Max(_deadUntil - Time.time, 0f);
@@ -41,6 +42,7 @@ namespace ImagineVR
             if (stage != null && _stages.ContainsKey(stage)) { Stage = stage; _stageStarted = Time.time - s.Num("elapsed"); }
             else if (stage == null) Stage = null;       // theirs was taken away: the first of the others began as it was put back, and is not to
             Objective = s.Str("objective", "");
+            Mark = Objective.Length > 0 ? s.Str("mark") : null;
             // (a save from before this was written has the goal itself to go by)
             _goal = Stage != null && s.Flag("goal", Objective.Length > 0 && Objective == _stages[Stage].Goal);
             if (s.Has("max")) { PlayerMax = s.Num("max"); PlayerHealth = Mathf.Clamp(s.Num("hp", PlayerMax), 0f, PlayerMax); }
@@ -81,6 +83,7 @@ namespace ImagineVR
                     case "elapsed": _stageStarted = Time.time - (float)(n ?? 0) - late; break;
                     case "goal": _goal = pair.Value is true; break;
                     case "objective": Objective = pair.Value as string ?? ""; break;
+                    case "mark": Mark = pair.Value as string; break;
                     case "hp": PlayerHealth = (float)(n ?? 0); break;
                     case "max": PlayerMax = (float)(n ?? 0); break;
                     case "down": _deadUntil = n == null ? -1f : Time.time + (float)n - late; break;

@@ -315,7 +315,7 @@ A commit is everything that changed for good in one tick. W numbers them, S take
 | `joint` | `id`, `holds` | which links still hold, as `Joints.Holds` |
 | `press` | `rules` | which of the rules about a `press` would not fire now, and why: `{"gate":"locked","bell":null}`. `locked`: what it needs is not so; `soon`: it has just gone off, and its `cooldown` is not over; `used`: it has gone off as often as it may; `off`: a rule has switched it off, and it is as if it weren't there. Null: it would fire again, or is gone. Only what has changed. Of a rule that was told of nothing H says that it would fire. With this H says what a press would come to before anybody presses (#261); it never says what is missing |
 | `ground` | `edits` | as in a save |
-| `game` | what changed of `vars` (null: gone), `stage`, `elapsed`, `objective`, `goal`, `hp`, `max`, `down`, `checkpoint`, `feet`, `hour` | as in a save's `game`; `hour` is the sky's. What runs by itself (a counter with a `rate`, `elapsed`, `down`, `hour`) is told only when it is not where it would have got to: H counts too |
+| `game` | what changed of `vars` (null: gone), `stage`, `elapsed`, `objective`, `mark`, `goal`, `hp`, `max`, `down`, `checkpoint`, `feet`, `hour` | as in a save's `game`; `hour` is the sky's. What runs by itself (a counter with a `rate`, `elapsed`, `down`, `hour`) is told only when it is not where it would have got to: H counts too |
 | `ride` | `i` or null, `seat` | what the wearer is in or on, and where in it the rig is |
 | `player` | `at`, `yaw` | the wearer is put there |
 
@@ -605,9 +605,11 @@ S knows whose the world is by this. A new world of W's that it has not seen bein
 
 ## Where the goal is
 
-`at` in `hud`, `stage` and the rule action `objective` names the thing or zone that the objective is about (`openrouter-api/README.md`, "Where the goal is"; `shared/goal-cases.json`). The builder is sent it only when both the headset (`caps`) and the Mac's app (`X-Client-Capabilities`) say `goal-v1`. In hosted play **the Mac's world** looks for what is named, as it looks after everything else, and sends the headset a place, or none; the headset draws the mark there, and the Mac's live view the same. When none: the words stay as they are.
+`at` in `hud`, `stage` and the rule action `objective` names the thing or zone that the objective is about (`openrouter-api/README.md`, "Where the goal is"; `shared/goal-cases.json`). The builder is sent it only when both the headset (`caps`) and the Mac's app (`X-Client-Capabilities`) say `goal-v1`.
 
-The message that carries the place, how often it goes, and what a headset that has just joined is told: **form: Unity lane**.
+**What is told is the name and no place.** `game` has `mark` beside `objective`: the name that the objective in view is about, or null. It is in the change, in the snapshot's line and in a save's `game`. Both apps have the same things and zones, so each looks for that name in the world that it shows: the mark goes with a thing as smoothly as the thing does there, no message is spent on it, and a headset that has just joined knows it with everything else. What both look for is one piece of code (`Play/Goal.cs`): the thing of that id, else the zone, else the nearest thing that a rule would mean by the name. What the wearer holds or rides is not marked, nor what is nowhere; the words stay as they are.
+
+How it is shown (`App/GoalMark.cs`): over what is meant, with the metres to it, as long as that is in view, and before whatever hides it; an arrow at that edge of the view when it is not. Neither when they are there. The Mac's live view has the same in its picture, with the metres from the wearer, and the words of the objective under it. An app that doesn't know `mark` shows the words alone.
 
 ## Saves
 

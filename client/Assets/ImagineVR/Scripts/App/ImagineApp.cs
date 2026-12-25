@@ -135,6 +135,7 @@ namespace ImagineVR
             Help = gameObject.AddComponent<HeldHelp>();
             Help.Init(Rig);
             gameObject.AddComponent<PressHint>().Init(Rig, right => World.Vehicle == null || !World.Vehicle.Riding);
+            gameObject.AddComponent<GoalMark>().Init(Rig);
 
             // the game drawn in front of the user, a story calling back, and characters' voices
             Hud = new GameObject("Hud").AddComponent<Hud>();
