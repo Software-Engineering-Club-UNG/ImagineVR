@@ -155,5 +155,52 @@ namespace ImagineVR
                 News++;
             });
         }
+
+        // ------------------------------------------------------------------ research, feedback, review and export (#306 #308 #309 #310)
+
+        public void DeleteResearch(Action<ServiceAnswer> then) =>
+            Ask("/control/research/delete", true, null, 10f, answer => then?.Invoke(answer));
+
+        public void ListFeedback(string sessionId, Action<ServiceAnswer> then) =>
+            Ask("/control/feedback" + (string.IsNullOrEmpty(sessionId) ? "" : "?session_id=" + Uri.EscapeDataString(sessionId)), false, null, 10f, answer => then?.Invoke(answer));
+
+        public void RecordFeedback(Dictionary<string, object> payload, Action<ServiceAnswer> then) =>
+            Ask("/control/feedback", true, payload, 15f, answer => then?.Invoke(answer));
+
+        public void ReadReviews(Action<ServiceAnswer> then) =>
+            Ask("/control/reviews", false, null, 15f, answer => then?.Invoke(answer));
+
+        public void ReadReview(string sessionId, Action<ServiceAnswer> then) =>
+            Ask("/control/review" + (string.IsNullOrEmpty(sessionId) ? "" : "?session=" + Uri.EscapeDataString(sessionId)), false, null, 30f, answer => then?.Invoke(answer));
+
+        public void ReadReviewEvents(string sessionId, string show, string after, bool includeResearch, bool includeNotes, Action<ServiceAnswer> then)
+        {
+            var query = new List<string>();
+            if (!string.IsNullOrEmpty(sessionId)) query.Add("session=" + Uri.EscapeDataString(sessionId));
+            if (!string.IsNullOrEmpty(show)) query.Add("show=" + Uri.EscapeDataString(show));
+            if (!string.IsNullOrEmpty(after)) query.Add("after=" + Uri.EscapeDataString(after));
+            if (includeResearch) query.Add("include_research=1");
+            if (includeNotes) query.Add("include_notes=1");
+            Ask("/control/review/events" + (query.Count > 0 ? "?" + string.Join("&", query) : ""), false, null, 30f, answer => then?.Invoke(answer));
+        }
+
+        public void PreviewExport(string sessionId, bool includeResearch, bool includeNotes, Action<ServiceAnswer> then)
+        {
+            var query = new List<string>();
+            if (!string.IsNullOrEmpty(sessionId)) query.Add("session_id=" + Uri.EscapeDataString(sessionId));
+            if (includeResearch) query.Add("include_research=1");
+            if (includeNotes) query.Add("include_notes=1");
+            Ask("/control/export/preview" + (query.Count > 0 ? "?" + string.Join("&", query) : ""), false, null, 20f, answer => then?.Invoke(answer));
+        }
+
+        public void CreateExport(string sessionId, bool includeResearch, bool includeNotes, Action<ServiceAnswer> then)
+        {
+            var body = new Dictionary<string, object> { ["include_research"] = includeResearch, ["include_notes"] = includeNotes };
+            if (!string.IsNullOrEmpty(sessionId)) body["session_id"] = sessionId;
+            Ask("/control/export", true, body, 60f, answer => then?.Invoke(answer));
+        }
+
+        public void DeleteExport(string filename, Action<ServiceAnswer> then) =>
+            Ask("/control/export/delete", true, new Dictionary<string, object> { ["filename"] = filename }, 15f, answer => then?.Invoke(answer));
     }
 }

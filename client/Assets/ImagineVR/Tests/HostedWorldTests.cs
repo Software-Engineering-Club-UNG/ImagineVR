@@ -30,6 +30,7 @@ namespace ImagineVR.Tests
             public int Port => ((IPEndPoint)_tcp.LocalEndpoint).Port;
             /// <summary>What becomes of a turn: its status and what is written of its answer at once. One that `Holds` is not ended there.</summary>
             public Func<Call, (int Status, string Body)> Turn = _ => (200, Built);
+            public readonly Dictionary<string, byte[]> Snapshots = new Dictionary<string, byte[]>();
             public volatile bool Holds;
             public volatile string Later = "";
 
@@ -81,7 +82,16 @@ namespace ImagineVR.Tests
                     More = Header("X-Preferences") != null || Header("X-Talk-To") != null
                 };
                 lock (_calls) _calls.Add(call);
-                (int status, string answer) = asked[0] == "PUT" ? (204, "") : call.Path == "/v1/turn" ? Turn(call) : (200, "{}");
+                (int status, string answer) = asked[0] == "PUT" ? (204, "")
+                    : asked[0] == "GET" && call.Path.StartsWith("/control/world/snapshot/", StringComparison.Ordinal) ? SnapshotAnswer(call.Path.Substring("/control/world/snapshot/".Length))
+                    : call.Path == "/v1/turn" ? Turn(call) : (200, "{}");
+                if (asked[0] == "GET" && call.Path.StartsWith("/control/world/snapshot/", StringComparison.Ordinal))
+                {
+                    byte[] raw = Encoding.UTF8.GetBytes(answer);
+                    await Write(stream, "HTTP/1.1 " + status + " Said\r\nContent-Type: application/x-ndjson\r\nContent-Length: " + raw.Length + "\r\nConnection: close\r\n\r\n");
+                    await stream.WriteAsync(raw, 0, raw.Length);
+                    return;
+                }
                 await Write(stream, "HTTP/1.1 " + status + " Said\r\nContent-Type: application/x-ndjson\r\n" + (status == 204 ? "" : "Transfer-Encoding: chunked\r\n") + "Connection: close\r\n\r\n");
                 if (status == 204) return;
                 await Chunk(stream, answer);
@@ -94,6 +104,11 @@ namespace ImagineVR.Tests
                     if (later.Length > 0) await Chunk(stream, later);
                 }
                 await Write(stream, "0\r\n\r\n");
+            }
+
+            (int, string) SnapshotAnswer(string id)
+            {
+                lock (Snapshots) return Snapshots.TryGetValue(id, out byte[] data) ? (200, Encoding.UTF8.GetString(data)) : (404, "");
             }
 
             static Task Write(Stream stream, string text) { byte[] bytes = Encoding.UTF8.GetBytes(text); return stream.WriteAsync(bytes, 0, bytes.Length); }
@@ -158,6 +173,7 @@ namespace ImagineVR.Tests
             public string Statements() => "{\"op\":\"sky\",\"time\":\"day\"}\n";
             public void Holding(long? left, long? right) { Held = (left, right); for (int i = 0; i < Commits; i++) Changes(); }
             public byte[] Snapshot() => Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"rev\":" + Revision + "}\n");
+            public bool Load(byte[] data, string id, string request) => true;
         }
 
         const string First = "1111222233334444", Second = "5555666677778888";
@@ -458,6 +474,57 @@ namespace ImagineVR.Tests
             Room(4, "active", "cccc3333dddd4444");
             Poses(4, 1, 1, 108);
             Until(() => _stand.Poses.Contains(108), "somebody else is there");
+        }
+
+        [Test]
+        public void AutomaticCheckpointsWaitForAWorldChangeAndCoalesceWhileWaitingForSafety()
+        {
+            Enters();
+            void Changes(string row)
+            {
+                long rev = ++_stand.Revision;
+                _world.Commit(rev, "{\"k\":\"commit\",\"g\":1,\"prev\":" + (rev - 1) + ",\"rev\":" + rev + ",\"changes\":[" + row.Replace('\'', '"') + "]}");
+            }
+
+            Changes("{'c':'game','elapsed':2,'hour':11}");
+            Goes(500);
+            Assert.IsEmpty(_service.Said("saving"), "clocks are not world changes");
+
+            Changes("{'c':'game','vars':{'score':1}}");
+            Until(() => _service.Said("saving").Count == 1, "a changed revision is put down by itself");
+            Dictionary<string, object> first = _service.Said("saving").Single();
+            Assert.AreEqual(2.0, first.Number("rev"));
+            Changes("{'c':'game','vars':{'score':2}}");
+            Goes(40000);
+            Assert.AreEqual(1, _service.Said("saving").Count, "the first one is waiting for durability");
+
+            _service.Says("k", "safe", "e", 2, "g", 1, "rev", 2, "id", first.Text("id"), "code", null);
+            Until(() => _service.Said("saving").Count == 2, "a later change gets its own checkpoint");
+            Assert.AreEqual(3.0, _service.Said("saving").Last().Number("rev"));
+        }
+
+        [Test]
+        public void TheMacUploadsOneCheckpointAndTheHeadsetAcknowledgesItsExactRevision()
+        {
+            const string id = "a011223344556677";
+            Enters();
+            _stand.Revision = 7;
+            _service.Says("k", "save", "e", 2, "g", 1, "id", id);
+            Until(() => _service.Said("saving").Count == 1, "the checkpoint was uploaded and announced");
+            Dictionary<string, object> saving = _service.Said("saving").Single();
+            Hosted.Has(saving, "id", id, "g", 1.0, "rev", 7.0, "tick", 70.0, "begun", false);
+            string snapshot = "/control/world/snapshot/" + saving.Text("snapshot");
+            var uploaded = _service.Calls(snapshot).Single();
+            Assert.AreEqual(7.0, MiniJson.ParseObject(uploaded.Body).Number("rev"));
+
+            _stand.Revision = 8;
+            _service.Says("k", "save", "e", 2, "g", 1, "id", id);
+            Goes(200);
+            Assert.AreEqual(1, _service.Calls(snapshot).Count);
+            Assert.AreEqual(1, _service.Said("saving").Count);
+            _service.Says("k", "safe", "e", 2, "g", 1, "rev", 7, "id", id, "code", null);
+            Goes(200);
+            Assert.AreEqual(8, _stand.Revision, "the acknowledgment did not move the working world back");
         }
 
         [Test]

@@ -305,7 +305,8 @@ namespace ImagineVR
         }
 
         /// <summary>The way that a world of this app has to the service that runs now. It is not open yet.</summary>
-        public HostedWorld Speaks(IAuthority world) => new HostedWorld(Port, World, _secret, world);
+        public HostedWorld Speaks(IAuthority world) =>
+            new HostedWorld(Port, World, _secret, world, trace: new HeadsetTrace(Path.Combine(Data, "trace"), Build, () => HostedClock.Now, "host"));
 
         internal Dictionary<string, object> HostedRoom => Known.Under("room");
         internal bool HostingOpen { get; private set; }

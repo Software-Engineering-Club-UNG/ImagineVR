@@ -9,7 +9,7 @@ using UnityEngine.UI;
 
 namespace ImagineVR
 {
-    public enum HostPage { Home, Hosting, Settings, Help, Key, Speech, Choices, Models, Spending, CloseHosting }
+    public enum HostPage { Home, Hosting, Settings, Help, Key, Speech, Choices, Models, Spending, CloseHosting, Review, Feedback, Export, Watch }
 
     /// <summary>
     /// The host's screens: Home, and those that lead from it. They are made once and shown one at a time, laid out by hand for a
@@ -41,6 +41,8 @@ namespace ImagineVR
         public HostService Service { get; }
         /// <summary>Opens a page in the browser, because somebody pressed for it. (A test puts another here.)</summary>
         public Action<string> Open = Application.OpenURL;
+        /// <summary>The active hosted world on the Mac, if any, for the consent-gated spectator view (#287).</summary>
+        public Func<HostWorld> World;
 
         readonly HostSettings _settings;
         readonly Func<IReadiness> _readiness;
@@ -92,7 +94,11 @@ namespace ImagineVR
             HostButton Lesser(string label, float y, Action pressed) => HostButton.Make(rest, label, Left, y, HostAt.width, 54f, 19f, pressed);
             _fixed[HostPage.Home] = new[]
             {
-                Host, Lesser("Settings", 282f, () => Go(HostPage.Settings)), Lesser("Connection help", 350f, () => Go(HostPage.Help)), Lesser("Quit", 418f, quit)
+                Host, Lesser("Settings", 282f, () => Go(HostPage.Settings)), Lesser("Connection help", 350f, () => Go(HostPage.Help)),
+                HostButton.Make(rest, "Review", Left, 418f, 140f, 54f, 18f, () => Go(HostPage.Review)),
+                HostButton.Make(rest, "Feedback", Left + 154f, 418f, 140f, 54f, 18f, () => Go(HostPage.Feedback)),
+                HostButton.Make(rest, "Export", Left + 308f, 418f, 140f, 54f, 18f, () => Go(HostPage.Export)),
+                Lesser("Quit", 486f, quit)
             };
 
             _panel = HostLook.Block(rest, "Readiness", 690f, 108f, 518f, 100f, HostLook.Panel, 10f);
@@ -112,6 +118,10 @@ namespace ImagineVR
             _sheets[HostPage.Choices] = new ChoicesSheet(this);
             _sheets[HostPage.Models] = new ModelsSheet(this);
             _sheets[HostPage.Spending] = new SpendingSheet(this);
+            _sheets[HostPage.Review] = new ReviewSheet(this);
+            _sheets[HostPage.Feedback] = new FeedbackSheet(this);
+            _sheets[HostPage.Export] = new ExportSheet(this);
+            _sheets[HostPage.Watch] = new WatchSheet(this);
 
             foreach (KeyValuePair<HostPage, RectTransform> page in _pages) page.Value.gameObject.SetActive(page.Key == HostPage.Home);      // (measured first, which takes text that is there)
 

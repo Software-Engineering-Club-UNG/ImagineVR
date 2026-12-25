@@ -1,0 +1,147 @@
+using TMPro;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+
+namespace ImagineVR
+{
+    /// <summary>
+    /// Consent-gated live spectator viewport on the Mac (#286 #287 #315).
+    /// Can NEVER grant Watch access; displays frames strictly when Watch is granted on the headset,
+    /// the room is active, and this page is visible and unhidden.
+    /// </summary>
+    public sealed class WatchSheet : HostSheet
+    {
+        readonly RawImage _view;
+        readonly TextMeshProUGUI _status, _legend;
+        readonly HostButton _follow, _free, _tabletop, _return, _pause, _clean, _hide, _back;
+        bool _cleanView, _hidden;
+
+        HostWorld ActiveWorld => Host.World?.Invoke();
+
+        public WatchSheet(HostScreens host) : base(host, HostPage.Watch, "Live view")
+        {
+            _status = Text("Watch status", 16f, HostLook.Dim);
+            _legend = Text("Watch controls", 13.5f, HostLook.Dim);
+
+            RectTransform viewRect = HostLook.Place(At, "Spectator viewport", Pad, 76f, 748f, 420f);
+            _view = viewRect.gameObject.AddComponent<RawImage>();
+            _view.raycastTarget = false;
+            _view.color = Color.white;
+            _view.gameObject.SetActive(false);
+
+            _follow = Button("Follow", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Follow), 40f);
+            _free = Button("Free flight", 172f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Free), 40f);
+            _tabletop = Button("Tabletop", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Tabletop), 40f);
+            _return = Button("Return to player", 296f, () => ActiveWorld?.Spectator?.ReturnToPlayer(), 40f);
+            _pause = Button("Pause camera", 296f, TogglePause, 40f);
+            _clean = Button("Clean view", 144f, () => { _cleanView = !_cleanView; Again(); }, 40f);
+            _hide = Button("Hide view", 144f, () => { _hidden = !_hidden; SyncVisibility(); Again(); }, 40f);
+            _back = Button("Back", 136f, Host.Back, 40f);
+        }
+
+        public override void Opened()
+        {
+            base.Opened();
+            _hidden = false;
+            SyncVisibility();
+        }
+
+        public override void Closed()
+        {
+            ActiveWorld?.Spectator?.SetVisible(false);
+            _view.texture = null;
+            _view.gameObject.SetActive(false);
+        }
+
+        void TogglePause()
+        {
+            SpectatorCamera cam = ActiveWorld?.Spectator;
+            if (cam != null) cam.SetPaused(!cam.Paused);
+        }
+
+        protected override void Move(float now)
+        {
+            Keyboard kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.cKey.wasPressedThisFrame) { _cleanView = !_cleanView; Again(); }
+                if (kb.rKey.wasPressedThisFrame) ActiveWorld?.Spectator?.ReturnToPlayer();
+            }
+            bool showing = SyncVisibility();
+            if (showing != _view.gameObject.activeSelf) Again();
+        }
+
+        bool SyncVisibility()
+        {
+            HostWorld world = ActiveWorld;
+            bool permitted = world != null && world.Watch.Watch;
+            bool active = world != null && world.RoomState == "active";
+            bool minimized = Screen.width <= 1 || Screen.height <= 1;
+            bool show = permitted && active && !_hidden && !minimized;
+            if (world?.Spectator != null)
+            {
+                world.Spectator.SetVisible(show);
+                _view.texture = show ? world.Spectator.Texture : null;
+            }
+            else _view.texture = null;
+            _view.gameObject.SetActive(show && _view.texture != null);
+            return show;
+        }
+
+        protected override float Lay(float y)
+        {
+            HostWorld world = ActiveWorld;
+            bool permitted = world != null && world.Watch.Watch;
+            bool active = world != null && world.RoomState == "active";
+            SpectatorCamera cam = world?.Spectator;
+
+            if (!permitted)
+            {
+                _view.gameObject.SetActive(false);
+                _view.texture = null;
+                y = Say(_status, "Host only — watching is turned off on the headset. Permission can only be granted from VR.", Pad, y, Main, 14f);
+                Put(_back, Pad, y);
+                return y + 40f;
+            }
+
+            if (_cleanView)
+            {
+                HostLook.Move(_view.rectTransform, Pad, 24f, Width - 2f * Pad, 444f);
+                _status.gameObject.SetActive(false);
+                _legend.gameObject.SetActive(false);
+                _clean.Label.text = "Show controls";
+                Put(_clean, Pad, 478f, width: 196f);
+                Put(_back, Pad + 208f, 478f);
+                return 518f;
+            }
+
+            HostLook.Move(_view.rectTransform, Pad, 82f, 748f, 420f);
+            string statusText = _hidden ? "View hidden. Simulation keeps running on this Mac."
+                : !active ? "Reconnecting… waiting for live world state."
+                : $"Watching · {(cam != null ? cam.Mode.ToString() : "Follow")}{(cam != null && cam.Paused ? " (paused)" : "")}{(cam != null && cam.Degraded ? " · reduced rate" : "")}";
+            Say(_status, statusText, Pad, 50f, 748f, 0f);
+
+            float sx = 804f, sy = 82f;
+            Put(_follow, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Follow, width: 120f);
+            Put(_free, sx + 128f, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Free, width: 168f);
+            sy += 50f;
+            Put(_tabletop, sx, sy, cam != null && cam.Mode == SpectatorCamera.ViewMode.Tabletop);
+            Put(_clean, sx + 148f, sy, width: 148f);
+            _clean.Label.text = "Clean view";
+            sy += 50f;
+            Put(_return, sx, sy);
+            sy += 50f;
+            _pause.Label.text = cam != null && cam.Paused ? "Resume camera" : "Pause camera";
+            Put(_pause, sx, sy);
+            sy += 50f;
+            _hide.Label.text = _hidden ? "Show view" : "Hide view";
+            Put(_hide, sx, sy, width: 296f);
+            sy += 54f;
+
+            Say(_legend, "WASD/QE move · Arrows turn · R reframe · C clean view.\nPermission is controlled on the headset only.", sx, sy, 296f, 0f);
+            Put(_back, sx, 462f);
+            return 504f;
+        }
+    }
+}

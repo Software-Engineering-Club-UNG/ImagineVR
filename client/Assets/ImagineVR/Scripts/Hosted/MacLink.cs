@@ -40,8 +40,8 @@ namespace ImagineVR
     /// </summary>
     public sealed class MacLink : IDisposable
     {
-        /// <summary>In seconds: to get there, and then until it has said hello; for one answer to what shows who we are; and until a goodbye is heard.</summary>
-        const double Reaches = 5.0, Greets = 5.0, Answers = 8.0, Leaves = 2.0;
+        /// <summary>In seconds: to get there, and then until it has said hello; for one answer to what shows who we are; and until a goodbye is heard (longer while ending saves).</summary>
+        const double Reaches = 5.0, Greets = 5.0, Answers = 8.0, Leaves = 2.0, LeavesEnding = 12.0;
         /// <summary>Longer than that nobody waits with the same code in hand: it is another one by then.</summary>
         const double WaitsWithCode = 30.0;
         /// <summary>The Mac counts its minute from later than we do.</summary>
@@ -101,17 +101,22 @@ namespace ImagineVR
         double _seatedAt, _scannedAt;
         int _tries, _doubts;
 
+        readonly IHostedSaveDisk _saveDisk;
+        readonly ConcurrentQueue<(string Name, string Code)> _saveNotices = new ConcurrentQueue<(string, string)>();
+        (long? SafeG, long? SafeRev, long? LastG, long? LastRev, bool Unsaved)? _lastEnd;
+
         /// <summary>`open` is for tests: another way to have a carrier.</summary>
-        public MacLink(HeadsetSelf me, HostedKeep keep, IReplica replica, Nearby nearby, HeadsetTrace trace = null, Func<double> clock = null, Func<CarrierKind, Reach, Task<ICarrier>> open = null)
+        public MacLink(HeadsetSelf me, HostedKeep keep, IReplica replica, Nearby nearby, HeadsetTrace trace = null, Func<double> clock = null, Func<CarrierKind, Reach, Task<ICarrier>> open = null, IHostedSaveDisk saveDisk = null)
         {
             _me = me;
             _keep = keep;
             _replica = replica;
             Nearby = nearby;
             _trace = trace;
+            _saveDisk = saveDisk;
             _clock = clock ?? (() => HostedClock.Now);
             _open = open ?? Open;
-            _seat = new Seat(trace);
+            _seat = new Seat(trace, saveDisk);
             _by = keep.Carrier;
             _byWhy = keep.CarrierWhy;
             _remembered = _by == CarrierKind.Spare;
@@ -123,7 +128,8 @@ namespace ImagineVR
         public static MacLink OfThisHeadset(IReplica replica)
         {
             var keep = new HostedKeep(HostedKeep.Folder(), HostService.Build);
-            return new MacLink(HeadsetSelf.Here(keep.Label), keep, replica, new Nearby(), new HeadsetTrace(SessionLog.Folder, HostService.Build, () => HostedClock.Now));
+            var disk = new HostedSaveDisk(Path.Combine(ImagineApp.Data, "worlds"));
+            return new MacLink(HeadsetSelf.Here(keep.Label), keep, replica, new Nearby(), new HeadsetTrace(SessionLog.Folder, HostService.Build, () => HostedClock.Now), saveDisk: disk);
         }
 
         // ------------------------------------------------------------------ what a screen shows
@@ -310,6 +316,43 @@ namespace ImagineVR
 
         /// <summary>Private progress and responses arrive on the same thread as the replica.</summary>
         public event Action<WishNotice> WishChanged;
+        /// <summary>Save and bring-world outcomes arrive on the main thread.</summary>
+        public event Action<string, string> SaveChanged;
+
+        public ReturnPoint ReturnPoint { get { lock (_gate) return _seat.Saves.Point; } }
+        public DateTime? LastSavedUtc { get { lock (_gate) return _seat.Saves.LastSavedUtc; } }
+        public string SaveError { get { lock (_gate) return _seat.Saves.LastError; } }
+        public bool SavingNow { get { lock (_gate) return _seat.Saves.HasPending; } }
+        public bool Workshop { get { lock (_gate) return _seat.Workshop; } }
+        public bool Ending { get { lock (_gate) return _seat.Connected && _seat.State == "ending"; } }
+        public (long? SafeG, long? SafeRev, long? LastG, long? LastRev, bool Unsaved)? LastEnd { get { lock (_gate) return _seat.LastEnd ?? _lastEnd; } }
+
+        public IReadOnlyList<(string Path, string Name)> ListSoloSaves() => _saveDisk != null ? _saveDisk.ListNamed() : Array.Empty<(string, string)>();
+        public string PathOfReturnPoint()
+        {
+            ReturnPoint point = ReturnPoint;
+            return point != null && _saveDisk != null ? _saveDisk.PathOf(point.File) : null;
+        }
+
+        public string SaveWorld(string name, bool overwrite = false)
+        {
+            string id;
+            lock (_gate) id = _seat.Saves.Save(name, over: overwrite);
+            if (id != null) _wake.Set();
+            return id;
+        }
+
+        public string BringWorld(string name)
+        {
+            string id;
+            lock (_gate)
+            {
+                id = _seat.Saves.Bring(name);
+                _seat.PumpSaves();
+            }
+            if (id != null) _wake.Set();
+            return id;
+        }
 
         public string Wish(string text, string to = null, string preferences = null)
         {
@@ -332,6 +375,129 @@ namespace ImagineVR
             lock (_gate)
             {
                 if (_leavingSince != null || !_seat.Wishes.Add(request, body, type, to, preferences)) return null;
+                _seat.NoteRequest("asked", request);
+            }
+            _wake.Set();
+            return request;
+        }
+
+        public bool ResearchEnabled { get { lock (_gate) return _seat.ResearchEnabled; } }
+        public long ResearchVersion { get { lock (_gate) return _seat.ResearchVersion; } }
+        public bool? ResearchDeleted { get { lock (_gate) return _seat.ResearchDeleted; } }
+        public bool WatchEnabled { get { lock (_gate) return _seat.WatchEnabled; } }
+        public bool HelpEnabled { get { lock (_gate) return _seat.HelpEnabled; } }
+        public bool MischiefEnabled { get { lock (_gate) return _seat.MischiefEnabled; } }
+        public long WatchVersion { get { lock (_gate) return _seat.WatchVersion; } }
+        public string WatchLabel
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    if (!_seat.WatchEnabled) return null;
+                    if (_seat.HelpEnabled && _seat.MischiefEnabled) return "MAC WATCH + HELP + MISCHIEF";
+                    if (_seat.HelpEnabled) return "MAC WATCH + HELP";
+                    if (_seat.MischiefEnabled) return "MAC WATCH + MISCHIEF";
+                    return "MAC WATCHING";
+                }
+            }
+        }
+        public string LastRequestId { get { lock (_gate) return _seat.LastRequestId; } }
+        public long ShownRevision { get { lock (_gate) return _seat.Has.Rev; } }
+
+        public void SetResearch(bool enabled)
+        {
+            lock (_gate) _seat.SetResearch(enabled);
+            _wake.Set();
+        }
+
+        public void DeleteResearch()
+        {
+            lock (_gate) _seat.DeleteResearch();
+            _wake.Set();
+        }
+
+        public void SetWatch(bool watch, bool help = false, bool mischief = false)
+        {
+            lock (_gate) _seat.SetWatch(watch, help, mischief);
+            _wake.Set();
+        }
+
+        public void ReturnToHostOnly() => SetWatch(false, false, false);
+
+        public void NoteFirstShown(string requestId, long g, long rev)
+        {
+            lock (_gate) _seat.NoteFirstShown(requestId, g, rev);
+        }
+
+        /// <summary>Submits a feedback marker (zero turns, zero world changes, idempotent by event_id) (#308).</summary>
+        public void SendFeedback(string category, int? rating, string note, Action<bool, string> done = null)
+        {
+            Attempt attempt;
+            string pass, requestId;
+            long rev;
+            lock (_gate)
+            {
+                attempt = _now;
+                pass = _seat.Pass;
+                requestId = _seat.LastRequestId;
+                rev = _seat.Has.Rev;
+            }
+            if (attempt?.Carrier == null || string.IsNullOrEmpty(pass)) { done?.Invoke(false, "Not connected to a Mac."); return; }
+            string eventId = Crypto.Hex(Crypto.Random(8));
+            var body = new Dictionary<string, object>
+            {
+                ["event_id"] = eventId, ["marker_id"] = eventId, ["category"] = category,
+                ["revision"] = (double)rev
+            };
+            if (rating.HasValue) body["rating"] = (double)rating.Value;
+            if (!string.IsNullOrWhiteSpace(note)) body["note"] = note.Trim();
+            if (requestId != null) body["request_id"] = requestId;
+            byte[] encoded = System.Text.Encoding.UTF8.GetBytes(MiniJson.Serialize(body));
+            Task.Run(async () =>
+            {
+                try
+                {
+                    var response = await attempt.Carrier.PostFeedback(pass, encoded).ConfigureAwait(false);
+                    bool ok = response.Status >= 200 && response.Status < 300;
+                    string msg = ok ? "Feedback recorded." : MiniJson.ParseObject(response.Body != null ? System.Text.Encoding.UTF8.GetString(response.Body) : "").Text("message") ?? "Could not record feedback.";
+                    _main.Enqueue(() => done?.Invoke(ok, msg));
+                }
+                catch (Exception) { _main.Enqueue(() => done?.Invoke(false, "Could not send feedback just now.")); }
+            });
+        }
+
+        /// <summary>Local-only Whisper dictation for feedback notes. Never persists audio and never calls a model (#308).</summary>
+        public void DictateFeedback(byte[] wav, Action<string, string> done)
+        {
+            Attempt attempt;
+            string pass;
+            lock (_gate) { attempt = _now; pass = _seat.Pass; }
+            if (attempt?.Carrier == null || string.IsNullOrEmpty(pass) || wav == null || wav.Length < 44)
+            {
+                done?.Invoke(null, "Local speech recognition is not available right now.");
+                return;
+            }
+            byte[] copy = (byte[])wav.Clone();
+            Task.Run(async () =>
+            {
+                try
+                {
+                    var response = await attempt.Carrier.TranscribeFeedback(pass, copy).ConfigureAwait(false);
+                    Dictionary<string, object> parsed = response.Body != null ? MiniJson.ParseObject(System.Text.Encoding.UTF8.GetString(response.Body)) : null;
+                    if (response.Status == 200) _main.Enqueue(() => done?.Invoke(parsed.Text("text") ?? "", null));
+                    else _main.Enqueue(() => done?.Invoke(null, parsed.Text("message") ?? "Speech recognition is not ready on the Mac."));
+                }
+                catch (Exception) { _main.Enqueue(() => done?.Invoke(null, "Could not reach speech recognition on the Mac.")); }
+            });
+        }
+
+        public string StartWorkshop()
+        {
+            string request = Guid.NewGuid().ToString("N").Substring(0, 16);
+            lock (_gate)
+            {
+                if (_leavingSince != null || !_seat.Wishes.AddWorkshop(request)) return null;
                 _seat.NoteRequest("asked", request);
             }
             _wake.Set();
@@ -371,6 +537,7 @@ namespace ImagineVR
                 _tickedAt = began;
             }
             while (_main.TryDequeue(out Action does)) does();
+            while (_saveNotices.TryDequeue(out var note)) SaveChanged?.Invoke(note.Name, note.Code);
             while (_building == null)
             {
                 object told;
@@ -433,6 +600,7 @@ namespace ImagineVR
                 _macBuild = _typed = _scanned = null;
                 _trouble = null;
                 _confirmed = _spends = _once = _waits = _wantsKept = false;
+                _lastEnd = null;
                 _tries = _cuts = _doubts = 0;
                 _nextAt = _clock();
             }
@@ -552,7 +720,7 @@ namespace ImagineVR
             }
             _seat.Look(now);
             if (_seat.Silent) { Breaks(attempt, null, now); return; }
-            if (_leavingSince is double since && now - since >= Leaves) { Stops(null); return; }
+            if (_leavingSince is double since && now - since >= (_seat.State == "ending" ? LeavesEnding : Leaves)) { Stops(null); return; }
             if (now - _seatedAt >= Healthy)
             {
                 _once = false;
@@ -572,6 +740,20 @@ namespace ImagineVR
                 Seat.Announced what = _seat.ToFetch;
                 _seat.ToFetch = null;
                 Fetches(attempt, what, _seat.Pass);
+            }
+            _seat.PumpSaves();
+            while (_seat.Saves.Notices.Count > 0) _saveNotices.Enqueue(_seat.Saves.Notices.Dequeue());
+            if (_seat.ToFetchSave != null)
+            {
+                HostedShelf.Announced save = _seat.ToFetchSave;
+                _seat.ToFetchSave = null;
+                FetchesSave(attempt, save, _seat.Pass);
+            }
+            if (_seat.ToPostSave != null)
+            {
+                HostedShelf.Upload up = _seat.ToPostSave;
+                _seat.ToPostSave = null;
+                PostsSave(attempt, up);
             }
             Sends(attempt, now);
             if (_leavingSince == null && _seat.Wishes.Next(now) is HostedWishes.Upload wish) SendsWish(attempt, wish);
@@ -705,6 +887,47 @@ namespace ImagineVR
             }
             catch (Exception e) { SessionLog.Write("hosted", "what", "wish_not_answered", "type", Kinds(e)); }
             lock (_gate) { if (_now == attempt) _seat.Wishes.Answer(wish, status, answer); }
+            _wake.Set();
+        }
+
+        async void FetchesSave(Attempt attempt, HostedShelf.Announced what, string pass)
+        {
+            byte[] data = null;
+            string sha256 = null;
+            try
+            {
+                data = await Task.Run(() => attempt.Carrier.Fetch("/v1/hosted/snapshot/" + what.Id, pass, what.Bytes)).ConfigureAwait(false);
+                if (data != null) sha256 = Crypto.Hex(Crypto.Sha256(data));
+            }
+            catch (Exception e) { SessionLog.Write("hosted", "what", "save_not_fetched", "type", Kinds(e)); }
+            lock (_gate)
+            {
+                if (_now != attempt) return;
+                _seat.Saves.Fetched(what.Id, data, sha256);
+                while (_seat.Saves.Notices.Count > 0) _saveNotices.Enqueue(_seat.Saves.Notices.Dequeue());
+                _seat.PumpSaves();
+            }
+            _wake.Set();
+        }
+
+        async void PostsSave(Attempt attempt, HostedShelf.Upload save)
+        {
+            int status = 0;
+            Dictionary<string, object> answer = null;
+            try
+            {
+                var response = await Task.Run(() => attempt.Carrier.PostSave(save)).ConfigureAwait(false);
+                status = response.Status;
+                if (response.Body != null) answer = MiniJson.ParseObject(System.Text.Encoding.UTF8.GetString(response.Body));
+            }
+            catch (Exception e) { SessionLog.Write("hosted", "what", "save_not_answered", "type", Kinds(e)); }
+            lock (_gate)
+            {
+                if (_now != attempt) return;
+                _seat.Saves.BringAnswered(save.Id, status, answer);
+                while (_seat.Saves.Notices.Count > 0) _saveNotices.Enqueue(_seat.Saves.Notices.Dequeue());
+                _seat.PumpSaves();
+            }
             _wake.Set();
         }
 
@@ -938,6 +1161,7 @@ namespace ImagineVR
         /// <summary>The Mac has ended it.</summary>
         void Over(string code, Dictionary<string, object> bye)
         {
+            if (_seat.LastEnd.HasValue) _lastEnd = _seat.LastEnd;
             if (code == "unknown_device" || code == "forgotten") Forgets();
             Stops(code == "left" ? null : Trouble.Of(code, bye.Text("message")));
         }

@@ -35,9 +35,15 @@ namespace ImagineVR
         readonly HeadsetTrace _trace;
         readonly Heard _heard = new Heard();
         public readonly HostedWishes Wishes = new HostedWishes();
+        public readonly HostedShelf Saves;
         double _now;
 
-        public Seat(HeadsetTrace trace = null) { _trace = trace; }
+        public Seat(HeadsetTrace trace = null, IHostedSaveDisk disk = null)
+        {
+            _trace = trace;
+            Saves = new HostedShelf(disk);
+            Saves.Traced += what => Note("saved", null, "what", what);
+        }
 
         // ------------------------------------------------------------------ who and where
 
@@ -62,6 +68,28 @@ namespace ImagineVR
         public string No { get; private set; }
         /// <summary>What has to be fetched, which is then for whoever takes it from here.</summary>
         public Announced ToFetch;
+        /// <summary>Whether the current hosted world is the free local workshop (#311).</summary>
+        public bool Workshop { get; private set; }
+        /// <summary>Summary from the last `bye` if the Mac sent save state (`safe`, `last`, `unsaved`).</summary>
+        public (long? SafeG, long? SafeRev, long? LastG, long? LastRev, bool Unsaved)? LastEnd { get; private set; }
+        /// <summary>Research consent state confirmed by the Mac service (#306).</summary>
+        public bool ResearchEnabled { get; private set; }
+        public long ResearchVersion { get; private set; }
+        public bool? ResearchDeleted { get; private set; }
+        /// <summary>Watch and Play-along consent confirmed by the Mac service (#286).</summary>
+        public bool WatchEnabled { get; private set; }
+        public bool HelpEnabled { get; private set; }
+        public bool MischiefEnabled { get; private set; }
+        public long WatchVersion { get; private set; }
+        public long WatchGeneration { get; private set; }
+        public string LastRequestId { get; private set; }
+        readonly HashSet<string> _shownRequests = new HashSet<string>();
+        readonly HashSet<string> _usableRequests = new HashSet<string>();
+
+        /// <summary>What was announced for a save snapshot download.</summary>
+        public HostedShelf.Announced ToFetchSave;
+        /// <summary>Pending bring-world upload.</summary>
+        public HostedShelf.Upload ToPostSave;
         /// <summary>For the main thread, in this order: HostedSnapshot, HostedCommit, HostedAct, and Gone.</summary>
         public readonly Queue<object> Told = new Queue<object>();
         public static readonly object Gone = new object();
@@ -91,6 +119,16 @@ namespace ImagineVR
                 if (Participant != null) Told.Enqueue(Gone);
                 _building = null;
                 Wishes.Seat(participant, instance);
+                Workshop = false;
+                LastEnd = null;
+                ResearchEnabled = false;
+                ResearchVersion = 0;
+                ResearchDeleted = null;
+                WatchEnabled = HelpEnabled = MischiefEnabled = false;
+                WatchVersion = WatchGeneration = 0;
+                LastRequestId = null;
+                _shownRequests.Clear();
+                _usableRequests.Clear();
                 _g = _rev = _shown = 0;
                 _acts.Clear();
                 _next = 1;
@@ -103,6 +141,7 @@ namespace ImagineVR
             }
             Participant = participant;
             _instance = instance;
+            Saves.Seat(participant, instance, _g);
             Device = said.Text("device") ?? Device;
             Secret = said.Text("secret") ?? Secret;
             Entered |= state == "recovering";
@@ -146,7 +185,11 @@ namespace ImagineVR
             _now = now;
             Note("link", null, "what", "closed", "code", code);
             Connected = false;
+            ResearchEnabled = false;
             Wishes.Lost();
+            Saves.Lost();
+            ToFetchSave = null;
+            ToPostSave = null;
             if (_until == null) _until = _answered + Kept;
             Anew();
         }
@@ -159,13 +202,50 @@ namespace ImagineVR
             _until = null;
             Participant = null;
             Wishes.Seat(null);
+            Workshop = false;
+            Saves.SetWorkshop(false);
             State = null;
             Connected = false;
         }
 
         /// <summary>For the trace, with where the game is just now.</summary>
         public void Note(string what, long? action, params object[] details) => _trace?.Write(what, _heard.E, _g, _g > 0 ? _shown : (long?)null, action, details);
-        public void NoteRequest(string what, string requestId, params object[] details) => _trace?.WriteOf(requestId, what, _heard.E, _g, _g > 0 ? _shown : (long?)null, null, details);
+        public void NoteRequest(string what, string requestId, params object[] details)
+        {
+            if (what == "asked") LastRequestId = requestId;
+            _trace?.WriteOf(requestId, what, _heard.E, _g, _g > 0 ? _shown : (long?)null, null, details);
+        }
+
+        public void NoteFirstShown(string requestId, long g, long rev)
+        {
+            if (requestId == null || !_shownRequests.Add(requestId)) return;
+            _trace?.WriteOf(requestId, "first_shown", _heard.E, g, rev, null);
+        }
+
+        public void SetResearch(bool enabled)
+        {
+            if (!Connected) return;
+            Say(enabled ? "{\"k\":\"research\",\"enabled\":true}" : "{\"k\":\"research\",\"enabled\":false}");
+        }
+
+        public void DeleteResearch()
+        {
+            if (!Connected) return;
+            ResearchDeleted = null;
+            Say("{\"k\":\"research_delete\"}");
+        }
+
+        public void SetWatch(bool watch, bool help = false, bool mischief = false)
+        {
+            if (!Connected) return;
+            bool h = watch && help, m = watch && mischief;
+            Say(MiniJson.Serialize(new Dictionary<string, object>
+            {
+                ["k"] = "watch", ["watch"] = watch, ["help"] = h, ["mischief"] = m
+            }));
+        }
+
+        public void ReturnToHostOnly() => SetWatch(false, false, false);
 
         // ------------------------------------------------------------------ what the wearer does
 
@@ -241,6 +321,7 @@ namespace ImagineVR
                 return "{\"k\":\"beat\",\"e\":" + _heard.E + ",\"n\":" + ++_beat + ",\"ready\":" + (_saidReady ? "true" : "false") + ",\"focus\":" + (_saidFocus ? "true" : "false") + ",\"t\":" + Ms(_now) + ",\"rev\":" + _shown + "}";
             }
             while (Wishes.Orders.Count > 0) Say(MiniJson.Serialize(Wishes.Orders.Dequeue()));
+            while (Saves.Orders.Count > 0) Say(MiniJson.Serialize(Saves.Orders.Dequeue()));
             while (_gone.Count > 0 && _now - _gone.Peek() >= 1.0) _gone.Dequeue();
             if (_waiting.Count > 0 && _gone.Count < Pace)
             {
@@ -268,7 +349,22 @@ namespace ImagineVR
             _now = Math.Max(_now, now);
             if (!Connected) return;
             string kind = said.Text("k");
-            if (kind == "bye") { Bye = said; return; }
+            if (kind == "bye")
+            {
+                Bye = said;
+                if (said.ContainsKey("unsaved"))
+                {
+                    Dictionary<string, object> safe = said.Under("safe"), last = said.Under("last");
+                    LastEnd = (
+                        safe?.Number("g") is double sg ? (long)sg : (long?)null,
+                        safe?.Number("rev") is double sr ? (long)sr : (long?)null,
+                        last?.Number("g") is double lg ? (long)lg : (long?)null,
+                        last?.Number("rev") is double lr ? (long)lr : (long?)null,
+                        said.Yes("unsaved")
+                    );
+                }
+                return;
+            }
             if (kind == "room" && said.Text("pass") is string pass && said.Number("e") > _heard.E)
             {
                 double? entering = _entering;       // this is what the Mac says to it
@@ -284,11 +380,45 @@ namespace ImagineVR
                 case "no": Refused(said); break;
                 case "commit": Commits(said, bytes); break;
                 case "outcome": Came(said); break;
-                case "turn": Wishes.Turn(Wire.Word(said, "request"), said); break;
-                case "told": Wishes.Told(Wire.Word(said, "request"), Wire.Whole(said, "i", 1), said.Under("s")); break;
+                case "turn":
+                    string reqId = Wire.Word(said, "request");
+                    if (said.Yes("workshop")) { Workshop = true; Saves.SetWorkshop(true); }
+                    else if ((said.Number("landed") ?? 0) > 0) { Workshop = false; Saves.SetWorkshop(false); }
+                    Wishes.Turn(reqId, said);
+                    break;
+                case "research_state":
+                    ResearchEnabled = said.Yes("enabled");
+                    ResearchVersion = (long)(said.Number("version") ?? 0);
+                    break;
+                case "research_deleted":
+                    ResearchDeleted = said.Yes("ok");
+                    if (ResearchDeleted == true) ResearchEnabled = false;
+                    break;
+                case "watch_state":
+                    WatchEnabled = said.Yes("watch");
+                    HelpEnabled = WatchEnabled && said.Yes("help");
+                    MischiefEnabled = WatchEnabled && said.Yes("mischief");
+                    WatchVersion = (long)(said.Number("version") ?? 0);
+                    WatchGeneration = (long)(said.Number("g") ?? 0);
+                    break;
+                case "told":
+                    string toldReq = Wire.Word(said, "request");
+                    Dictionary<string, object> toldStmt = said.Under("s");
+                    if (toldStmt?.Text("op") == "ready" && _usableRequests.Add(toldReq))
+                        _trace?.WriteOf(toldReq, "usable", _heard.E, _g, _g > 0 ? _shown : (long?)null, null);
+                    Wishes.Told(toldReq, Wire.Whole(said, "i", 1), toldStmt);
+                    break;
                 case "snapshot": Announces(said); break;
+                case "saving": Saves.Saving(said); PumpSaves(); break;
+                case "safe": Saves.Safe(said); PumpSaves(); break;
                 case "ready": _goal = (Wire.Whole(said, "g"), Wire.Whole(said, "rev"), _now); break;
-                case "resync": case "world": Anew(); break;
+                case "resync": Anew(); break;
+                case "world":
+                    Workshop = false;
+                    Saves.SetWorkshop(false);
+                    WatchEnabled = HelpEnabled = MischiefEnabled = false;
+                    Anew();
+                    break;
                 case "remembered":
                     _remembers = false;
                     Remembered = true;
@@ -309,6 +439,11 @@ namespace ImagineVR
         {
             State = Wire.Word(said, "state");
             Why = said.Text("why");
+            if (State is "connected" or "active")
+            {
+                Workshop = said.Yes("workshop");
+                Saves.SetWorkshop(Workshop);
+            }
             _until = said.Number("left_ms") is double left ? _now + left / 1000.0 : State == "active" || State == "connected" ? null : _until;
             if (State == "active")
             {
@@ -319,6 +454,8 @@ namespace ImagineVR
             }
             else if (said.Text("pass") == null) Anew();         // with one it is the answer to an `enter`
             Wishes.Room(State == "active");
+            Saves.Room(State == "active");
+            if (State is "connected" or "active") PumpSaves();
         }
 
         void Refused(Dictionary<string, object> said)
@@ -434,6 +571,7 @@ namespace ImagineVR
             _g = what.G;
             _rev = _shown = what.Rev;
             _blank = false;
+            Saves.World(_g);
             Note("applied", null, "changes", what.Lines.Count(each => each == (byte)'\n'), "bytes", what.Lines.Length);
             if (_announced == null || what.Id != _announced.Id) return;         // a world that has been replaced since. It is what is shown, all the same
             Applied(what.G, what.Rev);
@@ -596,6 +734,17 @@ namespace ImagineVR
         }
 
         // ------------------------------------------------------------------ time
+
+        public void PumpSaves()
+        {
+            if (ToFetchSave == null && Saves.FetchQueue.Count > 0) ToFetchSave = Saves.FetchQueue.Dequeue();
+            if (ToPostSave == null && Saves.PostQueue.Count > 0 && State is "connected" or "active")
+            {
+                HostedShelf.Upload up = Saves.PostQueue.Dequeue();
+                up.Pass = Pass;
+                ToPostSave = up;
+            }
+        }
 
         /// <summary>Ten times a second or more.</summary>
         public void Look(double now)

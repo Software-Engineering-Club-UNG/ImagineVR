@@ -136,18 +136,35 @@ namespace ImagineVR
         bool IsWhole(string path) =>
             File.Exists(path) && (_whole.TryGetValue(path, out KeyValuePair<long, DateTime> known) && known.Equals(Stamp(path)) || ReadFile(path).Sound);
 
+        internal static bool TryReadSave(string path, out List<Statement> statements, out bool hurt, out int omitted, out DateTime? saved)
+        {
+            Reading reading = Read(path);
+            statements = reading.Statements;
+            hurt = reading.Hurt;
+            omitted = reading.Omitted;
+            saved = reading.Saved;
+            return reading.Place > 0;
+        }
+
         /// <summary>
         /// One file over another, and from here on known to be whole. The old one is kept as the one before it, unless it is damaged and there
         /// is a whole one there already: that one is worth keeping, and the damaged one is not.
         /// </summary>
         void Move(string from, string to)
         {
+            MoveFile(from, to, path => IsWhole(path));
+            _whole[to] = Stamp(to);
+        }
+
+        static void MoveFile(string from, string to, Func<string, bool> isWhole = null)
+        {
             if (File.Exists(to))
             {
-                if (File.Exists(to + Before) && !IsWhole(to) && ReadFile(to, true).Sound) File.Delete(to);
+                bool intact = isWhole != null ? isWhole(to) : ReadFile(to).Sound;
+                if (File.Exists(to + Before) && !intact && ReadFile(to, true).Sound) File.Delete(to);
                 else
                 {
-                    try { File.Replace(from, to, to + Before); _whole[to] = Stamp(to); return; }
+                    try { File.Replace(from, to, to + Before); return; }
                     catch (Exception e) when (e is IOException || e is PlatformNotSupportedException)
                     {
                         File.Copy(to, to + Before, true);
@@ -156,12 +173,16 @@ namespace ImagineVR
                 }
             }
             File.Move(from, to);
-            _whole[to] = Stamp(to);
         }
 
         void Instead(string from, string to)
         {
             _whole.Remove(to);
+            InsteadFile(from, to);
+        }
+
+        static void InsteadFile(string from, string to)
+        {
             try { File.Replace(from, to, null); }
             catch (Exception e) when (e is IOException || e is PlatformNotSupportedException)
             {

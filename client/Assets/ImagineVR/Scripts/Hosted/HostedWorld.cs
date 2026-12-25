@@ -33,6 +33,8 @@ namespace ImagineVR
         void Holding(long? left, long? right);
         /// <summary>All of it as it is now, for a headset that has nothing.</summary>
         byte[] Snapshot();
+        /// <summary>Validates a full snapshot before replacing the current world. Returns false with the current world untouched if invalid.</summary>
+        bool Load(byte[] data, string id, string request);
     }
 
     /// <summary>Who says whether the world may go on, and takes what it has to say.</summary>
@@ -43,7 +45,7 @@ namespace ImagineVR
         void Tick();
         void Commit(long rev, string commit);
         void Moves(HostedMotion moves);
-        void NewWorld(long generation, string why);
+        void NewWorld(long generation, string why, string id = null, string request = null);
     }
 
     /// <summary>
@@ -94,11 +96,26 @@ namespace ImagineVR
         public bool Holds(double now) => now < _until;
     }
 
+    public readonly struct WatchGrant
+    {
+        public readonly bool Watch, Help, Mischief;
+        public readonly long Version, Generation;
+
+        public WatchGrant(bool watch, bool help, bool mischief, long version, long generation)
+        {
+            Watch = watch;
+            Help = watch && help;
+            Mischief = watch && mischief;
+            Version = version;
+            Generation = generation;
+        }
+    }
+
     /// <summary>
     /// The Mac's world and its service, docs/hosted-play.md: the lease, the commits, what `prepare` asks for, and the turns. Threads of its own only
     /// carry bytes; all that is decided is decided in `Tick`, on Unity's. Has no rig, microphone, terminal or keys.
     /// </summary>
-    public sealed class HostedWorld : IUplink, IDisposable
+    public sealed partial class HostedWorld : IUplink, IDisposable
     {
         public const double RenewMs = 250, SilentMs = 15000;
         const int AgainMs = 250, MostLines = 256;
@@ -169,6 +186,8 @@ namespace ImagineVR
 
         /// <summary>What the room is, as the service said last. Empty: nobody has said anything.</summary>
         public string RoomState { get; private set; } = "";
+        public WatchGrant Watch { get; private set; }
+        public event Action<WatchGrant> WatchChanged;
         public string Participant { get; private set; }
         /// <summary>The service has answered the hello of this connection.</summary>
         public bool Connected { get; private set; }
@@ -177,9 +196,18 @@ namespace ImagineVR
         /// <summary>Whether the world may be stepped at this moment.</summary>
         public bool HasLease => !_disposed && RoomState == "active" && _lease.Holds(_clock());
 
+        readonly HeadsetTrace _trace;
+        readonly ClockBounds _clocks = new ClockBounds();
+        readonly Dictionary<long, long> _renewSent = new Dictionary<long, long>();
+        readonly HashSet<string> _placedRequests = new HashSet<string>();
+        string _instance;
+        double _sampledAt, _lastTick = double.NaN, _lateMs;
+        int _sampleFrames, _sampleSlow, _samplePoses, _sampleMotions, _sampleCommits, _sampleActs;
+        long _renewSeq;
+
         /// <param name="clock">Milliseconds, by a clock that goes on while the Mac sleeps if it has one.</param>
         /// <param name="day">Milliseconds, by the time of day.</param>
-        public HostedWorld(int servicePort, int worldPort, string token, IAuthority world, Func<double> clock = null, Func<double> day = null, string capabilities = null)
+        public HostedWorld(int servicePort, int worldPort, string token, IAuthority world, Func<double> clock = null, Func<double> day = null, string capabilities = null, HeadsetTrace trace = null)
         {
             if (string.IsNullOrEmpty(token)) throw new ArgumentException("missing service token", nameof(token));
             _service = "http://127.0.0.1:" + servicePort;
@@ -189,7 +217,8 @@ namespace ImagineVR
             _clock = clock ?? (() => HostedClock.Now * 1000);
             _day = day ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             _capabilities = capabilities ?? TurnClient.Capabilities;
-            _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, line => _world.Play(line, _queue.Current.Request, _queue.Current.Line + 1));
+            _trace = trace;
+            _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, PlayLine);
         }
 
         public void Start() { Task.Run(Connects); }
@@ -250,7 +279,7 @@ namespace ImagineVR
         void Opens(Link link)
         {
             _link = link;
-            link.Say(MiniJson.Serialize(new Dictionary<string, object> { ["k"] = "hello", ["authority"] = _authority, ["g"] = _world.Generation, ["rev"] = _has = _world.Revision }));
+            link.Say(MiniJson.Serialize(new Dictionary<string, object> { ["k"] = "hello", ["authority"] = _authority, ["saves"] = true, ["g"] = _world.Generation, ["rev"] = _has = _world.Revision }));
         }
 
         void Closed(Link link)
@@ -260,6 +289,7 @@ namespace ImagineVR
             _link = null;
             Connected = false;
             RoomState = "";
+            SetWatch(default);
             _world.Unposed();
             _prepare = null;
             _held.Clear();          // the queue says it all again
@@ -279,13 +309,41 @@ namespace ImagineVR
             if (RoomState == "active" && now - _renewed >= RenewMs)
             {
                 _renewed = now;
-                _link.Say(MiniJson.Serialize(new Dictionary<string, object> { ["k"] = "renew", ["e"] = _e, ["n"] = _lease.Renew(now), ["t"] = (long)now }));
+                long n = _lease.Renew(now);
+                long sent = (long)now;
+                _renewSent[n] = sent;
+                if (_renewSent.Count > 32) _renewSent.Remove(n - 32);
+                _renewSeq = n;
+                _link.Say(MiniJson.Serialize(new Dictionary<string, object> { ["k"] = "renew", ["e"] = _e, ["n"] = n, ["t"] = sent }));
+            }
+            if (_trace != null)
+            {
+                _sampleFrames++;
+                if (!double.IsNaN(_lastTick))
+                {
+                    double gap = now - _lastTick;
+                    if (gap > 16.7) _sampleSlow++;
+                    if (gap > 20.0) _lateMs = Math.Max(_lateMs, gap - 20.0);
+                }
+                _lastTick = now;
+                if (_sampledAt <= 0) _sampledAt = now;
+                if (now - _sampledAt >= 1000)
+                {
+                    _trace.Write("sample", _e, _world.Generation, _world.Revision, null,
+                        "frames", _sampleFrames, "slow_frames", _sampleSlow, "poses", _samplePoses, "motions", _sampleMotions,
+                        "commits", _sampleCommits, "acts", _sampleActs, "waiting", _kept.Count, "waited_ms", 0.0, "late_ms", Math.Round(_lateMs, 1));
+                    _trace.TellLost(_e);
+                    _sampleFrames = _sampleSlow = _samplePoses = _sampleMotions = _sampleCommits = _sampleActs = 0;
+                    _lateMs = 0;
+                    _sampledAt = now;
+                }
             }
             if (_prepare != null && _world.Stands) Prepares();
             // one that was told `not_now` asks again when it has leave that is newer than that
             _queue.Lease(HasLease && _lease.Last > _refused);
             _queue.Time(now / 1000);
             Listens(now);
+            SaveTick(now);
             if (_world.Stands) _queue.Play();
         }
 
@@ -295,6 +353,7 @@ namespace ImagineVR
             {
                 case "hello":
                     Connected = true;
+                    _instance = said.Text("instance") ?? _instance;
                     // (nought: it has nothing of this world, and takes it from where it was said to be)
                     if (said.Number("g") == _world.Generation) _has = (long)(said.Number("rev") ?? 0);
                     _sent = _has;
@@ -303,16 +362,41 @@ namespace ImagineVR
                     _queue.Again();
                     break;
                 case "room": Room(said); break;
+                case "watch_state":
+                    if (said.Number("e") != _e) break;
+                    SetWatch(new WatchGrant(said.Yes("watch"), said.Yes("help"), said.Yes("mischief"),
+                        (long)(said.Number("version") ?? 0), (long)(said.Number("g") ?? 0)));
+                    break;
                 case "lease":
                     if (said.Number("e") != _e) break;
-                    _lease.Came((long)(said.Number("n") ?? 0), said.Number("for_ms") ?? 0);
+                    long leaseN = (long)(said.Number("n") ?? 0);
+                    _lease.Came(leaseN, said.Number("for_ms") ?? 0);
+                    if (_trace != null && _instance != null && said.Number("at") is double atMs && _renewSent.TryGetValue(leaseN, out long sentMs))
+                    {
+                        double nowMs = _clock();
+                        if (_clocks.Beat(sentMs, (long)atMs, (long)nowMs, nowMs / 1000.0) is (double low, double high))
+                            _trace.Write("clock", _e, _world.Generation, null, null, "low_ms", low, "high_ms", high, "to", _instance);
+                    }
                     Has(said);
                     break;
                 case "prepare": _prepare = said; break;
+                case "save": AskForCheckpoint(said); break;
+                case "safe": Safe(said); break;
+                case "load": LoadCheckpoint(said); break;
                 case "act":
-                    if (RoomState == "active" && said.Number("e") == _e) Say(_world.Acted(said));
+                    if (RoomState == "active" && said.Number("e") == _e)
+                    {
+                        Dictionary<string, object> outcome = _world.Acted(said);
+                        _sampleActs++;
+                        _trace?.Write("acted", _e, _world.Generation, outcome.Number("rev") is double rev ? (long)rev : (long?)null,
+                            said.Number("a") is double actN ? (long)actN : (long?)null, "do", said.Text("do"), "code", outcome.Text("code"));
+                        Say(outcome);
+                    }
                     break;
-                case "wish": _queue.Arrives(said.Text("request"), said.Text("to")); break;
+                case "wish":
+                    _wishWorkshop = said.Yes("workshop");
+                    _queue.Arrives(said.Text("request"), said.Text("to"));
+                    break;
                 case "stop": _queue.Stop(said.Text("request")); break;
                 case "no":
                     SessionLog.Write("hosted_world", "what", "no", "code", said.Text("code"));
@@ -320,6 +404,13 @@ namespace ImagineVR
                     if (said.Text("code") == "out_of_order") _link.Socket.Abort();
                     break;
             }
+        }
+
+        void SetWatch(WatchGrant grant)
+        {
+            if (Watch.Watch == grant.Watch && Watch.Help == grant.Help && Watch.Mischief == grant.Mischief && Watch.Version == grant.Version && Watch.Generation == grant.Generation) return;
+            Watch = grant;
+            WatchChanged?.Invoke(grant);
         }
 
         void Room(Dictionary<string, object> said)
@@ -331,6 +422,7 @@ namespace ImagineVR
                 _lease.Over();
                 _world.Unposed();
                 _renewed = double.NegativeInfinity;
+                if (state != "active" && state != "recovering" && state != "connected") SetWatch(default);
             }
             if (e != _e)
             {
@@ -339,15 +431,19 @@ namespace ImagineVR
             }
             _e = e;
             RoomState = state;
+            _workshop = said.Yes("workshop");
             if (said.Number("g") == _world.Generation) _replacement = null;
             Has(said);
             if (Participant != null && participant != Participant)
             {
                 _queue.Gone();
                 _posed = 0;
+                _placedRequests.Clear();
                 Session = Guid.NewGuid().ToString("N");
+                CheckpointParticipant();
             }
             Participant = participant;
+            if (said.Text("trace") is string traceId) _trace?.Game(traceId);
         }
 
         /// <summary>Only the newest counts, of this connection of the headset's and of this world.</summary>
@@ -360,6 +456,7 @@ namespace ImagineVR
             catch (WireFault) { return; }
             if (said.e != _e || said.g != _world.Generation || said.n <= _posed) return;
             _posed = said.n;
+            _samplePoses++;
             _world.Posed(wearer, said.t);
         }
 
@@ -379,6 +476,21 @@ namespace ImagineVR
         public void Commit(long rev, string commit)
         {
             _kept.Add((rev, commit));
+            CheckpointChange(rev, commit);
+            if (_trace != null)
+            {
+                _sampleCommits++;
+                Dictionary<string, object> parsed = MiniJson.ParseObject(commit);
+                int changeCount = 0;
+                long? action = parsed?.Get("acts") is List<object> acts && acts.Count > 0 && acts[0] is double a ? (long)a : (long?)null;
+                foreach (Dictionary<string, object> change in parsed.Each("changes"))
+                {
+                    changeCount++;
+                    if (change.Text("c") == "put" && change.Get("by") is List<object> by && by.Count > 0 && by[0] is string req && _placedRequests.Add(req))
+                        _trace.WriteOf(req, "first_placed", _e, _world.Generation, rev, null);
+                }
+                _trace.Write("committed", _e, _world.Generation, rev, action, "changes", changeCount, "bytes", Encoding.UTF8.GetByteCount(commit));
+            }
             if (RoomState == "active") Send();
         }
 
@@ -388,10 +500,11 @@ namespace ImagineVR
             if (RoomState != "active") return;
             moves.E = _e;
             moves.N = ++_moves;
+            _sampleMotions++;
             _link.Newest(Wire.Motion(moves));
         }
 
-        public void NewWorld(long generation, string why)
+        public void NewWorld(long generation, string why, string id = null, string request = null)
         {
             _queue.Gone();
             _lease.Over();
@@ -399,8 +512,14 @@ namespace ImagineVR
             _kept.Clear();
             _held.Clear();
             _has = _sent = 0;
+            NewCheckpointGeneration(why);
             RoomState = "recovering";
             _replacement = new Dictionary<string, object> { ["k"] = "world", ["g"] = generation, ["why"] = why };
+            if (why == "load")
+            {
+                _replacement["id"] = id;
+                _replacement["request"] = request;
+            }
             if (_link != null) Say(_replacement);
         }
 
@@ -453,7 +572,11 @@ namespace ImagineVR
                 {
                     request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/x-ndjson");
                     request.Headers.Add("X-App-Token", _token);
-                    using (HttpResponseMessage answer = await _http.SendAsync(request, _over.Token).ConfigureAwait(false)) return (int)answer.StatusCode;
+                    using (var until = CancellationTokenSource.CreateLinkedTokenSource(_over.Token))
+                    {
+                        until.CancelAfter(TimeSpan.FromSeconds(8));
+                        using (HttpResponseMessage answer = await _http.SendAsync(request, until.Token).ConfigureAwait(false)) return (int)answer.StatusCode;
+                    }
                 }
             }
             catch (Exception) { return 0; }
@@ -581,6 +704,7 @@ namespace ImagineVR
             _over.Cancel();
             _link?.Socket.Abort();
             _http.Dispose();
+            _trace?.Dispose();
         }
     }
 }

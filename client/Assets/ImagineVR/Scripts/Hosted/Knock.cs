@@ -20,7 +20,9 @@ namespace ImagineVR
         public static HeadsetSelf Here(string label)
         {
             TextAsset catalog = Resources.Load<TextAsset>("CatalogVersion");
-            return new HeadsetSelf { Build = HostService.Build, Catalog = catalog != null ? catalog.text.Trim() : "", Language = Statement.Language, Caps = TurnClient.Capabilities.Split(','), Label = label };
+            var caps = new List<string>(TurnClient.Capabilities.Split(','));
+            if (!caps.Contains("hosted-saves-v1")) caps.Add("hosted-saves-v1");
+            return new HeadsetSelf { Build = HostService.Build, Catalog = catalog != null ? catalog.text.Trim() : "", Language = Statement.Language, Caps = caps.ToArray(), Label = label };
         }
 
         public static string NewLabel() => new string(Crypto.Random(4).Select(each => Letters[each % Letters.Length]).ToArray());

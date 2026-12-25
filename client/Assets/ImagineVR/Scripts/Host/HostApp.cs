@@ -51,7 +51,8 @@ namespace ImagineVR
         InputActionAsset _input;
         InputAction _back, _next, _other;
         InputSystemUIInputModule _module;
-        bool _held, _closing, _endOnClose;
+        bool _held, _closing, _endOnClose, _endingRoomForQuit, _roomEndAnswered;
+        double _endingRoomUntil;
         Keyboard _typing;
         readonly StringBuilder _typed = new StringBuilder();
 
@@ -101,6 +102,7 @@ namespace ImagineVR
             RectTransform frame = HostLook.Place(_canvas.transform, "Frame", 0f, 0f, Width, Height);
             frame.anchorMin = frame.anchorMax = frame.pivot = new Vector2(0.5f, 0.5f);
             Screens = new HostScreens(frame, _settings, Service, () => Readiness, () => Quit());
+            Screens.World = () => World;
             _opening = new Opening(frame, Screens, wood);
             IsOpening = !_settings.SkipOpening;
             if (IsOpening) Show(0f);
@@ -197,6 +199,12 @@ namespace ImagineVR
             Worlds();
             if (_closing)
             {
+                if (_endingRoomForQuit)
+                {
+                    if ((!_roomEndAnswered || Service.HostedRoom.Text("state") == "ending") && now < _endingRoomUntil) return;
+                    _endingRoomForQuit = false;
+                    Service.End();
+                }
                 if (Service.Gone) Quit();
                 return;
             }
@@ -280,6 +288,17 @@ namespace ImagineVR
                     _opening.End();
                 }
                 Screens.AskBeforeClosing(() => { _endOnClose = true; Quit(); });
+                return false;
+            }
+            if (!_closing && _endOnClose && Service.Runs && Service.HostingOpen)
+            {
+                _closing = true;
+                _endingRoomForQuit = true;
+                _roomEndAnswered = false;
+                _endingRoomUntil = Clock() + 10.5;
+                LetGo();
+                Screens.Closing();
+                Service.Hosting("room/end", true, new System.Collections.Generic.Dictionary<string, object>(), _ => _roomEndAnswered = true);
                 return false;
             }
             Service.End();

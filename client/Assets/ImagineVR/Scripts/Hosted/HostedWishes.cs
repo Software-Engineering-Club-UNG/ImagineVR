@@ -112,6 +112,10 @@ namespace ImagineVR
             return true;
         }
 
+        /// <summary>Requests the free local workshop with the exact body required by docs/hosted-play.md.</summary>
+        public bool AddWorkshop(string request) =>
+            Add(request, System.Text.Encoding.UTF8.GetBytes("{\"workshop\":true}"), "application/json");
+
         public Upload Next(double now)
         {
             while (_sending.Count > 0 && _sending.Peek().Upload == null) _sending.Dequeue();

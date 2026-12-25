@@ -17,7 +17,7 @@ namespace ImagineVR
         {
             public int I;
             public string As, Of, Asset, Held, Role;
-            public Vector3 At, Size, V;
+            public Vector3 At, Size, V, W;
             public Quaternion Q;
             public Color Tint;
             public int Flags, Does;
@@ -29,6 +29,7 @@ namespace ImagineVR
                 var row = new Dictionary<string, object> { ["i"] = (double)I, ["as"] = As, ["of"] = Of, ["asset"] = Asset, ["at"] = Numbers(At.x, At.y, At.z), ["q"] = Turn(Q) };
                 if (Size != Vector3.one) row["size"] = Numbers(Size.x, Size.y, Size.z);
                 if (V != Vector3.zero) row["v"] = Numbers(V.x, V.y, V.z);
+                if (W != Vector3.zero) row["w"] = Numbers(W.x, W.y, W.z);
                 if (Tint != Color.white) row["tint"] = Hex(Tint);
                 if (Flags != 0) row["flags"] = (double)Flags;
                 if (Does != 0) row["does"] = (double)Does;
@@ -51,6 +52,7 @@ namespace ImagineVR
             if (with.TryGetValue("q", out object q) && q is List<object> turn && turn.Count == 4) thing.Q = Turn(turn, 0);
             if (with.ContainsKey("size")) thing.Size = s.Vec("size", Vector3.one);
             if (with.ContainsKey("v")) thing.V = s.Vec("v", Vector3.zero);
+            if (with.ContainsKey("w")) thing.W = s.Vec("w", Vector3.zero);
             if (with.ContainsKey("tint")) thing.Tint = s.TryColor("tint", out Color tint) ? tint : Color.white;
             if (with.ContainsKey("flags")) thing.Flags = s.Int("flags");
             if (with.ContainsKey("does")) thing.Does = s.Int("does");
@@ -117,7 +119,7 @@ namespace ImagineVR
                 var thing = new Thing
                 {
                     I = p.Number, As = "prop", Of = p.GroupId, Asset = p.Def.Id, At = p.Held ? p.transform.position : body.position, Q = p.Held ? p.transform.rotation : body.rotation,
-                    Size = p.transform.localScale, V = body.isKinematic ? Vector3.zero : body.linearVelocity, Tint = p.Tint,
+                    Size = p.transform.localScale, V = body.isKinematic ? Vector3.zero : body.linearVelocity, W = body.isKinematic ? Vector3.zero : body.angularVelocity, Tint = p.Tint,
                     Flags = (p.Given ? Given : 0) | (p.Floating ? Floating : 0) | (p.Parked ? Asleep : 0), Held = p.Held ? p.Holder.Right ? "r" : "l" : null
                 };
                 Health(p.gameObject, ref thing);

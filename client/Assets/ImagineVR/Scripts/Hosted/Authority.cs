@@ -146,7 +146,7 @@ namespace ImagineVR
         {
             _up.Tick();
             bool replacing = _replacing != null;
-            if (replacing && !_history.Loading && !_world.Terrain.Generating) Replaced();
+            if (replacing && _loading == null && !_history.Loading && !_world.Terrain.Generating) Replaced();
             bool goes = !replacing && _up.HasLease;
             if (_goes && !goes && !replacing) Look(true);     // what the last steps changed is kept until it is asked for
             // the frame before the first one that goes was none of the world's time
@@ -205,7 +205,7 @@ namespace ImagineVR
         }
 
         /// <summary>What is the wearer's to hear, or the service's to see to.</summary>
-        static bool Told(string op) => op == "say" || op == "saves" || op == "history" || op == "prefs";
+        internal static bool Told(string op) => op == "say" || op == "saves" || op == "history" || op == "prefs";
 
         /// <summary>As Conductor.Build does it for a player at this Mac. False: it changed nothing.</summary>
         bool Build(Statement s)
@@ -262,13 +262,16 @@ namespace ImagineVR
 
         void Replaced()
         {
-            string why = _replacing;
-            _replacing = null;
+            string why = _replacing, loadId = _loadId, loadRequest = _loadRequest;
+            long loadedTick = _loadedTick;
+            _replacing = _loadId = _loadRequest = null;
+            _loadedTick = 0;
             _world.RebuildingHosted = false;
             if (!_replaced) return;
             _replaced = false;
             Generation++;
-            Revision = Tick = _looked = _moved = 0;
+            Revision = _moved = 0;
+            Tick = _looked = why == "load" ? loadedTick : 0;
             _dug = _ridden = 0;
             _things.Clear();
             _stood.Clear();
@@ -282,9 +285,25 @@ namespace ImagineVR
             _changes.Clear();
             _events.Clear();
             _actions.Clear();
+            if (why == "load") SeedLoadedBaseline();
             if (why == "history") Wearer.Goes(_historyFeet, _historyYaw);
             Wearer.Unposed();
-            _up.NewWorld(Generation, why);
+            _up.NewWorld(Generation, why, loadId, loadRequest);
+        }
+
+        /// <summary>Syncs the diff trackers to the freshly loaded world so revision 1 only reports subsequent changes.</summary>
+        void SeedLoadedBaseline()
+        {
+            _dug = _world.Terrain.Changes.Count;
+            _ridden = Wearer.Ride;
+            Ground();
+            Scenery();
+            Loose(true);
+            Rest();
+            Game();
+            _puts.Clear();
+            _changes.Clear();
+            _events.Clear();
         }
 
         public string Statements() => Saves.ForServer(_ledger.Lines(true));
@@ -701,6 +720,18 @@ namespace ImagineVR
                 hurt.Add(one);
             }
             if (hurt.Count > 0) Line("hurt", new Dictionary<string, object> { ["list"] = hurt });
+            List<object> later = _world.Rules.Waiting(s =>
+            {
+                var who = new Dictionary<string, object> { ["group"] = s.Group, ["asset"] = s.Asset, ["at"] = HostedState.Numbers(s.Position.x, s.Position.y, s.Position.z) };
+                if (s.Routine) who["routine"] = true;
+                if (s.Player) who["player"] = true;
+                else if (s.Prop != null) who["num"] = (double)s.Prop.Number;
+                else if (s.Creature != null) who["num"] = (double)s.Creature.Number;
+                else if (s.Item > 0) who["num"] = (double)s.Item;
+                else if (s.Object != null || _world.Rules.Gone(s)) who["gone"] = true;
+                return who;
+            });
+            if (later.Count > 0) Line("later", new Dictionary<string, object> { ["list"] = later });
             for (int from = 0; from < _now.Count; from += Many) Line("now", new Dictionary<string, object> { ["list"] = _now.GetRange(from, Math.Min(Many, _now.Count - from)).ConvertAll(thing => (object)thing.Row()) });
             TextAsset catalog = Resources.Load<TextAsset>("CatalogVersion");
             lines.Insert(0, MiniJson.Serialize(new Dictionary<string, object>

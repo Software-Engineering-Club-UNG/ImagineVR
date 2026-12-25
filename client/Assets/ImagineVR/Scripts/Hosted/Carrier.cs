@@ -39,6 +39,9 @@ namespace ImagineVR
         /// <summary>Something long, by a connection of its own to the same Mac.</summary>
         Task<byte[]> Fetch(string path, string pass, int most);
         Task<(int Status, byte[] Body)> Post(HostedWishes.Upload wish);
+        Task<(int Status, byte[] Body)> PostSave(HostedShelf.Upload save);
+        Task<(int Status, byte[] Body)> PostFeedback(string pass, byte[] body);
+        Task<(int Status, byte[] Body)> TranscribeFeedback(string pass, byte[] wav);
         void Close();
     }
 
@@ -246,6 +249,25 @@ namespace ImagineVR
             if (wish.To != null) headers += "X-Talk-To: " + wish.To + "\r\n";
             if (wish.Preferences != null) headers += "X-Preferences: " + wish.Preferences + "\r\n";
             return Request("POST", wish.Path, wish.Pass, headers, wish.Body, Wire.Longest, 35000);
+        }
+
+        public Task<(int Status, byte[] Body)> PostSave(HostedShelf.Upload save)
+        {
+            string headers = "Content-Type: application/x-ndjson\r\nContent-Length: " + save.Body.Length + "\r\nX-Imagine-Sha256: " + save.Sha256 + "\r\n";
+            if (save.Request != null) headers += "X-Imagine-Request: " + save.Request + "\r\n";
+            return Request("POST", save.Path, save.Pass, headers, save.Body, Wire.Longest, 35000);
+        }
+
+        public Task<(int Status, byte[] Body)> PostFeedback(string pass, byte[] body)
+        {
+            string headers = "Content-Type: application/json\r\nContent-Length: " + body.Length + "\r\n";
+            return Request("POST", "/v1/hosted/feedback", pass, headers, body, Wire.Longest, 15000);
+        }
+
+        public Task<(int Status, byte[] Body)> TranscribeFeedback(string pass, byte[] wav)
+        {
+            string headers = "Content-Type: audio/wav\r\nContent-Length: " + wav.Length + "\r\n";
+            return Request("POST", "/v1/hosted/feedback/transcribe", pass, headers, wav, Wire.Longest, 30000);
         }
 
         async Task<(int Status, byte[] Body)> Request(string method, string path, string pass, string headers, byte[] body, int most, int timeout)

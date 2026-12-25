@@ -58,6 +58,7 @@ namespace ImagineVR
             readonly Dictionary<string, Standing> _stood = new Dictionary<string, Standing>();
             readonly Dictionary<int, string> _where = new Dictionary<int, string>();
             readonly HashSet<string> _touched = new HashSet<string>();
+            readonly HashSet<string> _shownRequests = new HashSet<string>();
             readonly Dictionary<string, List<object>> _holds = new Dictionary<string, List<object>>();
             readonly Dictionary<int, (float Hp, float Max)> _hurt = new Dictionary<int, (float, float)>();
             double _newest, _head, _clock;      // the last step that was heard of, the one that it may be at by now, and the one that is shown
@@ -83,12 +84,21 @@ namespace ImagineVR
 
             // -------------------------------------------------------------- what is told
 
-            public void Commit(HostedCommit commit, Action<Dictionary<string, object>> happened)
+            public void Commit(HostedCommit commit, Action<Dictionary<string, object>> happened, Action<string, long, long> firstShown = null)
             {
                 Rev = commit.Rev;
                 _newest = Math.Max(_newest, commit.Tick);
                 World.Quiet = true;
-                try { foreach (object change in commit.Changes) if (change is Dictionary<string, object> c) Change(c.Text("c"), c, commit.Tick); }
+                try
+                {
+                    foreach (object change in commit.Changes)
+                        if (change is Dictionary<string, object> c)
+                        {
+                            if (c.Text("c") == "put" && c.Get("by") is List<object> by && by.Count > 0 && by[0] is string req && _shownRequests.Add(req))
+                                firstShown?.Invoke(req, G, Rev);
+                            Change(c.Text("c"), c, commit.Tick);
+                        }
+                }
                 finally { World.Quiet = false; }
                 Settle(false);
                 foreach (object once in commit.Events) if (once is Dictionary<string, object> e) Happens(e, happened);
@@ -583,6 +593,8 @@ namespace ImagineVR
         /// <summary>Something that happens once, and is not for the world to show: a pulse in a hand.</summary>
         public event Action<Dictionary<string, object>> Happened;
         public event Action<HostedAct> Refused;
+        /// <summary>Fired once per request when its first accepted `put` is shown on this headset (#305 #310).</summary>
+        public event Action<string, long, long> FirstShown;
 
         /// <param name="make">A world with nothing in it, as the app has one.</param>
         public Follower(Func<World> make, Rig rig = null)
@@ -610,7 +622,7 @@ namespace ImagineVR
         /// <summary>One after another. What comes after new ground waits until that is there.</summary>
         void Plays()
         {
-            while (_shown != null && _waits.Count > 0 && _shown.Stands) _shown.Commit(_waits.Dequeue(), Happened);
+            while (_shown != null && _waits.Count > 0 && _shown.Stands) _shown.Commit(_waits.Dequeue(), Happened, FirstShown);
             Answers();
             Hands();
         }
