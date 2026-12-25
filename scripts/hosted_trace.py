@@ -51,7 +51,7 @@ def tell(joined: dict, texts, everything: bool = False) -> list[str]:
         out.append("  what happened, in seconds on the service's clock")
         for each in game["timeline"]:
             e = events[each["id"]]
-            if e["event"] in ("sample", "clock") and not everything:
+            if e["event"] in ("sample", "health", "clock") and not everything:
                 continue
             when = "        ?       " if each["ms"] is None else f"{sum(each['ms']) / 2000:9.3f}" + (f" ±{(each['ms'][1] - each['ms'][0]) / 2000:.3f}" if each["ms"][1] - each["ms"][0] >= 1 else "       ")
             out.append(f"    {when:16} {e['device_role']:8} {e['event']}  {_about(e)}")

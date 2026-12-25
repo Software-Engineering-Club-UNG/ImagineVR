@@ -1,5 +1,5 @@
 {
- "_comment": [
+ "_comment": ["keeping (#323): what a writer makes of what it is told. `in`, in order: [monotonic_ms, event, details, more], or [\"tick\", ms], [\"keep\", ms], [\"close\", ms]. `out`: the lines written, in the order written, as [monotonic_ms, event, details]; only the details given are looked at. A request is written short.", 
   "Traces of a hosted game: docs/hosted-play.md, 'Traces'. Joined by openrouter-api/tests/test_hosted_trace.py, and `events` is meant for Unity's tests.",
   "events: all that may be written, by whom, and the names in `details` and `service_details`. codes: those whose value is a code, 1 to 24 of a-z 0-9 _. `to` is 16 hex, `objects` lists the allowed numeric fields for each object, and the others are numbers. Each event field may be null.",
   "logs: what three processes wrote by clocks that are 90 seconds apart. The headset's clock is set back by an hour and it is started twice, a world is replaced, some lines are there twice, two of the world's are lost, nobody wrote `first_shown`, one line is cut off, and there is another game.",
@@ -27,7 +27,9 @@
    ],
    "category": "session"
   },
-  "effect": {"by": ["service"], "details": ["what"], "category": "session"},
+  "effect": {"by": ["service"], "details": ["what",
+    "code",
+    "times"], "category": "session"},
   "paired": {
    "by": [
     "service"
@@ -65,7 +67,8 @@
    ],
    "details": [
     "do",
-    "code"
+    "code",
+    "times"
    ],
    "category": "action"
   },
@@ -75,7 +78,8 @@
    ],
    "details": [
     "do",
-    "code"
+    "code",
+    "times"
    ],
    "category": "action"
   },
@@ -195,7 +199,8 @@
     "service"
    ],
    "details": [
-    "what"
+    "what",
+    "ms"
    ],
    "service_details": [
     "code"
@@ -225,6 +230,8 @@
    ],
    "category": "health"
   },
+  "health": {"by": ["headset", "host", "service"], "details": ["seconds", "frames", "slow_frames", "poses", "motions", "commits", "acts", "waiting", "waiting_worst", "waited_ms", "waited_ms_worst", "late_ms", "late_ms_worst", "did", "answered_ms", "answered_ms_worst"], "service_details": ["headset_queue", "world_queue"], "category": "health"},
+  "sparing": {"by": ["headset", "host", "service"], "details": ["lines"], "category": "health"},
   "dropped": {
    "by": [
     "headset",
@@ -239,6 +246,7 @@
   }
  },
  "objects": {
+  "did": ["grab", "release", "use", "colour", "press", "door", "board", "undo", "redo", "reset"],
   "headset_queue": ["ordered_bytes", "ordered_ms", "presence_bytes", "presence_ms", "motion_bytes", "motion_ms"],
   "world_queue": ["ordered_bytes", "ordered_ms", "presence_bytes", "presence_ms", "motion_bytes", "motion_ms"]
  },
@@ -915,5 +923,191 @@
     "saves": []
    }
   ]
- }
+ },
+  "keeping": [
+    {"why": "calm: the first input, then a minute as one line", "in": [
+      [0, "link", {"what": "open"}],
+      [1000, "sample", {"poses": 72, "waited_ms": 1, "late_ms": 0, "frames": 72, "slow_frames": 0}],
+      [1500, "input", {"do": "grab"}, {"action": 1}],
+      [1600, "confirmed", {"do": "grab", "code": "done"}, {"action": 1}],
+      [2000, "sample", {"poses": 72, "waited_ms": 5, "late_ms": 2, "frames": 72, "slow_frames": 1}],
+      [2500, "input", {"do": "release"}, {"action": 2}],
+      [2560, "confirmed", {"do": "release", "code": "done"}, {"action": 2}],
+      [3000, "sample", {"poses": 72, "waited_ms": 2, "late_ms": 0, "frames": 70, "slow_frames": 0}],
+      ["tick", 61000]
+    ], "out": [
+      [0, "link", {"what": "open"}],
+      [1500, "input", {"do": "grab"}],
+      [1600, "confirmed", {"code": "done"}],
+      [3000, "health", {"answered_ms": 60, "answered_ms_worst": 100, "seconds": 3, "frames": 214, "slow_frames": 1, "poses": 216, "waited_ms": 2, "waited_ms_worst": 5, "late_ms": 0, "late_ms_worst": 2, "did": {"grab": 1, "release": 1}}]
+    ]},
+    {"why": "trouble writes what was held of the last minute, and for 15 s all", "in": [
+      [0, "sample", {"poses": 72, "waited_ms": 1, "late_ms": 0}],
+      [30000, "applied", {"changes": 1, "bytes": 10}],
+      [70000, "applied", {"changes": 2, "bytes": 20}],
+      [80000, "room", {"state": "suspended"}],
+      [90000, "applied", {"changes": 3, "bytes": 30}],
+      [96000, "applied", {"changes": 4, "bytes": 40}],
+      ["close", 97000]
+    ], "out": [
+      [0, "health", {"seconds": 1}],
+      [30000, "applied", {"changes": 1}],
+      [70000, "applied", {"changes": 2}],
+      [80000, "room", {}],
+      [90000, "applied", {"changes": 3}]
+    ]},
+    {"why": "a mark does the same", "in": [
+      [1000, "committed", {"changes": 1, "bytes": 10}],
+      ["keep", 2000],
+      [3000, "committed", {"changes": 2, "bytes": 20}],
+      [18000, "committed", {"changes": 3, "bytes": 30}]
+    ], "out": [
+      [1000, "committed", {"changes": 1}],
+      [3000, "committed", {"changes": 2}]
+    ]},
+    {"why": "a refusal, and the same again within 10 s on one line", "in": [
+      [0, "input", {"do": "undo"}, {"action": 1}],
+      [100, "confirmed", {"do": "undo", "code": "done"}, {"action": 1}],
+      [1000, "input", {"do": "grab"}, {"action": 2}],
+      [1100, "confirmed", {"do": "grab", "code": "too_far"}, {"action": 2}],
+      [2000, "input", {"do": "grab"}, {"action": 3}],
+      [2100, "confirmed", {"do": "grab", "code": "too_far"}, {"action": 3}],
+      [3000, "input", {"do": "grab"}, {"action": 4}],
+      [3100, "confirmed", {"do": "grab", "code": "too_far"}, {"action": 4}],
+      ["tick", 12000]
+    ], "out": [
+      [0, "input", {"do": "undo"}],
+      [100, "confirmed", {"do": "undo"}],
+      [1000, "input", {}],
+      [1100, "confirmed", {"code": "too_far"}],
+      [2000, "input", {}],
+      [3000, "input", {}],
+      [3100, "confirmed", {"code": "too_far", "times": 2}]
+    ]},
+    {"why": "an answer that is late, and one that does not come", "in": [
+      [0, "input", {"do": "grab"}, {"action": 1}],
+      [100, "confirmed", {"do": "grab", "code": "done"}, {"action": 1}],
+      [1000, "input", {"do": "grab"}, {"action": 2}],
+      [1400, "confirmed", {"do": "grab", "code": "done"}, {"action": 2}],
+      [30000, "input", {"do": "grab"}, {"action": 3}],
+      ["tick", 36000]
+    ], "out": [
+      [0, "input", {}],
+      [100, "confirmed", {}],
+      [1000, "input", {}],
+      [1400, "confirmed", {}],
+      [30000, "input", {}]
+    ]},
+    {"why": "a save that went well is one line with how long it took; one that does not end is told", "in": [
+      [0, "saved", {"what": "begun"}],
+      [500, "saved", {"what": "durable"}],
+      [20000, "saved", {"what": "begun"}],
+      ["tick", 31000]
+    ], "out": [
+      [500, "saved", {"what": "durable", "ms": 500}],
+      [0, "saved", {"what": "begun"}],
+      [20000, "saved", {"what": "begun"}]
+    ]},
+    {"why": "a slow save brings its beginning", "in": [
+      [0, "saved", {"what": "begun"}],
+      [2500, "saved", {"what": "durable"}]
+    ], "out": [
+      [0, "saved", {"what": "begun"}],
+      [2500, "saved", {"what": "durable", "ms": 2500}]
+    ]},
+    {"why": "the first of each who, and whoever is asked again", "in": [
+      [0, "asked", {}, {"request": "a"}],
+      [10, "dispatched", {"call": 1, "who": "director"}, {"request": "a"}],
+      [20, "first_token", {"call": 1, "who": "director"}, {"request": "a"}],
+      [30, "dispatched", {"call": 2, "who": "craft"}, {"request": "a"}],
+      [40, "first_token", {"call": 2, "who": "craft"}, {"request": "a"}],
+      [50, "dispatched", {"call": 3, "who": "craft"}, {"request": "a"}],
+      [60, "dispatched", {"call": 4, "who": "director"}, {"request": "a"}]
+    ], "out": [
+      [0, "asked", {}],
+      [10, "dispatched", {"call": 1}],
+      [20, "first_token", {"call": 1}],
+      [30, "dispatched", {"call": 2}],
+      [60, "dispatched", {"call": 4}]
+    ]},
+    {"why": "a clock once a minute, when it moves, and before what it times", "in": [
+      [0, "clock", {"low_ms": 100, "high_ms": 110}],
+      [10000, "clock", {"low_ms": 101, "high_ms": 111}],
+      [20000, "clock", {"low_ms": 102, "high_ms": 112}],
+      [21000, "asked", {}, {"request": "a"}],
+      [22000, "first_shown", {}, {"request": "a"}],
+      [30000, "clock", {"low_ms": 130, "high_ms": 140}],
+      [90000, "clock", {"low_ms": 131, "high_ms": 141}]
+    ], "out": [
+      [0, "clock", {"low_ms": 100}],
+      [20000, "clock", {"low_ms": 102}],
+      [21000, "asked", {}],
+      [22000, "first_shown", {}],
+      [30000, "clock", {"low_ms": 130}],
+      [90000, "clock", {"low_ms": 131}]
+    ]},
+    {"why": "an effect that should not have been asked for, and again", "in": [
+      [0, "effect", {"what": "ducks"}],
+      [100, "effect", {"what": "ducks", "code": "stale_grant"}],
+      [200, "effect", {"what": "ducks", "code": "stale_grant"}],
+      [300, "effect", {"what": "ducks", "code": "stale_grant"}],
+      ["tick", 11000]
+    ], "out": [
+      [0, "effect", {"what": "ducks"}],
+      [100, "effect", {"code": "stale_grant"}],
+      [300, "effect", {"code": "stale_grant", "times": 2}]
+    ]},
+    {"why": "one trouble takes a third at most, and trouble within its 15 s is the same one", "in": [
+      ["many", 0, 400, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 500],
+      ["many", 1000, 300, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 10000],
+      ["many", 11000, 5, "applied", {"changes": 1, "bytes": 1}],
+      ["close", 12000]
+    ], "out": [
+      ["many", 250, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 1000, 50, "applied", {"changes": 1, "bytes": 1}]
+    ]},
+    {"why": "the budget: when it is spent a line says that the writer is sparing now, and from then on the last 5 s, once a minute and at the end", "in": [
+      ["many", 0, 400, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 500],
+      ["many", 1000, 300, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 100000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 100500],
+      ["many", 101000, 200, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 200000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 200500],
+      ["many", 201000, 50, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 300000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 300500],
+      ["many", 330000, 30, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 330100],
+      ["many", 400000, 30, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 400100],
+      ["many", 401000, 30, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 401100],
+      ["many", 402000, 2, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 402010],
+      ["close", 403000]
+    ], "out": [
+      ["many", 250, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 1000, 50, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 100000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 101000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 200000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 201000, 50, "applied", {"changes": 1, "bytes": 1}],
+      [300500, "sparing", {"lines": 600}],
+      ["many", 300050, 50, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 400010, 20, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 401012, 18, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 402000, 2, "applied", {"changes": 1, "bytes": 1}]
+    ]},
+    {"why": "a headset that is taken off is not trouble", "in": [
+      [0, "applied", {"changes": 1, "bytes": 1}],
+      [1000, "room", {"state": "suspended", "why": "not_ready"}],
+      ["close", 2000]
+    ], "out": [
+      [1000, "room", {"why": "not_ready"}]
+    ]}
+  ]
 }

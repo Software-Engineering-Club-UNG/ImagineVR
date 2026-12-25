@@ -154,7 +154,7 @@ def test_marker_windows_capture_60s_before_and_15s_after_coalesced_and_truncated
     # Every event stored at most once; event at 0 s excluded
     ids = [event["event_id"] for event in recovered["events"]]
     assert len(ids) == len(set(ids))
-    assert [event["sequence"] for event in recovered["events"]] == [2, 3, 4, 5]
+    assert [event["sequence"] for event in recovered["events"] if event["event"] != "health"] == [2, 3, 4, 5]
 
 
 def test_forced_termination_in_trailing_window_marks_marker_truncated(tmp_path):
