@@ -334,11 +334,17 @@ namespace ImagineVR.Tests
                 _app.Trial.End();
                 yield return Frames(2);
             }
-            Set(_left["thumbstick"], new Vector2(0.1f, 0.4f));
+            IEnumerator Pushed(float much)
+            {
+                Set(_left["thumbstick"], new Vector2(0f, much));
+                yield return Frames(3);
+                Assert.AreEqual(much, _app.Rig.MoveStick.magnitude, 0.1f, "precondition");
+            }
+            yield return Pushed(0.5f);
             yield return Clicked(false, "walking");
-            Set(_left["thumbstick"], new Vector2(0.1f, 0.15f));
+            yield return Pushed(0.2f);
             yield return Clicked(true, "a thumb that only rests there");
-            Set(_left["thumbstick"], Vector2.zero);
+            yield return Pushed(0f);
 
             Vector3 at = _app.Rig.RightHand.position;
             Play(FormattableString.Invariant($"{{\"op\":\"spawn\",\"id\":\"wall\",\"asset\":\"cube\",\"at\":[{at.x},0,{at.z + 0.25f}],\"scale\":[2,6,0.4],\"solid\":true,\"climb\":true}}"));
