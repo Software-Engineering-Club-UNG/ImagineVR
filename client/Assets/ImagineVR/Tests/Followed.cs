@@ -22,7 +22,7 @@ namespace ImagineVR.Tests
         public readonly List<(Vector3 Feet, float Yaw)> Sent = new List<(Vector3, float)>();
         /// <summary>The Mac may go on while the headset is in it.</summary>
         public bool Goes = true;
-        /// <summary>The line has broken: nothing that the Mac says arrives, until they enter again.</summary>
+        /// <summary>The line has broken: nothing that the Mac says arrives, and what it said by the time that they enter again is in the baseline alone.</summary>
         public bool Away { get; private set; }
         public int Asked, Came, Worlds;
 
@@ -75,7 +75,6 @@ namespace ImagineVR.Tests
         {
             if (Link.Seat.State == null || !Link.Seat.Connected) Link.LetsIn();
             Link.Seat.Enter();
-            Away = false;
         }
 
         public void Breaks()
@@ -121,7 +120,7 @@ namespace ImagineVR.Tests
             switch (heard.Text("k"))
             {
                 case "enter":
-                    Mac.HasLease = _active = false;
+                    Mac.HasLease = _active = Away = false;
                     _under.Clear();
                     byte[] all = Snapshot();
                     Link.Says("k", "snapshot", "id", "00112233aabb" + (++_pictures).ToString("x4"), "g", Mac.Authority.Generation, "rev", Mac.Authority.Revision, "tick", Mac.Authority.Tick,
