@@ -267,7 +267,7 @@ namespace ImagineVR.Tests
             float[] steps = Enumerable.Range(0, Clatter.Treads).Select(i => Level(Soundscape.Clip(Clatter.TreadAt + i), 0.45f)).ToArray();
             Debug.Log("HEARD steps " + string.Join(" ", steps.Select((x, i) => (Tread)i + " " + x.ToString("0.0000"))));
             float step = steps.Min();
-            foreach ((string name, float volume) in new[] { ("quack", 0.105f), ("peep", 0.4f), ("plop", 0.14f) })
+            foreach ((string name, float volume) in new[] { ("quack", 0.105f), ("peep", 0.13f), ("plop", 0.14f) })
             {
                 AudioClip clip = Sfx.Get(name);
                 var data = new float[clip.samples];
@@ -305,7 +305,7 @@ namespace ImagineVR.Tests
             other.Dispose();
             Debug.Log("HEARD cues " + string.Join(" ", cues.Select(c => FormattableString.Invariant($"{c.Name},{c.At:0.00},{c.Volume},{c.Pitch:0.00}"))));
             Assert.IsTrue(cues.Any(c => c.Who == 0 && c.At < 1f) && cues.Any(c => c.Who > 0 && c.Who < Ducks.Many - 1) && cues.Count(c => c.Who == Ducks.Many - 1) >= 4);
-            Assert.IsTrue(cues.All(c => c.At < 15f && c.Volume <= (c.Name == "quack" ? 0.105f : 0.4f)), "louder than what the other test has measured");
+            Assert.IsTrue(cues.All(c => c.At < 15f && c.Volume <= (c.Name == "quack" ? 0.105f : 0.13f)), "louder than what the other test has measured, or loud when the world has a sound of its own by that name");
 
             Effect hat = Sends(Effect.Hat, 9, 15000, cow);
             along.Show(hat);

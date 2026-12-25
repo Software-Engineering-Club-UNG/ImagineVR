@@ -73,13 +73,13 @@ namespace ImagineVR
             Say(half, 0, "quack", 0.105f, low * 1.04f);
             Say(half + 0.34f, 0, "quack", 0.09f, low * 0.96f);
             float alone = (_long * Stops + _ducks[Many - 1].Behind) / pace + Hop * 0.5f + Looks * 0.88f;
-            for (int k = 0; k < 6; k++) Say(alone + k * 0.21f, Many - 1, "peep", 0.4f, 1.12f + 0.05f * (k % 2) + 0.02f * k);
+            for (int k = 0; k < 6; k++) Say(alone + k * 0.21f, Many - 1, "peep", 0.13f, 1.12f + 0.05f * (k % 2) + 0.02f * k);
             for (int k = 0; ; k++)
             {
                 float at = 1.4f + (k + Chance(_seed, 40 + k) * 0.7f) * 1.5f;
                 if (at > length - 1.2f) break;
                 if (at > alone - 0.4f && at < alone + 1.6f) continue;     // (then it is the last one's turn)
-                Say(at, 1 + (int)(Chance(_seed, 60 + k) * (Many - 2)), "peep", 0.28f, Mathf.Lerp(0.92f, 1.1f, Chance(_seed, 80 + k)));
+                Say(at, 1 + (int)(Chance(_seed, 60 + k) * (Many - 2)), "peep", 0.09f, Mathf.Lerp(0.92f, 1.1f, Chance(_seed, 80 + k)));
             }
         }
 

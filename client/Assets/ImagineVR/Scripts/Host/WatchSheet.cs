@@ -195,6 +195,7 @@ namespace ImagineVR
         }
 
         bool Aiming => _tray?.Kind != null;
+        static string OrNot => Controls.LetBe.Name(false) + " lets it be.";
 
         /// <summary>A card was pressed: it is chosen, or if the keyboard aims it already it is sent. Choosing it again makes it look different.</summary>
         void Takes(string kind, bool pressed)
@@ -277,10 +278,10 @@ namespace ImagineVR
             _toldNews = news;
             bool none = offers.No(Effect.Fireflies) == "help_off" && offers.No(Effect.Ducks) == "mischief_off";
             _title.text = "Send them something · keys 1 2 3";
-            _said.text = Aiming && _byKeys ? "Arrows aim, Enter sends it.\nEsc lets it be." : Aiming ? _tray.Kind switch
+            _said.text = Aiming && _byKeys ? "Arrows aim, " + Controls.Send.Name(false) + " sends it.\n" + OrNot : Aiming ? _tray.Kind switch
                 {
-                    Effect.Fireflies => "Click where the way should lead.\nEsc lets it be.",
-                    Effect.Ducks => "Click clear ground they can see.\nEsc lets it be.",
+                    Effect.Fireflies => "Click where the way should lead.\n" + OrNot,
+                    Effect.Ducks => "Click clear ground they can see.\n" + OrNot,
                     _ => "Click what should wear it. Press the card again for another hat."
                 }
                 : offers.Last != null ? Offers.Told(offers.Last)

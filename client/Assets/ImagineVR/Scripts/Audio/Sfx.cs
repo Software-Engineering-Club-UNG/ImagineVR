@@ -206,7 +206,7 @@ namespace ImagineVR
                 case "quack":     // a duck some way off: a voice through the nose, which swells rather than strikes
                     b = Buffer(0.24f); Nasal(b, 0.2f, 250f, 195f, 0.03f, 0.3f); return b;
                 case "peep":      // a duckling: a small whistle up and down again
-                    b = Buffer(0.12f); Tone(b, 0, 0.06f, 2300, 3000, 0.1f, 1f, 0.02f); Tone(b, 0.045f, 0.07f, 2950, 2350, 0.1f, 1.5f, 0.02f); return b;
+                    b = Buffer(0.12f); Tone(b, 0, 0.06f, 2300, 3000, 0.3f, 1f, 0.02f); Tone(b, 0.045f, 0.07f, 2950, 2350, 0.3f, 1.5f, 0.02f); return b;
                 case "plop":      // something soft that lands on a head
                     b = Buffer(0.16f); Tone(b, 0, 0.14f, 210, 390, 0.3f, 4, 0.014f); Tone(b, 0, 0.08f, 420, 700, 0.06f, 5, 0.014f); return b;
                 case "thud":
