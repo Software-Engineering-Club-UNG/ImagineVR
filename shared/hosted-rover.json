@@ -1,0 +1,76 @@
+{
+ "_comment": [
+  "The rover (#289): docs/hosted-play.md, 'The rover'. Played by openrouter-api/tests/test_hosted_rover.py against the service; Unity plays the same: the headset is given `to_h` and the Mac `to_w`, and `out` is the rover that is out in both after the step.",
+  "As in hosted-play-along.json: at 0 the room is active in a world of `g` 1, and the wearer allows all four. `do`: ask (the Mac sends `rover` with `asks` and the current `e`, `g` and `v`; `v` \"old\": the version before; `place`: another place), allow (the headset sends `watch`; `rover` null: without that field), dismiss, world (a new one), lost, back (and in the world again), off (the headset is taken off), leave, end (the Mac sends `rover_end` with `why_end`). No `do`: time passes.",
+  "`to_w` and `to_h`: all that is said of the rover since the step before. An `id` is written short here (`a` for sixteen hex)."
+ ],
+ "asks": {"at": [1.5, 0, 2], "yaw": 30, "seed": 7},
+ "cases": [
+  {"why": "set down, and called back; it has no end of its own", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "out": "a"},
+   {"at": 600, "to_w": [], "to_h": [], "out": "a"},
+   {"at": 601, "do": "end", "id": "a", "why_end": "called_back", "to_w": [{"k": "rover_over", "id": "a", "why": "called_back"}], "to_h": [{"k": "rover_over", "id": "a", "why": "called_back"}], "out": null},
+   {"at": 602, "do": "ask", "id": "b", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "b"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "b"}], "out": "b"},
+   {"at": 603, "do": "end", "id": "b", "why_end": "something else", "to_w": [{"k": "rover_over", "id": "b", "why": "gone"}], "to_h": [{"k": "rover_over", "id": "b", "why": "gone"}], "out": null}
+  ]},
+  {"why": "one at a time, never two", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "out": "a"},
+   {"at": 1, "do": "ask", "id": "b", "to_w": [{"k": "rover_no", "id": "b", "code": "too_many"}], "to_h": [], "out": "a"},
+   {"at": 2, "do": "end", "id": "a", "why_end": "called_back", "to_w": [{"k": "rover_over", "id": "a", "why": "called_back"}], "to_h": [{"k": "rover_over", "id": "a", "why": "called_back"}], "out": null},
+   {"at": 2, "do": "ask", "id": "c", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "c"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "c"}], "out": "c"}
+  ]},
+  {"why": "refused without leave, by its own name; and a headset from before the rover gives none", "steps": [
+   {"at": 0, "do": "allow", "watch": true, "help": false, "mischief": false, "rover": false, "to_w": [], "to_h": [], "out": null},
+   {"at": 1, "do": "ask", "id": "a", "to_w": [{"k": "rover_no", "id": "a", "code": "rover_off"}], "to_h": [], "out": null},
+   {"at": 2, "do": "allow", "watch": false, "help": false, "mischief": false, "rover": true, "to_w": [], "to_h": [], "out": null},
+   {"at": 3, "do": "ask", "id": "b", "to_w": [{"k": "rover_no", "id": "b", "code": "watch_off"}], "to_h": [], "out": null},
+   {"at": 4, "do": "allow", "watch": true, "help": false, "mischief": true, "rover": null, "to_w": [], "to_h": [], "out": null},
+   {"at": 5, "do": "ask", "id": "c", "to_w": [{"k": "rover_no", "id": "c", "code": "rover_off"}], "to_h": [], "out": null}
+  ]},
+  {"why": "the leave is taken back, alone or with all the others", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "out": "a"},
+   {"at": 1, "do": "allow", "watch": true, "help": true, "mischief": false, "rover": false, "to_w": [{"k": "rover_over", "id": "a", "why": "revoked"}], "to_h": [{"k": "rover_over", "id": "a", "why": "revoked"}], "out": null},
+   {"at": 2, "do": "allow", "watch": true, "help": false, "mischief": false, "rover": true, "to_w": [], "to_h": [], "out": null},
+   {"at": 3, "do": "ask", "id": "b", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "b"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "b"}], "out": "b"},
+   {"at": 4, "do": "allow", "watch": false, "help": false, "mischief": false, "rover": true, "to_w": [{"k": "rover_over", "id": "b", "why": "revoked"}], "to_h": [{"k": "rover_over", "id": "b", "why": "revoked"}], "out": null}
+  ]},
+  {"why": "another leave that changes leaves it alone, but what was asked by the leave before is stale", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "out": "a"},
+   {"at": 1, "do": "allow", "watch": true, "help": true, "mischief": true, "rover": true, "to_w": [], "to_h": [], "out": "a"},
+   {"at": 2, "do": "end", "id": "a", "why_end": "called_back", "to_w": [{"k": "rover_over", "id": "a", "why": "called_back"}], "to_h": [{"k": "rover_over", "id": "a", "why": "called_back"}], "out": null},
+   {"at": 3, "do": "ask", "id": "b", "v": "old", "to_w": [{"k": "rover_no", "id": "b", "code": "stale_grant"}], "to_h": [], "out": null}
+  ]},
+  {"why": "sending away the ducks does not send away the rover", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "out": "a"},
+   {"at": 1, "do": "dismiss", "to_w": [], "to_h": [], "out": "a"}
+  ]},
+  {"why": "another world, and then no leave", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "out": "a"},
+   {"at": 1, "do": "world", "why_world": "load", "to_w": [{"k": "rover_over", "id": "a", "why": "new_world"}], "to_h": [{"k": "rover_over", "id": "a", "why": "new_world"}], "out": null},
+   {"at": 2, "do": "ask", "id": "b", "to_w": [{"k": "rover_no", "id": "b", "code": "not_playing"}], "to_h": [], "out": null}
+  ]},
+  {"why": "the headset is taken off", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "out": "a"},
+   {"at": 1, "do": "off", "to_w": [{"k": "rover_over", "id": "a", "why": "not_playing"}], "to_h": [{"k": "rover_over", "id": "a", "why": "not_playing"}], "out": null},
+   {"at": 2, "do": "back", "to_w": [], "to_h": [], "out": null},
+   {"at": 3, "do": "ask", "id": "b", "to_w": [{"k": "rover_no", "id": "b", "code": "watch_off"}], "to_h": [], "out": null}
+  ]},
+  {"why": "the line is lost, and whoever comes back finds none", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "out": "a"},
+   {"at": 1, "do": "lost", "to_w": [{"k": "rover_over", "id": "a", "why": "not_playing"}], "to_h": [], "out": null},
+   {"at": 2, "do": "back", "to_w": [], "to_h": [], "out": null},
+   {"at": 3, "do": "ask", "id": "b", "to_w": [{"k": "rover_no", "id": "b", "code": "watch_off"}], "to_h": [], "out": null}
+  ]},
+  {"why": "the wearer leaves", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "out": "a"},
+   {"at": 1, "do": "leave", "to_w": [{"k": "rover_over", "id": "a", "why": "not_playing"}], "to_h": [], "out": null}
+  ]},
+  {"why": "the same id twice, and a place that is none", "steps": [
+   {"at": 0, "do": "ask", "id": "a", "to_w": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "to_h": [{"k": "rover", "g": 1, "at": [1.5, 0, 2], "yaw": 30, "seed": 7, "id": "a"}], "out": "a"},
+   {"at": 1, "do": "end", "id": "a", "why_end": "called_back", "to_w": [{"k": "rover_over", "id": "a", "why": "called_back"}], "to_h": [{"k": "rover_over", "id": "a", "why": "called_back"}], "out": null},
+   {"at": 2, "do": "ask", "id": "a", "to_w": [{"k": "rover_no", "id": "a", "code": "replayed"}], "to_h": [], "out": null},
+   {"at": 3, "do": "ask", "id": "b", "place": [0, 0], "to_w": [{"k": "rover_no", "id": "b", "code": "bad_rover"}], "to_h": [], "out": null},
+   {"at": 4, "do": "ask", "id": "c", "place": [0, 0, 20000], "to_w": [{"k": "rover_no", "id": "c", "code": "bad_rover"}], "to_h": [], "out": null}
+  ]}
+ ]
+}

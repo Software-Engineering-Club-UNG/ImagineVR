@@ -26,6 +26,8 @@ ABOUT_EFFECTS = ("effect", "effect_no", "effect_over")
 class Played:
     """One case: the service, with an end for the headset and one for the world whose lines are read and not sent."""
 
+    about = ABOUT_EFFECTS
+
     def __init__(self, data: Path):
         self.clock = Moved()
         who = identity.own(data)
@@ -75,7 +77,7 @@ class Played:
         self.says("watch", watch=watch, help=help, mischief=mischief)
 
     def heard(self) -> tuple[list, list]:
-        """What is said to each since the last time, of effects."""
+        """What is said to each since the last time, of what this is about."""
         got = []
         for end in (self.world, self.headset):
             all = []
@@ -84,7 +86,7 @@ class Played:
                 if end.line.over:
                     break
             self.version = next((each["version"] for each in reversed(all) if each["k"] == "watch_state"), self.version)
-            got.append([each for each in all if each["k"] in ABOUT_EFFECTS])
+            got.append([each for each in all if each["k"] in self.about])
         return got[0], got[1]
 
     def until(self, at: float):
@@ -102,10 +104,26 @@ class Played:
             self.world_says("effect", e=room.epoch, g=room.g, v=self.version - (step.get("v") == "old"), id=step["id"] * 16, kind=step["kind"], **what)
         elif do == "allow":
             self.allows(step["watch"], step["help"], step["mischief"])
-        elif do == "dismiss":
-            self.says("dismiss")
         elif do == "end":
             self.world_says("effect_end", id=step["id"] * 16, why=step["why_end"])
+        else:
+            self.does(do, step)
+        self.service.flush()
+        to_w, to_h = self.heard()
+        for key, got in (("to_w", to_w), ("to_h", to_h)):
+            want = [{**each, "id": each["id"] * 16} for each in step[key]]
+            like(want, got, key)
+        for each in to_w + to_h:
+            if each["k"] == "effect":
+                assert each["start"] == round(self.clock.now() * 1000) and set(each) - {"e", "n"} == {"k", "id", "g", "kind", "seed", "ms", "start", "i" if each["kind"] == "hat" else "points"}
+        self.shows = {each[0] for each in self.service.effects.on}
+        assert sorted(self.shows) == step["shows"]
+
+    def does(self, do: str | None, step):
+        """What happens to the two of them, whatever is on show."""
+        room = self.room
+        if do == "dismiss":
+            self.says("dismiss")
         elif do == "world":
             self.world_says("world", e=room.e, g=room.g + 1, why=step["why_world"])
         elif do == "lost":
@@ -121,16 +139,6 @@ class Played:
             self.headset = None
         else:
             assert do is None, do
-        self.service.flush()
-        to_w, to_h = self.heard()
-        for key, got in (("to_w", to_w), ("to_h", to_h)):
-            want = [{**each, "id": each["id"] * 16} for each in step[key]]
-            like(want, got, key)
-        for each in to_w + to_h:
-            if each["k"] == "effect":
-                assert each["start"] == round(self.clock.now() * 1000) and set(each) - {"e", "n"} == {"k", "id", "g", "kind", "seed", "ms", "start", "i" if each["kind"] == "hat" else "points"}
-        self.shows = {each[0] for each in self.service.effects.on}
-        assert sorted(self.shows) == step["shows"]
 
 
 @pytest.mark.parametrize("case", **names(SAID["cases"]))

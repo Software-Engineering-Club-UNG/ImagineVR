@@ -200,13 +200,17 @@ Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose`
 | `safe` | S→H, S→W | ordered | `id`, `code`, `message`, `g`, `rev` |
 | `load` | S→W | ordered | `id`, `bytes`, `sha256`, `request` |
 | `cannot` | W→S | ordered | `id`, `code` |
-| `watch` | H→S | ordered | `watch`, `help`, `mischief` booleans set by the current wearer only (`watch: false` clears all three) |
-| `watch_state` | S→H, S→W | ordered | `watch`, `help`, `mischief`, `version`, `g` for the current seat |
+| `watch` | H→S | ordered | `watch`, `help`, `mischief`, `rover` booleans set by the current wearer only (`watch: false` clears all four; without `rover` that one is off) |
+| `watch_state` | S→H, S→W | ordered | `watch`, `help`, `mischief`, `rover`, `version`, `g` for the current seat |
 | `effect` | W→S, S→H and W | ordered | a thing to see from the friend at the Mac: see Play along. For this and the next four |
 | `effect_no` | S→W | ordered | `id`, `code`, and `wait_ms` when the code is `cooldown` |
 | `effect_end` | W→S | ordered | `id`, `why` |
 | `effect_over` | S→H and W | ordered | `id`, `why` |
 | `dismiss` | H→S | ordered | no fields. All effects are over |
+| `rover` | W→S, S→H and W | ordered | a toy car that the friend at the Mac drives: see The rover. For this and the next three |
+| `rover_no` | S→W | ordered | `id`, `code` |
+| `rover_end` | W→S | ordered | `id`, `why` |
+| `rover_over` | S→H and W | ordered | `id`, `why` |
 | `keep` | S→H and W | ordered | no fields: write what you hold, see Traces |
 | `research` | H→S | ordered | `enabled` boolean, an explicit choice by the current wearer |
 | `research_state` | S→H, S→W | ordered | `enabled`, `version` for the current seat |
@@ -1106,9 +1110,9 @@ The service records bounded typed requests, recognized speech and user-facing `s
 
 ## Watching and play along (#286 #287 #315)
 
-Every fresh session starts in Host only (`watch: false, help: false, mischief: false, version: 0`). Only the paired headset connection (`H`) may send `watch` while `connected`, `recovering`, or `active`. Setting `watch: false` clears `help` and `mischief` in one action. Help and Mischief may be revoked separately while leaving Watch on. What they allow is under "Play along"; the headset shows a switch for each while watching is on. The Mac's `/control/*` door has no route that grants or changes these permissions; `GET /control/room` reports the read-only `watch` object (`watch`, `help`, `mischief`, `version`, `g`).
+Every fresh session starts in Host only (`watch: false, help: false, mischief: false, rover: false, version: 0`). Only the paired headset connection (`H`) may send `watch` while `connected`, `recovering`, or `active`. Setting `watch: false` clears `help`, `mischief` and `rover` in one action. Help, Mischief and Rover may be revoked separately while leaving Watch on. What they allow is under "Play along" and "The rover"; the headset shows a switch for each while watching is on. The Mac's `/control/*` door has no route that grants or changes these permissions; `GET /control/room` reports the read-only `watch` object (`watch`, `help`, `mischief`, `rover`, `version`, `g`).
 
-Any revocation, disconnect, identity change, world replacement (`world`), or session end immediately clears `watch`, `help`, and `mischief`, bumps `version`, drops queued spectator actions/frames, and broadcasts `watch_state` to both `H` and `W`. When `watch` is `true`, the Mac may render its own local copy of the world using a dedicated spectator camera with no collider, trigger, audio listener, player slot, or simulation writes — never a headset video feed, private terminal text, microphone audio, saves, or credentials. A hidden desktop view controls app UI only and does not make a computer controlled by another person a trusted environment.
+Any revocation, disconnect, identity change, world replacement (`world`), or session end immediately clears `watch`, `help`, `mischief` and `rover`, bumps `version`, drops queued spectator actions/frames, and broadcasts `watch_state` to both `H` and `W`. When `watch` is `true`, the Mac may render its own local copy of the world using a dedicated spectator camera with no collider, trigger, audio listener, player slot, or simulation writes — never a headset video feed, private terminal text, microphone audio, saves, or credentials. A hidden desktop view controls app UI only and does not make a computer controlled by another person a trusted environment.
 
 ### Local spectator camera contract
 
@@ -1178,6 +1182,50 @@ H and W let go of everything as soon as `room` says any state but `active`, whet
 
 The cases that both halves are tested against are in `shared/hosted-play-along.json`.
 
+## The rover (#289)
+
+One toy car, 25 cm long, that the friend at the Mac drives about the wearer's feet (leave: `rover`, a switch of its own). The wearer may take it in a hand, look at it, and set it down on a roof. It is there to be laughed about.
+
+**It is no thing of the world.** It has no line in the ledger, in a commit, a save, a checkpoint or the undo; no rule, zone, count or `held` knows of it, and the builder is told nothing of it. It pushes nothing and nobody, and nothing pushes it. A world goes exactly the same with it and without it.
+
+**Who decides what.** S holds the leave, and that there is one at a time. W owns it: where it stands, how it moves, who has it. What the friend presses goes straight to W, which is the same app, and is no message. H shows it, and takes hold of it as of any other thing.
+
+```
+W ─ rover ─────▶ S ─ rover ──────▶ H and W      or S ─ rover_no ─▶ W
+W ─ motion, act answered by outcome: as for all things
+W ─ rover_end ─▶ S ─ rover_over ─▶ H and W
+```
+
+W asks to set it down, and S says the same to both without `v`:
+
+```json
+{"k":"rover","e":7,"n":93,"id":"77b0…","g":3,"v":4,"at":[1.5,0,2],"yaw":30,"seed":7}
+```
+
+`at` is where its wheels stand, `yaw` where it looks, in degrees. `seed` is for what moves by chance. It lasts until something ends it.
+
+**Refused** (`rover_no`), looked at in this order: `not_playing`, `watch_off`, `rover_off`, `wrong_scope`, `stale_grant`, `replayed`, `bad_rover` (`at`, `yaw` or `seed` is none), `too_many` (there is one already).
+
+**Where it is** goes with everything else that moves. While it is out, every `motion` holds it, at rest too, as `i` 2147483647: a number that W gives to no thing, so that a headset from before the rover passes over it. Its place is that of its middle at the height of the ground under its wheels, also while it is held. The 16 bits of what it is doing:
+
+| Bits | |
+|---|---|
+| 0-1 | whose hand has it: 0 nobody's, 1 the left, 2 the right |
+| 2 | its flag waves |
+| 3 | its wheels turn though it does not move: the friend steps on it while it is held |
+| 4 | it falls or tumbles |
+| 5-7 | how often it has been put back with a puff, modulo 8 |
+| 8-11 | how often it has honked, modulo 16. H begins to count with the first `motion` it has of it |
+| 12-15 | the last act with it that W has taken, by its `a`, modulo 16 |
+
+**In a hand.** `grab` and `release` name `i` 2147483647, and are checked as for any other thing: the hand tracked and empty, the reach, `held`, `no_such`. The outcome is `done` with `rev` null, for nothing is committed. From that moment nobody drives it. `motion` is about 100 ms behind an outcome: until the bits 12-15 have come up with the last act that was `done`, H goes by the outcome. It takes no other act: a trigger pulled with it in the hand is none. A hand that has it is full for everything else.
+
+Let go of, it falls, is thrown, comes to stand and drives on from there, wherever it can stand. Where it can't (deep water, too steep, over the edge) it is back at its last safe place, with a puff.
+
+**Over** (`rover_over`), by the `why`: `called_back` and `gone` (said by W in `rover_end`), `revoked`, `new_world`, `not_playing`. H and W let go of it as soon as `room` says any state but `active`, as of the effects, and a hand that had it is simply empty. A `release` that comes after it is `done`.
+
+The cases are in `shared/hosted-rover.json`.
+
 ## What stays as it is
 
 - **A headset with a developer's server**: `uvicorn imagine.main:app`, `imagine.json`, `X-App-Token`, all of `/v1/`. `main.py` learns nothing of rooms, and nothing here is needed for it.
@@ -1205,6 +1253,7 @@ Played by `openrouter-api/tests` and by Unity's tests, both from the same files.
 | `hosted-pairing.json` | f1; the two `hello` and all 80 messages of the 20 rounds byte for byte; for each side a wrong bit in rounds 1 and 20, another certificate, a commitment and a nonce sent back; texts of QR codes, good and bad; version answers. What only S has to know (a code used twice and by two at once, waits, limits) is in the Python tests |
 | `hosted-wire.json` | `pose` and `motion` as hex and as fields; messages and what becomes of them: dropped, repeated, late, too long; commits with gaps; the ball example; actions again, reused, too old, missing |
 | `hosted-turns.json` | what becomes of a wish. `service`: step by step what H, W, a provider and the line do, and after each what S says to H and to W and how many requests a provider has had: every row of the table of broken lines, stop before, while and after, a new world, a forgotten builder, a story, a wish that hangs. `world`, for W alone: lines, a lease that comes and goes, statuses, and which `played` it sends. `headset`, for H alone: answers and none, `turn` and `told` with gaps and repeats, and what it shows |
+| `hosted-play-along.json`, `hosted-rover.json` | what the friend at the Mac asks for, the leave given and taken back, and every way in which it is over |
 | `hosted-check.json` | words that are shown first (#185): the headers, the codes and their sentences, how long what was shown can be built. `service`: as in `hosted-turns.json` |
 | `hosted-saves.json` | what becomes of a save and of a world that is brought. `service`: step by step what H, W, the app and the line do, and after each what S says to both, what it calls safe and what the Mac shows. `headset`, for H alone: what it is told, what its disk does, and what it says, which files it has and which is the point to return to. `world`, for W alone: when it puts a snapshot down, and what it does with one that is brought |
 | `hosted-trace.json` | three traces 90 s apart, one clock set anew, events twice and missing, a reload; and what they join to |
