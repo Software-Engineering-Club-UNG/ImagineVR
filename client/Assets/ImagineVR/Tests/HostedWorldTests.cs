@@ -327,8 +327,9 @@ namespace ImagineVR.Tests
             Assert.AreNotEqual(before, _world.Session);
         }
 
-        [Test]
-        public void AWaitingWishSurvivesTheWorldMadeBySpokenHistory()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AWaitingWishSurvivesTheWorldMadeBySpokenHistory(bool poseArrives)
         {
             _service.Turn = call => call.Request == First ? (200, "{\"op\":\"history\",\"act\":\"undo\"}\n{\"op\":\"done\"}\n") : (200, Service.Built);
             string retraced = null;
@@ -356,10 +357,23 @@ namespace ImagineVR.Tests
             Assert.Less(done.Number("n"), changed.Number("n"));
             _stand.Stands = true;
             Room(3, "active");
+            var pose = new byte[Wire.PoseSize];
+            Assert.IsTrue(Wire.Pose(pose, Hosted.Wearing(), 3, 1, 1, 100));
+            _service.Poses(pose);
+            Goes(150);
+            Assert.AreEqual(1, _service.Calls("/v1/turn").Count, "a pose from before the replay must not start the wish");
+            if (poseArrives)
+            {
+                Assert.IsTrue(Wire.Pose(pose, Hosted.Wearing(), 3, 2, 2, 150));
+                _stand.Place = new BuilderPosition("12,7,90", 2, 0, 0);
+                _service.Poses(pose);
+            }
+            else Goes(1000);
             Until(() => _service.Calls("/v1/turn").Count == 2, "the waiting wish");
             List<Service.Call> calls = _service.Calls("/v1/turn");
             Assert.AreEqual(Second, calls[1].Request);
             Assert.AreNotEqual(calls[0].Session, calls[1].Session);
+            Assert.AreEqual(poseArrives ? "12,7,90" : null, calls[1].Pose);
         }
 
         [Test]
