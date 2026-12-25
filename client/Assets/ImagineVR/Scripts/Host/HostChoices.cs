@@ -11,9 +11,20 @@ namespace ImagineVR
         const float Wide = 520f, Right = 584f, Low = 40f;
 
         /// <summary>What each model is for, as the service calls it and as it is called here.</summary>
+        /// <summary>It builds nothing, and doesn't go with the model that does (docs/desktop-service.md, "Session notes").</summary>
+        public const string Notes = "notes";
+        /// <summary>What is chosen for that part of the work.</summary>
+        public static Dictionary<string, object> Of(Dictionary<string, object> choices, string role)
+        {
+            if (role != Notes) return choices.Under("models").Under(role);
+            Dictionary<string, object> notes = choices.Under("notes");
+            return notes == null ? null : new Dictionary<string, object> { ["id"] = notes.Text("model"), ["chosen"] = notes.Yes("chosen"), ["price"] = notes.Get("price") };
+        }
+
         public static readonly (string Role, string Name, string For)[] Roles =
         {
-            ("builder", "Building", "building"), ("modelling", "Modelling", "modelling things"), ("detail", "Detail", "detail and games"), ("characters", "Characters", "what characters say")
+            ("builder", "Building", "building"), ("modelling", "Modelling", "modelling things"), ("detail", "Detail", "detail and games"), ("characters", "Characters", "what characters say"),
+            (Notes, "Notes", "the notes of a session")
         };
         static readonly (string Id, string Name)[] Presets = { ("fast", "Fast"), ("balanced", "Balanced"), ("quality", "Quality") };
 
@@ -110,16 +121,16 @@ namespace ImagineVR
                 Put(_instead, Right, right, true);
                 right += next + 8f;
             }
-            bool any = Roles.Skip(1).Any(each => models.Under(each.Role).Yes("chosen"));
+            bool any = Roles.Skip(1).Any(each => Of(at, each.Role).Yes("chosen"));
             _others.Label.text = (_open ? "[-] " : "[+] ") + "Other models";
             next = _others.Explain(_open ? "" : any ? "Some parts of the work are done by other models." : "For parts of the work. The one above does all of it now.");
             Put(_others, Right, right);
             right += next + 8f;
             for (int i = 1; _open && i < Roles.Length; i++)
             {
-                Dictionary<string, object> model = models.Under(Roles[i].Role);
+                Dictionary<string, object> model = Of(at, Roles[i].Role);
                 bool own = model.Yes("chosen"), bad = own && Wrong(at, "models." + Roles[i].Role) != null;
-                _models[i].Label.text = Terminal.Plain(Roles[i].Name.PadRight(12) + (bad ? "! " : "") + (own ? HostWords.Cut(Name(model), bad ? 29 : 31) : "as above"));
+                _models[i].Label.text = Terminal.Plain(Roles[i].Name.PadRight(12) + (bad ? "! " : "") + (own || Roles[i].Role == Notes ? HostWords.Cut(Name(model), bad ? 29 : 31) : "as above"));
                 Put(_models[i], Right, right);
                 right += Low + 4f;
             }
@@ -151,7 +162,6 @@ namespace ImagineVR
         IReadOnlyList<HostModel> _all;
         readonly List<HostModel> _shown = new List<HostModel>();
         bool _sought, _busy;
-        float _was;
         Told.Kind _kind;
         string _told;
 
@@ -196,7 +206,7 @@ namespace ImagineVR
             Service.ReadModels();
         }
 
-        Dictionary<string, object> Now => Service.Choices.Under("models").Under(_role);
+        Dictionary<string, object> Now => ChoicesSheet.Of(Service.Choices, _role);
 
         /// <summary>Nothing given: the one for building does this too.</summary>
         void Use(HostModel model)
@@ -257,12 +267,6 @@ namespace ImagineVR
             row.Side.color = can ? HostLook.Text : HostLook.Dim;
         }
 
-        protected override void Move(float now)
-        {
-            _list.Glide(Mathf.Clamp(now - _was, 0f, 0.1f), Host.Still);
-            _was = now;
-        }
-
         protected override float Lay(float y)
         {
             Seek();
@@ -296,7 +300,11 @@ namespace ImagineVR
             string wrong = up && (Marked == null || Marked.Id != Now.Text("id")) ? ChoicesSheet.Wrong(choices, "models." + _role) : null;
             side = _said.Put(_told != null ? _kind : Told.Kind.Setup, _told ?? (wrong != null ? HostWords.Cut(ChoicesSheet.Name(Now), 40) + ": " + wrong : null), any ? Aside : Pad, any ? side : y, any ? Wide : Main, 12f);
             if (!any) y = side;
-            else if (_role != "builder" && Now.Yes("chosen")) Put(_as, Aside, side);
+            else if (_role != "builder" && Now.Yes("chosen"))
+            {
+                _as.Label.text = _role == ChoicesSheet.Notes ? "The usual one" : "As for building";
+                Put(_as, Aside, side);
+            }
 
             Put(_back, Pad, y);
             if (up) Put(_fetch, Pad + 176f, y, !any);
@@ -435,6 +443,7 @@ namespace ImagineVR
             }
             string line = last == null ? "Nothing has been asked for yet." : "The last thing you asked for: " + Kinds(last) + ".";
             if ((way.Number("requests") ?? 0.0) > 0.0) line += " " + Requests(way.Number("requests")) + " under way, for " + HostWords.Dollars(way.Number("at_most") ?? 0.0) + " at most" + ((way.Number("unpriced") ?? 0.0) > 0.0 ? ", and some without a known price." : ".");
+            if ((spent.Under("notes").Number("requests") ?? 0.0) > 0.0) line += " For the notes of sessions: " + Kinds(spent.Under("notes")) + ", which is counted above.";
             y = Say(_last, up ? line : null, Pad, y + 4f, Main, 10f);
 
             double? limit = up ? spent.Number("ceiling") : null, left = spent.Number("left");

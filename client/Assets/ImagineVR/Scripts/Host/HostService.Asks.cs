@@ -31,7 +31,7 @@ namespace ImagineVR
             _found = (Name + " " + Id).ToLowerInvariant();
         }
 
-        public bool For(string role) => Array.IndexOf(_roles, role) >= 0;
+        public bool For(string role) => Array.IndexOf(_roles, role == ChoicesSheet.Notes ? "characters" : role) >= 0;        // (notes are as little to write as what a character says)
 
         /// <summary>What a build costs with it, more or less, to compare two: it reads some ten times what it writes (offered.py). Null: nobody knows.</summary>
         public double? Worth => WorthOf(In, Out);
@@ -200,16 +200,28 @@ namespace ImagineVR
         public void ReadReview(string sessionId, Action<ServiceAnswer> then) =>
             Ask("/control/review" + (string.IsNullOrEmpty(sessionId) ? "" : "?session=" + Uri.EscapeDataString(sessionId)), false, null, 30f, answer => then?.Invoke(answer));
 
-        public void ReadReviewEvents(string sessionId, string show, string after, bool includeResearch, bool includeNotes, Action<ServiceAnswer> then)
+        public void ReadReviewEvents(string sessionId, string show, string after, bool includeResearch, bool includeNotes, Action<ServiceAnswer> then, string at = null)
         {
             var query = new List<string>();
             if (!string.IsNullOrEmpty(sessionId)) query.Add("session=" + Uri.EscapeDataString(sessionId));
             if (!string.IsNullOrEmpty(show)) query.Add("show=" + Uri.EscapeDataString(show));
             if (!string.IsNullOrEmpty(after)) query.Add("after=" + Uri.EscapeDataString(after));
+            else if (!string.IsNullOrEmpty(at)) query.Add("at=" + Uri.EscapeDataString(at));
             if (includeResearch) query.Add("include_research=1");
             if (includeNotes) query.Add("include_notes=1");
             Ask("/control/review/events" + (query.Count > 0 ? "?" + string.Join("&", query) : ""), false, null, 30f, answer => then?.Invoke(answer));
         }
+
+        /// <summary>The notes of that session (#324), if there are any. This only reads them.</summary>
+        public void ReadNotes(string sessionId, Action<ServiceAnswer> then) => Ask("/control/notes?session_id=" + Uri.EscapeDataString(sessionId), false, null, 15f, then);
+        /// <summary>Has them made, or made again. With the switch on that asks an AI once, so it is only done because somebody pressed for it.</summary>
+        public void MakeNotes(string sessionId, Action<ServiceAnswer> then) => Ask("/control/notes", true, new Dictionary<string, object> { ["session_id"] = sessionId }, 15f, then);
+
+        /// <summary>Whether an AI is asked for notes after each session, or null as long as that isn't known.</summary>
+        public bool? NotesByAi => Choices.Under("notes") is Dictionary<string, object> notes ? notes.Yes("on") : (bool?)null;
+        /// <summary>What that may cost, which is beside every place where it is switched on.</summary>
+        public string NotesCost => ByClaude ? "Your Claude is asked. No bill." : Choices.Under("notes").Number("at_most") is double most ? "At most " + HostWords.Dollars(most) + " for each session." : "What it costs isn't known.";
+        public void SwitchNotes(Action<ServiceAnswer> then) => Choose(new Dictionary<string, object> { ["notes"] = NotesByAi != true }, then);
 
         public void PreviewExport(string sessionId, bool includeResearch, bool includeNotes, Action<ServiceAnswer> then)
         {

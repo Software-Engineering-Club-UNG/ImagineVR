@@ -66,6 +66,18 @@ namespace ImagineVR
             return list;
         }
 
+        /// <summary>Another height, up to the one that it was made with.</summary>
+        public void Tall(float height)
+        {
+            if (height == _tall) return;
+            _tall = height;
+            var at = (RectTransform)transform;
+            at.sizeDelta = new Vector2(at.sizeDelta.x, height);
+            _view.sizeDelta = new Vector2(_view.sizeDelta.x, height - 4f);
+            _again = true;
+            See();
+        }
+
         float End => Mathf.Max(0f, Count * High - (_tall - 4f));
 
         /// <summary>Another list, or the same one with something else in it, with that one marked and to be seen.</summary>
