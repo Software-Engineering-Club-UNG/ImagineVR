@@ -72,6 +72,28 @@ def test_all_of_it_comes_in_pages_and_in_order(tmp_path, monkeypatch):
         review.timeline(data, SID, after="no-such-line")
 
 
+@pytest.mark.parametrize("case", SAID["at"], ids=lambda case: case["why"])
+def test_a_page_begins_a_little_before_the_item_that_is_asked_for(tmp_path, case):
+    answer = review.timeline(laid_out(tmp_path), SID, at=case["at"], show=case["show"])
+    ids = [item["id"] for item in answer["items"]]
+    assert (ids[0], answer["found"], ids.index(case["at"]) if case["at"] in ids else None) == (case["begins"], case["found"], case["place"])
+
+
+def test_from_there_it_goes_on_as_ever(tmp_path, monkeypatch):
+    data = laid_out(tmp_path)
+    whole = pages(data)
+    monkeypatch.setattr(review, "PAGE", 9)
+    for n, item in enumerate(whole):
+        answer, first = review.timeline(data, SID, at=item["id"]), max(0, n - 5)
+        assert answer["items"] == whole[first:first + 9] and answer["total"] == 80 and answer["found"] is True
+        if first + 9 < 80:
+            after = review.timeline(data, SID, after=answer["next"], at="counts for nothing")
+            assert after["items"] == whole[first + 9:first + 18] and "found" not in after
+        else:
+            assert answer["next"] is None
+    assert "found" not in review.timeline(data, SID)
+
+
 def test_a_marker_shows_what_was_around_it(tmp_path):
     data = laid_out(tmp_path)
     answer = review.timeline(data, SID, marker="mark-wrong")
