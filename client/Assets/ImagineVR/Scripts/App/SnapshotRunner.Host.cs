@@ -120,11 +120,12 @@ namespace ImagineVR
             var stage = new GameObject("Spectator picture");
             World world = stage.AddComponent<World>();
             world.Init(null, null);
-            world.Apply(Statement.Make("sky", "preset", "clear_noon"));
-            world.Apply(Statement.Make("terrain", "type", "flat", "material", "grass"));
+            world.Apply(Statement.Make("sky", "preset", "clear_noon", "t", 0.2));
+            world.Apply(Statement.Make("terrain", "type", "flat", "material", "grass", "t", 0.2));
             while (world.Terrain.Generating) yield return null;
             world.Apply(Statement.Make("spawn", "asset", "pine_tree", "at", HostedState.Numbers(-3f, 0f, 6f)));
             world.Apply(Statement.Make("spawn", "asset", "pine_tree", "at", HostedState.Numbers(2f, 0f, 9f)));
+            yield return new WaitForSeconds(1.6f);      // the first light lifts from the dark room
             Proxy wearer = Proxy.Of(world);
             SpectatorCamera view = SpectatorCamera.Of(stage.transform, world, wearer);
             var pose = new Wearer
@@ -142,7 +143,13 @@ namespace ImagineVR
                 yield return null;
                 yield return null;
                 string name = "spectator-" + mode.ToString().ToLowerInvariant();
-                Destroy(SavedPicture(view.Texture, Path.Combine(OutputDir, name + ".png")));
+                Texture2D picture = SavedPicture(view.Texture, Path.Combine(OutputDir, name + ".png"));
+                if (picture.GetPixel(picture.width * 9 / 10, picture.height * 9 / 10).grayscale < 0.15f)
+                {
+                    Debug.LogError("Snapshot: failed " + name + ": the sky and world should be lit");
+                    _code = Mathf.Max(_code, 1);
+                }
+                Destroy(picture);
                 Note("host", name, "file", name + ".png");
                 view.SetVisible(false);
             }
