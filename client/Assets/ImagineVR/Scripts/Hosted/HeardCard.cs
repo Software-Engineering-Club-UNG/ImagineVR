@@ -19,8 +19,8 @@ namespace ImagineVR
         const float Metres = 0.0012f;       // for each of these
         /// <summary>Its lower edge, in the terminal's space: just above the line that says how it stands.</summary>
         const float Bottom = -0.435f, Before = 0.05f;
-        /// <summary>The words are as large as they can be in that much room. The last size has room for as many as one wish may have.</summary>
-        const float Most = 232f;
+        /// <summary>The words are as large as they can be in that much room. Only the longest that a wish may have make the card higher.</summary>
+        const float Most = 232f, Longest = 340f;
         static readonly float[] Sizes = { 46f, 38f, 31f, 25f, 20f };
         /// <summary>So long it is only looked at: what was pressed as it came was meant for something else.</summary>
         const float Settles = 0.4f;
@@ -94,7 +94,7 @@ namespace ImagineVR
                 _words.fontSize = size;
                 if ((needs = HostLook.Needs(_words)) <= Most) break;
             }
-            needs = Mathf.Min(needs, Most);
+            needs = Mathf.Min(needs, Longest);
             HostLook.Move(_words.rectTransform, Pad, 66f, Width - 2f * Pad, needs + 2f);
             float top = 66f + needs + 22f;
             _high = top + High + 28f;

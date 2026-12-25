@@ -289,6 +289,7 @@ namespace ImagineVR.Tests
             Assert.IsTrue(voice.enabled);
             yield return OpensTheMenu();
             Seen("9-pause-menu");
+            yield return Chooses("Voice");
             yield return Chooses("Try the microphone");
             Assert.AreEqual((true, false), (_ear.IsOpen, voice.enabled));
             yield return Hears(1f, FakeEar.Speech());
@@ -344,7 +345,82 @@ namespace ImagineVR.Tests
             for (float until = Time.time + 0.6f; Time.time < until;) { _ear.Hears(0.05f, FakeEar.Speech()); yield return null; }
             yield return Down();
             yield return Until(() => _mac.Wished.Count == 4, "the wish");
-            Assert.AreEqual(("audio/wav", (string)null, false), (_mac.Wished[3].Type, _mac.Wished[3].Check, _ear.IsOpen));
+            Assert.AreEqual(("audio/wav", "unsure", false), (_mac.Wished[3].Type, _mac.Wished[3].Check, _ear.IsOpen));
+        }
+
+        /// <summary>Check my words first (#185), from the switch to what the Mac is sent, and nothing of the words is left behind.</summary>
+        [UnityTest]
+        public IEnumerator WhoWantsToSeeTheirWordsFirstIsShownThemAndSaysWhatIsBuilt()
+        {
+            yield return InAWorld(true);
+            HostedPlay play = Of<HostedPlay>("_play");
+            Field("_holds").SetValue(_lobby, (Func<UnityEngine.XR.XRNode, bool>)(_ => true));
+            var trigger = new InputAction("Test trigger", InputActionType.Value, "<Gamepad>/rightTrigger");
+            trigger.Enable();
+            _actions.Add(trigger);
+            typeof(Rig).GetField("_triggerR", Inst).SetValue(_rig, trigger);
+
+            yield return OpensTheMenu();
+            CollectionAssert.DoesNotContain(Rows, "Try the microphone", "it is on the page of the voice");
+            yield return Chooses("Voice");
+            CollectionAssert.AreEqual(new[] { "Try the microphone", "Check my words first: Off", "Back" }, Rows);
+            Seen("14-voice");
+            yield return Chooses("Check my words first: Off");
+            CollectionAssert.AreEqual(new[] { "Try the microphone", "Check my words first: On", "Back" }, Rows);
+            Seen("15-voice-checks");
+            yield return Press(GamepadButton.East);
+            Assert.AreEqual((true, "Connecting"), (Of<bool>("_menu"), Page), "back where they came from");
+            yield return Press(GamepadButton.East);
+            yield return Until(() => play.Voice.enabled, "they are not back in the world");
+
+            Transform card = play.Terminal.transform.Find("What was heard");
+            IEnumerator Says(string words)
+            {
+                int before = _mac.Wished.Count;
+                yield return Down(GamepadButton.South);
+                for (float until = Time.time + 0.6f; Time.time < until;) { _ear.Hears(0.05f, FakeEar.Speech()); yield return null; }
+                yield return Down();
+                yield return Until(() => _mac.Wished.Count == before + 1, "the Mac was not asked");
+                Assert.AreEqual("always", _mac.Wished[before].Check);
+                string request = _mac.Wished[before].Request;
+                _mac.Says("k", "told", "request", request, "i", 1, "s", Hosted.Said("op", "transcript", "text", words));
+                _mac.Says("k", "turn", "request", request, "state", "stopped", "code", "check", "message", "x", "told", 1, "asked", 0, "landed", 0);
+                yield return Until(() => card.gameObject.activeInHierarchy, "it is not shown");
+            }
+            yield return Says("put fifteen trees by the door");
+            var build = (RectTransform)card.Find("Build it");
+            for (float until = Time.unscaledTime + 0.6f; Time.unscaledTime < until;)
+            {
+                _rig.RightHand.position = _rig.Head.position + new Vector3(0.25f, -0.4f, 0.3f);
+                _rig.RightHand.rotation = Quaternion.LookRotation(build.TransformPoint(build.rect.center) - _rig.RightHand.position);
+                yield return null;
+            }
+            for (int i = 0; i < 2; i++)     // twice, as whoever doubts that it was felt
+            {
+                InputSystem.QueueStateEvent(_pad, new GamepadState { rightTrigger = 1f });
+                yield return Frames(3);
+                yield return Down();
+            }
+            yield return Until(() => _mac.Wished.Count == 2, "nothing is built");
+            yield return Frames(30);
+            Assert.AreEqual(2, _mac.Wished.Count, "it is built twice");
+            Assert.AreEqual((_mac.Wished[0].Request, "application/json", "put fifteen trees by the door"),
+                (_mac.Wished[1].Checked, _mac.Wished[1].Type, MiniJson.ParseObject(_mac.Wished[1].Body).Text("text")));
+            _mac.Says("k", "turn", "request", _mac.Wished[1].Request, "state", "done", "told", 0, "asked", 1, "landed", 0);
+
+            // the line breaks before they say yes
+            yield return Says("and a red boat");
+            _mac.Cut();
+            yield return Until(() => Link.State == LinkState.Paused, "the line holds");
+            yield return Until(() => Link.State == LinkState.Playing, "they don't come back");
+            string Printed() => string.Join(" ", play.Terminal.GetComponentsInChildren<TextMeshPro>(true).Where(row => row.name.StartsWith("Row")).Reverse().Select(row => row.text));
+            yield return Until(() => Printed().Contains("too much has happened since"), "nothing is said of it");
+            Assert.IsFalse(card.gameObject.activeInHierarchy);
+            Assert.AreEqual(3, _mac.Wished.Count);
+
+            Object.DestroyImmediate(_app);
+            foreach (string file in Directory.GetFiles(_data, "*", SearchOption.AllDirectories))
+                foreach (string never in new[] { "fifteen", "red boat" }) StringAssert.DoesNotContain(never, File.ReadAllText(file), file);
         }
 
         [UnityTest]

@@ -86,8 +86,8 @@ namespace ImagineVR
             _play.Speaks = wav => _link.Wish(wav);
             _play.Stops = _link.StopWishes;
             _play.Draft = () => _link.Draft;
-            _play.Builds = _link.Build;
-            _play.LetsGo = _link.LetGo;
+            _play.Builds = draft => _link.Build(draft);
+            _play.LetsGo = draft => _link.LetGo(draft);
             _play.Acts = _link.Act;
             _play.Saves = name => _link.SaveWorld(name);
             _play.WorkshopFinished += () => { _workshopDoneOpen = _menu = true; _selected = 0; };
@@ -752,8 +752,10 @@ namespace ImagineVR
         Wearer Wearing()
         {
             (bool worn, bool tracked) = _head();
-            return _play.Wearing(_focused && !_paused && _rig.XrActive && worn, _focused && !_paused, tracked && _rig.Tracked, Held(XRNode.LeftHand), Held(XRNode.RightHand));
+            return _play.Wearing(_focused && !_paused && _rig.XrActive && worn, _focused && !_paused, tracked && _rig.Tracked, _holds(XRNode.LeftHand), _holds(XRNode.RightHand));
         }
+
+        Func<XRNode, bool> _holds = Held;
 
         /// <summary>The headset knows where that hand is.</summary>
         static bool Held(XRNode node) => InputDevices.GetDeviceAtXRNode(node).TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && tracked;

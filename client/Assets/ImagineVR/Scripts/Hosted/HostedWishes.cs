@@ -71,7 +71,7 @@ namespace ImagineVR
         {
             if (_participant == participant && _instance == instance) return;
             Notices.Clear();
-            Outlives();
+            Outlives(each => true);
             _g = 0;
             foreach (Receipt receipt in _open.Values)
                 Notices.Enqueue(new WishNotice { Request = receipt.Id, State = receipt.Sent ? "unknown" : "not_sent", MayHaveCost = receipt.Sent });
@@ -91,7 +91,7 @@ namespace ImagineVR
         public void Pass(string pass)
         {
             if (_pass == pass) return;
-            Outlives();         // the line was away in between, and nobody knows what they would build it on
+            Outlives(each => true);         // the line was away in between, and nobody knows what they would build it on
             _pass = pass;
             _refusedPass = null;
             _waitForActive = false;
@@ -130,7 +130,7 @@ namespace ImagineVR
         /// <summary>The world that stands now. What was said to another is not built in this one.</summary>
         public void World(long g)
         {
-            if (_g != 0 && _g != g) Outlives();
+            if (_g != 0 && _g != g) Outlives(each => true);
             _g = g;
         }
 
@@ -138,16 +138,16 @@ namespace ImagineVR
         public void Look(double now)
         {
             _now = now;
-            if (_drafts.Count > 0 && now - _drafts[0].Since > DraftKeeps) Outlives(_drafts[0]);
+            if (_drafts.Count > 0) Outlives(each => now - each.Since > DraftKeeps);
         }
 
-        /// <summary>That one can't be built any more, or none can: they are told so once.</summary>
-        void Outlives(HostedDraft only = null)
+        /// <summary>Those can't be built any more. However many they are, that is said once.</summary>
+        void Outlives(Predicate<HostedDraft> which)
         {
-            if (_drafts.Count == 0) return;
-            Notices.Enqueue(new WishNotice { Request = (only ?? _drafts[0]).Request, State = "failed", Code = "stale", Message = Stale, MayHaveCost = false });
-            if (only != null) _drafts.Remove(only);
-            else _drafts.Clear();
+            HostedDraft first = _drafts.Find(which);
+            if (first == null) return;
+            _drafts.RemoveAll(which);
+            Notices.Enqueue(new WishNotice { Request = first.Request, State = "failed", Code = "stale", Message = Stale, MayHaveCost = false });
         }
 
         /// <summary>They said yes to it: from here on `request` is a wish as every other, sent again until it is answered. False: not just now, or that is not there any more.</summary>

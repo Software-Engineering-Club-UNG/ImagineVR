@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 
 namespace ImagineVR.Tests
@@ -72,6 +73,88 @@ namespace ImagineVR.Tests
                     }
                 }
             }
+        }
+
+        // ------------------------------------------------------------------ what was heard, before it is built (#185)
+
+        static HostedWishes InAWorld()
+        {
+            var wishes = new HostedWishes();
+            wishes.Seat("wearer", "host");
+            wishes.Pass("first");
+            wishes.World(3);
+            wishes.Room(true);
+            wishes.Look(100);
+            return wishes;
+        }
+
+        /// <summary>That was said, and all that the Mac did was to make it out.</summary>
+        static void Hears(HostedWishes wishes, string request, string words, string code = "check")
+        {
+            Assert.IsTrue(wishes.Add(request, new byte[] { 1 }, "audio/wav", check: "always"));
+            wishes.Answer(wishes.Next(1000 + request[0]), 200, Hosted.Said("state", "heard", "told", 0));
+            wishes.Told(request, 1, Hosted.Said("op", "transcript", "text", words));
+            wishes.Turn(request, Hosted.Said("request", request, "state", "stopped", "code", code, "told", 1, "asked", 0));
+            wishes.Notices.Clear();
+        }
+
+        [Test]
+        public void TheHeadsetAndTheContractSayTheSameOfWhatIsShownFirst()
+        {
+            Dictionary<string, object> said = Hosted.Shared("hosted-check");
+            Assert.AreEqual((said.Number("keep_seconds"), said.Under("messages").Text("stale")), ((double?)HostedWishes.DraftKeeps, HostedWishes.Stale));
+            CollectionAssert.AreEqual(new[] { "always", "unsure" }, (List<object>)said.Get("check"));
+        }
+
+        [TestCase("another world")]
+        [TestCase("another line")]
+        [TestCase("ten minutes")]
+        [TestCase("another wearer")]
+        public void WhatWaitsForAYesIsNotBuiltAfter(string what)
+        {
+            HostedWishes wishes = InAWorld();
+            Hears(wishes, "a", "fifteen trees");
+            Hears(wishes, "b", "and a red boat");
+            wishes.World(3);
+            wishes.Pass("first");
+            wishes.Look(700);
+            Assert.AreEqual("fifteen trees", wishes.Draft?.Text, "nothing has happened yet");
+            Assert.IsEmpty(wishes.Notices);
+            switch (what)
+            {
+                case "another world": wishes.World(4); break;
+                case "another line": wishes.Pass("second"); break;
+                case "ten minutes": wishes.Look(700.5); break;
+                default: wishes.Seat("stranger", "host"); break;
+            }
+            Assert.IsNull(wishes.Draft);
+            var said = wishes.Notices.Select(each => (each.State, each.Code, each.Message, each.MayHaveCost)).ToList();
+            CollectionAssert.AreEqual(new[] { ("failed", "stale", HostedWishes.Stale, (bool?)false) }, said, "one sentence, of however many");
+            wishes.Room(true);
+            Assert.IsFalse(wishes.Build("a", "c") || wishes.Build("b", "d"));
+            Assert.IsNull(wishes.Next(5000));
+        }
+
+        [Test]
+        public void EachThatWasHeardWaitsForItsOwnYes()
+        {
+            HostedWishes wishes = InAWorld();
+            Hears(wishes, "a", " fifteen trees ");
+            Hears(wishes, "b", new string('b', HostedWishes.Letters + 50), "unsure");
+            Hears(wishes, "c", "  ");
+            Assert.AreEqual(("a", "fifteen trees", false), (wishes.Draft.Request, wishes.Draft.Text, wishes.Draft.Unsure));
+            wishes.Room(false);
+            Assert.IsFalse(wishes.Build("a", "d"), "not while the world stands still");
+            Assert.AreEqual("a", wishes.Draft.Request, "and it waits still");
+            wishes.Room(true);
+            Assert.IsTrue(wishes.Build("a", "d"));
+            Assert.IsFalse(wishes.Build("a", "e"), "once");
+            Assert.AreEqual(("b", HostedWishes.Letters, true), (wishes.Draft.Request, wishes.Draft.Text.Length, wishes.Draft.Unsure), "what is shown is what counts");
+            wishes.LetGo("b");
+            Assert.IsNull(wishes.Draft, "nothing was heard of the third");
+            HostedWishes.Upload upload = wishes.Next(5000);
+            Assert.AreEqual(("d", "a", (string)null, "application/json"), (upload.Request, upload.Checked, upload.Check, upload.ContentType));
+            Assert.IsEmpty(wishes.Orders, "the Mac needs no word of a no");
         }
 
         [Test]
