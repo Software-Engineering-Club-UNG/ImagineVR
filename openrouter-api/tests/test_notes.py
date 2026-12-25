@@ -360,13 +360,47 @@ def test_a_line_lost_every_minute_is_one_note_with_its_rhythm(tmp_path):
     assert line.endswith(")") and "\u2026" in line and PLAYED not in line, "the ids at the end, and short"
 
 
-def test_a_line_that_did_not_come_back_stopped_play(tmp_path):
+def ended(tmp_path, *more) -> tuple[list, dict]:
+    """A session with one wish and one break that was mended, which ends as `more` says."""
     played = played_sessions.Session()
     played.begins()
-    played.add(30_000, "service", "link", what="closed", code=None)
-    played.add(30_010, "service", "room", state="suspended", why="closed")
-    played.add(90_000, "service", "room", state="ending", why="too_late")
-    assert [note["weight"] for note in notes.plain(of(tmp_path, played))] == ["stopped"]
+    played.add(20_000, "service", "link", what="closed", code=None)
+    played.add(20_010, "service", "room", state="suspended", why="closed")
+    played.add(22_000, "service", "link", what="open")
+    played.add(22_100, "service", "room", state="active", why=None)
+    for at, role, event, details in more:
+        played.add(at, role, event, **details)
+    made = of(tmp_path, played)
+    return [(note["weight"], note["title"]) for note in notes.plain(made)], made["case"]["figures"]["breaks"]
+
+
+MENDED = ("hurts", "The line between the headset and the Mac was lost")
+GONE = "The headset went and did not come back: it was switched off, left, or lost the network"
+LOST = [(90_000, "service", "link", {"what": "closed", "code": None}), (90_010, "service", "room", {"state": "suspended", "why": "closed"}),
+        (150_000, "service", "room", {"state": "ending", "why": "too_late"})]
+
+
+def test_a_goodbye_is_no_trouble(tmp_path):
+    said, breaks = ended(tmp_path, (90_000, "service", "link", {"what": "closed", "code": "left"}))
+    assert said == [MENDED] and "never_came_back" not in breaks
+
+
+@pytest.mark.parametrize("sign", [(89_000, "headset", "unclosed", {"code": "away"}), (80_000, "service", "room", {"state": "suspended", "why": "not_ready"})])
+def test_an_app_that_was_put_away_is_how_somebody_stopped(tmp_path, sign):
+    said, breaks = ended(tmp_path, sign, *LOST)
+    assert said == [MENDED]
+    assert breaks["never_came_back"] == 1 and breaks["app_left_ms"] == 90_000
+
+
+def test_a_headset_that_just_went_is_odd_and_apart_from_the_breaks_that_were_mended(tmp_path):
+    said, breaks = ended(tmp_path, *LOST)
+    assert said == [MENDED, ("odd", GONE)] and breaks["never_came_back"] == 1 and "app_left_ms" not in breaks
+
+
+@pytest.mark.parametrize("sign", [(91_000, "headset", "unclosed", {}), (120_000, "headset", "link", {"what": "closed", "code": "wrong_version"})])
+def test_it_stopped_play_only_when_something_says_so(tmp_path, sign):
+    said, _ = ended(tmp_path, *LOST, sign)
+    assert ("stopped", GONE) in said
 
 
 def test_slow_speech_is_trouble(tmp_path):

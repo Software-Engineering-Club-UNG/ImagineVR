@@ -9,7 +9,7 @@ from pathlib import Path
 
 SID = "a3f0c4417b2e9d05"
 PROCESS = {"headset": "7d1e4a90c2b35f68", "host": "2c9b61f0ad84e317", "service": "f4506d28b19c7ae3"}
-CATEGORY = {"paired": "session", "link": "session", "room": "session", "clock": "session", "input": "action", "confirmed": "action", "acted": "action", "committed": "action", "applied": "action",
+CATEGORY = {"paired": "session", "link": "session", "unclosed": "session", "room": "session", "clock": "session", "input": "action", "confirmed": "action", "acted": "action", "committed": "action", "applied": "action",
             "asked": "turn", "transcribed": "turn", "dispatched": "turn", "first_token": "turn", "turn_over": "turn", "first_placed": "turn", "first_shown": "turn", "usable": "turn",
             "saved": "save", "health": "health", "sample": "health"}
 BEGAN = datetime.datetime(2026, 12, 20, 18, 0, tzinfo=datetime.timezone.utc)
