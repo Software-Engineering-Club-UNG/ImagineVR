@@ -63,7 +63,7 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>The app on the Mac and the one in the headset, with all that whoever wears it has before them, and a place of those lines.</summary>
-        IEnumerator Meets(bool spare, string[] lines, string spoken = Always, bool voiceSample = false)
+        IEnumerator Meets(bool spare, string[] lines, string spoken = Always, bool voiceSample = false, Func<string, IHostedSaveDisk> saves = null)
         {
             _provider = new FakeServer();
             yield return Begins(small: false, folder => Scripted(folder, _provider.Url, spoken, voiceSample));
@@ -77,7 +77,7 @@ namespace ImagineVR.Tests
             _rig.Build();
             _play = HostedPlay.Of(null, _rig);
             _follower = _play.Follower;
-            Opens(_folder, null, spare, _follower);
+            Opens(_folder, null, spare, _follower, saves?.Invoke(_folder));
             _play.Types = (text, to) => _link.Wish(text, to);
             _play.Speaks = (wav, to) => _link.Wish(wav, to);
             _play.Acts = _link.Act;
