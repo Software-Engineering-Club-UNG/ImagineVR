@@ -242,7 +242,7 @@ namespace ImagineVR.Tests
             yield return Type("grand");
             yield return Press(Key.Enter);
             yield return Press(Key.Enter);
-            yield return UntilRead("Chosen. It applies to the next thing you ask for.*The usual one");
+            yield return UntilRead("The usual one.*Chosen. It applies to the next thing you ask for");
             Assert.AreEqual("{\"models\":{\"notes\":\"near/grand-2\"},\"revision\":3}", LastAsked);
             yield return Choose("As for building");        // (as the button is called, whatever is on it)
             yield return Until(() => _asked.Count == 2, "asked");

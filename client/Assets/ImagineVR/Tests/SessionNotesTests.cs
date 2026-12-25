@@ -272,10 +272,14 @@ namespace ImagineVR.Tests
         public IEnumerator NothingOfTheNotesIsCutOffWithTheLongestThatTheyMaySay()
         {
             string Long(int letters) => string.Concat(Enumerable.Repeat("refused again while it was seen ", 12)).Substring(0, letters);
-            Dictionary<string, object> most = With(_notes, "words", true);
+            Dictionary<string, object> most = With(_notes, "words", false);
             most["notes"] = Enumerable.Range(0, 5).Select(i => (object)new Dictionary<string, object>(_notes.Each("notes").First())
                 { ["title"] = Long(120), ["what"] = Long(299) + ".", ["likely"] = Long(299) + ".", ["next"] = Long(299) + ".", ["times"] = 1234.0, ["first_ms"] = 3600000.0, ["last_ms"] = 7199000.0, ["every_ms"] = 61000.0 }).ToList();
             _notes = most;
+            yield return At(HostPage.Review);
+            yield return UntilRead("Look at next");
+            Assert.AreEqual(4, Read().Split(new[] { Long(299) + "." }, StringSplitOptions.None).Length, "all three can be read to their end");
+            _notes = With(most, "words", true);        // (one line more above them: what doesn't fit then ends in dots, and is in what is copied)
             foreach (var size in new[] { new Vector2Int(1280, 720), new Vector2Int(960, 540), new Vector2Int(1440, 1080) })
             {
                 yield return At(HostPage.Review);
