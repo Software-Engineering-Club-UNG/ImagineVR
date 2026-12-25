@@ -16,7 +16,12 @@ namespace ImagineVR
         public Func<byte[], string, string> Speaks = (_, _) => null;
         public Action Stops = () => { };
         public Func<string, Dictionary<string, object>, HostedAct> Acts = (_, _) => null;
-        public Func<string, string> Saves = _ => null;
+        /// <summary>Keeps this place on the headset under that name, in place of what is there under it if they said so. Null: not now.</summary>
+        public Func<string, bool, string> Keeps = (_, __) => null;
+        /// <summary>Puts up a saved place in the Mac's world. Null: not now.</summary>
+        public Func<string, string> Brings = _ => null;
+        /// <summary>The names of what is saved on this headset.</summary>
+        public Func<List<string>> Saved = () => new List<string>();
         public Func<string> LastSaveLabel = () => null;
         public bool Workshop;
         /// <summary>Persistent unobtrusive Quest badge text while Watch/Help/Mischief is active (#286 #315). Never hidden by Mac Clean View.</summary>
@@ -36,6 +41,8 @@ namespace ImagineVR
         public Terminal Terminal { get; private set; }
         public Voice Voice { get; private set; }
         public Hud Hud { get; private set; }
+        /// <summary>What they prefer in every place: the same list as when they play alone, and it stays on this headset.</summary>
+        public Preferences Preferences { get; private set; }
         /// <summary>What is heard of what somebody says there, and of what the builder does.</summary>
         public Lines Lines { get; private set; }
         /// <summary>What a newcomer is shown, once by itself and again when they ask for it (#165).</summary>
@@ -89,6 +96,8 @@ namespace ImagineVR
             Terminal = new GameObject("Terminal").AddComponent<Terminal>();
             Terminal.transform.SetParent(transform, false);
             Terminal.Build(_font, rig.Head);
+
+            Preferences = new Preferences(System.IO.Path.Combine(ImagineApp.Data, "preferences.json"), text => Terminal.Note(text));
 
             _card = new HeardCard(Terminal.transform);
 
@@ -442,6 +451,7 @@ namespace ImagineVR
             if (!FirstBuild.Known) _firstAt = Time.unscaledTime + Settled;
             bool xr = _rig.XrActive;
             Terminal.Note(Controls.Halt.Name(xr) + " stops what is being built. " + Controls.Menu.Name(xr) + " opens the panel, where you can type instead of speaking, save, or leave.");
+            Preferences.Offer();
         }
 
         /// <summary>Another place, or none: nothing of what was said in the last is there any more.</summary>
@@ -729,7 +739,33 @@ namespace ImagineVR
                     if (text.Length > 0) Terminal.Say(text);
                     if (line.Text("audio") != null) Lines.Builder(line.Text("audio"), Terminal.transform);
                     break;
-                case "ready": if (text.Length > 0) Terminal.Note(text); break;
+                case "ready": case "note": if (text.Length > 0) Terminal.Note(text); break;
+                case "prefs": Preferences.Handle(Statement.Wrap(line)); break;
+                case "saves": Shelves(Statement.Wrap(line)); break;
+            }
+        }
+
+        /// <summary>They have asked for something to do with their saves, which are on this headset. What becomes of it is told by SaveNote.</summary>
+        void Shelves(Statement s)
+        {
+            string name = (s.Str("name") ?? "").Trim(), key = ImagineVR.Saves.Key(name), act = s.Str("act", "list");
+            List<string> all = Saved();
+            string there = key.Length == 0 ? null : all.Find(each => ImagineVR.Saves.Key(each) == key);
+            switch (act)
+            {
+                case "save":
+                    if (key.Length == 0 || key is "it" or "this" or "this world" or "this place") (name, there) = ("Hosted " + DateTime.Now.ToString("yyyy-MM-dd HH-mm"), null);
+                    if (Keeps(there ?? (name.Length > 40 ? name.Substring(0, 40).Trim() : name), there != null) == null) Terminal.Note("That can't be saved just now. Try again in a moment.");
+                    break;
+                case "load" when there != null:
+                    if (Brings(there) == null) Terminal.Note("That can't be brought here just now. Try again in a moment.");
+                    else Terminal.Note("Bringing \"" + there + "\" to the Mac…");
+                    break;
+                case "load": case "list":
+                    Terminal.Note((act == "load" && key.Length > 0 ? "There is no save called \"" + name + "\". " : "")
+                        + (all.Count == 0 ? "Nothing is saved on this headset yet." : "Saved on this headset (" + all.Count + "): " + string.Join(", ", all) + "."));
+                    break;
+                default: Terminal.Note("With the Mac you can save and load. Renaming and deleting saves is done when you play alone."); break;
             }
         }
 
