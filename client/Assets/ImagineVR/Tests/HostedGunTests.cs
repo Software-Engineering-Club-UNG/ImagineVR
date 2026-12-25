@@ -113,6 +113,13 @@ namespace ImagineVR.Tests
             _pair.Mac.Authority.Posed(_wearer, _t += 16);
             yield return For(0.5f);
             Assert.AreEqual(3, Shots(_pair.Mac.World));
+
+            // made into something that drives while they sit in it: the headset hears that B is for its guns now
+            Assert.AreEqual("trigger", _pair.Headset.Guns);
+            _pair.Mac.Play("{'op':'modify','id':'ride','drive':'car'}");
+            yield return Until(() => _pair.Headset.Guns == "b", "the headset doesn't know what fires them");
+            Assert.AreEqual("done", Fires(_t + 1000).Text("code"));
+            Assert.AreEqual(4, Shots(_pair.Mac.World));
         }
 
         [UnityTest]
