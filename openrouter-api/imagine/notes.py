@@ -32,7 +32,6 @@ SETTLE = 4.0                # seconds after a session has ended: the last lines 
 OF_LAST = 5                 # sessions that "seen in" looks at
 SLOW_SPEECH, SLOW_TO_USE = 4.0, 3_000       # seconds to turn speech into words; ms from being seen to being usable
 TOGETHER, NEAR_MS, CAME_BACK = 1_000, 20_000, 15_000     # ms: one moment; what is next to something; a line that was not gone for long
-LEAVING = 60_000        # so near the break the headset has said that it was put away, or was taken off
 NEIGHBOURS = 4                              # lines from each end, before and after
 # what only follows from another and is told with it: (this, that)
 FOLLOWS = (("room:closed", "link:closed"), ("room:silent", "link:closed"))
@@ -108,7 +107,7 @@ def _apart(s, found: dict) -> dict:
     """
     lost: dict[str, list[int]] = {}
     for key in [key for key in found if key[0] == "link" or key[0] == "room" and key[1] in ("closed", "silent", "slept")]:
-        never = [n for n in found[key] if (at := _start(s, n)) is not None and _back(s, at) is None]
+        never = [n for n in found[key] if (at := review.start(s, n)) is not None and review.back(s, at) is None]
         if never:
             lost[key[0]] = lost.get(key[0], []) + never
             found[key] = [n for n in found[key] if n not in never]
@@ -116,43 +115,25 @@ def _apart(s, found: dict) -> dict:
                 del found[key]
     if not lost:
         return {}
-    first = min(_start(s, n) for lines in lost.values() for n in lines)
-    if _left(s, first):
+    first = min(review.start(s, n) for lines in lost.values() for n in lines)
+    if review.left(s, first):
         return {"never_came_back": 1, "app_left_ms": round(first)}
     found["link", "gone"] = lost.get("link") or lost["room"]
     return {"never_came_back": 1}
 
 
-def _left(s, at: float) -> bool:
-    """Whether the headset says that it was put away: its app paused (`away`, held.py), or it was taken off just before."""
-    for n, e in enumerate(s.order):
-        if (when := _start(s, n)) is None or when < at - LEAVING:
-            continue
-        said = e["details"]
-        if e["event"] == "unclosed" and e["device_role"] == "headset" and said.get("code") == "away":
-            return True
-        if e["event"] == "room" and said.get("why") == "not_ready" and when <= at + LEAVING:
-            return True
-    return False
-
-
 def _tried(s, at: float) -> bool:
     """Whether the headset tried to come back and was turned down."""
     return any(e["event"] == "link" and e["details"].get("what") == "closed" and e["details"].get("code") not in (None, "left")
-               and (when := _start(s, n)) is not None and when > at + TOGETHER for n, e in enumerate(s.order))
-
-
-def _start(s, n: int) -> float | None:
-    when = s.whens[n]
-    return None if when is None else when[0] - s.begun
+               and (when := review.start(s, n)) is not None and when > at + TOGETHER for n, e in enumerate(s.order))
 
 
 def _moments(s, lines: list[int]) -> list[tuple[float | None, int]]:
     """When it happened, as (ms since the session began, line). What two ends saw of one thing within a second is once."""
     moments: list[tuple[float | None, int]] = []
     seen_by: list[set[str]] = []
-    for n in sorted(lines, key=lambda n: (_start(s, n) is None, _start(s, n) or 0)):
-        at, role = _start(s, n), s.order[n]["device_role"]
+    for n in sorted(lines, key=lambda n: (review.start(s, n) is None, review.start(s, n) or 0)):
+        at, role = review.start(s, n), s.order[n]["device_role"]
         if moments and at is not None and moments[-1][0] is not None and at - moments[-1][0] <= TOGETHER and role not in seen_by[-1]:
             seen_by[-1].add(role)
             continue
@@ -174,15 +155,6 @@ def _even(at: list[float]) -> int | None:
     return round(middle)
 
 
-def _back(s, at: float) -> float | None:
-    """How long after it the headset was there again, if it was."""
-    for n, e in enumerate(s.order):
-        back = e["event"] == "room" and e["details"].get("state") == "active" or e["event"] == "link" and e["details"].get("what") == "open"
-        if back and (then := _start(s, n)) is not None and at < then:
-            return then - at
-    return None
-
-
 def _took(s, kind: str, code: str, moments: list) -> list[int] | None:
     """The least and the most that it took, where that is what is wrong with it."""
     found: list[float] = []
@@ -192,7 +164,7 @@ def _took(s, kind: str, code: str, moments: list) -> list[int] | None:
         wishes = {s.order[n].get("request_id") for _, n in moments}
         found = [took for request, at in s.wishes.items() if request in wishes and (took := s.game.here(at["first_shown"], at["usable"])) is not None]
     elif kind in ("link", "room"):
-        found = [took for at, _ in moments if at is not None and (took := _back(s, at)) is not None]
+        found = [took for at, _ in moments if at is not None and (took := review.back(s, at)) is not None]
     return [round(min(found)), round(max(found))] if found else None
 
 
@@ -203,20 +175,20 @@ def _weight(s, kind: str, code: str, moments: list) -> str:
     if (kind, code) == ("link", "gone"):
         crashed = any(e["event"] == "unclosed" and e["device_role"] == "headset" and e["details"].get("code") != "away" for e in s.order)
         return "stopped" if crashed or any(at is not None and _tried(s, at) for at, _ in moments) else "odd"
-    if kind in ("link", "room") and any(at is not None and (took := _back(s, at)) is not None and took > CAME_BACK for at, _ in moments):
+    if kind in ("link", "room") and any(at is not None and (took := review.back(s, at)) is not None and took > CAME_BACK for at, _ in moments):
         return "stopped"
     return "odd" if kind in ("effect", "dropped") else "hurts"
 
 
 def _around(s, n: int) -> list[dict]:
     """What stood next to a line at all three ends, and of its wish: kind, code and how far off."""
-    at = _start(s, n)
+    at = review.start(s, n)
     if at is None:
         return []
     request = s.order[n].get("request_id")
     near: dict[tuple[str, bool], list[tuple[float, int]]] = {}
     for m, e in enumerate(s.order):
-        then = _start(s, m)
+        then = review.start(s, m)
         if m == n or then is None or e["event"] in ("health", "clock") or e["event"] == "sample" and not review._number(e["details"].get("slow_frames")):
             continue
         if abs(then - at) <= NEAR_MS or request and e.get("request_id") == request:
@@ -226,8 +198,8 @@ def _around(s, n: int) -> list[dict]:
         lines.sort(key=lambda each: abs(each[0]))
         chosen.update(m for _, m in lines[:NEIGHBOURS])
         chosen.update(m for _, m in lines if s.order[m]["event"] in ("first_shown", "usable", "first_placed", "turn_over", "asked") and request and s.order[m].get("request_id") == request)
-    return [{"from": e["device_role"], "kind": e["event"], **({"code": code} if (code := review._word(_code(e))) else {}), "ms": round(_start(s, m) - at),
-             **({"same_wish": True} if request and e.get("request_id") == request else {})} for m in sorted(chosen, key=lambda m: _start(s, m)) for e in [s.order[m]]]
+    return [{"from": e["device_role"], "kind": e["event"], **({"code": code} if (code := review._word(_code(e))) else {}), "ms": round(review.start(s, m) - at),
+             **({"same_wish": True} if request and e.get("request_id") == request else {})} for m in sorted(chosen, key=lambda m: review.start(s, m)) for e in [s.order[m]]]
 
 
 def _between(s, late: dict, refusals: list[int]) -> int:
@@ -238,7 +210,7 @@ def _between(s, late: dict, refusals: list[int]) -> int:
         if not at or at["first_shown"] is None:
             continue
         shown, usable = s.order.index(at["first_shown"]), s.order.index(at["usable"])
-        since, until = _start(s, shown), _start(s, usable)
+        since, until = review.start(s, shown), review.start(s, usable)
         if since is not None and until is not None:
             tried.update(line for when, line in _moments(s, refusals) if when is not None and since <= when <= until)
     return len(tried)
@@ -268,9 +240,9 @@ def _figures(s) -> dict:
                 rates.append(said["frames"] / took)
     if seconds:
         about["frames"] = {"per_second": round(frames / seconds), "worst_per_second": round(min(rates)), "slow_frames": round(slow)}
-    if away := s.report["away"]:
-        about["breaks"] = {"n": len(away), "recovered": sum(each["until"] in ("active", "connected") for each in away), "ended": sum(each["until"] == "ending" for each in away),
-                           "why": review._by(each["why"] for each in away), "recovery_ms": [round(each["ms"]) for each in away if each["ms"] is not None][:12]}
+    if s.report["away"]:
+        breaks = review._breaks(s)          # without the end at which the headset was only left
+        about["breaks"] = {name: breaks[name] for name in ("n", "recovered", "ended", "why")} | {"recovery_ms": [round(each["ms"]) for each in s.report["away"] if each["ms"] is not None][:12]}
     refused = review._actions(s)[1]
     if refused["n"]:
         about["refused_actions"] = {"n": refused["n"], "of": refused["of"], "by_code": refused["by_code"]}
@@ -304,7 +276,7 @@ def case(data: Path, session_id: str) -> dict:
             picked = [group["moments"][0], group["moments"][len(group["moments"]) // 2], group["moments"][-1]]
             picked = list(dict.fromkeys(line for _, line in picked))[:MOST_EXAMPLES]
             group["examples"] = [review._id_of(line, s.order[line]) for line in picked]
-            group["shown"] = [{"id": review._id_of(line, s.order[line]), "at_ms": None if _start(s, line) is None else round(_start(s, line)),
+            group["shown"] = [{"id": review._id_of(line, s.order[line]), "at_ms": None if review.start(s, line) is None else round(review.start(s, line)),
                                "from": s.order[line]["device_role"], "details": clean_details(s.order[line]["details"])} for line in picked]
             group["shown"][0]["around"] = _around(s, picked[0])
         for group in groups:        # those that always come within a second of it
