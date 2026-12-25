@@ -277,7 +277,7 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>The app, opened with what it has kept. (With the one before that goes what it searched with.)</summary>
-        void Opens(string folder, Nearby nearby, bool noWebSocket = false, IReplica shown = null)
+        void Opens(string folder, Nearby nearby, bool noWebSocket = false, IReplica shown = null, IHostedSaveDisk saveDisk = null)
         {
             _link?.Dispose();
             _shown = new Shown();
@@ -288,7 +288,7 @@ namespace ImagineVR.Tests
                 _reach = reach;
                 if (by == CarrierKind.WebSocket) return noWebSocket ? Task.FromException<ICarrier>(new CarrierFailure("tls_failed", true)) : WebSocketCarrier.Open(reach);
                 return SpareCarrier.Open(reach, _main.Enqueue);
-            });
+            }, saveDisk: saveDisk);
         }
 
         IEnumerator Until(Func<bool> done, string what, double seconds = 15.0)
@@ -728,6 +728,110 @@ namespace ImagineVR.Tests
             _wearer.Right.Trigger = 0f;
             _wearer.Jump++;
             yield return Same("the same cart is parked");
+        }
+
+        [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
+        [Timeout(300000)]
+        public IEnumerator SavesReconnectsLoadsAndRevokesWatchOverTheRealService([Values(false, true)] bool spare)
+        {
+            yield return Begins(small: false);
+            _real = HostWorld.Of(null, _service.Speaks);
+            ImagineVR.World mac = _real.World;
+            yield return Until(() => _real.Connected && _real.RoomState == "waiting", "the world is not let in");
+
+            string saveFolder = Path.Combine(_folder, "saves");
+            Directory.CreateDirectory(saveFolder);
+            var saveDisk = new HostedSaveDisk(saveFolder);
+            _follower = new Follower(Make);
+            Opens(_folder, null, spare, _follower, saveDisk);
+            var notices = new List<(string Name, string Code)>();
+            _link.SaveChanged += (name, code) => notices.Add((name, code));
+
+            yield return Asks("/control/pairing/open", "{}");
+            string code = _said.Text("code");
+            _link.Choose(_mac);
+            yield return Until(LinkState.WantsCode);
+            _link.Type(code);
+            yield return Until(LinkState.Lobby);
+            _link.Enter();
+            yield return Until(LinkState.Playing);
+            Assert.IsFalse(_real.Watch.Watch, "Watch must default to Host only");
+            Assert.IsNull(_real.Spectator, "no spectator camera before consent");
+
+            int line = 0;
+            foreach (string each in OwnWorld.Goal)
+            {
+                yield return Until(() => _real.Authority.Stands, "the ground is not made");
+                Assert.IsTrue(Statement.TryParse(each.Replace('\'', '"'), out Statement s), each);
+                _real.Authority.Play(s, OwnWorld.Wish, ++line);
+            }
+            yield return Same("when it is built");
+
+            Prop ball = mac.Props.All.Single(p => p.GroupId == "ball");
+            _wearer.Rig = new Vector3(ball.transform.position.x, 0f, ball.transform.position.z);
+            _wearer.Right.At = ball.transform.position - _wearer.Rig + Vector3.up * 0.06f;
+            _wearer.Right.Turn = _wearer.Right.Points = Quaternion.Euler(0f, 180f, 0f);
+            _wearer.Jump++;
+            yield return Until(() => _real.Authority.Wearer.Is.Jump == _wearer.Jump, "the Mac did not hear the reach");
+            Vector3 at = _wearer.Rig + _wearer.Right.At;
+            Quaternion turn = _wearer.Right.Turn;
+            var fields = new Dictionary<string, object>
+            {
+                ["hand"] = "r", ["i"] = (double)ball.Number, ["how"] = "touch", ["in"] = 0.0, ["jump"] = (double)_wearer.Jump,
+                ["at"] = HostedState.Numbers(at.x, at.y, at.z, turn.x, turn.y, turn.z, turn.w)
+            };
+            HostedAct grab = _link.Act("grab", fields);
+            Assert.IsNotNull(grab);
+            yield return Until(() => grab.Code != null, "no grab outcome");
+            Assert.AreEqual("done", grab.Code);
+            fields["thrown"] = true;
+            fields["v"] = HostedState.Numbers(0, 0.85f, -7.5f);
+            fields["spin"] = HostedState.Numbers(0, 0, 0);
+            HostedAct release = _link.Act("release", fields);
+            Assert.IsNotNull(release);
+            yield return Until(() => release.Code != null, "no throw outcome");
+            Assert.AreEqual("done", release.Code);
+
+            bool Open(ImagineVR.World world) => HostedState.Doors(world).TryGetValue("way", out var door) && door.Open;
+            object Score(ImagineVR.World world) => world.Play.Progress().Under("vars").Get("score");
+            int Cups(ImagineVR.World world) => world.Objects.Groups.Where(g => g.Id == "cup").Sum(g => g.Items.Count) + world.Props.All.Count(p => p.GroupId == "cup");
+            yield return Until(() => Equals(Score(mac), 1.0) && Open(mac), "goal and delayed door did not finish");
+            ball.Body.linearVelocity = ball.Body.angularVelocity = Vector3.zero;
+            yield return Same("after goal and door");
+
+            // Grant Watch from the headset, then save to real Quest disk
+            _link.SetWatch(true, true, false);
+            yield return Until(() => _real.Watch.Watch && _real.Watch.Help && !_real.Watch.Mischief && _real.Spectator != null, "Watch grant did not reach HostWorld");
+            Assert.IsNotNull(_link.SaveWorld("gate-b-real"));
+            yield return Until(() => notices.Any(n => n.Code == "saved") && _link.LastSavedUtc != null, "save did not become durable", 25.0);
+            string returnPath = _link.PathOfReturnPoint();
+            Assert.IsTrue(!string.IsNullOrEmpty(returnPath) && File.Exists(returnPath), "return point save file missing");
+            Note("durable save confirmed on " + _link.Carrier.By + " at " + _link.ReturnPoint.Rev);
+
+            // Disconnect immediately revokes Watch and stays off across reconnect
+            _reach.Stop();
+            yield return Until(() => _link.State != LinkState.Playing && !_real.Watch.Watch && _real.Spectator == null, "Watch was not revoked on disconnect");
+            yield return Until(LinkState.Playing);
+            Assert.IsFalse(_real.Watch.Watch, "Watch must stay off after reconnect");
+            Assert.IsNull(_real.Spectator);
+
+            // Re-grant Watch, then load the saved world back over the real service
+            _link.SetWatch(true, false, false);
+            yield return Until(() => _real.Watch.Watch && _real.Spectator != null, "Watch re-grant failed");
+            notices.Clear();
+            Assert.IsNotNull(_link.BringWorld("gate-b-real"));
+            yield return Until(() => _real.Authority.Generation >= 2 && _link.State == LinkState.Playing && _real.Authority.Stands &&
+                notices.Any(n => n.Code == "loaded"), "bringing saved world did not complete", 30.0);
+            Assert.IsFalse(_real.Watch.Watch, "Watch must be revoked on world replacement");
+            Assert.IsNull(_real.Spectator);
+            yield return Same("after loading saved world");
+            foreach (ImagineVR.World world in new[] { mac, _follower.World })
+            {
+                Assert.AreEqual(1.0, Score(world), "score must persist without duplicate reward");
+                Assert.IsTrue(Open(world), "door state must persist");
+                Assert.AreEqual(1, Cups(world), "once-only prize must not duplicate");
+            }
+            Note("save -> disconnect -> reconnect -> load passed on " + _link.Carrier.By + " at gen " + _real.Authority.Generation);
         }
     }
 }

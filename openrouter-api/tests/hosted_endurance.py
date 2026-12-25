@@ -58,11 +58,12 @@ async def _reconnect(mac: Mac, app, wearer: Wearer, creds: dict[str, str]) -> We
     return back
 
 
-async def _run_cycle(data_dir: Path, *, duration_seconds: float, inject: str | None) -> dict:
+async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: float, inject: str | None) -> dict:
     tracemalloc.start()
     start = monotonic()
     summary: dict = {
         "duration_seconds": duration_seconds,
+        "cycle_every": cycle_every,
         "generations": 0,
         "reconnects": 0,
         "late_save_rejected": False,
@@ -72,6 +73,8 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, inject: str | N
         "restarted": False,
         "divergences": [],
         "cycles": 0,
+        "soak_rounds": 0,
+        "cycle_samples": [],
         "memory_after_warmup_bytes": 0,
         "memory_end_bytes": 0,
     }
@@ -164,11 +167,69 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, inject: str | N
         assert app.world.rev == rev_before_fb
 
         summary["memory_after_warmup_bytes"] = tracemalloc.get_traced_memory()[0]
+        last_soak = monotonic()
+        next_gen = 4
         while True:
             summary["cycles"] += 1
             await wearer.beat()
             await wearer.pose()
             mac.hosting.look()
+            now = monotonic()
+            if cycle_every > 0 and duration_seconds > 0 and now - last_soak >= cycle_every:
+                last_soak = now
+                summary["soak_rounds"] += 1
+                await wearer.say("watch", watch=True, help=True, mischief=False)
+                ws = await wearer.hears("watch_state")
+                v_cur = ws["version"]
+                await wearer.say("watch", watch=False, help=True, mischief=True)
+                await wearer.hears("watch_state")
+                ok, code = mac.hosting.watch.allows_action(
+                    category="help", trace=trace_id, epoch=mac.hosting.room.e, g=app.world.g,
+                    version=v_cur, event_id=f"soak-stale-{summary['soak_rounds']}", expires_ms=10_000, now_ms=1_000,
+                )
+                if ok or code not in ("watch_off", "stale_grant"):
+                    summary["divergences"].append({"step": f"soak_watch_{summary['soak_rounds']}", "got": (ok, code)})
+
+                save_old = f"{summary['soak_rounds']:015x}a"
+                old_g = app.world.g
+                sha_old = hashlib.sha256(f"old-{next_gen}".encode()).hexdigest()
+                mac.hosting.keeping.save(save_old, old_g)
+                mac.hosting.keeping.put_down(save_old, mac.hosting.room.e, old_g, 0, 0, False, hosted.Snapshot(save_old, f"old-{next_gen}".encode(), sha_old, old_g, 0, 0))
+                mac.hosting.flush()
+
+                wearer = await _reconnect(mac, app, wearer, creds)
+                summary["reconnects"] += 1
+
+                app.world.g, app.world.rev = next_gen, 0
+                next_gen += 1
+                await app.say({"k": "world", "g": app.world.g, "why": "reset"})
+                mac.hosting.flush()
+                summary["generations"] += 1
+                await asyncio.gather(app.stands(), wearer.enters())
+
+                save_new = f"{summary['soak_rounds']:015x}b"
+                sha_new = hashlib.sha256(f"new-{app.world.g}".encode()).hexdigest()
+                mac.hosting.keeping.save(save_new, app.world.g)
+                mac.hosting.keeping.put_down(save_new, mac.hosting.room.e, app.world.g, 0, 0, False, hosted.Snapshot(save_new, f"new-{app.world.g}".encode(), sha_new, app.world.g, 0, 0))
+                mac.hosting.keeping.saved(save_new, app.world.g, 0, sha_new, None)
+                mac.hosting.flush()
+                before = mac.hosting.keeping.status()
+                mac.hosting.keeping.saved(save_old, old_g, 0, sha_old, None)
+                mac.hosting.flush()
+                after = mac.hosting.keeping.status()
+                if after.get("g") != before.get("g") or after.get("rev") != before.get("rev"):
+                    summary["divergences"].append({"step": f"soak_late_ack_{summary['soak_rounds']}", "before": before, "after": after})
+
+                mac.hosting.record_feedback({"event_id": "endure-fb-1", "category": "performance", "note": "steady"}, source="headset", trace=trace_id, default_rev=app.world.rev)
+                if len(mac.hosting.markers.list(trace_id)) != 1:
+                    summary["divergences"].append({"step": f"soak_feedback_{summary['soak_rounds']}", "got": len(mac.hosting.markers.list(trace_id))})
+
+                summary["cycle_samples"].append({
+                    "elapsed_s": round(monotonic() - start, 1),
+                    "memory_bytes": tracemalloc.get_traced_memory()[0],
+                    "generations": summary["generations"],
+                    "reconnects": summary["reconnects"],
+                })
             if monotonic() - start >= duration_seconds:
                 break
             await asyncio.sleep(min(1.0, max(0.05, duration_seconds - (monotonic() - start))))
@@ -203,17 +264,18 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, inject: str | N
     return summary
 
 
-def run(duration_seconds: float = 0.0, inject: str | None = None) -> dict:
+def run(duration_seconds: float = 0.0, cycle_every: float = 60.0, inject: str | None = None) -> dict:
     with tempfile.TemporaryDirectory(prefix="imagine-endurance-") as tmp:
-        return asyncio.run(_run_cycle(Path(tmp), duration_seconds=duration_seconds, inject=inject))
+        return asyncio.run(_run_cycle(Path(tmp), duration_seconds=duration_seconds, cycle_every=cycle_every, inject=inject))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--duration-seconds", type=float, default=1800.0)
+    parser.add_argument("--cycle-every", type=float, default=60.0)
     parser.add_argument("--inject", choices=("duplicate_reward", "missing_checkpoint"), default=None)
     args = parser.parse_args()
-    result = run(duration_seconds=args.duration_seconds, inject=args.inject)
+    result = run(duration_seconds=args.duration_seconds, cycle_every=args.cycle_every, inject=args.inject)
     print(json.dumps(result, indent=2))
     return 0 if not result["divergences"] and result["late_save_rejected"] and result["watch_revoked_and_stale_rejected"] and result["export_verified"] and result["restarted"] else 1
 

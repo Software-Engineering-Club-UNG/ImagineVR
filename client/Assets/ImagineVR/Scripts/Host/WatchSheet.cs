@@ -98,6 +98,7 @@ namespace ImagineVR
 
             if (!permitted)
             {
+                _cleanView = false;
                 _view.gameObject.SetActive(false);
                 _view.texture = null;
                 y = Say(_status, "Host only — watching is turned off on the headset. Permission can only be granted from VR.", Pad, y, Main, 14f);
@@ -108,7 +109,10 @@ namespace ImagineVR
             if (_cleanView)
             {
                 HostLook.Move(_view.rectTransform, Pad, 24f, Width - 2f * Pad, 444f);
-                _status.gameObject.SetActive(false);
+                if (_hidden || !active)
+                    Say(_status, _hidden ? "View hidden. Simulation keeps running on this Mac." : "Reconnecting… waiting for live world state.", Pad, 224f, Width - 2f * Pad, 0f);
+                else
+                    _status.gameObject.SetActive(false);
                 _legend.gameObject.SetActive(false);
                 _clean.Label.text = "Show controls";
                 Put(_clean, Pad, 478f, width: 196f);

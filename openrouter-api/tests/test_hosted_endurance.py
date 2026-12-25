@@ -26,3 +26,13 @@ def test_endurance_detects_duplicate_reward():
 def test_endurance_detects_missing_checkpoint():
     result = run(duration_seconds=0.0, inject="missing_checkpoint")
     assert any(d["step"] == "checkpoint_b" for d in result["divergences"])
+
+
+def test_endurance_runs_periodic_soak_rounds():
+    result = run(duration_seconds=1.5, cycle_every=0.1)
+    assert result["soak_rounds"] >= 1
+    assert result["generations"] >= 4
+    assert result["reconnects"] >= 3
+    assert len(result["cycle_samples"]) == result["soak_rounds"]
+    assert result["divergences"] == []
+    assert result["qualified_30min"] is False

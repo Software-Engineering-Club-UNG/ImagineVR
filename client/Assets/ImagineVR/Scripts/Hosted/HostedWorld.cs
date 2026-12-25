@@ -436,6 +436,7 @@ namespace ImagineVR
             Has(said);
             if (Participant != null && participant != Participant)
             {
+                SetWatch(default);
                 _queue.Gone();
                 _posed = 0;
                 _placedRequests.Clear();
@@ -506,6 +507,7 @@ namespace ImagineVR
 
         public void NewWorld(long generation, string why, string id = null, string request = null)
         {
+            SetWatch(default);
             _queue.Gone();
             _lease.Over();
             _prepare = null;
