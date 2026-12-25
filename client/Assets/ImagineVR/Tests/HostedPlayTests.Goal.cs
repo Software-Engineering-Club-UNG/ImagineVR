@@ -20,7 +20,8 @@ namespace ImagineVR.Tests
                 yield return Frames(1, plays);
                 _rig.Head.rotation = Quaternion.Euler(pitch, yaw, 0f);
             }
-            yield return new WaitForEndOfFrame();
+            yield return null;
+            _rig.Head.rotation = Quaternion.Euler(pitch, yaw, 0f);
         }
 
         /// <summary>How much of the picture before their eyes is another with this than without it, in the same frame. (The mark and the arrow are drawn whether or not they can be seen.)</summary>

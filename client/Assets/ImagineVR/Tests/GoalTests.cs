@@ -48,15 +48,16 @@ namespace ImagineVR.Tests
         /// <summary>They look that way for so long, from there; `also`: what else is so in each frame.</summary>
         IEnumerator Looks(float yaw, float pitch, float seconds, float roll = 0f, Vector3? from = null, System.Action also = null)
         {
+            void Look() => _rig.Head.SetPositionAndRotation(from ?? Eyes, Quaternion.Euler(pitch, yaw, roll));
             for (float t = 0f; t < seconds; t += Frame)
             {
                 yield return null;
-                _rig.Head.SetPositionAndRotation(from ?? Eyes, Quaternion.Euler(pitch, yaw, roll));
-                if (also == null) continue;
-                yield return new WaitForEndOfFrame();
-                also();
+                if (t > 0f) also?.Invoke();     // what came of the frame before: WaitForEndOfFrame never fires in batch mode
+                Look();
             }
-            yield return new WaitForEndOfFrame();
+            yield return null;
+            also?.Invoke();
+            Look();
         }
 
         int Metres => int.Parse(Regex.Match(_shown.Shown ?? "", @"^\d+").Value);
