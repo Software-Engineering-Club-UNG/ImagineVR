@@ -268,6 +268,18 @@ namespace ImagineVR.Tests
             PlayAlongTests.Photo("9-in-a-plane", _world, eyes, eyes + _rig.Head.forward, 84f, 1280, 1100, "goal");
         }
 
+        /// <summary>A hand before their face is nothing that hides the goal: the mark would jump on to it.</summary>
+        [UnityTest]
+        public IEnumerator TheirOwnHandDoesNotStandInTheWay()
+        {
+            yield return Built("{'op':'spawn','id':'barrel','asset':'barrel','at':[0,0,12]}", "{'op':'hud','objective':'Reach the barrel','at':'barrel'}");
+            yield return Looks(0f, 0f, 0.6f);
+            _right.Put(Eyes + Way * 0.9f, Quaternion.identity);
+            yield return Looks(0f, 0f, 0.8f);
+            Assert.Greater(Vector3.Distance(_shown.Mark.position, Eyes), 9f);
+            Assert.AreEqual(0.9f, Vector3.Distance(_rig.RightHand.position, Eyes), 0.05f, "it is there");
+        }
+
         /// <summary>The one that is meant is in their hand: neither the zone of its name nor what is named after it takes the mark. Of several it is the next.</summary>
         [UnityTest]
         public IEnumerator WhatIsInTheirHandIsNotLookedForElsewhere()

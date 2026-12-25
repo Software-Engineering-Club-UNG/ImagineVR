@@ -361,6 +361,36 @@ namespace ImagineVR.Tests
             Assert.IsNull(headset().Play.Mark);
         }
 
+        /// <summary>They get into what the objective is about: from the frame in which they ride it there, it is marked no more. What was the car goes by the same number and is something else to look at.</summary>
+        [UnityTest]
+        public IEnumerator WhatTheyRideIsNotMarkedInTheHeadset()
+        {
+            _two = new Followed();
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            OwnWorld mac = _two.Mac;
+            yield return Plays("{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'cart','asset':'golf_cart','at':[0,0,5]}", "{'op':'hud','objective':'Get into the cart','at':'cart'}");
+            Goal seen() => _two.Headset.World.Play.Goal;
+            yield return Until(() => seen().Find(out _), "it is marked");
+            Placement cart = mac.World.Objects.Get("cart").Items.Single();
+            Wearer wearer = Hosted.Wearing();
+            wearer.Left = wearer.Right;
+            Vector3 reach = cart.Position + Vector3.up * 0.65f - Vector3.forward * 2f;
+            wearer.Rig = new Vector3(reach.x, 0f, reach.z - 0.3f);
+            wearer.Right.At = reach - wearer.Rig;
+            mac.Authority.Posed(wearer, 1000);
+            Assert.AreEqual("done", mac.Authority.Acted(Hosted.Said("k", "act", "g", 1, "a", 1, "do", "board", "hand", "r", "in", 0, "jump", 0,
+                "i", cart.Number, "at", HostedState.Numbers(reach.x, reach.y, reach.z, 0, 0, 0, 1))).Text("code"));
+            int frames = 0;
+            yield return Until(() =>
+            {
+                bool rides = _two.Headset.Riding != null, marked = seen().Find(out _);
+                Assert.IsFalse(rides && marked, "marked in frame " + frames + " of the ride");
+                return rides && ++frames > 40;
+            }, "they ride");
+            Assert.IsFalse(mac.World.Play.Goal.Find(out _), "nor on the Mac");
+        }
+
         /// <summary>What was said of a press belongs to the world that it was said in. A baseline stands for all, and says nothing of what would fire.</summary>
         [UnityTest]
         public IEnumerator WhatWasSaidOfAPressIsNotKeptForAnotherWorld([Values("unlocked while they are away", "another world with a rule of that name")] string how)

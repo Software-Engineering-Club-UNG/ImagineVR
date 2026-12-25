@@ -285,6 +285,7 @@ namespace ImagineVR
                 if (Time.unscaledTime >= _restAt) { _restAt = float.MaxValue; Settle(true); }
                 World.Joints.Hold(_holds);
                 foreach (Known known in _things.Values) Show(known, Math.Max(_clock, _head - Behind), dt);
+                World.Ridden = _ride > 0 && _things.TryGetValue(_ride, out Known ride) ? ride.Shown as Mover : null;
             }
 
             void Show(Known known, double tick, float dt)

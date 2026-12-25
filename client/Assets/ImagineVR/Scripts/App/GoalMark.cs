@@ -17,7 +17,8 @@ namespace ImagineVR
         // near enough to need no mark, and gone from there again, in metres to its nearest side
         const float There = 1.5f, Away = 2.5f;
         // it is as big to the eye at any distance, and no further off than what the eyes tell apart. Nearer than `Nearest` something is before their face
-        const float Farthest = 20f, Nearest = 0.7f, Reach = 2f, Size = 0.021f, ArrowSize = 0.034f;
+        // The arrow is a little further off than the terminal ever is: that hides it, and it never lies over what they read
+        const float Farthest = 20f, Nearest = 0.7f, Reach = 2.6f, Size = 0.021f, ArrowSize = 0.034f;
         // bright when it is new, and then quiet
         const float New = 5f, Bright = 1f, Quiet = 0.6f;
         internal const string Colour = "#FFD98A";      // as the words of the objective are on the Hud
@@ -168,7 +169,7 @@ namespace ImagineVR
             for (int n = Physics.RaycastNonAlloc(from, way, Between, far, ~0, QueryTriggerInteraction.Ignore); n-- > 0;)
             {
                 Collider it = Between[n].collider;
-                if (Between[n].distance - 0.15f >= clear || it.transform.IsChildOf(_rig.transform)) continue;
+                if (Between[n].distance - 0.15f >= clear || it.transform.IsChildOf(_rig.transform) || _world.Ridden != null && it.transform.IsChildOf(_world.Ridden.transform)) continue;
                 Prop prop = it.GetComponentInParent<Prop>();
                 if (prop == null || !prop.Held) clear = Between[n].distance - 0.15f;
             }

@@ -171,7 +171,7 @@ namespace ImagineVR
                 if (!Still(i)) Look(i);
                 if (_prop != null) { thing = Of(_prop); return true; }
                 if (_creature != null) { thing = Of(_creature); return thing.Creature.Up; }
-                if (_mover != null) { thing = Of(_mover); return true; }
+                if (_mover != null) { thing = Of(_mover); thing.Ridden = _mover == _world.Ridden; return true; }
                 if (_group != null) { thing = Of(_world, _group, _index); return true; }
                 Vehicle ride = _world.Vehicle;
                 if (ride == null || ride.HostedNumber != i) return false;
