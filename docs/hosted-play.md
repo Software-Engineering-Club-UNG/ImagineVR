@@ -944,7 +944,7 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `event_id` | `<trace>-<process_id>-<sequence>`. The same event twice is one |
 | `timestamp_utc`, `monotonic_ms` | the time of day, for showing only; and ms with one decimal, for every duration, by **the clock whose time the process sends as `t` or `at`** |
 | `epoch`, `world_generation`, `revision`, `action`, `request_id`, `attempt`, `object_id` | where there is one |
-| `category`, `event`, `severity`, `details` | `details` has the fields named here for each event, and no others |
+| `category`, `event`, `severity`, `details` | `severity` is `warning` for `dropped`, and for what has a `why` or a `code` other than `done`; else `info`. `details` has the fields named here for each event, and no others |
 
 | `event` | By | `details` |
 |---|---|---|

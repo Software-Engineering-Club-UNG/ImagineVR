@@ -115,7 +115,7 @@ namespace ImagineVR
                 {
                     Event = what, Category = known.Category, At = Ms, Utc = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
                     Epoch = epoch, G = g, Rev = g > 0 ? rev : null, Action = action, Request = requestId, Details = said,
-                    Severity = what == "dropped" || said.Text("code") != null || said.Text("why") != null ? "warning" : "info"
+                    Severity = what == "dropped" || (said.Text("code") ?? "done") != "done" || said.Text("why") != null ? "warning" : "info"
                 };
                 line.Json = Json(line);
                 Sends(_keeper.Takes(line));

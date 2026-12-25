@@ -61,6 +61,7 @@ namespace ImagineVR.Tests
             trace.Write("confirmed", 1, 3, 1, 12, "do", "grab", "code", "done");
             trace.Keep();           // (what went well is held, and written only around trouble)
             Dictionary<string, object>[] lines = Lines(trace);
+            Assert.IsTrue(lines.All(each => each.Text("severity") == "info"), "what went well is no warning");
             Dictionary<string, object> example = MiniJson.ParseObject((string)((List<object>)Said.Under("logs").Values.First())[2]);
             CollectionAssert.AreEquivalent(example.Keys, lines[1].Keys);
             Assert.AreEqual(new object[] { 2.0, "1.0.0-test", Game, "headset", trace.Process, 1.0, Game + "-" + trace.Process + "-1", 41209.3, "session", "link", "info" },
