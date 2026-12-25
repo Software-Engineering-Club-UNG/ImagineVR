@@ -321,6 +321,119 @@ namespace ImagineVR.Tests
             finally { world.Dispose(); }
         }
 
+        [Test]
+        public void HostedWorldCheckpointPolicyRespectsWishWaitWorkshopAndBackoff()
+        {
+            using var service = new HostedWorldTests.Service();
+            double clock = 10000, day = 100000;
+            long leased = 0;
+            bool allowLease = true;
+            var stand = new PolicyAuthority();
+            var world = stand.At = new HostedWorld(service.Port, service.Port, "token", stand, () => clock, () => day, "play-v1");
+            world.Start();
+            try
+            {
+                void Pump()
+                {
+                    world.Tick();
+                    var renew = service.Said("renew", service.Links).LastOrDefault();
+                    if (!allowLease || renew == null || (long)renew.Number("n") <= leased) return;
+                    leased = (long)renew.Number("n");
+                    service.Says("k", "lease", "e", renew.Number("e"), "n", leased, "for_ms", 1000.0, "g", (double)stand.Generation, "rev", 0.0);
+                }
+                void WaitFor(Func<bool> ok, string what)
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    while (!ok())
+                    {
+                        if (sw.ElapsedMilliseconds > 5000) Assert.Fail("never: " + what);
+                        Pump();
+                        System.Threading.Thread.Sleep(2);
+                    }
+                }
+                void Advance(double ms)
+                {
+                    for (double end = clock + ms; clock < end; clock += 250, day += 250) { Pump(); System.Threading.Thread.Sleep(1); }
+                    Pump();
+                }
+
+                WaitFor(() => service.Said("hello", service.Links).Count == 1, "hello");
+                service.Says("k", "hello", "instance", "inst", "g", 1.0, "rev", 0.0);
+                service.Says("k", "room", "e", 1.0, "state", "active", "participant", "p1", "g", 1.0, "rev", 0.0, "workshop", true);
+                WaitFor(() => world.HasLease, "lease");
+
+                // Workshop world never triggers automatic checkpoint saves.
+                stand.Change();
+                Advance(35000);
+                Assert.IsEmpty(service.Said("saving"), "workshop skips automatic checkpoint");
+
+                // Leaving workshop enables automatic checkpointing on next change.
+                service.Says("k", "room", "e", 1.0, "state", "active", "participant", "p1", "g", 1.0, "rev", 1.0, "workshop", false);
+                Advance(500);
+                stand.Change();
+                WaitFor(() => service.Said("saving").Count == 1, "auto checkpoint after workshop");
+                string auto1 = service.Said("saving")[0].Text("id");
+
+                // Failed auto save backs off for 60s before retrying.
+                service.Says("k", "safe", "e", 1.0, "g", 1.0, "rev", 0.0, "id", auto1, "code", "no_space");
+                Advance(55000);
+                Assert.AreEqual(1, service.Said("saving").Count, "waits during 60s backoff");
+                Advance(7000);
+                WaitFor(() => service.Said("saving").Count == 2, "retries after 60s backoff");
+                string auto2 = service.Said("saving")[1].Text("id");
+
+                // `lacks` stops auto-saving until a new participant arrives.
+                service.Says("k", "safe", "e", 1.0, "g", 1.0, "rev", 0.0, "id", auto2, "code", "lacks");
+                stand.Change();
+                Advance(70000);
+                Assert.AreEqual(2, service.Said("saving").Count, "stops auto save after lacks");
+
+                // Explicit save while wish is in hand waits up to 5s then saves begun:true.
+                service.Holds = true;
+                service.Turn = _ => (200, "{\"op\":\"sky\",\"time\":\"dawn\"}\n");
+                service.Says("k", "wish", "request", "1111222233334444", "to", null);
+                WaitFor(() => service.Calls("/v1/turn").Count == 1, "wish started");
+                service.Says("k", "save", "e", 1.0, "g", 1.0, "id", "bbbb111122223333");
+                Advance(3000);
+                Assert.AreEqual(2, service.Said("saving").Count, "waits for in-hand wish before 5s cap");
+                Advance(3000);
+                WaitFor(() => service.Said("saving").Count == 3, "captures begun:true after 5s cap");
+                Assert.IsTrue(service.Said("saving")[2].Yes("begun"));
+
+                // New participant clears `lacks` and pending state.
+                service.Holds = false;
+                service.Says("k", "room", "e", 2.0, "state", "active", "participant", "p2", "g", 1.0, "rev", 3.0, "workshop", false);
+                WaitFor(() => world.Participant == "p2", "p2 seated");
+                Advance(500);
+                stand.Change();
+                WaitFor(() => service.Said("saving").Count == 4, "auto save re-enabled for new participant");
+            }
+            finally { world.Dispose(); }
+        }
+
+        sealed class PolicyAuthority : IAuthority
+        {
+            public HostedWorld At;
+            public long Generation => 1;
+            public long Revision { get; private set; }
+            public long Tick => Revision * 10;
+            public bool Stands => true;
+            public void Change()
+            {
+                Revision++;
+                At.Commit(Revision, "{\"k\":\"commit\",\"g\":1,\"prev\":" + (Revision - 1) + ",\"rev\":" + Revision + ",\"changes\":[{\"c\":\"game\",\"vars\":{\"score\":" + Revision + "}}]}");
+            }
+            public WorldWishQueue.Applied Play(Statement s, string request, int line) => new WorldWishQueue.Applied(false, false, Generation, Revision);
+            public void Ends() { }
+            public string Statements() => "";
+            public void Posed(in Wearer wearer, long t) { }
+            public void Unposed() { }
+            public Dictionary<string, object> Acted(Dictionary<string, object> said) => new Dictionary<string, object>();
+            public void Holding(long? left, long? right) { }
+            public byte[] Snapshot() => Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"rev\":" + Revision + "}\n");
+            public bool Load(byte[] data, string id, string request) => true;
+        }
+
         sealed class RejectingAuthority : IAuthority
         {
             readonly Func<long> _gen;
