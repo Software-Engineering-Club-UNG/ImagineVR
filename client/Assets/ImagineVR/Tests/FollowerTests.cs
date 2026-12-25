@@ -285,6 +285,49 @@ namespace ImagineVR.Tests
             Assert.Less(((ICollection)Of(known, "Was")).Count, 20);
         }
 
+        /// <summary>The headset runs no rule, and says all the same what a press would come to (#261): the Mac tells it of each time that this is another.</summary>
+        [UnityTest]
+        public IEnumerator WhatAPressWouldComeToIsKnownInTheHeadset([Values(0, 2)] int loses)
+        {
+            _two = new Followed(loses);
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            yield return Plays("{'op':'terrain','type':'flat','t':0.1}", "{'op':'var','name':'coins','value':0}", "{'op':'spawn','id':'gate','asset':'push_button','at':[0,0,4]}",
+                "{'op':'spawn','id':'bell','asset':'push_button','at':[3,0,4]}", "{'op':'spawn','id':'lever','asset':'lever','at':[6,0,4]}", "{'op':'spawn','id':'spare','asset':'lever','at':[9,0,4]}",
+                "{'op':'when','id':'opens','event':'press','target':'gate','if':'coins >= 3','do':[{'act':'sound','name':'bell'}]}",
+                "{'op':'when','id':'rings','event':'press','target':'bell','cooldown':1,'do':[{'act':'sound','name':'bell'}]}",
+                "{'op':'when','id':'pulls','event':'press','target':'lever','once':true,'do':[{'act':'sound','name':'bell'}]}",
+                "{'op':'when','id':'never','event':'press','target':'spare','do':[{'act':'sound','name':'bell'}]}");
+            OwnWorld mac = _two.Mac;
+            mac.World.Rules.Enable("never", false);
+            Rules.Press Would(World world, string id) => world.Rules.PressOf(new Rules.Subject { Group = id });
+            string Says(World world) => string.Join(" ", new[] { "gate", "bell", "lever", "spare" }.Select(id => Would(world, id)));
+            IEnumerator Both(string what, string when)
+            {
+                yield return Until(() => Says(_two.Headset.World) == what, when + ", and not " + Says(_two.Headset.World));
+                Assert.AreEqual(what, Says(mac.World), when);
+            }
+            yield return Both("Locked Works Works None", "as it is built");
+
+            mac.World.Play.Set("coins", 3.0);
+            mac.World.Rules.Fire("press", new Rules.Subject { Group = "lever" });
+            mac.World.Rules.Enable("never", true);
+            yield return Both("Works Works Used Works", "the coins are there, and the lever has been pulled");
+            int before = mac.Commits.Count;
+            mac.World.Rules.Fire("press", new Rules.Subject { Group = "bell" });
+            yield return Until(() => Would(_two.Headset.World, "bell") == Rules.Press.Soon, "it has just rung");
+            yield return Until(() => Would(_two.Headset.World, "bell") == Rules.Press.Works, "it can ring again");
+            yield return Until(() => _two.InStep, "in step");
+            Assert.AreEqual(2, mac.Changes("press", before).Count, "it is told when it is another, and not as long as it is the same");
+
+            // and to one that comes later
+            var all = new HostedSnapshot { Id = "0", G = 1, Rev = mac.Authority.Revision, Tick = mac.Authority.Tick, Lines = mac.Authority.Snapshot() };
+            bool? stands = null;
+            _two.Headset.Whole(all, good => stands = good);
+            yield return Until(() => stands != null, "it stands");
+            Assert.AreEqual("Works Works Used Works", Says(_two.Headset.World));
+        }
+
         [UnityTest]
         public IEnumerator NothingFallsThinksOrIsDecidedInTheHeadset()
         {
