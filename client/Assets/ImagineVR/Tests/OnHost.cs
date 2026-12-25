@@ -183,7 +183,7 @@ namespace ImagineVR.Tests
                 text.ForceMeshUpdate();
                 Rect at = Written(_host.Camera, text);
                 Assert.IsTrue(window.Contains(at.min) && window.Contains(at.max), where + text.text + " is at " + at);
-                if (text.name != "Message") Assert.IsFalse(text.isTextTruncated, where + "not all of it is there: " + text.text);
+                if (text.name != "Message" && text.name != "Their goal") Assert.IsFalse(text.isTextTruncated, where + "not all of it is there: " + text.text);
                 else Assert.LessOrEqual(text.textInfo.lineCount, 4, where + "a long message is four lines, and dots");
                 if (text.GetComponentInParent<HostButton>() != null) continue;
                 foreach (var each in taken) Assert.IsFalse(each.At.Overlaps(at), where + text.text + " is behind " + each.Name);

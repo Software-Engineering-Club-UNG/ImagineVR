@@ -323,7 +323,7 @@ namespace ImagineVR.Tests
             yield return Passes(1.5f);
             TextMeshProUGUI line = Words("Their goal");
             StringAssert.StartsWith("Their goal, " + off + " m: Find the lever", line.text);
-            Assert.AreEqual(1, line.textInfo.lineCount);
+            Assert.IsTrue(line.isTextTruncated && line.textInfo.lineCount == 1, "one line, that ends in dots");
             Whole("a long goal: ");
             Photo("goal-long");
             yield return Press(Key.C);
