@@ -34,6 +34,9 @@ You need the Claude app or Claude Code on this Mac, and ImagineVR in the Applica
 
 If one way does not work, try the other. Neither needs the Mac's keyboard once the code is on its screen.
 
+**Try the microphone**, on the headset's first panel, shows that it hears you before anything depends on it. Say something: a bar moves, and after three seconds it says how that was. **Play it back** lets you hear yourself. Nothing is kept, and it is gone when you leave the page.
+In a world it is under X, and there **What did the Mac hear?** shows the words that the Mac makes of it. That is free, and nothing is built.
+
 ## 3. Play
 
 - **Try local workshop** first. A ball, a goal and a switch show how to take, throw and press. It costs nothing and is never saved over a world of yours.
@@ -51,7 +54,7 @@ If one way does not work, try the other. Neither needs the Mac's keyboard once t
 | Menu | Stops what is being built. What is there stays. Hold it to undo; with B it redoes. |
 | Y | Folds the board away. |
 | B | Sends away what a friend at the Mac has sent, all of it at once. Otherwise it changes the colour of a brush that you hold. |
-| X | The session's panel: typing, saves, watching, feedback, starting over, and leaving. |
+| X | The session's panel: typing, trying the microphone, saves, watching, feedback, starting over, and leaving. |
 
 ## 4. Saves, and coming back
 
@@ -92,7 +95,7 @@ Each lasts 15 seconds at most, two can be there at once, and there are five seco
 | The Mac and the headset are said not to match, with a build of each | The two apps have to come from the same folder. Install both again; your saves stay. |
 | It hears you, and nothing is built | With OpenRouter: **Settings**, **Who builds**: **Check the key**. Then **Spending**: the limit may be reached. |
 | "Claude isn't waiting for wishes" | On the Mac, send Claude the sentence that the page shows, and wait until it says listening. |
-| It does not hear you | On the Mac: **Settings**, **Speech**. Until then, X and **Type a request**. |
+| It does not hear you | X, then **Try the microphone**: it says whether the headset hears you, and what the Mac makes of it. If the headset does and the Mac doesn't: **Settings**, **Speech** on the Mac. Until then, X and **Type a request**. |
 | The world stands still | The connection is broken and being mended. Wait, and do not start over: that is not what it is for. |
 
 ## Before you judge it

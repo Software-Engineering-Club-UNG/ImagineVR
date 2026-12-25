@@ -239,6 +239,16 @@ namespace ImagineVR.Tests
                     StringAssert.Contains(" to turn it o", _app.Help.Shown(true), why);
                     yield return LetGo();
                     break;
+                case "tries your microphone, with empty hands":
+                    Assert.IsTrue(_app.Voice.enabled = _app.Rig.LeftGrabber.Held == null && _app.Rig.RightGrabber.Held == null, "precondition");
+                    yield return Do(how);
+                    Assert.AreEqual((TerminalState.Listening, false), (_app.Terminal.State, _app.Voice.enabled), why);
+                    yield return LetGo();
+                    _app.Trial.End();
+                    yield return Frames(2);
+                    Assert.IsTrue(_app.Voice.enabled, "nobody hears them any more");
+                    _app.Voice.enabled = false;
+                    break;
                 case "tucks this away":
                     Assert.IsFalse(_app.Terminal.Collapsed, "precondition");
                     yield return Do(how);

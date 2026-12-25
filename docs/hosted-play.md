@@ -899,7 +899,7 @@ If W's connection breaks while the wearer is in the world, the room is suspended
 
 On the Mac, **Pair a headset** displays the current invitation, nearby discovery status and any pending headset label. **New code** replaces the invitation. Leaving the pairing screen closes it. A headset must choose **Remember this Mac** to be saved. The Mac can revoke access under **Remembered headsets**.
 
-On Quest, the beta app opens the lobby before creating a standalone world or microphone client. The six-digit route uses the controller. The scanner uses Unity's OpenXR marker tracking support, requests spatial data access when scanning starts and reads only decoded QR text. It cancels the pending tracker work on success, back, timeout or suspension. Nearby computers remains available after permission denial. For the native contract, see [OpenXR marker tracking](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#XR_EXT_spatial_marker_tracking).
+On Quest, the beta app opens the lobby before creating a standalone world or microphone client; there it listens only while **Try the microphone** is open. The six-digit route uses the controller. The scanner uses Unity's OpenXR marker tracking support, requests spatial data access when scanning starts and reads only decoded QR text. It cancels the pending tracker work on success, back, timeout or suspension. Nearby computers remains available after permission denial. For the native contract, see [OpenXR marker tracking](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#XR_EXT_spatial_marker_tracking).
 
 ### The world in the two apps
 

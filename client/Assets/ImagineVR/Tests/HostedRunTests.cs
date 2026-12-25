@@ -348,7 +348,7 @@ namespace ImagineVR.Tests
             Note("ClientWebSocket reaches the way in for the world, with its header");
         }
 
-        IEnumerator SendsOneWishAndStopsBeforeAnyProvider()
+        IEnumerator SendsOneWishAndOneTestAndStopsBeforeAnyProvider()
         {
             var notices = new List<WishNotice>();
             _link.WishChanged += notices.Add;
@@ -358,6 +358,18 @@ namespace ImagineVR.Tests
             _link.StopWishes();
             yield return Until(() => notices.Any(each => each.Request == request && each.State == "stopped"), "the wish did not stop");
             Assert.AreEqual(false, notices.Single(each => each.Request == request && each.State == "stopped").MayHaveCost);
+
+            // what somebody says to try their microphone (#186) is taken as well, told apart from their wishes, and let go of
+            var tried = new List<WishNotice>();
+            _link.Tried += tried.Add;
+            int told = notices.Count;
+            Assert.IsTrue(_link.CanTry, "this Mac doesn't say that it can");
+            request = _link.Try(Voice.EncodeWav(new float[16000], 1, 16000));
+            yield return Until(() => tried.Any(each => each.Request == request && each.State == "heard"), "the test of a microphone was not taken: " + tried.LastOrDefault()?.Code);
+            _link.Drop(request);
+            yield return Until(() => tried.Any(each => each.Request == request && each.Final), "it was not let go of");
+            Assert.AreEqual(("stopped", (bool?)false, told), (tried.Last().State, tried.Last().MayHaveCost, notices.Count));
+            _link.Tried -= tried.Add;
             _link.WishChanged -= notices.Add;
         }
 
@@ -405,7 +417,7 @@ namespace ImagineVR.Tests
             _link.Enter();
             yield return Until(LinkState.Playing);
             Assert.AreEqual((1, 5001), (_shown.Wholes, _shown.Lines));
-            yield return SendsOneWishAndStopsBeforeAnyProvider();
+            yield return SendsOneWishAndOneTestAndStopsBeforeAnyProvider();
             Task commits = world.Commits();
             yield return Until(() => _shown.Rev == 1, "no commit came");
             HostedAct act = _link.Act("grab", new Dictionary<string, object> { ["hand"] = "r", ["i"] = 1007 });
@@ -497,7 +509,7 @@ namespace ImagineVR.Tests
             _link.Enter();
             yield return Until(LinkState.Playing);
             Assert.AreEqual((1, 5001), (_shown.Wholes, _shown.Lines));
-            yield return SendsOneWishAndStopsBeforeAnyProvider();
+            yield return SendsOneWishAndOneTestAndStopsBeforeAnyProvider();
             HostedAct act = _link.Act("grab", new Dictionary<string, object> { ["hand"] = "r", ["i"] = 1007 });
             yield return Until(() => act.Code == "done" && _shown.Rev == act.Rev, "no outcome");
             int posed = _world.Poses;
