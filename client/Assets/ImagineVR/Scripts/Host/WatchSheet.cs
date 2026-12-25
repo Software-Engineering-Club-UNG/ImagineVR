@@ -377,7 +377,7 @@ namespace ImagineVR
                 {
                     RoverCar car = Car;
                     (string is_, Color shade) = no == "rover_off" ? ("Rover is off", HostLook.Dim) : Shut(no) ? ("paused", HostLook.Dim)
-                        : car != null ? car.Held ? ("being carried", HostLook.Yellow) : ("out · Esc ends it", HostLook.Green) : no == "asked" ? ("…", HostLook.Yellow) : ("to drive", HostLook.Dim);
+                        : car != null ? car.Held ? ("being carried", HostLook.Yellow) : ("Esc ends it", HostLook.Green) : no == "asked" ? ("…", HostLook.Yellow) : ("to drive", HostLook.Dim);
                     card.Says(is_, shade);
                     card.Label.alpha = Shut(no) ? 0.55f : 1f;
                     continue;
