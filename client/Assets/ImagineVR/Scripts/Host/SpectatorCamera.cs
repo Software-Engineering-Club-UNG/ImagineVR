@@ -146,14 +146,14 @@ namespace ImagineVR
         /// <summary>Trackpad / pointer drag input for Free or Tabletop modes. Never touches gameplay state.</summary>
         public void Orbit(Vector2 deltaDegrees)
         {
-            if (_paused || !_visible || _mode == ViewMode.Eyes) return;
+            if (_paused || !_visible || _mode is ViewMode.Eyes or ViewMode.Follow) return;
             _freeYaw += deltaDegrees.x;
             _freePitch = Mathf.Clamp(_freePitch - deltaDegrees.y, -80f, 80f);
         }
 
         public void Pan(Vector2 delta)
         {
-            if (_paused || !_visible || _mode == ViewMode.Eyes) return;
+            if (_paused || !_visible || _mode is ViewMode.Eyes or ViewMode.Follow) return;
             if (_mode == ViewMode.Tabletop)
             {
                 Vector3 right = Quaternion.Euler(0f, _freeYaw, 0f) * Vector3.right;

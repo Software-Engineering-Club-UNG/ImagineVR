@@ -13,9 +13,10 @@ namespace ImagineVR
     public sealed class WatchSheet : HostSheet
     {
         readonly RawImage _view;
-        readonly TextMeshProUGUI _status, _legend;
+        readonly TextMeshProUGUI _status, _legend, _score;
         readonly HostButton _eyes, _follow, _free, _tabletop, _return, _pause, _clean, _hide, _back;
         bool _cleanView, _hidden, _dragging;
+        float _nextScore;
         (SpectatorCamera.ViewMode, bool, bool, bool, string) _told;       // what the caption was written for
 
         HostWorld ActiveWorld => Host.World?.Invoke();
@@ -24,6 +25,9 @@ namespace ImagineVR
         {
             _status = Text("Watch status", 16f, HostLook.Dim);
             _legend = Text("Watch controls", 13.5f, HostLook.Dim);
+            _score = Text("Watch score", 16f, HostLook.Bright);
+            _score.alignment = TextAlignmentOptions.Right;
+            HostLook.Move(_score.rectTransform, 804f, 60f, 296f, 21f);
 
             RectTransform viewRect = HostLook.Place(At, "Spectator viewport", Pad, 76f, 748f, 420f);
             _view = viewRect.gameObject.AddComponent<RawImage>();
@@ -38,7 +42,7 @@ namespace ImagineVR
             _return = Button("Return to player", 296f, () => ActiveWorld?.Spectator?.ReturnToPlayer(), 40f);
             _pause = Button("Pause", 144f, TogglePause, 40f);
             _clean = Button("Clean view", 144f, () => { _cleanView = !_cleanView; Again(); }, 40f);
-            _hide = Button("Hide view", 144f, () => { _hidden = !_hidden; SyncVisibility(); Again(); }, 40f);
+            _hide = Button("Hide", 144f, () => { _hidden = !_hidden; SyncVisibility(); Again(); }, 40f);
             _back = Button("Back", 136f, Host.Back, 40f);
         }
 
@@ -46,6 +50,7 @@ namespace ImagineVR
         {
             base.Opened();
             _hidden = false;
+            _nextScore = 0f;
             SyncVisibility();
         }
 
@@ -77,6 +82,24 @@ namespace ImagineVR
             var shown = cam != null ? (cam.Mode, cam.Paused, cam.Degraded, cam.Tracking, ActiveWorld.RoomState) : default;
             if (showing != wasShowing || !shown.Equals(_told)) Again();
             _told = shown;
+            ReadScore(now, showing && !_cleanView);
+        }
+
+        void ReadScore(float now, bool visible)
+        {
+            if (!visible)
+            {
+                _score.gameObject.SetActive(false);
+                _nextScore = 0f;
+                return;
+            }
+            if (now < _nextScore) return;
+            _nextScore = now + 0.2f;
+            var shown = ActiveWorld.World.Play.Shown();
+            string text = shown.Count == 0 ? "" : $"{shown[0].label} {shown[0].value}";
+            if (shown.Count > 1) text += $"  ·  {shown[1].label} {shown[1].value}";
+            _score.text = Terminal.Plain(text);
+            _score.gameObject.SetActive(text.Length > 0);
         }
 
         /// <summary>Dragging over the picture turns it, with shift or the other button it moves, and two fingers or the wheel come nearer.</summary>
@@ -171,12 +194,17 @@ namespace ImagineVR
             sy += 50f;
             _pause.Label.text = cam != null && cam.Paused ? "Resume" : "Pause";
             Put(_pause, sx, sy);
-            _hide.Label.text = _hidden ? "Show view" : "Hide view";
+            _hide.Label.text = _hidden ? "Show" : "Hide";
             Put(_hide, sx + 152f, sy);
             sy += 54f;
 
-            string controls = cam?.Mode == SpectatorCamera.ViewMode.Eyes ? "The wearer aims this view. Dragging and scrolling are off."
-                : "Drag to turn, with Shift to move. Scroll to zoom. Free flight: WASD and QE move, IJKL turn.";
+            string controls = cam?.Mode switch
+            {
+                SpectatorCamera.ViewMode.Eyes => "The wearer aims this view. Dragging and scrolling are off.",
+                SpectatorCamera.ViewMode.Follow => "Scroll to set the follow distance.",
+                SpectatorCamera.ViewMode.Tabletop => "Drag to turn. Shift-drag to pan. Scroll to zoom.",
+                _ => "Drag to look. Shift-drag to move. Scroll to travel. WASD and QE move, IJKL turn."
+            };
             SayLines(_legend, controls + "\nR reframes. C hides the controls.", sx, sy, 296f, 0f);
             Put(_clean, sx, 462f);
             _clean.Label.text = "Clean";

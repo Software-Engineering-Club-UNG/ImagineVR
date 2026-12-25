@@ -994,7 +994,7 @@ Any revocation, disconnect, identity change, world replacement (`world`), or ses
 
 **Through their eyes** uses the existing authoritative wearer transforms. The camera looks from the tracked head with a wide field of view and a level horizon. Its local smoothing settles after a small shake or continuous turn. A change of `jump`, a move by the world, boarding or leaving a ride, and reacquiring tracking start from the new pose. During a pause the camera holds its framing. A lost head leaves the last framing, with the wearer figure hidden until tracking returns.
 
-Follow, Free flight and Tabletop can show the wearer's head, body and tracked hands. Through their eyes hides the head and body and shows the tracked hands in the same world frame as held props. Watching adds no field, message, render pass on the headset or provider request. The existing `pose` fixture in `shared/hosted-wire.json` is the wire reference for tracked parts, the ride frame and `jump`. World replacement still clears the grant before the Mac can show the new world.
+Follow, Free flight and Tabletop can show the wearer's head, body and tracked hands. Through their eyes hides the head and body and shows the tracked hands in the same world frame as held props. Live view reads the game’s labelled counters from the local world. Watching adds no field, message, render pass on the headset or provider request. The existing `pose` fixture in `shared/hosted-wire.json` is the wire reference for tracked parts, the ride frame and `jump`. World replacement still clears the grant before the Mac can show the new world.
 
 ## What stays as it is
 
