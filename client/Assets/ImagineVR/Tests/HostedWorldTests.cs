@@ -18,7 +18,7 @@ namespace ImagineVR.Tests
         /// <summary>The service: whatever is asked of it is written down, and answered as the test wants.</summary>
         public sealed class Service : IDisposable
         {
-            public sealed class Call { public string Path, Session, Request, Attempt, Body; public bool More; public volatile bool Cut; }
+            public sealed class Call { public string Path, Session, Request, Attempt, Body, Expected, Pose, User, Play, Outcomes, Continues; public bool More; public volatile bool Cut; }
 
             readonly TcpListener _tcp = new TcpListener(IPAddress.Loopback, 0);
             readonly CancellationTokenSource _over = new CancellationTokenSource();
@@ -79,6 +79,8 @@ namespace ImagineVR.Tests
                 var call = new Call
                 {
                     Path = asked[1], Session = Header("X-Session-Id"), Request = Header("X-Request-Id"), Attempt = Header("X-Request-Attempt"), Body = Encoding.UTF8.GetString(body),
+                    Outcomes = Header("X-Outcomes"), Continues = Header("X-Continues-Session"),
+                    Expected = Header("X-Session-Expected"), Pose = Header("X-User-Pose"), User = Header("X-User-State"), Play = Header("X-Play-State"),
                     More = Header("X-Preferences") != null || Header("X-Talk-To") != null
                 };
                 lock (_calls) _calls.Add(call);
@@ -142,6 +144,7 @@ namespace ImagineVR.Tests
         {
             public HostedWorld At;
             public readonly List<string> Played = new List<string>();
+            public readonly List<(int Turn, int Line)> Numbers = new List<(int, int)>();
             public int Ended, Commits;
             public (long? Left, long? Right) Held;
 
@@ -153,7 +156,8 @@ namespace ImagineVR.Tests
             public WorldWishQueue.Applied Play(Statement s, string request, int line)
             {
                 Played.Add(request + " " + line + " " + s.Op);
-                bool lands = s.Op != "done" && s.Op != "say";
+                Numbers.Add((s.Turn, s.Line));
+                bool lands = s.Op != "done" && s.Op != "say" && s.Op != "history";
                 if (lands) Changes();
                 return new WorldWishQueue.Applied(lands, false, Generation, Revision);
             }
@@ -170,8 +174,14 @@ namespace ImagineVR.Tests
             public Dictionary<string, object> Acted(Dictionary<string, object> said) => throw new NotSupportedException();
 
             public void Ends() { Ended++; }
+            public Action<Statement, string> ReplayHistory;
+            public void Retrace(Statement history, string request) => ReplayHistory?.Invoke(history, request);
             public string Gone;      // whom nobody can speak to any more
             public bool Listens(string id) => id != Gone;
+            public BuilderContext Current = new BuilderContext(null, null, null, true);
+            public BuilderPosition Place;
+            public BuilderContext Context(BuilderPosition place = default) => Current;
+            public BuilderPosition Position() => Place;
             public string Statements() => "{\"op\":\"sky\",\"time\":\"day\"}\n";
             public void Holding(long? left, long? right) { Held = (left, right); for (int i = 0; i < Commits; i++) Changes(); }
             public byte[] Snapshot() => Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"rev\":" + Revision + "}\n");
@@ -286,6 +296,72 @@ namespace ImagineVR.Tests
             Until(() => _world.RoomState == state && _world.Participant == participant && (state != "active" || _service.Said("renew").Any(said => said.Number("e") == e)), "the room is " + state);
         }
 
+        [TestCase("walk", "12,7,90")]
+        [TestCase("ride", "20,8,0")]
+        [TestCase("moved by the world", "20,8,0")]
+        [TestCase("tracking lost", null)]
+        [TestCase("unbuilt room", "home")]
+        public void AQueuedWishKeepsItsPlaceAndUsesCurrentState(string moved, string expected)
+        {
+            _stand.Place = new BuilderPosition("12,7,90", 1, 0, 0);
+            _leases = false;
+            Enters();
+            _service.Says("k", "wish", "request", First, "to", null);
+            Goes(200);
+            Assert.IsEmpty(_service.Calls("/v1/turn"));
+            string current = moved == "tracking lost" ? null : moved == "unbuilt room" ? "home" : "20,8,0";
+            _stand.Place = new BuilderPosition(current, 1, moved == "ride" ? 3 : 0, moved == "moved by the world" ? 1u : 0u);
+            _stand.Current = new BuilderContext("holding torch in the right hand", "score 3", null, true);
+            _leases = true;
+            Until(() => _service.Said("played").Any(said => said.Text("over") == "done"), "the wish was not played");
+            Service.Call call = _service.Calls("/v1/turn").Single();
+            Assert.AreEqual((expected, "holding torch in the right hand", "score 3"), (call.Pose, call.User, call.Play));
+        }
+
+        [Test]
+        public void ReplacingTheWorldStartsANewBuilderSession()
+        {
+            Enters();
+            string before = _world.Session;
+            _world.NewWorld(++_stand.Generation, "load", "loaded", First);
+            Assert.AreNotEqual(before, _world.Session);
+        }
+
+        [Test]
+        public void AWaitingWishSurvivesTheWorldMadeBySpokenHistory()
+        {
+            _service.Turn = call => call.Request == First ? (200, "{\"op\":\"history\",\"act\":\"undo\"}\n{\"op\":\"done\"}\n") : (200, Service.Built);
+            string retraced = null;
+            _stand.ReplayHistory = (line, request) =>
+            {
+                Assert.AreEqual("undo", line.Str("act"));
+                retraced = request;
+                _stand.Stands = false;
+            };
+            _leases = false;
+            Enters();
+            _service.Says("k", "wish", "request", First, "to", null);
+            _service.Says("k", "wish", "request", Second, "to", null);
+            Goes(200);
+            _leases = true;
+            Until(() => retraced != null, "the history action");
+            Assert.AreEqual(First, retraced);
+            Goes(500);
+            Assert.AreEqual(1, _service.Calls("/v1/turn").Count, "the next wish waits for replay");
+            _world.NewWorld(++_stand.Generation, "history", request: retraced);
+            Until(() => _service.Said("world").Count > 0, "the replacement");
+            Dictionary<string, object> done = _service.Said("played").Single(each => each.Text("over") == "done");
+            Dictionary<string, object> changed = _service.Said("world").Single();
+            Assert.AreEqual(First, changed.Text("request"));
+            Assert.Less(done.Number("n"), changed.Number("n"));
+            _stand.Stands = true;
+            Room(3, "active");
+            Until(() => _service.Calls("/v1/turn").Count == 2, "the waiting wish");
+            List<Service.Call> calls = _service.Calls("/v1/turn");
+            Assert.AreEqual(Second, calls[1].Request);
+            Assert.AreNotEqual(calls[0].Session, calls[1].Session);
+        }
+
         [Test]
         public void AWishIsAskedForUnderALeaseAndOnceMoreWhenTheBuilderHasForgottenThePlace()
         {
@@ -301,6 +377,8 @@ namespace ImagineVR.Tests
             CollectionAssert.AreEqual(new[] { (First, "1"), (First, "2") }, turns.Select(call => (call.Request, call.Attempt)));
             Assert.IsFalse(turns.Any(call => call.More), "whom it was said to, and what the wearer prefers, is not the world's to say");
             Assert.AreEqual((1, First, _stand.Statements()), (restored.Count, restored[0].Request, restored[0].Body));
+            CollectionAssert.AreEqual(new[] { "yes", "yes" }, turns.Select(call => call.Expected));
+            Assert.IsNull(restored[0].Expected);
             Assert.AreEqual(restored[0].Session, turns[1].Session);
             Assert.AreNotEqual(turns[0].Session, turns[1].Session);
             CollectionAssert.AreEqual(new[] { First + " 1 sky", First + " 2 done" }, _stand.Played);
@@ -449,6 +527,8 @@ namespace ImagineVR.Tests
         public void AWishThatIsStoppedIsCutAndOneThatNobodyAnswersIsOver()
         {
             Enters();
+            _stand.Current = new BuilderContext(null, null, null, true, (turn, _, _) => MiniJson.Serialize(Hosted.Said(
+                "turn", (double)turn, "played", new List<object>(_stand.Numbers.SelectMany(each => new object[] { (double)each.Turn, (double)each.Line })), "of", new List<object>())));
             _service.Holds = true;
             _service.Turn = _ => (200, "{\"op\":\"sky\",\"time\":\"dawn\"}\n");
             _service.Says("k", "wish", "request", First, "to", null);
@@ -457,6 +537,13 @@ namespace ImagineVR.Tests
             Until(() => _service.Said("played").Any(said => said.Text("over") == "stopped"), "it is stopped");
             Until(() => _service.Calls("/v1/turn")[0].Cut, "the answer is closed");
             Until(() => _service.Calls("/v1/session/restore").Count == 1, "the builder is told what stands");
+            Service.Call first = _service.Calls("/v1/turn").Single(), restore = _service.Calls("/v1/session/restore").Single();
+            Assert.IsNotNull(first.Outcomes, "even the first request introduces its stream number");
+            CollectionAssert.AreEqual(new[] { (1, 1) }, _stand.Numbers, "each played statement has its turn and line");
+            Assert.AreEqual(first.Session, restore.Continues, "stopping keeps the conversation that played the line");
+            Dictionary<string, object> outcome = MiniJson.ParseObject(restore.Outcomes);
+            Assert.AreEqual(2, outcome.Number("turn"), "the restore reports after the stopped request");
+            CollectionAssert.AreEqual(new object[] { 1.0, 1.0 }, (List<object>)outcome.Get("played"));
             _service.Holds = false;
             _service.Turn = _ => throw new IOException();
             _service.Says("k", "wish", "request", Second, "to", null);

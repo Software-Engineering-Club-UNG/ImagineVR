@@ -54,7 +54,8 @@ def one_line(e: dict) -> str | None:
         extra = ", ".join(f"{n} {e[n]}" for n in ("seconds", "why", "loudest") if e.get(n) is not None)
         return f"voice: {e.get('what')}" + (f" ({extra})" if extra else "")
     if k == "send":
-        return f"-> turn {e.get('turn')} sent, user at {e.get('pose')}  {e.get('text') or '(audio, %s bytes)' % e.get('bytes')}"
+        pose = f", user at {e['pose']}" if e.get("pose") else ""
+        return f"-> turn {e.get('turn')} sent{pose}  {e.get('text') or '(audio, %s bytes)' % e.get('bytes')}"
     if k == "recv":
         return f"<- {e.get('line')}" + ("" if e.get("understood") else "   [NOT UNDERSTOOD]")
     if k == "reply":

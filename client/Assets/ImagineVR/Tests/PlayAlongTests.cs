@@ -54,7 +54,7 @@ namespace ImagineVR.Tests
         static IEnumerator Passes(float seconds) { for (float until = Time.realtimeSinceStartup + seconds; Time.realtimeSinceStartup < until;) yield return null; }
 
         /// <summary>A picture of the world from there, `down` degrees down.</summary>
-        static void Photo(string name, World world, Vector3 from, Vector3 to, float wide = 60f, int w = 1280, int h = 720)
+        internal static void Photo(string name, World world, Vector3 from, Vector3 to, float wide = 60f, int w = 1280, int h = 720, string folder = "play-along")
         {
             var target = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
             Camera camera = new GameObject("Photographer").AddComponent<Camera>();
@@ -77,8 +77,8 @@ namespace ImagineVR.Tests
                 RenderTexture.active = was;
                 if (Environment.GetEnvironmentVariable("CHECK_OUT") is string kept)
                 {
-                    Directory.CreateDirectory(Path.Combine(kept, "play-along"));
-                    File.WriteAllBytes(Path.Combine(kept, "play-along", name + ".png"), into.EncodeToPNG());
+                    Directory.CreateDirectory(Path.Combine(kept, folder));
+                    File.WriteAllBytes(Path.Combine(kept, folder, name + ".png"), into.EncodeToPNG());
                 }
                 Object.DestroyImmediate(into);
             }

@@ -464,11 +464,13 @@ namespace ImagineVR
             if (!Active) return null; Vector3 local = root.transform.InverseTransformPoint(p);
             return zones.Find(r => r.Contains(local) && local.y >= -0.15f && local.y <= r.Size.y + 0.15f)?.Id;
         }
-        public string Context(Vector3 head)
+        public string Context(Vector3 head) => ContextForRoom(CurrentRoom(head));
+
+        internal string ContextForRoom(string room)
         {
             if (!Active) return "structure none";
             var states = new List<string>(); foreach (var d in doors) states.Add(d.Key + ":" + (d.Value.Open ? "open" : "closed"));
-            return "structure " + Id + "; room " + (CurrentRoom(head) ?? "outside") + "; doors " + string.Join(",", states);
+            return "structure " + Id + "; room " + (room ?? "outside") + "; doors " + string.Join(",", states);
         }
         /// <summary>Doors a rule or a statement has locked: the user's hand cannot open them until something unlocks them.</summary>
         readonly HashSet<string> locked = new HashSet<string>();

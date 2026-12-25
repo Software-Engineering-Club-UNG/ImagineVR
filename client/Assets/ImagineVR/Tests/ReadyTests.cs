@@ -158,7 +158,7 @@ namespace ImagineVR.Tests
                 Vector3 at = Middle("lever");
                 _pointer.transform.position = at + new Vector3(0f, 0.6f, -1.2f);
                 _pointer.transform.LookAt(at);
-                Assert.IsFalse(_world.TryPress(_pointer.transform), "it went off once, and that was it");
+                Assert.AreEqual(Rules.Press.Used, _world.Press(_pointer.transform), "it went off once, and that was it");
             }
             else yield return Do(what);
             Assert.AreEqual(what == "lever", done == Number(counter), "and it goes on");

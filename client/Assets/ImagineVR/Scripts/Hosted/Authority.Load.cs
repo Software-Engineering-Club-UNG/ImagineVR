@@ -11,7 +11,7 @@ namespace ImagineVR
         const int MaxSnapshotBytes = 4 * 1024 * 1024, MaxSnapshotLines = 20000;
         static readonly HashSet<string> ValidStateKinds = new HashSet<string>
         {
-            "thing", "game", "player", "ride", "joints", "doors", "ground", "scenery", "hurt", "now", "later", "user"
+            "thing", "game", "player", "ride", "joints", "doors", "press", "ground", "scenery", "hurt", "now", "later", "user"
         };
 
         sealed class ParsedSnapshot
@@ -23,7 +23,7 @@ namespace ImagineVR
             public bool HasHostedThings;
         }
 
-        string _loadId, _loadRequest;
+        string _loadId, _replaceRequest;
         long _loadedTick;
         Coroutine _loading;
 
@@ -44,7 +44,7 @@ namespace ImagineVR
             snap.Request = request;
             _replacing = "load";
             _loadId = id;
-            _loadRequest = request;
+            _replaceRequest = request;
             _loadedTick = snap.Tick;
             _world.RebuildingHosted = true;
             _world.Restoring = true;

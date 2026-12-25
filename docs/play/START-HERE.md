@@ -56,8 +56,14 @@ In a world it is under X, **Voice**, and there **What did the Mac hear?** shows 
 | Click the right stick | Get off a ride. |
 | Menu | Stops what is being built. What is there stays. Hold it to undo; with B it redoes. |
 | Y | Folds the board away. |
-| B | Sends away what a friend at the Mac has sent, all of it at once. Otherwise it changes the colour of a brush that you hold. While the card with your words is there, it only puts that away, and in something with guns it only fires them. |
+| B | Sends away what a friend at the Mac has sent, all of it at once. Otherwise it changes the colour of a brush that you hold. While the card with your words is there, it only puts that away, and on an armed ground ride it only fires the guns. |
 | X | The session's panel: typing, your voice, saves, watching, feedback, starting over, and leaving. |
+
+You can ask “undo that” or “redo that” to step through recent builds without asking the builder for a new turn.
+
+For “in front of me,” face the way you want the thing built when you speak. You can walk or turn while checking your words. Approving them still uses the place where you spoke.
+
+Point at a switch, and it says what to press, or "Not yet", "Locked" or "Used up". What a locked one needs is for you to find out. It clicks when it has worked; a dull knock means that nothing happened.
 
 ## 4. Saves, and coming back
 
@@ -82,7 +88,7 @@ On the Mac, **Live view** opens **Through their eyes**, which follows where the 
 | **Silly hat** | Mischief | A hat on something in the world, which stays on when that moves |
 
 At the Mac: choose a card, or press **1**, **2** or **3**. Point into the picture, in any view: it shows how it would look, and why not where it can't be. Click to send it, **Esc** to let it be. With the keyboard, the arrows aim and **Enter** sends. For another hat, press the card again.
-Each lasts 15 seconds at most, two can be there at once, and there are five seconds between them. In the headset a note says what came from the Mac, and **B** sends all of it away. None of it costs money, changes the score, gets in your way or is saved.
+Each lasts 15 seconds at most, two can be there at once, and there are five seconds between them. In the headset a note says what came from the Mac, and tells you when **B** can send it away. None of it costs money, changes the score, gets in your way or is saved.
 
 ## 6. Tell us how it went
 

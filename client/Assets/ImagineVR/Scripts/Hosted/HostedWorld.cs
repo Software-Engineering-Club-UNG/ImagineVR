@@ -23,10 +23,13 @@ namespace ImagineVR
         WorldWishQueue.Applied Play(Statement s, string request, int line);
         /// <summary>Of the wish in hand nothing more comes.</summary>
         void Ends();
+        void Retrace(Statement history, string request);
         /// <summary>Whether that character is still there to be spoken to.</summary>
         bool Listens(string id);
         /// <summary>The place as statements, for a builder that has forgotten it.</summary>
         string Statements();
+        BuilderContext Context(BuilderPosition place = default);
+        BuilderPosition Position();
         /// <summary>How whoever wears the headset is now, and when that was by its clock, in ms.</summary>
         void Posed(in Wearer wearer, long t);
         void Unposed();
@@ -155,6 +158,7 @@ namespace ImagineVR
         sealed class Answer
         {
             public WorldWishQueue.Wish Wish;
+            public int Turn;
             public readonly CancellationTokenSource Cut = new CancellationTokenSource();
             public readonly ConcurrentQueue<Statement> Lines = new ConcurrentQueue<Statement>();
             public volatile int Status;
@@ -170,6 +174,8 @@ namespace ImagineVR
         readonly IAuthority _world;
         readonly WorldWishQueue _queue;
         readonly WorldLease _lease = new WorldLease();
+        readonly Dictionary<string, BuilderPosition> _spoken = new Dictionary<string, BuilderPosition>();
+        readonly Queue<string> _spokenOrder = new Queue<string>();
         readonly HttpClient _http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
         readonly ConcurrentQueue<Action> _came = new ConcurrentQueue<Action>();
         readonly CancellationTokenSource _over = new CancellationTokenSource();
@@ -181,6 +187,7 @@ namespace ImagineVR
         Link _link;                     // null: there is none
         Dictionary<string, object> _prepare;
         Answer _answer;
+        int _turn;
         long _e, _moves, _refused, _posed;
         long _has, _sent;               // the last commit that the service is known to have, and the last that was said on this connection
         double _renewed = double.NegativeInfinity;
@@ -349,7 +356,7 @@ namespace ImagineVR
             }
             if (_prepare != null && _world.Stands) Prepares();
             // one that was told `not_now` asks again when it has leave that is newer than that
-            _queue.Lease(HasLease && _lease.Last > _refused);
+            _queue.Lease(HasLease && _world.Stands && _lease.Last > _refused);
             _queue.Time(now / 1000);
             Listens(now);
             Offers.Tick();
@@ -409,7 +416,7 @@ namespace ImagineVR
                     break;
                 case "wish":
                     _wishWorkshop = said.Yes("workshop");
-                    _queue.Arrives(said.Text("request"), said.Text("to"));
+                    WishArrived(said);
                     break;
                 case "stop": _queue.Stop(said.Text("request")); break;
                 case "no":
@@ -455,6 +462,8 @@ namespace ImagineVR
                 SetWatch(default);
                 Offers.Forget();
                 _queue.Gone();
+                _spoken.Clear();
+                _spokenOrder.Clear();
                 _posed = 0;
                 _placedRequests.Clear();
                 Session = Guid.NewGuid().ToString("N");
@@ -527,20 +536,19 @@ namespace ImagineVR
         {
             Offers.Plays(false, "new_world");
             SetWatch(default);
-            _queue.Gone();
+            if (why == "history" && request != null) _queue.ReplacedForHistory();
+            else _queue.Gone();
             _lease.Over();
             _prepare = null;
             _kept.Clear();
             _held.Clear();
             _has = _sent = 0;
             NewCheckpointGeneration(why);
+            Session = Guid.NewGuid().ToString("N");
             RoomState = "recovering";
             _replacement = new Dictionary<string, object> { ["k"] = "world", ["g"] = generation, ["why"] = why };
-            if (why == "load")
-            {
-                _replacement["id"] = id;
-                _replacement["request"] = request;
-            }
+            if (why == "load") _replacement["id"] = id;
+            if (request != null) _replacement["request"] = request;
             if (_link != null) Say(_replacement);
         }
 
@@ -607,17 +615,44 @@ namespace ImagineVR
 
         void Played(Dictionary<string, object> played)
         {
-            if (played["over"] != null) _world.Ends();
-            if (!Connected) return;             // said again when somebody is there
-            if (_kept.Exists(commit => commit.Rev > _sent)) _held.Add(played);
-            else Say(played);
+            WorldWishQueue.Wish wish = _queue.Current;
+            bool endedHere = wish != null && played.Text("request") == wish.Request && played["over"] != null;
+            if (endedHere) _world.Ends();
+            if (Connected)
+            {
+                if (_kept.Exists(commit => commit.Rev > _sent)) _held.Add(played);
+                else Say(played);
+            }
+            if (endedHere && played.Text("over") == "done" && wish.History != null)
+            {
+                // Finish the wish in the old generation before replaying the history. New wishes wait for that world.
+                _queue.Lease(false);
+                _world.Retrace(wish.History, wish.Request);
+            }
+        }
+
+        void WishArrived(Dictionary<string, object> said)
+        {
+            string request = said.Text("request");
+            if (request == null) return;
+            if (!_spoken.TryGetValue(request, out BuilderPosition pose))
+            {
+                string checkedRequest = said.Text("checked");
+                if (checkedRequest == null || !_spoken.TryGetValue(checkedRequest, out pose)) pose = _world.Position();
+                _spoken.Add(request, pose);
+                _spokenOrder.Enqueue(request);
+                if (_spokenOrder.Count > 16) _spoken.Remove(_spokenOrder.Dequeue());
+            }
+            _queue.Arrives(request, said.Text("to"), pose);
         }
 
         void Ask(WorldWishQueue.Wish wish)
         {
-            var answer = _answer = new Answer { Wish = wish, Heard = _clock() };
+            var answer = _answer = new Answer { Wish = wish, Heard = _clock(), Turn = ++_turn };
             HttpRequestMessage request = Asks("/v1/turn", wish, Session, new StringContent("{\"wish\":true}", Encoding.UTF8, "application/json"));
             request.Headers.Add("X-Request-Attempt", wish.Attempt.ToString());
+            BuilderPosition place = _world.Position().For(wish.Position);
+            _world.Context(place).Write(request.Headers.Add, place.Header, answer.Turn, Session);
             Task.Run(() => Reads(answer, request));
         }
 
@@ -649,10 +684,15 @@ namespace ImagineVR
                     using (cut.Register(response.Dispose))          // a read that waits hears of nothing else
                     using (var reader = new StreamReader(await response.Content.ReadAsStreamAsync().ConfigureAwait(false), Encoding.UTF8))
                     {
+                        int number = 0;
                         while (await reader.ReadLineAsync().ConfigureAwait(false) is string line)
                         {
                             answer.Fresh = true;        // an empty one says only that the service is still there
-                            if (Statement.TryParse(line, out Statement s)) answer.Lines.Enqueue(s);
+                            if (Statement.TryParse(line, out Statement s))
+                            {
+                                (s.Turn, s.Line) = (answer.Turn, ++number);
+                                answer.Lines.Enqueue(s);
+                            }
                             while (answer.Lines.Count >= MostLines) await Task.Delay(10, cut).ConfigureAwait(false);
                         }
                     }
@@ -696,6 +736,12 @@ namespace ImagineVR
         {
             string session = Guid.NewGuid().ToString("N");
             HttpRequestMessage request = Asks("/v1/session/restore", wish, session, new StringContent(_world.Statements(), Encoding.UTF8, "application/x-ndjson"));
+            if (wish.Continues)
+            {
+                request.Headers.Add("X-Continues-Session", Session);
+                string outcomes = _world.Context().Outcomes(_turn + 1, Session);
+                if (!string.IsNullOrEmpty(outcomes)) request.Headers.Add("X-Outcomes", outcomes);
+            }
             Task.Run(async () =>
             {
                 bool done = false;
@@ -711,7 +757,8 @@ namespace ImagineVR
                 catch (Exception) { /* the builder doesn't know the place */ }
                 _came.Enqueue(() =>
                 {
-                    if (done && _queue.Current == wish) Session = session;
+                    if (_queue.Current == wish && (done || wish.Continues))
+                        Session = session;   // after a failed continuation the old builder still remembers too much
                     _queue.Restored(wish, done);
                 });
             });

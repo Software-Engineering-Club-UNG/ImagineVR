@@ -4,6 +4,7 @@ where the real one would need the network or 145 MB. The stand-ins are put in he
     python tests/desktop_stand_in.py '{"speech": "ready", "provider": "http://127.0.0.1:1234", ...}' [path of desktop_service.py]
 """
 
+import hashlib
 import json
 import os
 import runpy
@@ -13,7 +14,7 @@ import types
 from pathlib import Path
 
 
-def library(how: str):
+def library(how: str, words: str):
     """faster_whisper, as far as stt.py uses it: `ready`, `slow` (it never gets there), `broken`, `deaf`, or a number of seconds that it takes."""
     known = Path(__file__).resolve().parent.parent / "imagine" / "known.pcm"
 
@@ -25,8 +26,8 @@ def library(how: str):
             (Path(folder) / "model.bin").read_bytes()
 
         def transcribe(self, samples, **_):
-            said = "Ask not what your country can do for you." if len(samples) * 2 == known.stat().st_size and how != "deaf" else "put a red ball in front of me"
-            return iter([types.SimpleNamespace(text=" " + said, no_speech_prob=0.0)]), None
+            said = "Ask not what your country can do for you." if len(samples) * 2 == known.stat().st_size and how != "deaf" else words
+            return iter([types.SimpleNamespace(text=" " + said, no_speech_prob=0.0, avg_logprob=-0.1)]), None
 
     module = types.ModuleType("faster_whisper")
     module.WhisperModel = WhisperModel
@@ -39,7 +40,7 @@ def main() -> None:
     sys.dont_write_bytecode = True
     os.environ["PYTHON_DOTENV_DISABLED"] = "1"
     sys.path.insert(0, str(launcher.parent))
-    sys.modules["faster_whisper"] = None if how.get("speech") == "gone" else library(how.get("speech", "ready"))      # None: it cannot be imported
+    sys.modules["faster_whisper"] = None if how.get("speech") == "gone" else library(how.get("speech", "ready"), how.get("spoken", "put a red ball in front of me"))      # None: it cannot be imported
     from imagine import config, weights
 
     base = how.get("provider", "http://127.0.0.1:9")      # where nobody answers
@@ -47,6 +48,13 @@ def main() -> None:
     config.use_key(how.get("key", ""))
     weights.SOURCE, weights.PAUSES = base + "/weights/", (0.05, 0.05)
     weights.FILES = {name: tuple(entry) for name, entry in how["files"].items()} if "files" in how else weights.FILES
+    if "speech_data" in how:
+        # A copy private to this test. It exercises normal speech startup without real weights.
+        pretend = b"scripted speech"
+        folder = weights.own(Path(how["speech_data"]))
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "model.bin").write_bytes(pretend)
+        weights.FILES = {"model.bin": (len(pretend), hashlib.sha256(pretend).hexdigest())}
     if "free" in how:
         weights.free = lambda _folder: how["free"]
     if "claude" in how:             # its limits, so that a test need not wait three minutes

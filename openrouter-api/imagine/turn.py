@@ -499,7 +499,7 @@ async def _run_turn(session: Session, catalog: Catalog, system_prompt, deadline:
 
     text = (event or text or "").strip()[:600]
     preferring = caps.prefs and not event and not talking and prefs.asks(text)
-    log.info("turn %.8s heard %s, user at %s", session.id, "(what they prefer)" if preferring else private.content(text), frame or "the middle")
+    log.info("turn %.8s heard %s, with %s", session.id, "(what they prefer)" if preferring else private.content(text), "a player pose" if frame else "no player pose")
     if not event and not talking and (step := history.read(text, history.kept(history_kept))):
         yield step      # theirs to do, and nothing here changes until they say what place they are in
         end["outcome"] = "answered"

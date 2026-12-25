@@ -29,7 +29,7 @@ def by_the_spare(monkeypatch):
     pairing.test_a_remembered_headset_comes_back_to_a_mac_that_was_started_again, pairing.test_rounds_do_not_go_on_for_ever, pairing.test_no_secret_is_in_a_log,
     wire.test_the_example_of_the_page_from_end_to_end, wire.test_where_the_wearer_is_goes_to_the_world_only_while_it_goes, wire.test_a_commit_that_is_missing_is_sent_again_or_everything_is,
     wire.test_a_headset_that_comes_by_another_connection_is_let_go_of_by_the_old_one, wire.test_a_headset_that_asks_and_does_not_read_is_let_go_of, wire.test_one_that_reads_nothing_is_cut_off,
-    wishes.test_a_wish_from_end_to_end], ids=lambda test: test.__name__[5:])
+    wire.test_a_ride_fire_goes_in_both_directions, wishes.test_a_wish_from_end_to_end], ids=lambda test: test.__name__[5:])
 def test_the_same(tmp_path, request, same):
     same(tmp_path, *([request.getfixturevalue("caplog")] if "log" in same.__name__ else []))
 

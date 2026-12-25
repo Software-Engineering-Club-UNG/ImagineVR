@@ -13,7 +13,7 @@ namespace ImagineVR
     {
         const int AtOnce = 3;           // each is a connection of its own, and the Mac's door has room for a few
 
-        static string Folder => Path.Combine(Application.temporaryCachePath, "voices");
+        static string Folder => Path.Combine(Profile.Disposable ? ImagineApp.Data : Application.temporaryCachePath, "voices");
 
         readonly MacLink _link;
         int _going;

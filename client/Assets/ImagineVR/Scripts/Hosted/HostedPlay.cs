@@ -109,6 +109,7 @@ namespace ImagineVR
                 Statement s = Statement.Wrap(once);
                 if (once.Text("act") == "haptic") rig.Haptic(once.Text("hand") == "r", s.Num("strength", 0.5f), s.Num("seconds", 0.05f));
             };
+            gameObject.AddComponent<PressHint>().Init(rig, right => _ride == null && HandReady(right));
             Play(false);
         }
 
@@ -304,7 +305,11 @@ namespace ImagineVR
             Along?.Tick(PlayAlong.Passed);
             // B does one thing: what was heard comes first, then what they ride, and then what was sent
             bool pressed = !Asks(plays) && plays && _rig.AltPressed;
-            if (pressed && Armed) Acts("fire", new Dictionary<string, object> { ["i"] = (double)_ride.Value.I });
+            if (pressed && Armed)
+            {
+                // A visible confirmation card owns the button even during the short time before it accepts input.
+                if (_card.Shown == null) Acts("fire", new Dictionary<string, object> { ["i"] = (double)_ride.Value.I });
+            }
             else if (pressed && Along != null && Along.Count > 0)
             {
                 _sentAway = Time.frameCount;

@@ -220,6 +220,11 @@
       "ends": {"rev": 42, "things": {"1007": {"held": null}}}
     }
   ],
+  "ride_fire": {
+    "ride": {"c": "ride", "i": 1007, "seat": [0, 1.5, 0], "guns": "b"},
+    "act": {"k": "act", "e": 1, "n": 7, "g": 1, "a": 1, "do": "fire", "i": 1007, "rev": 41, "t": 5512},
+    "outcome": {"k": "outcome", "g": 1, "a": 1, "code": "done", "rev": 42}
+  },
   "actions": [
     {
       "why": "the example of the page: the outcome of 1 was lost with the connection, and it is asked after",

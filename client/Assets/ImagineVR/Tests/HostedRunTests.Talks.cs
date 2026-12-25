@@ -42,12 +42,13 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>A program for the app to start: this repository's service, for which that address is everybody outside.</summary>
-        static string Scripted(string folder, string provider)
+        static string Scripted(string folder, string provider, string spoken)
         {
             string service = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "openrouter-api")), program = Path.Combine(folder, "scripted.sh");
             Directory.CreateDirectory(folder);
+            string settings = MiniJson.Serialize(new Dictionary<string, object> { ["provider"] = provider, ["key"] = "scripted", ["speech_data"] = Path.Combine(folder, "service"), ["spoken"] = spoken });
             File.WriteAllText(program, "#!/bin/bash\ncd '" + service + "' || exit 1\nPATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin\"\n" +
-                "exec uv run --no-project --quiet --python 3.13 --with-requirements requirements.txt python tests/desktop_stand_in.py '{\"provider\":\"" + provider + "\",\"key\":\"scripted\"}'\n");
+                "exec uv run --no-project --quiet --python 3.13 --with-requirements requirements.txt python tests/desktop_stand_in.py '" + settings.Replace("'", "'\"'\"'") + "'\n");
             using (var may = System.Diagnostics.Process.Start("/bin/chmod", "+x \"" + program + "\"")) may.WaitForExit();
             return program;
         }
@@ -62,10 +63,10 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>The app on the Mac and the one in the headset, with all that whoever wears it has before them, and a place of those lines.</summary>
-        IEnumerator Meets(bool spare, params string[] lines)
+        IEnumerator Meets(bool spare, string[] lines, string spoken = Always)
         {
             _provider = new FakeServer();
-            yield return Begins(small: false, folder => Scripted(folder, _provider.Url));
+            yield return Begins(small: false, folder => Scripted(folder, _provider.Url, spoken));
             _real = HostWorld.Of(null, _service.Speaks);
             yield return Until(() => _real.Connected && _real.RoomState == "waiting", "the world is not let in");
             (_focus, _behind) = (InputSystem.settings.editorInputBehaviorInPlayMode, InputSystem.settings.backgroundBehavior);
@@ -104,8 +105,8 @@ namespace ImagineVR.Tests
         [Timeout(300000)]
         public IEnumerator WhoeverTheyLookAtHearsThemAndAnswersInBothWorldsAndElseItIsBuilt([Values(false, true)] bool spare)
         {
-            yield return Meets(spare, "{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'flat','material':'grass','t':0.1}",
-                "{'op':'spawn','id':'ann','asset':'knight','name':'Ann','persona':'She keeps the mill.','behavior':'still','at':[0,0,3]}");
+            yield return Meets(spare, new[] { "{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'flat','material':'grass','t':0.1}",
+                "{'op':'spawn','id':'ann','asset':'knight','name':'Ann','persona':'She keeps the mill.','behavior':'still','at':[0,0,3]}" });
             var toAnn = new List<string>();
             var toBuild = new List<string>();
             _provider.Auto = request =>
@@ -127,6 +128,7 @@ namespace ImagineVR.Tests
                 Assert.AreEqual(("done", (string)null), (ended.Last().State, ended.Last().Code), ended.Last().Message);
             }
 
+            Assert.AreEqual("ann", Creature.Addressed(_follower.World, _rig.Head), "the character must be in view in the headset");
             Assert.IsTrue(_play.Type("which way to the sea"));
             yield return Ends(1);
             Assert.AreEqual((1, 0), (toAnn.Count, toBuild.Count));
@@ -153,6 +155,24 @@ namespace ImagineVR.Tests
             Assert.IsTrue(heard.Values.All(each => each.Count == 2));
             yield return Same("after it");
             Note("two answers of a character and a tree, on " + _link.Carrier.By);
+
+            // A confirmed draft stays addressed to the same person, even if that person has gone.
+            _link.ChecksWords = true;
+            _rig.DesktopLookAt(0f, 0f);
+            _play.Say(Voice.EncodeWav(new float[16000], 1, 16000));
+            yield return Until(() => _link.Draft != null, "the recording was not shown for confirmation");
+            HostedDraft draft = _link.Draft;
+            Assert.AreEqual("ann", draft.To);
+            Assert.IsTrue(Statement.TryParse("{\"op\":\"remove\",\"id\":\"ann\"}", out Statement gone));
+            _real.Authority.Play(gone, OwnWorld.Wish, 1);
+            yield return Until(() => !Creature.Listens(_follower.World, "ann"), "Ann is still visible in the headset");
+            int asked = toAnn.Count + toBuild.Count;
+            string finished = _link.Build(draft);
+            Assert.IsNotNull(finished, "approval was not sent");
+            yield return Until(() => ended.Any(one => one.Request == finished), "the approval never ended");
+            WishNotice unheard = ended.Single(one => one.Request == finished);
+            Assert.AreEqual(("failed", "nobody_there"), (unheard.State, unheard.Code));
+            Assert.AreEqual(asked, toAnn.Count + toBuild.Count, "the missing recipient does not send the words to a builder");
 
             // and what they ride there has guns
             int felt = 0;

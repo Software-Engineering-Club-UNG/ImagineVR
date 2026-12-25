@@ -78,7 +78,7 @@ namespace ImagineVR
         public static string ForLog(Turn turn, Statement s, string line)
         {
             bool told = s.Op == "prefs" || turn.Private || turn.Preferred && (s.Op == "say" || s.Op == "think");
-            return told ? "(" + s.Op + ", " + line.Length + " letters)" : line;
+            return told ? "(" + s.Op + ", " + line.Length + " letters)" : s.LogLine(line);
         }
 
         // ------------------------------------------------------------------ seen and changed

@@ -77,6 +77,7 @@ class Wish:
         self.grant = grant
         self.words, self.digest = words, words.digest if words else None
         self.to = words.to if words else ""
+        self.checked = words.checked if words else ""
         self.workshop = bool(words and words.workshop)
         self.state, self.code, self.message = "heard", None, None
         self.tries = 0                          # how often the world has asked for its turn and was answered
@@ -177,7 +178,13 @@ class Wishes:
 
     def _to_world(self, kind: str, wish: Wish) -> None:
         if self.room.here:
-            more = {"to": wish.to or None, **({"workshop": True} if wish.workshop else {})} if kind == "wish" else {}
+            more = {}
+            if kind == "wish":
+                more["to"] = wish.to or None
+                if wish.workshop:
+                    more["workshop"] = True
+                if wish.checked:
+                    more["checked"] = wish.checked
             self.room.out.append((WORLD, {"k": kind, "request": wish.request, **more}))
 
     def _is(self, wish: Wish, state: str, always: bool = False) -> None:

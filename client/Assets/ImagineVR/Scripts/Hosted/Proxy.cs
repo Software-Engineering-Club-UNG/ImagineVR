@@ -39,6 +39,8 @@ namespace ImagineVR
         public bool Known => _known || _put;
         /// <summary>Changes when an accepted pose or a move by the world breaks continuity.</summary>
         internal uint PoseCut { get; private set; }
+        /// <summary>Moves imposed by the world, which invalidate a wish's earlier pose.</summary>
+        internal uint Repositioned { get; private set; }
         internal int Ride => _world.Vehicle.HostedNumber;
         /// <summary>Where they stand: their head is over it.</summary>
         public Vector3 Feet => new Vector3(Head.position.x, transform.position.y, Head.position.z);
@@ -115,6 +117,7 @@ namespace ImagineVR
             _to = _from = Now;
             _put = true;
             PoseCut++;
+            Repositioned++;
             _putAge = 0f;
             LeftGrabber.Leaps();
             RightGrabber.Leaps();
@@ -122,6 +125,7 @@ namespace ImagineVR
 
         internal void ExitedRide()
         {
+            Repositioned++;
             _from = _to = Now;
             LeftGrabber.Leaps();
             RightGrabber.Leaps();

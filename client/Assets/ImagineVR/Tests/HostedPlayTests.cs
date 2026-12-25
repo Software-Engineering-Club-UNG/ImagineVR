@@ -258,20 +258,22 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>What they have before their eyes, left in $CHECK_OUT/play-along, or another folder there, to be looked at.</summary>
-        void Photo(string name, string folder = "play-along")
+        void Photo(string name, string folder = "play-along") => Photo(_rig, name, folder);
+
+        internal static void Photo(Rig rig, string name, string folder)
         {
             var eye = new RenderTexture(1280, 1100, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
-            (float wide, RenderTexture was) = (_rig.Cam.fieldOfView, RenderTexture.active);
-            _rig.Cam.fieldOfView = 84f;
-            _rig.Cam.targetTexture = eye;
-            _rig.Cam.Render();
+            (float wide, RenderTexture was) = (rig.Cam.fieldOfView, RenderTexture.active);
+            rig.Cam.fieldOfView = 84f;
+            rig.Cam.targetTexture = eye;
+            rig.Cam.Render();
             RenderTexture.active = eye;
             var into = new Texture2D(eye.width, eye.height, TextureFormat.RGB24, false);
             into.ReadPixels(new Rect(0, 0, eye.width, eye.height), 0, 0);
             into.Apply();
             RenderTexture.active = was;
-            _rig.Cam.targetTexture = null;
-            _rig.Cam.fieldOfView = wide;
+            rig.Cam.targetTexture = null;
+            rig.Cam.fieldOfView = wide;
             if (Environment.GetEnvironmentVariable("CHECK_OUT") is string kept)
             {
                 Directory.CreateDirectory(Path.Combine(kept, folder));

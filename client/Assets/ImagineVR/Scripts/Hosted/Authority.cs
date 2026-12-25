@@ -50,7 +50,7 @@ namespace ImagineVR
         World _world;
         Ledger _ledger;
         Saves _history;
-        bool _landed, _replaced;
+        bool _landed, _replaced, _heldByLocks, _blockedClear;
         string _replacing;
         Vector3 _historyFeet;
         float _historyYaw;
@@ -180,29 +180,34 @@ namespace ImagineVR
             {
                 EndHistoryTurn();
                 _ready = null;
-                _private = _landed = false;
+                _private = _landed = _heldByLocks = _blockedClear = false;
                 _history.BeginTurn(null);
             }
             (_request, _line) = (request, line);
             _private |= s.Flag("private");
-            string said = MiniJson.Serialize(s.Fields);
+            string said = s.LogLine();
             SessionLog.Write("play", "op", s.Op, "statement", _private ? "(" + said.Length + " letters)" : said);
             bool landed = false;
-            if (s.Op == "ready") _ready = s;
-            else if (s.IsWorld && !Told(s.Op))
+            if (s.Op == "ready" && !_blockedClear) _ready = s;
+            else if (s.IsWorld && !Told(s.Op) && !_blockedClear)
             {
                 s.Line = line;
                 var left = new List<string>();
-                foreach (Statement each in _world.Locks.Within(s, left, out _))
+                foreach (Statement each in _world.Locks.Within(s, left, out _blockedClear))
                 {
                     _history.Mark();
                     landed |= Build(each);
                 }
                 _landed |= landed;
-                if (left.Count > 0) _world.Note("locked, and left as it was: " + string.Join(", ", left.ConvertAll(id => id.Replace('_', ' '))));
+                if (left.Count > 0)
+                {
+                    _heldByLocks = true;
+                    string names = string.Join(", ", left.ConvertAll(id => id.Replace('_', ' ')));
+                    _world.Note(_blockedClear ? "locked: " + names + ". Unlock it before asking for a new world." : "locked, and left as it was: " + names);
+                }
                 Look();
             }
-            return new WorldWishQueue.Applied(landed, _ready != null && _world.Outcomes.Wanting(_ready.StrList("needs")) == null, Generation, Revision);
+            return new WorldWishQueue.Applied(landed, _ready != null && _world.Outcomes.Wanting(_ready.StrList("needs")) == null, Generation, Revision, _heldByLocks);
         }
 
         /// <summary>What is the wearer's to hear, or the service's to see to.</summary>
@@ -237,7 +242,15 @@ namespace ImagineVR
             _history.TurnEnded();
         }
 
-        string Replace(string what)
+        public void Retrace(Statement history, string request)
+        {
+            string what = history.Str("act") == "redo" ? "redo" : "undo";
+            string result = Replace(what, history, request);
+            if (result == "no_such") _world.Note(what == "undo" ? _history.NoUndo : _history.NoRedo);
+            if (result == "not_tracked") _world.Note("Tracking was lost. Look around and ask again.");
+        }
+
+        string Replace(string what, Statement history = null, string request = null)
         {
             if (!Wearer.Here) return "not_tracked";
             if (what == "undo" && !_history.CanUndo || what == "redo" && !_history.CanRedo) return "no_such";
@@ -247,6 +260,7 @@ namespace ImagineVR
                 _request = null;
             }
             _replacing = what == "reset" ? "reset" : "history";
+            _replaceRequest = request;
             _historyFeet = Wearer.Feet;
             _historyYaw = Wearer.transform.eulerAngles.y;
             _world.RebuildingHosted = true;
@@ -256,6 +270,7 @@ namespace ImagineVR
                 _history.ForgetUndo();
                 _replaced = true;
             }
+            else if (history != null) _history.Retrace(history);
             else if (what == "undo") _history.Undo();
             else _history.Redo();
             return "done";
@@ -263,9 +278,9 @@ namespace ImagineVR
 
         void Replaced()
         {
-            string why = _replacing, loadId = _loadId, loadRequest = _loadRequest;
+            string why = _replacing, loadId = _loadId, request = _replaceRequest;
             long loadedTick = _loadedTick;
-            _replacing = _loadId = _loadRequest = null;
+            _replacing = _loadId = _replaceRequest = null;
             _loadedTick = 0;
             _world.RebuildingHosted = false;
             if (!_replaced) return;
@@ -279,6 +294,8 @@ namespace ImagineVR
             _stood.Clear();
             _hurt.Clear();
             _doors.Clear();
+            _unready.Clear();
+            _unsure.Clear();
             _joints.Clear();
             _game.Clear();
             _vars.Clear();
@@ -290,7 +307,7 @@ namespace ImagineVR
             if (why == "load") SeedLoadedBaseline();
             if (why == "history") Wearer.Goes(_historyFeet, _historyYaw);
             Wearer.Unposed();
-            _up.NewWorld(Generation, why, loadId, loadRequest);
+            _up.NewWorld(Generation, why, loadId, request);
         }
 
         /// <summary>Syncs the diff trackers to the freshly loaded world so revision 1 only reports subsequent changes.</summary>
@@ -303,11 +320,16 @@ namespace ImagineVR
             Scenery();
             Loose(true);
             Rest();
+            Presses(true);
             Game();
             _puts.Clear();
             _changes.Clear();
             _events.Clear();
         }
+
+        public BuilderContext Context(BuilderPosition place = default) => new BuilderContext(BuilderContext.State(_world, Wearer, _history, place), _world.Play.Header(), _history.History(), _ledger.Count > 0, _world.Outcomes.Header);
+
+        public BuilderPosition Position() => BuilderContext.Where(_world, Wearer, Generation, Wearer.Ride, Wearer.Repositioned);
 
         public string Statements() => Saves.ForServer(_ledger.Lines(true));
 
@@ -370,6 +392,7 @@ namespace ImagineVR
             Loose(stand);
             Ride();
             Rest();
+            Presses(_puts.Count > 0);
             Game();
             _puts.RemoveAll(put => put == null);
             _puts.AddRange(_changes);
@@ -582,6 +605,39 @@ namespace ImagineVR
             foreach (string id in new List<string>(_joints.Keys)) if (!joints.ContainsKey(id)) { _joints.Remove(id); Change("joint", "id", id, "holds", new List<object>()); }
         }
 
+        /// <summary>
+        /// Which switches would not work now. The headset says so before one is pressed. Another word for one is told when it has been so for a moment: a condition near its
+        /// limit (how far, how fast, the time) can change many times in a second, and each would be a commit. What a press comes to is asked when it is pressed.
+        /// </summary>
+        /// <param name="now">Something new is told anyway, and this with it.</param>
+        void Presses(bool now)
+        {
+            _world.Rules.Unready(_unreadyNow);
+            Dictionary<string, object> changed = null;
+            void Say(string id, string code)
+            {
+                if ((_unready.TryGetValue(id, out string told) ? told : null) == code) { _unsure.Remove(id); return; }
+                if (!_unsure.TryGetValue(id, out var was) || was.Code != code) _unsure[id] = was = (code, Tick);
+                if (now || Tick - was.Since >= Sure) (changed ??= new Dictionary<string, object>())[id] = code;
+            }
+            _asked.Clear();
+            _asked.UnionWith(_unreadyNow.Keys);
+            _asked.UnionWith(_unready.Keys);
+            _asked.UnionWith(_unsure.Keys);
+            foreach (string id in _asked) Say(id, _unreadyNow.TryGetValue(id, out string code) ? code : null);
+            if (changed == null) return;
+            foreach (var each in changed)
+            {
+                _unsure.Remove(each.Key);
+                if (each.Value is string code) _unready[each.Key] = code; else _unready.Remove(each.Key);
+            }
+            Change("press", "rules", changed);
+        }
+        const int Sure = 18;
+        readonly Dictionary<string, string> _unready = new Dictionary<string, string>(), _unreadyNow = new Dictionary<string, string>();
+        readonly Dictionary<string, (string Code, long Since)> _unsure = new Dictionary<string, (string, long)>();
+        readonly HashSet<string> _asked = new HashSet<string>();
+
         static string Words(object value) => MiniJson.Serialize(new Dictionary<string, object> { ["v"] = value });
 
         /// <summary>
@@ -701,6 +757,12 @@ namespace ImagineVR
             var locked = new List<object>();
             _world.Structures.LeftDoors(open, locked);
             Line("doors", new Dictionary<string, object> { ["open"] = open, ["locked"] = locked });
+            if (_unready.Count > 0)
+            {
+                var rules = new Dictionary<string, object>();
+                foreach (var each in _unready) rules[each.Key] = each.Value;
+                Line("press", new Dictionary<string, object> { ["rules"] = rules });
+            }
             List<float[]> dug = _world.Terrain.Changes;
             if (dug.Count > 0) Line("ground", new Dictionary<string, object> { ["edits"] = dug.ConvertAll(edit => (object)HostedState.Numbers(edit)) });
             foreach (Group g in _world.Objects.Groups)

@@ -199,7 +199,9 @@ and not only what is new, so one that is late or comes twice changes nothing. Ea
 
 ## Client
 
-For the beta pairing flow, open **Host a session** on the Mac, then **Open to nearby headsets** and **Pair a headset**. In the beta Quest app, choose **Nearby computers** and enter the six digits or choose **Scan desktop QR**. Both devices need to be on the same private network. The Quest's **Play standalone** option opens the standalone player. During hosted play the headset handles walking, climbing and immediate grip feedback. The Mac resolves throws, tool use, doors and shared effects. See [Hosted play](docs/hosted-play.md) for development status and verification commands. When the wearer allows watching, **Live view** on the Mac opens **Through their eyes** and also offers **Follow**, **Free flight**, and **Tabletop**. If they allow **Help** or **Mischief** too, whoever is at the Mac can send them fireflies that show a way, a parade of ducks or a silly hat; **B** in the headset sends it all away. No model is asked for it, and it is in no save, rule or score.
+For the beta pairing flow, open **Host a session** on the Mac, then **Open to nearby headsets** and **Pair a headset**. In the beta Quest app, choose **Nearby computers** and enter the six digits or choose **Scan desktop QR**. Both devices need to be on the same private network. The Quest's **Play standalone** option opens the standalone player. During hosted play the headset handles walking, climbing and immediate grip feedback. The Mac resolves throws, tool use, doors and shared effects. Look at a nearby character when you send your words to speak to them. On an armed ground ride, **B** fires once per press. In an armed aircraft, hold the right trigger to fire. See [Hosted play](docs/hosted-play.md) for development status and verification commands. When the wearer allows watching, **Live view** on the Mac opens **Through their eyes** and also offers **Follow**, **Free flight**, and **Tabletop**. If they allow **Help** or **Mischief** too, whoever is at the Mac can send them fireflies that show a way, a parade of ducks or a silly hat. The headset tells you when **B** can send those effects away. No model is asked for it, and it is in no save, rule or score.
+
+In a hosted world, a request like “put a pine tree in front of me” uses where the wearer was looking when they asked. Checking the words first keeps that place if the wearer walks or turns before approval.
 
 Open `client/` in Unity 6000.3.26f1, open `Assets/ImagineVR/Scenes/Main`, press Play.
 Desktop: **Enter** types, **Space** speaks, right mouse looks, **WASD** moves, hold **E / Q** to grab with the right / left hand; release to drop or throw
@@ -422,7 +424,7 @@ lose is beside the trace in `held-*.ndjson`; the script takes in what a process 
 ```
 client/Assets/ImagineVR/Scripts/
   App/       Startup (what a run is: a player, pictures or the host), ImagineApp (builds everything of a player), Rig (head, hands, input, Grabber),
-             Vehicle (ride), Conductor (plays statements at a readable pace), Hints,
+             Vehicle (ride), Conductor (plays statements at a readable pace), Hints, PressHint (what a switch says when an empty hand points at it),
              SessionLog, SnapshotRunner (pictures, in the editor or a built player)
   Host/      HostApp (the Mac app that hosts), Opening and Clearing (what it begins with, drawn in code), HostWorld (the hosted Unity world and spectator lifecycle),
              SpectatorCamera (read-only Through their eyes/Follow/Free flight/Tabletop camera with zero colliders/triggers/tags),
