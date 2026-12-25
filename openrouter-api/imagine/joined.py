@@ -16,14 +16,14 @@ import re
 from bisect import bisect_right
 from collections import Counter
 
+from .windows import order
+
 ROLES = ("headset", "host", "service")
 DRIFT = 0.0001              # so much may two clocks move apart: 0.1 ms in a second
 JUMP = 1000.0               # ms by which the time of day has moved against the clock that only goes on
 _ID, _WORD = re.compile(r"[0-9a-f]{16}"), re.compile(r"[a-z0-9_]{1,24}")
 # in one request each of these comes after those before it
 STAGES = ("asked", "transcribed", "dispatched", "first_token", "first_placed", "first_shown", "usable")
-
-from .windows import order
 
 
 # ---------------------------------------------------------------------------- reading
