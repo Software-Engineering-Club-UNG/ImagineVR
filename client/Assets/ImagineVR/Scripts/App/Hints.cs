@@ -200,7 +200,6 @@ namespace ImagineVR
         public void Arm()
         {
             Away();
-            _rideOwed = false;
             _takes = _uses = _folds = _rides = 0;
             _talkOwed = true;
             _talkAt = Time.time + 2f;   // after the welcome has typed itself out
@@ -237,7 +236,7 @@ namespace ImagineVR
             }
 
             // how to make a ride go: it stays until they set it going, or get off
-            if (_rideOwed) { _rideOwed = false; OfferRide(_rideFlies); }
+            if (_rideOwed && !silent) { _rideOwed = false; OfferRide(_rideFlies); }      // (they may have come in on it)
             Ridden? on = Ride();
             bool moving = on is Ridden going && Mathf.Abs(going.Speed) > 0.5f;
             if (_ride != null && (moving || on == null)) { _ride.Dismiss(); _ride = null; }

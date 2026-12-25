@@ -70,7 +70,7 @@ namespace ImagineVR
         readonly Dictionary<string, (double Value, double Rate, float At)> _clocks = new Dictionary<string, (double, double, float)>();
         int _dug, _ridden;
         string _armed;      // what fires the guns of the ride, as it was told last
-        string _gauge;      // and its dashboard, and the step at which that was told
+        string _gauge = "";      // and its dashboard, and the step at which that was told: on foot there is none, and nobody has got off anything
         long _gauged;
 
         readonly List<HostedState.Thing> _now = new List<HostedState.Thing>();

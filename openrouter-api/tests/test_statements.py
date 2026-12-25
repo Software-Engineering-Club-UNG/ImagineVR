@@ -167,3 +167,25 @@ def test_a_place_that_is_new_is_told_from_an_edit(monkeypatch, world, text, writ
     for raw in written:
         it.play(raw, True, LEAD)
     assert it.turn.enriching() is new
+
+
+BALL = {"op": "spawn", "id": "ball", "asset": "ball", "at": [0, 0, 1.5], "physics": True}
+MEADOW = {"op": "terrain", "type": "flat", "material": "grass"}
+
+
+@pytest.mark.parametrize("text, world, first, ground", [
+    ("a red ball", [], [], True),
+    ("a red ball", [], [{"op": "sky", "preset": "morning"}], True),
+    ("a red ball", [], [MEADOW], False),                                    # there is one
+    ("a red ball", [MEADOW], [], False),
+    ("a ball in space", [], [], False),                                     # they want none
+    ("a red ball", [], [{"op": "sky", "preset": "deep_space"}], False),
+    ("a red ball", [{"op": "spawn", "id": "rock", "asset": "rock", "at": [0, 0, 5]}], [], False),       # a place that stands without
+])
+def test_what_is_loose_does_not_fall_out_of_an_empty_world(text, world, first, ground):
+    of = lines(text=text, world=world)
+    for each in first:
+        of.play(each, False, LEAD)
+    played = [each["op"] for each in of.play(BALL, False, LEAD) if each["op"] != "status"]
+    assert played == (["terrain", "spawn"] if ground else ["spawn"])
+    assert [each["op"] for each in of.play({**BALL, "id": "other"}, False, LEAD)] == ["spawn"]

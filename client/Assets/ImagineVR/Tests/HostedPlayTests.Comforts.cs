@@ -50,6 +50,7 @@ namespace ImagineVR.Tests
         {
             FeltRig rig = Feels();
             _play.Types = (_, _) => First;
+            foreach (AudioSource left in Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None)) left.Stop();      // (of the test before)
             yield return Enters("{'op':'sky','preset':'day','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'post','asset':'street_lamp','at':[3,0,6]}");
             yield return Frames(3);
             Assert.IsEmpty(rig.Felt, "a world that is put up whole is put up in silence");
@@ -124,7 +125,8 @@ namespace ImagineVR.Tests
         public IEnumerator ARideSaysHowToDriveItAndShowsItsDashboard()
         {
             ImagineApp.Quiet = false;
-            yield return Enters("{'op':'sky','preset':'day','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}", "{'op':'ride','asset':'sports_car'}");
+            yield return Enters("{'op':'sky','preset':'day','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'post','asset':'street_lamp','at':[9,0,9]}",
+                "{'op':'ride','asset':'sports_car'}");
             yield return Until(() => Says("to get off"), "not told how to drive");
             Assert.IsTrue(Says("to go"), "it is a car");
             int number = _play.Follower.Riding.Value.I;

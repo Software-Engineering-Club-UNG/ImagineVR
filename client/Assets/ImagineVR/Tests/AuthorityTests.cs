@@ -102,6 +102,18 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator WhoStandsOnTheirFeetIsLeftWhereTheyAre()
+        {
+            yield return Build("{'op':'terrain','type':'flat','t':0.1}");
+            int before = _mac.Commits.Count;
+            _mac.HasLease = true;
+            yield return Until(() => _mac.Authority.Tick > 120, "a second and a half");
+            _mac.HasLease = false;
+            Assert.IsEmpty(_mac.Changes("ride"), "they have got off nothing");
+            Assert.IsEmpty(_mac.Changes("player", before), "and nobody puts them anywhere, so what they say is still about the place where they said it");
+        }
+
+        [UnityTest]
         public IEnumerator SlowMotionIsTheWorldsAndStandsWithIt()
         {
             yield return Build("{'op':'terrain','type':'flat','t':0.1}");
