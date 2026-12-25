@@ -111,6 +111,22 @@ namespace ImagineVR.Tests
             cam.nearClipPlane = near;
         }
 
+        /// <summary>A rule had begun to darken their view when they went to another world. Nobody would ever have ended it.</summary>
+        [UnityTest]
+        public IEnumerator AViewThatWasDarkIsClearInTheNextWorld()
+        {
+            Comfort[] Before() => _rig.Head.GetComponentsInChildren<Comfort>(true);
+            yield return Enters(Garden);
+            int many = Before().Length;
+            _play.Hud.Fade(1.5f, Color.black);
+            yield return new WaitForSeconds(0.6f);
+            Assert.IsTrue(Before().Any(each => each.GetComponent<MeshRenderer>().enabled), "it is dark");
+            for (int i = 0; i < 3; i++) yield return Enters(Garden);
+            yield return new WaitForSeconds(0.6f);
+            Assert.AreEqual(many, Before().Length, "none of the worlds before is before their eyes");
+            Assert.IsFalse(Before().Any(each => each.GetComponent<MeshRenderer>().enabled), "it is dark still");
+        }
+
         IEnumerator GripsIt(bool on)
         {
             InputSystem.QueueStateEvent(_keys, on ? new KeyboardState(Key.E) : new KeyboardState());

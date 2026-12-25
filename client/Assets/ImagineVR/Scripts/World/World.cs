@@ -717,6 +717,7 @@ namespace ImagineVR
             Structures?.Dispose();
             Terrain?.Dispose();
             Objects?.Dispose();
+            Sky?.Dispose();
             Roads?.Dispose();
             Play?.Zones.Dispose();
             foreach (UnityEngine.Object each in _own) if (each != null) Destroy(each);

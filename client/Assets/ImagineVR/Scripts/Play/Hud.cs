@@ -93,6 +93,21 @@ namespace ImagineVR
             if (head != null) _fade = Comfort.Create(head);
         }
 
+        /// <summary>What it has put before their eyes goes with it: play with a Mac makes another of these for each world, and a fade that the old one had begun would never end.</summary>
+        void OnDestroy()
+        {
+            if (_fade != null) Destroy(_fade.gameObject);
+            if (_stripPanel != null) Destroy(_stripPanel);
+            foreach (var board in _boards.Values) Unmake(board.root);
+        }
+
+        static void Unmake(GameObject board)
+        {
+            if (board == null) return;
+            foreach (MeshRenderer each in board.GetComponentsInChildren<MeshRenderer>(true)) if (each.sharedMaterial != null && each.sharedMaterial.name == "Board") Destroy(each.sharedMaterial);
+            Destroy(board);
+        }
+
         TextMeshPro Text(Transform parent, float size, TextAlignmentOptions align)
         {
             var go = new GameObject("Text");
@@ -183,7 +198,7 @@ namespace ImagineVR
 
         public void Board(string id, Vector3 at, Quaternion facing, float size, string title, List<string> show)
         {
-            if (_boards.TryGetValue(id, out var old) && old.root != null) Destroy(old.root);
+            if (_boards.TryGetValue(id, out var old)) Unmake(old.root);
             var root = new GameObject("Board_" + id);
             root.transform.SetParent(World != null ? World.transform : transform, false);
             root.transform.SetPositionAndRotation(at, facing * Quaternion.Euler(0f, 180f, 0f));     // its face towards where the user stood
@@ -218,7 +233,7 @@ namespace ImagineVR
 
         public void Clear()
         {
-            foreach (var b in _boards.Values) if (b.root != null) Destroy(b.root);
+            foreach (var b in _boards.Values) Unmake(b.root);
             _boards.Clear();
             foreach (Callout c in _bubbles.Values) if (c != null) c.Dismiss();
             _bubbles.Clear();

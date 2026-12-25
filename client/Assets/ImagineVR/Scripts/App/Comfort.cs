@@ -41,6 +41,12 @@ namespace ImagineVR
             return c;
         }
 
+        void OnDestroy()
+        {
+            Destroy(_material);
+            Destroy(GetComponent<MeshFilter>().sharedMesh);
+        }
+
         /// <summary>How much to narrow the view, 0 to 1. It closes quickly and opens gently.</summary>
         public void Set(float target, float dt)
         {

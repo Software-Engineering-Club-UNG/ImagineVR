@@ -208,6 +208,9 @@ namespace ImagineVR
         /// <summary>Lightning lighting up the sky, 0..1.</summary>
         public float Flash { get; set; }
 
+        /// <summary>The world goes. Its sky stays only as long as there is no other.</summary>
+        public void Dispose() { if (_material != null && RenderSettings.skybox != _material) UnityEngine.Object.Destroy(_material); }
+
         public SkySystem()
         {
             Library.EnsureLoaded();
