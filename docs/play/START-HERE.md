@@ -6,11 +6,24 @@ How to install the two apps is in `INSTALL.md`, which comes with them. Words in 
 ## 1. The Mac, once
 
 1. Open the app. The opening can be skipped with a click or a key.
-2. **Settings**, then **AI key**. Paste a key from OpenRouter and press **Check the key**, which is free. **Remember on this Mac** keeps it in the Keychain; otherwise it is gone when the app closes.
+2. **Settings**, then **Who builds**. There are two ways, and you can change at any time:
+   - **OpenRouter**: paste a key from OpenRouter and press **Check the key**, which is free. **Remember on this Mac** keeps it in the Keychain; otherwise it is gone when the app closes.
+   - **Claude**: the Claude that you already use on this Mac builds, and there is no key. See "Building with your own Claude" below.
 3. **Settings**, then **Speech**. **Download** fetches the files that understand speech, about 148 MB, once. If they are on this Mac already they are found and only read. Without them you can still type in the headset.
-4. **Settings**, then **Spending**. Set a limit in dollars before you build anything. Building costs money at OpenRouter; opening the app, pairing, the workshop, saving and watching cost nothing.
+4. With OpenRouter: **Settings**, then **Spending**. Set a limit in dollars before you build anything. Building costs money at OpenRouter; opening the app, pairing, the workshop, saving and watching cost nothing.
 
 The home screen says under *What is ready* how each part is. You can go on with speech or the AI missing: the workshop needs neither.
+
+### Building with your own Claude
+
+You need the Claude app or Claude Code on this Mac, and ImagineVR in the Applications folder. While Claude builds, ImagineVR asks OpenRouter nothing; what you use of Claude counts towards your Claude plan's own limits.
+
+1. Choose **Claude** and switch it on.
+2. Give Claude the tools, once. For the Claude app: **Add to the Claude app**, and confirm in its window. For Claude Code: **Copy the line for Claude Code**, and run it in Terminal.
+3. Copy the sentence that the page shows, "Build for ImagineVR: ...", into a new chat and send it. In Claude Code, leave its questions for permission switched on, most of all when somebody else wears the headset.
+4. When the page says that Claude is listening, speak your wish in the headset. The world grows while Claude writes it. Keep that chat open for as long as you play.
+
+**Disconnect** shuts Claude out at once, also halfway through a wish. What is built stays.
 
 ## 2. Put the two together
 
@@ -65,7 +78,8 @@ On the Mac, **Live view** opens **Through their eyes**, which follows where the 
 | The Mac is not under **Nearby computers** | System Settings, Privacy & Security, Local Network: allow ImagineVR. Then use **Scan desktop QR**. |
 | Neither way connects | Both on the same Wi-Fi, and not a guest network: those keep devices apart. If the Mac's firewall asks, allow ImagineVR. |
 | The Mac and the headset are said not to match, with a build of each | The two apps have to come from the same folder. Install both again; your saves stay. |
-| It hears you, and nothing is built | **Settings**, **AI key**: **Check the key**. Then **Spending**: the limit may be reached. |
+| It hears you, and nothing is built | With OpenRouter: **Settings**, **Who builds**: **Check the key**. Then **Spending**: the limit may be reached. |
+| "Claude isn't waiting for wishes" | On the Mac, send Claude the sentence that the page shows, and wait until it says listening. |
 | It does not hear you | On the Mac: **Settings**, **Speech**. Until then, X and **Type a request**. |
 | The world stands still | The connection is broken and being mended. Wait, and do not start over: that is not what it is for. |
 
