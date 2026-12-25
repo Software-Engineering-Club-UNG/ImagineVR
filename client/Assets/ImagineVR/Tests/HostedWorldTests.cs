@@ -249,6 +249,7 @@ namespace ImagineVR.Tests
             string folder = Path.Combine(ImagineApp.Data, "world-trace-tests");
             if (Directory.Exists(folder)) Directory.Delete(folder, true);
             string[] Told() => Directory.GetFiles(folder, "trace-" + game + "-host-*").SelectMany(Hosted.Peeks).Select(each => MiniJson.ParseObject(each).Text("event")).ToArray();
+            double Slow() => Directory.GetFiles(folder, "trace-*").SelectMany(Hosted.Peeks).Select(MiniJson.ParseObject).Where(each => each.Text("event") == "sample").Last().Under("details").Number("slow_frames").Value;
             _world.Dispose();
             _world = _stand.At = new HostedWorld(_service.Port, _service.Port, "token", _stand, () => _clock, () => _day, "none", trace: new HeadsetTrace(folder, "1.0.0-test", () => _clock / 1000.0, "host"));
             try
@@ -259,11 +260,16 @@ namespace ImagineVR.Tests
                 _service.Says("k", "room", "e", 1.0, "state", "active", "participant", First, "trace", game, "g", 1.0, "rev", 0.0);
                 Until(() => _world.RoomState == "active", "nobody plays");
                 _stand.Changes();
-                for (int i = 0; i < 110; i++, _clock += 10, _day += 10) Frame();        // (a step of a second would be a world that stood still, and trouble)
+                // as 60 frames a second come on a Mac: none is missed, though a third of them take a little more than 16.7 ms
+                for (int i = 0; i < 66; i++, _clock += 16.8, _day += 16.8) Frame();
                 Until(() => Directory.Exists(folder) && Directory.GetFiles(folder, "held-" + game + "-host-*").Length == 1, "nobody looks after it");
                 CollectionAssert.DoesNotContain(Told(), "committed", "it went well, and is not worth telling yet");
                 _service.Says("k", "keep");
                 Until(() => Told().Contains("committed"), "it does not do as the service says");
+                Assert.AreEqual(0.0, Slow());
+                for (int i = 0; i < 70; i++, _clock += i <= 8 ? 33.4 : 16.8, _day += i <= 8 ? 33.4 : 16.8) Frame();
+                Until(() => Slow() > 0.0, "nobody is told of frames that were missed");
+                Assert.AreEqual(8.0, Slow());
                 _world.Dispose();
                 CollectionAssert.IsSubsetOf(new[] { "committed", "sample", "health" }, Told());
                 Assert.IsEmpty(Directory.GetFiles(folder, "held-*"), "it was closed");

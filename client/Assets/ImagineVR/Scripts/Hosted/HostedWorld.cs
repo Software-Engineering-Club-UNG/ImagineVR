@@ -198,6 +198,8 @@ namespace ImagineVR
         /// <summary>Whether the world may be stepped at this moment.</summary>
         public bool HasLease => !_disposed && RoomState == "active" && _lease.Holds(_clock());
 
+        /// <summary>The Mac's world makes 60 frames a second, and a third of them take a little more than 16.7 ms. One that was missed makes it 33.</summary>
+        const double Missed = 25.0;
         readonly HeadsetTrace _trace;
         readonly ClockBounds _clocks = new ClockBounds();
         readonly Dictionary<long, long> _renewSent = new Dictionary<long, long>();
@@ -326,7 +328,7 @@ namespace ImagineVR
                 if (!double.IsNaN(_lastTick))
                 {
                     double gap = now - _lastTick;
-                    if (gap > 16.7) _sampleSlow++;
+                    if (gap > Missed) _sampleSlow++;
                     if (gap > 20.0) _lateMs = Math.Max(_lateMs, gap - 20.0);
                 }
                 _lastTick = now;
