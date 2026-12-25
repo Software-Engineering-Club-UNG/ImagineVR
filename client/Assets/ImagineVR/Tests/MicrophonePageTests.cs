@@ -333,6 +333,9 @@ namespace ImagineVR.Tests
             Assert.AreEqual((false, "Connecting"), (Of<bool>("_menu"), Page));
             NothingIsLeft("going back into the world");
             yield return Until(() => _mac.All.Contains("\"k\":\"stop\",\"request\":\"" + _mac.Wished[2].Request + "\""), "the Mac goes on with it");
+            // one that they had left before the Mac had it
+            typeof(QuestLobby).GetMethod("MacSays", Inst).Invoke(_lobby, new object[] { new WishNotice { Request = "0123456789abcdef", State = "heard" } });
+            yield return Until(() => _mac.All.Contains("\"k\":\"stop\",\"request\":\"0123456789abcdef\""), "the Mac goes on with one for nobody");
 
             // and the next time they talk is a wish as ever
             yield return Until(() => voice.enabled, "nobody hears them");

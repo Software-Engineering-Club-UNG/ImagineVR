@@ -586,7 +586,8 @@ namespace ImagineVR.Tests
             if (spare) _breaks = reach => new MissingMethodException("x");
             var tried = new List<WishNotice>();
             var wished = new List<WishNotice>();
-            _link.Tried += tried.Add;
+            var taken = new List<string>();
+            _link.Tried += notice => { if (notice.State == "heard") taken.Add(notice.Request); else tried.Add(notice); };
             _link.WishChanged += wished.Add;
             byte[] wav = Voice.EncodeWav(new float[1600], 1, 16000);
             yield return Plays();
@@ -604,6 +605,7 @@ namespace ImagineVR.Tests
             string first = _link.Try(wav);
             yield return Until(() => _mac.Wished.Count == 1, "it never came");
             Assert.AreEqual((first, "audio/wav", "always", wav.Length), _mac.Wished[0]);
+            yield return Until(() => taken.Contains(first), "nobody said that the Mac has it");
             _mac.Says("k", "turn", "request", first, "state", "transcribing", "told", 0);
             _mac.Says("k", "told", "request", first, "i", 1, "s", Hosted.Said("op", "transcript", "text", "a red boat"));
             _mac.Says("k", "turn", "request", first, "state", "stopped", "code", "check", "told", 1, "asked", 0, "landed", 0);

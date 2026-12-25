@@ -425,7 +425,9 @@ namespace ImagineVR
             }
             catch (Exception e) { SessionLog.Write("hosted", "what", "try_not_answered", "type", Kinds(e)); }
             // (what becomes of one that was taken is told as of every wish)
-            if (status != 200) _main.Enqueue(() => Tried?.Invoke(new WishNotice { Request = wish.Request, State = "failed", Code = answer.Text("code") ?? "broke_off", Message = answer.Text("message"), MayHaveCost = false }));
+            WishNotice notice = status == 200 ? new WishNotice { Request = wish.Request, State = "heard" }
+                : new WishNotice { Request = wish.Request, State = "failed", Code = answer.Text("code") ?? "broke_off", Message = answer.Text("message"), MayHaveCost = false };
+            _main.Enqueue(() => Tried?.Invoke(notice));
         }
 
         /// <summary>Nobody waits for that one any more.</summary>

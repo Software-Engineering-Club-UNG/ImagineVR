@@ -88,7 +88,11 @@ namespace ImagineVR
 
         void MacSays(WishNotice notice)
         {
-            if (notice.Request != _tried) return;
+            if (notice.Request != _tried)
+            {
+                if (notice.State == "heard") _link.Drop(notice.Request);        // they were gone before the Mac had it
+                return;
+            }
             if (notice.Line.Text("op") == "transcript" && notice.Line.Text("text") is string heard && heard.Trim().Length > 0)
             {
                 heard = heard.Trim();
