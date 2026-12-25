@@ -62,8 +62,9 @@ namespace ImagineVR
         readonly Dictionary<string, Recap> _recaps = new Dictionary<string, Recap>();     // of what is being built for them, by the name of the request
         readonly HashSet<string> _landed = new HashSet<string>();                         // and which of those have put something there
         readonly List<(string Request, bool Partial, float At)> _ended = new List<(string, bool, float)>();   // that are over, and whose recap waits for the last of it
-        bool _lights;           // the statement being played lets light into the dark room
-        float _heardAt, _rideSpeed;
+        bool _lights, _landsLit;    // the statement being played lets light into the dark room; and so does the one that waits to be heard
+        Statement _lands;           // what has landed and is heard once the commit is played: while it is, the world makes no sound
+        float _rideSpeed;
         Hints _hints;
         HeldHelp _help;
         HeardCard _card;
@@ -234,9 +235,14 @@ namespace ImagineVR
             _landed.Add(request);
             _folding.Showing(Terminal);
             // (many that come at once, after a gap, are not heard one by one)
-            if (!_lights && Time.unscaledTime - _heardAt < 0.08f) return;
-            _heardAt = Time.unscaledTime;
-            BuildFeel.Landed(s, _lights, world, _rig, Terminal.transform.position);
+            if (_landsLit) return;
+            (_lands, _landsLit) = (s, _lights);
+        }
+
+        void Feels()
+        {
+            if (_lands != null && Follower.World != null) BuildFeel.Landed(_lands, _landsLit, Follower.World, _rig, Terminal.transform.position);
+            (_lands, _landsLit) = (null, false);
         }
 
         void Recounts()
@@ -253,6 +259,8 @@ namespace ImagineVR
 
         void NoRecap()
         {
+            _lands = null;
+            _landsLit = false;
             _recaps.Clear();
             _landed.Clear();
             _ended.Clear();
@@ -408,6 +416,7 @@ namespace ImagineVR
         public void Tick(float dt, bool plays)
         {
             Follower.Tick(dt);
+            Feels();
             Rides(dt);
             TurnsTurret(dt);
             World world = Follower.World;
