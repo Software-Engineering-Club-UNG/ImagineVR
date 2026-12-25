@@ -324,6 +324,7 @@ namespace ImagineVR
                 case "outcome": Came(said); break;
                 case "turn":
                     if (said.Yes("workshop")) { Workshop = true; Saves.SetWorkshop(true); }
+                    else if ((said.Number("landed") ?? 0) > 0) { Workshop = false; Saves.SetWorkshop(false); }
                     Wishes.Turn(Wire.Word(said, "request"), said);
                     break;
                 case "told": Wishes.Told(Wire.Word(said, "request"), Wire.Whole(said, "i", 1), said.Under("s")); break;
@@ -331,7 +332,12 @@ namespace ImagineVR
                 case "saving": Saves.Saving(said); PumpSaves(); break;
                 case "safe": Saves.Safe(said); PumpSaves(); break;
                 case "ready": _goal = (Wire.Whole(said, "g"), Wire.Whole(said, "rev"), _now); break;
-                case "resync": case "world": Anew(); break;
+                case "resync": Anew(); break;
+                case "world":
+                    Workshop = false;
+                    Saves.SetWorkshop(false);
+                    Anew();
+                    break;
                 case "remembered":
                     _remembers = false;
                     Remembered = true;

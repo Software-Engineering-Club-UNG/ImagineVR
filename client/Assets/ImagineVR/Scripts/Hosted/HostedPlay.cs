@@ -18,6 +18,9 @@ namespace ImagineVR
         public Func<string, Dictionary<string, object>, HostedAct> Acts = (_, _) => null;
         public Func<string, string> Saves = _ => null;
         public Func<string> LastSaveLabel = () => null;
+        public bool Workshop;
+        /// <summary>Raised once when the workshop reaches step 6 so the lobby can show next choices.</summary>
+        public event Action WorkshopFinished;
 
         public Follower Follower { get; private set; }
         public Terminal Terminal { get; private set; }
@@ -34,7 +37,9 @@ namespace ImagineVR
         TMP_FontAsset _font;
         TypeBox _box;
         float _haltAt = -1f;
-        bool _plays, _told, _stood;       // `_stood`: they have been in the place of this seat, and stand where they do in it by their own feet
+        bool _plays, _told, _stood, _workshopHinted, _workshopDone;
+        GameObject _workshopRing;
+        TextMeshPro _workshopLabel;
 
         public static HostedPlay Of(Transform parent, Rig rig)
         {
@@ -243,6 +248,8 @@ namespace ImagineVR
             World world = Follower.World;
             if (world == null && Hud != null) { Destroy(Hud.gameObject); Hud = null; }
             if (plays != _plays) Play(plays);
+            if (world != null) UpdateWorkshopGuides(world, plays);
+            else HideWorkshopGuides();
             if (!plays)
             {
                 if (_walk != null && !_ride.HasValue) _walk.HoldWalking();
@@ -334,9 +341,96 @@ namespace ImagineVR
         {
             _view.Clear();
             _open.Clear();
-            _told = _stood = false;
+            _told = _stood = _workshopHinted = _workshopDone = false;
+            Workshop = false;
+            HideWorkshopGuides();
             Terminal.Clear();
             Terminal.SetState(TerminalState.Ready);
+        }
+
+        public void ShowFirstRequestGuide()
+        {
+            bool xr = _rig.XrActive;
+            Terminal.gameObject.SetActive(true);
+            Terminal.Recenter(true);
+            Terminal.SetCollapsed(false);
+            Terminal.Note("To make your own world, " + (xr ? "hold " + Controls.Talk.Name(true) + " and speak" : "press " + Controls.Type.Name(false) + " to type or hold " + Controls.Talk.Name(false) + " to speak") + ". Your first world request sends text to the AI provider set up on your Mac and may incur a charge.");
+        }
+
+        void UpdateWorkshopGuides(World world, bool plays)
+        {
+            if (!Workshop)
+            {
+                _workshopHinted = _workshopDone = false;
+                HideWorkshopGuides();
+                return;
+            }
+            if (_workshopLabel == null)
+            {
+                var go = new GameObject("Workshop badge");
+                go.transform.SetParent(Terminal.transform, false);
+                go.transform.localPosition = new Vector3(0f, 0.42f, 0f);
+                _workshopLabel = go.AddComponent<TextMeshPro>();
+                _workshopLabel.font = _font;
+                _workshopLabel.fontSize = 0.7f;
+                _workshopLabel.alignment = TextAlignmentOptions.Center;
+                _workshopLabel.color = Pal.Hex("#7FD8BE");
+                _workshopLabel.text = "LOCAL WORKSHOP · Free practice · Not saved over your world";
+                _workshopLabel.rectTransform.sizeDelta = new Vector2(2.4f, 0.25f);
+            }
+            _workshopLabel.gameObject.SetActive(plays);
+
+            double step = world.Play.Number("step");
+            Prop ball = world.Props.All.Find(p => p != null && p.GroupId == "ball");
+            if (step == 1 && ball != null)
+            {
+                if (_workshopRing == null)
+                {
+                    _workshopRing = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    _workshopRing.name = "Workshop ball outline";
+                    Destroy(_workshopRing.GetComponent<Collider>());
+                    var renderer = _workshopRing.GetComponent<Renderer>();
+                    var shader = Shader.Find("ImagineVR/Unlit");
+                    if (shader != null)
+                        renderer.sharedMaterial = new Material(shader) { color = new Color(0.35f, 0.95f, 0.75f, 0.35f) };
+                }
+                _workshopRing.transform.SetParent(ball.transform, false);
+                _workshopRing.transform.localPosition = Vector3.zero;
+                _workshopRing.transform.localRotation = Quaternion.identity;
+                _workshopRing.transform.localScale = Vector3.one * 1.18f;
+                _workshopRing.SetActive(true);
+                if (!_workshopHinted && plays)
+                {
+                    _workshopHinted = true;
+                    Terminal.Note("Local workshop: hold " + Controls.GripR.Name(_rig.XrActive) + " to pick up the ball. No AI is called.");
+                }
+            }
+            else if (_workshopRing != null) _workshopRing.SetActive(false);
+
+            if (step >= 6 && !_workshopDone)
+            {
+                _workshopDone = true;
+                RecordWorkshopDone();
+                WorkshopFinished?.Invoke();
+            }
+        }
+
+        void HideWorkshopGuides()
+        {
+            if (_workshopLabel != null) _workshopLabel.gameObject.SetActive(false);
+            if (_workshopRing != null) _workshopRing.SetActive(false);
+        }
+
+        static void RecordWorkshopDone()
+        {
+            try
+            {
+                string folder = ImagineApp.Data;
+                string path = System.IO.Path.Combine(folder, "workshop.json");
+                byte[] bytes = System.Text.Encoding.UTF8.GetBytes("{\"completed\":true}");
+                ImagineVR.Saves.WriteBytesAtomic(folder, path, bytes, keepBefore: false);
+            }
+            catch (Exception) { /* purely local preference */ }
         }
 
         // ------------------------------------------------------------------ what they ask for
@@ -425,6 +519,12 @@ namespace ImagineVR
 
         void OnDestroy()
         {
+            if (_workshopRing != null)
+            {
+                Renderer r = _workshopRing.GetComponent<Renderer>();
+                if (r != null && r.sharedMaterial != null) Destroy(r.sharedMaterial);
+                Destroy(_workshopRing);
+            }
             Follower?.Dispose();
             if (_walk != null) _walk.HoldWalking();
             if (_rig != null && _rig.Elsewhere == this) _rig.Elsewhere = null;

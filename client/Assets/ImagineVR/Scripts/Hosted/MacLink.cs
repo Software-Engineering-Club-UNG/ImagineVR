@@ -381,6 +381,18 @@ namespace ImagineVR
             return request;
         }
 
+        public string StartWorkshop()
+        {
+            string request = Guid.NewGuid().ToString("N").Substring(0, 16);
+            lock (_gate)
+            {
+                if (_leavingSince != null || !_seat.Wishes.AddWorkshop(request)) return null;
+                _seat.NoteRequest("asked", request);
+            }
+            _wake.Set();
+            return request;
+        }
+
         static bool HeaderText(string text) => text == null || text.Length <= 4096 && text.All(c => c >= 32 && c <= 126);
 
         public void StopWishes()

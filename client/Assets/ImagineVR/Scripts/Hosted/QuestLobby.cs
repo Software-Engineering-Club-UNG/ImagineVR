@@ -33,7 +33,7 @@ namespace ImagineVR
         Trouble _trouble;
         int _selected, _listPage, _digit;
         bool _stickHeld, _placed, _placedInXr, _paused, _switching, _leaving, _focused = true, _menu;
-        bool _reset;
+        bool _reset, _wantWorkshop, _replayWorkshop, _workshopDoneOpen;
         bool _scanning, _askedPermission, _permissionPending, _startAfterPermission;
         string _scanNotice, _saveNotice;
         double _scanEnds;
@@ -70,6 +70,7 @@ namespace ImagineVR
             _play.Stops = _link.StopWishes;
             _play.Acts = _link.Act;
             _play.Saves = name => _link.SaveWorld(name);
+            _play.WorkshopFinished += () => { _workshopDoneOpen = _menu = true; _selected = 0; };
             _link.WishChanged += _play.Hears;
             _link.SaveChanged += OnSaveChanged;
             ClearCode();
@@ -102,11 +103,25 @@ namespace ImagineVR
             if (_page == Page.Scan && !_paused && _focused) ReadScan();
             LinkState state = _link.State;
             World world = _play.Follower.World;
-            if (state != LinkState.Playing) _menu = _reset = false;
-            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = false; }
+            if (state != LinkState.Playing) _menu = _reset = _workshopDoneOpen = false;
+            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = _workshopDoneOpen = false; }
             // in the world the panel is only there when they want it
+            _play.Workshop = _link.Workshop;
             bool plays = state == LinkState.Playing && world != null && !_menu;
             _play.Tick(Time.deltaTime, plays && _focused && !_paused);
+            if (state == LinkState.Playing && world != null)
+            {
+                if (_wantWorkshop && !_link.Workshop)
+                {
+                    _wantWorkshop = false;
+                    _link.StartWorkshop();
+                }
+                else if (_replayWorkshop && !_link.Workshop && world.Props.All.Count == 0 && world.Objects.Groups.Count == 0)
+                {
+                    _replayWorkshop = false;
+                    _link.StartWorkshop();
+                }
+            }
             if (_panel.gameObject.activeSelf == plays)
             {
                 _panel.gameObject.SetActive(!plays);
@@ -237,6 +252,7 @@ namespace ImagineVR
                     if (text.Length == 0) text = "The Mac processes speech and runs the world. Viewing and desktop interaction are off.";
                     if (_saveNotice != null) text = _saveNotice;
                     Option("Enter world", _link.Enter);
+                    Option("Try local workshop", () => { _wantWorkshop = true; _link.Enter(); });
                     if (_link.ListSoloSaves().Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
                     if (_link.Remembered == false) Option("Remember this Mac", _link.Remember);
                     break;
@@ -247,7 +263,28 @@ namespace ImagineVR
                     title = "Playing on " + alias;
                     if (_menu)
                     {
-                        if (_reset)
+                        if (_workshopDoneOpen)
+                        {
+                            title = "Workshop complete";
+                            text = "You tried picking up, throwing, pressing and switching lights with no AI charges. Choose what to do next.";
+                            Option("Make your own world", () =>
+                            {
+                                _workshopDoneOpen = _menu = false;
+                                _play.ShowFirstRequestGuide();
+                            });
+                            Option("Try again", () =>
+                            {
+                                _workshopDoneOpen = _menu = false;
+                                if (_link.Workshop)
+                                {
+                                    _replayWorkshop = true;
+                                    _link.Act("reset", null);
+                                }
+                                else _link.StartWorkshop();
+                            });
+                            Option("Leave", Leave);
+                        }
+                        else if (_reset)
                         {
                             title = "Start over?";
                             text = "This clears the hosted world and its undo history.";
@@ -259,8 +296,12 @@ namespace ImagineVR
                         }
                         else
                         {
-                            text = SavedStatusText();
+                            text = _link.Workshop ? "LOCAL WORKSHOP · Free practice · Not saved over your world\n" + SavedStatusText() : SavedStatusText();
                             Option("Back to the world", () => _menu = false);
+                            if (!_link.Workshop) Option("Try local workshop", () =>
+                            {
+                                if (_link.StartWorkshop() != null) _menu = false;
+                            });
                             Option("Save world", SaveCurrent);
                             if (_link.ListSoloSaves().Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
                             Option("Start over…", () => { _reset = true; _selected = 0; });
