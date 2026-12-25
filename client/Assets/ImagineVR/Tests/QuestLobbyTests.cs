@@ -49,7 +49,7 @@ namespace ImagineVR.Tests
             Assert.IsFalse(Object.FindAnyObjectByType<Voice>(FindObjectsInactive.Include).enabled, "nobody listens in the lobby");
             Assert.IsFalse(Object.FindAnyObjectByType<Terminal>(FindObjectsInactive.Include).gameObject.activeInHierarchy);
 
-            typeof(QuestLobby).GetMethod("Standalone", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(lobby, null);
+            typeof(QuestLobby).GetMethod("Standalone", BindingFlags.Instance | BindingFlags.NonPublic, null, Type.EmptyTypes, null).Invoke(lobby, null);
             for (int i = 0; i < 3; i++) yield return null;
             Assert.AreEqual((1, 0, 0), (Count<ImagineApp>(), Count<QuestLobby>(), Count<HostedPlay>()));
             Assert.AreEqual((1, 1, 1, 1), (Count<World>(), Count<Rig>(), Count<Terminal>(), Count<Voice>()));
