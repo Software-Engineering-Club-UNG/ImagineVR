@@ -51,6 +51,7 @@ namespace ImagineVR
         Transform _wheel;
         PartDef _wheelPart;
         float _wheelHeld = -999f, _wheelStart, _wheelSteer, _gaugeAt, _gunAt;
+        double _firedAt = double.NegativeInfinity;      // by the clock of a headset
         Magazine _magazine = new Magazine();
         bool _canJump, _canFly;
         float _walkScale = 1f, _jumpUntil;
@@ -309,6 +310,7 @@ namespace ImagineVR
             _def = def;
             _tint = tint;
             _magazine = new Magazine();
+            _firedAt = double.NegativeInfinity;
             _offSince = -1f;
             _seatAsked = seatOverride;
             // measured from where their eyes really are: the desktop camera is at 1.6 m, but someone
@@ -1104,15 +1106,34 @@ namespace ImagineVR
         /// <summary>A vehicle that `fires` shoots from its guns, those on a turret the way it points and the rest along the nose: B on anything that drives, the right trigger on anything that flies.</summary>
         void FireMounted(in DriveInput input, bool xr)
         {
-            if (_def == null || !_def.HasMuzzle) return;
-            bool flying = _model != null && _model.Flies;
+            if (Guns == null) return;
             var kb = Keyboard.current;
-            bool pressed = xr ? (flying ? _rig.Trigger(true) > 0.6f : _rig.AltPressed)
+            bool pressed = xr ? (Guns == "trigger" ? _rig.Trigger(true) > 0.6f : _rig.AltPressed)
                               : kb != null && !ImagineApp.Typing && (kb.fKey.isPressed || (Mouse.current != null && Mouse.current.leftButton.isPressed));
-            if (!pressed || Time.time - _gunAt < Mathf.Max(_def.FireEvery, 0.05f)) return;
+            if (pressed && Time.time - _gunAt >= FireEvery && Volley()) _gunAt = Time.time;
+        }
+
+        float FireEvery => Mathf.Max(_def.FireEvery, 0.05f);
+
+        /// <summary>What fires the guns of what is ridden, for whoever wears a headset: `b`, one press at a time, on anything that drives, `trigger` on anything that flies. Null: there is nothing to fire.</summary>
+        internal string Guns => _def == null || !_def.HasMuzzle || _model == null && _guns == null ? null : _model != null && _model.Flies ? "trigger" : "b";
+
+        /// <summary>
+        /// B was pressed in a headset at that moment of its clock, in seconds: presses that reach the Mac together are as far apart as they were made. One that comes
+        /// before the gun can fire again does nothing, as here. False: there is nothing that B fires.
+        /// </summary>
+        internal bool FireFromHeadset(double at)
+        {
+            if (Guns != "b") return false;
+            if (System.Math.Abs(at - _firedAt) >= FireEvery && Volley()) _firedAt = at;
+            return true;
+        }
+
+        /// <summary>A shot from each of its guns, unless there is none left in them.</summary>
+        bool Volley()
+        {
             Transform v = _visual.transform;
-            if (!_magazine.Take(_def, v.position)) return;
-            _gunAt = Time.time;
+            if (!_magazine.Take(_def, v.position)) return false;
             Color shot = _def.ShotColored ? _def.ShotColor : Pal.Neon;
             var guns = FixedGuns;
             guns.Clear();
@@ -1122,6 +1143,7 @@ namespace ImagineVR
             foreach (Vector3 g in guns) _world.Props.Fire(v.TransformPoint(g) + aim * 0.4f, aim, shot, _def, null, carried: _model != null ? Mathf.Max(_model.Speed, 0f) * _pace : 0f);
             if (_guns != null) _guns.Fire(shot);
             else _rig.Haptic(true, 0.6f + 0.4f * _def.Recoil, 0.05f + 0.1f * _def.Recoil);
+            return true;
         }
 
         /// <summary>The dashboard: speed and gear on the ground; airspeed, height and throttle in the air.</summary>

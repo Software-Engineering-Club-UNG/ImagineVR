@@ -47,6 +47,9 @@ namespace ImagineVR
         Rig _rig;
         Vehicle _walk;
         (int I, Transform Frame, Vector3 Seat)? _ride;
+        Gunnery _aims;                  // the ring of the turret that they ride, and what that is
+        Articulated _aimed;
+        AssetDef _armour;
         Wearer _wearer;
         TMP_FontAsset _font;
         TypeBox _box;
@@ -89,8 +92,11 @@ namespace ImagineVR
 
             rig.Elsewhere = this;
             Follower = new Follower(Make, rig);
-            Follower.Refused += action => Terminal.Note(action.Code == "no_such" && action.Do is "undo" or "redo"
-                ? "There is nothing to " + action.Do + "." : Refusal(action.Code));
+            Follower.Refused += action =>
+            {
+                if (action.Do == "fire") return;        // they have got off since
+                Terminal.Note(action.Code == "no_such" && action.Do is "undo" or "redo" ? "There is nothing to " + action.Do + "." : Refusal(action.Code));
+            };
             Follower.Shown += Shows;
             Follower.Happened += once =>
             {
@@ -129,7 +135,7 @@ namespace ImagineVR
                 _walk.enabled = false;
             }
             else _walk.Follows(world);
-            world.Vehicle = _walk;
+            world.Walks(_walk);
             // an app that has been closed since doesn't know where they stood, and the Mac may have put them elsewhere while it could not say so
             if (Follower.Wearer is (Vector3 feet, float yaw, bool put) && (put || !_stood)) Goes(feet, yaw);
             _stood = true;
@@ -220,7 +226,7 @@ namespace ImagineVR
 
         internal void Colour(Grabber hand)
         {
-            if (_card.Listens || Along != null && Along.Count > 0 || _sentAway == Time.frameCount) return;      // the button is for that first
+            if (_card.Listens || Armed || Along != null && Along.Count > 0 || _sentAway == Time.frameCount) return;      // the button is for that first
             Acts("colour", HandFields(hand, hand.Held.Number));
         }
 
@@ -278,6 +284,7 @@ namespace ImagineVR
         {
             Follower.Tick(dt);
             Rides(dt);
+            TurnsTurret(dt);
             World world = Follower.World;
             if (world == null && Hud != null) { Destroy(Hud.gameObject); Hud = null; }
             if (plays != _plays) Play(plays);
@@ -285,7 +292,10 @@ namespace ImagineVR
             else HideWorkshopGuides();
             if (world == null && Along != null) { Along.Dispose(); Along = null; }
             Along?.Tick(PlayAlong.Passed);
-            if (!Asks(plays) && plays && Along != null && Along.Count > 0 && _rig.AltPressed)
+            // B does one thing: what was heard comes first, then what they ride, and then what was sent
+            bool pressed = !Asks(plays) && plays && _rig.AltPressed;
+            if (pressed && Armed) Acts("fire", new Dictionary<string, object> { ["i"] = (double)_ride.Value.I });
+            else if (pressed && Along != null && Along.Count > 0)
             {
                 _sentAway = Time.frameCount;
                 Along.Clear();
@@ -332,6 +342,27 @@ namespace ImagineVR
                 _rig.LeftGrabber.Leaps();
                 _rig.RightGrabber.Leaps();
             }
+        }
+
+        /// <summary>What they ride has guns that B fires, a press at a time.</summary>
+        bool Armed => _ride.HasValue && Follower.Guns == "b";
+
+        /// <summary>
+        /// The Mac turns a turret by where their hand and eyes are, and fires it. Here it is turned by the same, so that it is seen to follow them at once, and with the
+        /// ring that says where a shot would land.
+        /// </summary>
+        void TurnsTurret(float dt)
+        {
+            Mover on = _ride is { } ride && Follower.Guns != null ? ride.Frame.GetComponent<Mover>() : null;
+            Articulated parts = on != null ? on.GetComponent<Articulated>() : null;
+            if (_aims != null && (parts != _aimed || on.Def != _armour))
+            {
+                _aims.Dispose();
+                _aims = null;
+                if (_aimed != null) _aimed.Aiming = false;
+            }
+            if (_aims == null && parts != null) (_aims, _aimed, _armour) = (Gunnery.For(_rig, Follower.World, on.Def, parts), parts, on.Def);
+            _aims?.Aim(dt, Follower.Guns == "trigger");
         }
 
         void Rides(float dt)
@@ -667,7 +698,7 @@ namespace ImagineVR
                 string one = Along.At(i).Kind switch { Effect.Fireflies => "fireflies", Effect.Ducks => "ducks", _ => "a silly hat" };
                 if (!what.Contains(one)) what += (what.Length > 0 ? " and " : "") + one;
             }
-            return char.ToUpperInvariant(what[0]) + what.Substring(1) + " from the Mac" + (_plays && _card.Shown == null ? " · " + Controls.Alt.Name(_rig.XrActive) + " sends that away" : "") + "\n";
+            return char.ToUpperInvariant(what[0]) + what.Substring(1) + " from the Mac" + (_plays && _card.Shown == null && !Armed ? " · " + Controls.Alt.Name(_rig.XrActive) + " sends that away" : "") + "\n";
         }
 
         void UpdateWatchBadge()

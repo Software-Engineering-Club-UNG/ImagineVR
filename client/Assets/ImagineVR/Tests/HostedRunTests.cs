@@ -21,7 +21,7 @@ namespace ImagineVR.Tests
     /// network at home, and macOS may ask whether the service may be found there. The world on the Mac is a small one that this plays, and in the last of them the real one,
     /// with that of the headset beside it (#280).
     /// </summary>
-    public sealed class HostedRunTests
+    public sealed partial class HostedRunTests
     {
         // ------------------------------------------------------------------ the Mac's world
 
@@ -301,6 +301,7 @@ namespace ImagineVR.Tests
                 _service.Tick(Time.realtimeSinceStartupAsDouble);
                 while (_main.TryDequeue(out Action does)) does();
                 if (_follower != null && _follower.World != null) _follower.World.Shows();
+                if (_play != null) _wearer = _play.Wearing(true, true, true, true, true);
                 _link?.Tick(_wearer);
                 if (_follower != null) Follows();
                 _along?.Tick(PlayAlong.Passed);
@@ -325,14 +326,14 @@ namespace ImagineVR.Tests
 
         static void Note(string what) => TestContext.WriteLine(what);
 
-        /// <summary>The service runs, its door is open on this computer's own address, and there is a world.</summary>
-        IEnumerator Begins(bool small = true)
+        /// <summary>The service runs, its door is open on this computer's own address, and there is a world. `program`: another way to start it, made in the folder of the test.</summary>
+        IEnumerator Begins(bool small = true, Func<string, string> program = null)
         {
             string folder = _folder = Path.Combine(Path.GetTempPath(), "imaginevr hosted run " + Guid.NewGuid().ToString("N"));
-            string program = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "scripts", "service.sh"));
+            string starts = program?.Invoke(folder) ?? Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "scripts", "service.sh"));
             _wearer = Hosted.Wearing();
             _service = HostService.OfThisMac();
-            _service.Start = hello => new ServiceProcess(program, hello);
+            _service.Start = hello => new ServiceProcess(starts, hello);
             _service.Data = Path.Combine(folder, "service");
             _service.Door = (port, secret) => { _token = secret; return _door = new ServiceDoor(port, secret); };
             yield return Until(() => _service.Runs, "the service does not run", 60.0);
@@ -561,7 +562,8 @@ namespace ImagineVR.Tests
 
         void Follows()
         {
-            _follower.Tick(Time.unscaledDeltaTime);
+            if (_play != null) _play.Tick(Time.unscaledDeltaTime, _link != null && _link.State == LinkState.Playing);
+            else _follower.Tick(Time.unscaledDeltaTime);
             if (_real != null) _real.World.Shows();
             // both are in one scene, where the headset's would stand in the way of the Mac's
             foreach (ImagineVR.World world in UnityEngine.Object.FindObjectsByType<ImagineVR.World>(FindObjectsInactive.Include, FindObjectsSortMode.None))

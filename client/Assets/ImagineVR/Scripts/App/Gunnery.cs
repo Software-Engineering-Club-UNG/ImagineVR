@@ -145,7 +145,7 @@ namespace ImagineVR
             {
                 if (Hits[i].distance >= best) continue;
                 Collider c = Hits[i].collider;
-                if (c is CharacterController || c.GetComponentInParent<Rig>() != null) continue;     // the user's own hands
+                if (c is CharacterController || c.GetComponentInParent<Rig>() != null || c.transform.IsChildOf(_parts.transform)) continue;     // the user's own hands, and what they sit in
                 Prop prop = c.GetComponentInParent<Prop>();
                 if (prop != null && (prop.GroupId == "shot" || prop.Held)) continue;
                 best = Hits[i].distance;

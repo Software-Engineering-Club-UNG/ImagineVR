@@ -199,6 +199,22 @@ namespace ImagineVR
 
         internal void Send(Vector3 feet, float yaw) { Sent?.Invoke(feet, yaw); }
 
+        readonly Dictionary<string, object> _ofPlayer = new Dictionary<string, object>();      // said of the player while there was none here
+
+        /// <summary>
+        /// Somebody comes into this world who was in another: they are as big as this one has them, and may do here what it lets them. A headset builds the Mac's world
+        /// before it shows it to them, so that was said when there was nobody to hear it.
+        /// </summary>
+        public void Walks(Vehicle player)
+        {
+            Vehicle = player;
+            Statement said = Statement.Wrap(new Dictionary<string, object>(_ofPlayer) { ["op"] = "player" });
+            _ofPlayer.Clear();
+            player.ForgetAbilities();
+            player.Abilities(said);
+            if (said.Num("scale", 1f) != player.Size) player.Resize(said.Num("scale", 1f));
+        }
+
         /// <summary>
         /// Applies one world statement. Unknown operations are ignored. A fault in what a statement
         /// does is written to the session log and the turn goes on: one bad line must never cost the
@@ -284,6 +300,7 @@ namespace ImagineVR
                 case "player":
                     if (Vehicle != null && s.Has("scale")) Vehicle.Resize(s.Num("scale", 1f));
                     if (Vehicle != null) Vehicle.Abilities(s);
+                    else foreach (var each in s.Fields) _ofPlayer[each.Key] = each.Value;
                     Play.SetPlayer(s);
                     break;
                 case "modify":
@@ -499,6 +516,7 @@ namespace ImagineVR
             // A new place is a new start on foot. (The ride used to survive: asked for a maze after a
             // drive round New York, the user found themselves still sitting in the taxi.)
             if (Vehicle != null) { Vehicle.Dismount(); Vehicle.ForgetAbilities(); }
+            else foreach (string may in new[] { "jump", "fly", "climb", "speed" }) _ofPlayer.Remove(may);
             if (!keep.Contains("weather")) Weather.Stop();
             if (!keep.Contains("ambience")) Ambience.Stop(t);
             Props.SetGravity(1f);

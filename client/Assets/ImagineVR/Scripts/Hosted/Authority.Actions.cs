@@ -62,6 +62,9 @@ namespace ImagineVR
         {
             string what = act.Str("do"), side = act.Str("hand");
             if (what is "undo" or "redo" or "reset") return Replace(what);
+            // (the ride aims its guns by the poses, so it matters neither where a hand is nor whether it is seen)
+            if (what == "fire")
+                return Wearer.Ride != 0 && act.Fields.Number("i") == Wearer.Ride && act.Fields.Number("t") is double pressed && _world.Vehicle.FireFromHeadset(pressed / 1000.0) ? "done" : "no_such";
             if (side != "l" && side != "r") return "no_such";
             bool right = side == "r";
             Grabber hand = right ? Wearer.RightGrabber : Wearer.LeftGrabber;

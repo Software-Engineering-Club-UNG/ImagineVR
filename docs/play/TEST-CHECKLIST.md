@@ -50,6 +50,8 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 16 | X, **Type a request**, write a short one and send it | The letters are easy to hit. It is built like one that was said |
 | 17 | Stop it halfway | What is there stays, and no more comes |
 | 18 | Get on a ride, drive, get off | You sit where you should, and stand on the ground after |
+| 18a | Ask for a tank to drive, and get on. Point with your right hand, and press **B** a few times | The turret follows your hand, and a ring shows where it will hit: amber while it turns, green once it is there. Each press is one shot that you hear and feel once |
+| 18b | Ask for somebody with a name who knows something. Look at them from two steps off, hold A and ask. Then turn your back on them and ask for a tree | They answer, and nothing is built. The tree is built, and they say nothing |
 | 19 | Minimise the app on the Mac, play for ten minutes | It goes on as before |
 
 ### Ask for something of your own

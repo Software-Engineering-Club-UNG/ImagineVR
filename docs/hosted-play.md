@@ -315,7 +315,7 @@ A commit is everything that changed for good in one tick. W numbers them, S take
 | `joint` | `id`, `holds` | which links still hold, as `Joints.Holds` |
 | `ground` | `edits` | as in a save |
 | `game` | what changed of `vars` (null: gone), `stage`, `elapsed`, `objective`, `goal`, `hp`, `max`, `down`, `checkpoint`, `feet`, `hour` | as in a save's `game`; `hour` is the sky's. What runs by itself (a counter with a `rate`, `elapsed`, `down`, `hour`) is told only when it is not where it would have got to: H counts too |
-| `ride` | `i` or null, `seat` | what the wearer is in or on, and where in it the rig is |
+| `ride` | `i` or null, `seat`, `guns` | what the wearer is in or on, and where in it the rig is. `guns`: what fires those that it has. `b`: an act for each press, on what drives. `trigger`: W reads it from the poses, on what flies. Null: nothing does |
 | `player` | `at`, `yaw` | the wearer is put there |
 
 **A thing**: `i`; `as`: `prop`, `creature`, `mover`; `of`, the id of the statement that made it; `asset`; `at`; `q`; `size` `[x,y,z]`; `v`; `tint` `#RRGGBB`; `flags` (1 given, 2 floating, 4 asleep); `does`, as in `motion`; `held` (null, `l`, `r`); `hp` `[left, most]`; `role`. What is left out is nothing, white, 1 or null. Two balls of one asset and one name differ by `i`, and by nothing else that anybody may rely on.
@@ -351,7 +351,7 @@ It is NDJSON, all of one tick, in this order:
 
 1. `{"op":"snapshot","v":1,"g":3,"rev":43,"tick":90431,"catalog":"…","language":3,"lines":214}`
 2. the statements, as `Ledger.Lines()` writes them, with `seed`;
-3. what the statements do not say, as state lines: `{"op":"state","k":"thing","id":…,"src":{…}}` with the statement that made it for each thing or group that is in no line of 2 (a rule's, a stage's); then one each of `game` (the fields of the change, and `spent`, `off` and `fired` of a save, with which H does nothing), `player` with `at` and `yaw` as in the change, where the wearer stands (H goes there if it has not been in this room's world yet, as after its app was closed; or with `put` true, when W has put them there and they have not come: else it stays where it is), `joints` with `holds`, `doors` with `open` and `locked`, `ride` with `i` and `seat` when the wearer is riding, and `ground` with `edits`;
+3. what the statements do not say, as state lines: `{"op":"state","k":"thing","id":…,"src":{…}}` with the statement that made it for each thing or group that is in no line of 2 (a rule's, a stage's); then one each of `game` (the fields of the change, and `spent`, `off` and `fired` of a save, with which H does nothing), `player` with `at` and `yaw` as in the change, where the wearer stands (H goes there if it has not been in this room's world yet, as after its app was closed; or with `put` true, when W has put them there and they have not come: else it stays where it is), `joints` with `holds`, `doors` with `open` and `locked`, `ride` with `i`, `seat` and `guns` when the wearer is riding, and `ground` with `edits`;
 4. `{"op":"state","k":"scenery",…}` with the fields of the change for what stands, `{"op":"state","k":"hurt","list":[[i,left,most],…]}` for what of that is hurt, and `{"op":"state","k":"now","list":[…]}` with every thing as in `made`, where it is **now**. Where these and the lines of 3 say something different about a thing, these hold.
 
 Two worlds are the same when they have the same `i`, and for each the same `asset`, `held` and `flags`, `hp` to a thousandth, places within 1 cm, turns within 1°, and the same doors, joints, ground and `game` (`elapsed`, and what else runs by itself, within three ticks of what it is at the same `tick`).
@@ -387,9 +387,10 @@ What a wearer does once. H sends it at once, shows its own hand doing it, and wa
 | `press` | `i` | it is pointed at within 3.5 m and a rule is about it |
 | `door` | `id` | it is pointed at within 2 m |
 | `board` | `i` | it is within 3.5 m and can be ridden. `i` null: get off |
+| `fire` | no hand, `i` | the wearer rides it, and its `guns` are `b`. It shoots the way W has them pointing by the poses |
 | `undo`, `redo`, `reset` | no hand | |
 
-To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked, and `at` within 1 m of where the newest pose has it. Across a new `jump`, W checks the hand against the wearer's feet within 2.5 m. A release can put down what an untracked hand owns. Optional `lost: true` puts it down without a throw or a tool's deliberate-release effect. A use edge may include `amount` from 0 to 1. The headset's `t` spaces distinct trigger pulls that reach the Mac together.
+To the reach W adds 0.25 m for what moved meanwhile. The hand has to be tracked, and `at` within 1 m of where the newest pose has it. Across a new `jump`, W checks the hand against the wearer's feet within 2.5 m. A release can put down what an untracked hand owns. Optional `lost: true` puts it down without a throw or a tool's deliberate-release effect. A use edge may include `amount` from 0 to 1. The headset's `t` spaces distinct trigger pulls, and presses of `fire`, that reach the Mac together. A `fire` before the gun can shoot again, or while it is being loaded, is `done` and does nothing. H plays nothing for it by itself: the shot, its sound and the pulse in the hand come from W.
 
 - **Once.** W does each `a` once, in order, when its turn comes, and looks again at everything at that moment. The outcome is kept. The same `a` with the same content (all but `e`, `n` and `again`), on any connection, gets the same outcome with `"again":true` and does nothing. With another content: `reused`. No longer kept: `too_old`. If one is missing before it: `missing` with `from`, and it is not done.
 - `rev` in the outcome is the commit it is in; H gets that commit first. Without a commit `rev` is null. An outcome that comes to S while the world stands is dropped there: H asks after it when it is back.

@@ -76,6 +76,7 @@ namespace ImagineVR
             public (Vector3 Feet, float Yaw, bool Put)? Wearer;
             public double Clock => _clock;
             int _ride;
+            public string Guns;
             Vector3 _seat;
 
             public (int I, Transform Frame, Vector3 Seat)? Riding =>
@@ -131,6 +132,7 @@ namespace ImagineVR
             {
                 _ride = (int)(said.Number("i") ?? 0);
                 _seat = Statement.Wrap(said).Vec("seat", Vector3.zero);
+                Guns = said.Text("guns");
             }
 
             static List<object> List(Dictionary<string, object> said, string name) => said.Get(name) as List<object> ?? new List<object>();
@@ -591,6 +593,8 @@ namespace ImagineVR
         /// <summary>The step of the Mac's world that its clocks are at.</summary>
         public double Clock => _shown != null ? _shown.Clock : 0;
         public (int I, Transform Frame, Vector3 Seat)? Riding => _shown?.Riding;
+        /// <summary>What fires the guns of what they ride: `b`, `trigger`, or null if it has none (Vehicle.Guns).</summary>
+        public string Guns => _shown?.Riding != null ? _shown.Guns : null;
         /// <summary>Another one is shown from now on.</summary>
         public event Action<World> Shown;
         /// <summary>Something that happens once, and is not for the world to show: a pulse in a hand.</summary>

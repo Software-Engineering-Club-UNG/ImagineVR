@@ -68,6 +68,7 @@ namespace ImagineVR
         readonly Dictionary<string, string> _joints = new Dictionary<string, string>(), _game = new Dictionary<string, string>(), _vars = new Dictionary<string, string>();
         readonly Dictionary<string, (double Value, double Rate, float At)> _clocks = new Dictionary<string, (double, double, float)>();
         int _dug, _ridden;
+        string _armed;      // what fires the guns of the ride, as it was told last
 
         readonly List<HostedState.Thing> _now = new List<HostedState.Thing>();
         readonly HostedMotion _motion = new HostedMotion();
@@ -273,6 +274,7 @@ namespace ImagineVR
             Revision = _moved = 0;
             Tick = _looked = why == "load" ? loadedTick : 0;
             _dug = _ridden = 0;
+            _armed = null;
             _things.Clear();
             _stood.Clear();
             _hurt.Clear();
@@ -296,6 +298,7 @@ namespace ImagineVR
         {
             _dug = _world.Terrain.Changes.Count;
             _ridden = Wearer.Ride;
+            _armed = _world.Vehicle.Guns;
             Ground();
             Scenery();
             Loose(true);
@@ -402,12 +405,13 @@ namespace ImagineVR
         void Ride()
         {
             int riding = Wearer.Ride;
-            if (riding == _ridden) return;
-            _ridden = riding;
+            string armed = _world.Vehicle.Guns;
+            if (riding == _ridden && armed == _armed) return;
+            (_ridden, _armed) = (riding, armed);
             if (riding != 0)
             {
                 Vector3 seat = -_world.Vehicle.BodyRest;
-                Change("ride", "i", (double)riding, "seat", HostedState.Numbers(seat.x, seat.y, seat.z));
+                Change("ride", "i", (double)riding, "seat", HostedState.Numbers(seat.x, seat.y, seat.z), "guns", armed);
             }
             else
             {
@@ -690,7 +694,7 @@ namespace ImagineVR
             if (Wearer.Ride != 0)
             {
                 Vector3 seat = -_world.Vehicle.BodyRest;
-                Line("ride", new Dictionary<string, object> { ["i"] = (double)Wearer.Ride, ["seat"] = HostedState.Numbers(seat.x, seat.y, seat.z) });
+                Line("ride", new Dictionary<string, object> { ["i"] = (double)Wearer.Ride, ["seat"] = HostedState.Numbers(seat.x, seat.y, seat.z), ["guns"] = _world.Vehicle.Guns });
             }
             Line("joints", new Dictionary<string, object> { ["holds"] = _world.Joints.Holds() });
             var open = new List<object>();

@@ -47,14 +47,16 @@ In a world it is under X, **Voice**, and there **What did the Mac hear?** shows 
 
 | In a world | What it does |
 |---|---|
-| Hold A | Talk. Let go to send. |
+| Hold A | Talk. Let go to send. Look at a character from nearby and it goes to them, and they answer. |
 | Grip | Take what is near your hand, or what it points at up to nine metres away. Let go to drop or throw. |
 | Right trigger | Use what you hold. With an empty hand: press a switch, open a door, get on a ride. |
 | Left stick, right stick | Walk, and turn. |
+| In what drives | Right trigger to go, left trigger to brake and back up, left stick to steer. **B** fires its guns, if it has any: one shot to a press, where the ring is. |
+| In what flies | Left stick for the throttle or to fly level, right stick to climb and turn. The right trigger fires its guns, if it has any. |
 | Click the right stick | Get off a ride. |
 | Menu | Stops what is being built. What is there stays. Hold it to undo; with B it redoes. |
 | Y | Folds the board away. |
-| B | Sends away what a friend at the Mac has sent, all of it at once. Otherwise it changes the colour of a brush that you hold. While the card with your words is there, it only puts that away. |
+| B | Sends away what a friend at the Mac has sent, all of it at once. Otherwise it changes the colour of a brush that you hold. While the card with your words is there, it only puts that away, and in something with guns it only fires them. |
 | X | The session's panel: typing, your voice, saves, watching, feedback, starting over, and leaving. |
 
 ## 4. Saves, and coming back
