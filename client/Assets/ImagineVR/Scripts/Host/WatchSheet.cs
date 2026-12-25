@@ -27,7 +27,8 @@ namespace ImagineVR
             _legend = Text("Watch controls", 13.5f, HostLook.Dim);
             _score = Text("Watch score", 16f, HostLook.Bright);
             _score.alignment = TextAlignmentOptions.Right;
-            HostLook.Move(_score.rectTransform, 804f, 60f, 296f, 21f);
+            _score.textWrappingMode = TextWrappingModes.NoWrap;
+            HostLook.Move(_score.rectTransform, 804f, 58f, 296f, 24f);
 
             RectTransform viewRect = HostLook.Place(At, "Spectator viewport", Pad, 76f, 748f, 420f);
             _view = viewRect.gameObject.AddComponent<RawImage>();

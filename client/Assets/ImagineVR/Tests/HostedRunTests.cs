@@ -767,6 +767,13 @@ namespace ImagineVR.Tests
             }
             yield return Same("when it is built");
 
+            _link.SetWatch(true, true, false);
+            yield return Until(() => _real.Watch.Watch && _real.Watch.Help && !_real.Watch.Mischief && _real.Spectator != null, "Watch grant did not reach HostWorld");
+            SpectatorCamera live = _real.Spectator;
+            Assert.AreEqual(SpectatorCamera.ViewMode.Eyes, live.Mode);
+            live.SetVisible(true);
+            Assert.IsNotNull(live.Texture);
+
             Prop ball = mac.Props.All.Single(p => p.GroupId == "ball");
             _wearer.Rig = new Vector3(ball.transform.position.x, 0f, ball.transform.position.z);
             _wearer.Right.At = ball.transform.position - _wearer.Rig + Vector3.up * 0.06f;
@@ -775,6 +782,8 @@ namespace ImagineVR.Tests
             yield return Until(() => _real.Authority.Wearer.Is.Jump == _wearer.Jump, "the Mac did not hear the reach");
             Vector3 at = _wearer.Rig + _wearer.Right.At;
             Quaternion turn = _wearer.Right.Turn;
+            yield return Until(() => Vector3.Distance(live.transform.position, _real.Authority.Wearer.Head.position) < 0.01f,
+                "the live eye camera did not take the incoming pose");
             var fields = new Dictionary<string, object>
             {
                 ["hand"] = "r", ["i"] = (double)ball.Number, ["how"] = "touch", ["in"] = 0.0, ["jump"] = (double)_wearer.Jump,
@@ -799,9 +808,21 @@ namespace ImagineVR.Tests
             ball.Body.linearVelocity = ball.Body.angularVelocity = Vector3.zero;
             yield return Same("after goal and door");
 
-            // Grant Watch from the headset, then save to real Quest disk
-            _link.SetWatch(true, true, false);
-            yield return Until(() => _real.Watch.Watch && _real.Watch.Help && !_real.Watch.Mischief && _real.Spectator != null, "Watch grant did not reach HostWorld");
+            long rev = _real.Authority.Revision;
+            live.SetMode(SpectatorCamera.ViewMode.Follow);
+            live.SetVisible(false);
+            Assert.IsNull(live.Texture);
+            Assert.AreEqual(rev, _real.Authority.Revision);
+            CollectionAssert.AreEqual(new object[] { 1.0, true, 1 }, new object[] { Score(mac), Open(mac), Cups(mac) });
+            live.SetVisible(true);
+            Assert.IsNotNull(live.Texture);
+            _link.ReturnToHostOnly();
+            yield return Until(() => !_real.Watch.Watch && _real.Spectator == null, "the headset could not end Live view");
+            Assert.IsTrue(live == null || live.Texture == null, "a revoked frame survived");
+            Note("live eye pose, one goal, and active Watch revocation on " + _link.Carrier.By);
+            _link.SetWatch(true, false, false);
+            yield return Until(() => _real.Watch.Watch && _real.Spectator != null, "Watch re-grant failed before saving");
+
             Assert.IsNotNull(_link.SaveWorld("gate-b-real"));
             yield return Until(() => notices.Any(n => n.Code == "saved") && _link.LastSavedUtc != null, "save did not become durable", 25.0);
             string returnPath = _link.PathOf(_link.ReturnPoint);

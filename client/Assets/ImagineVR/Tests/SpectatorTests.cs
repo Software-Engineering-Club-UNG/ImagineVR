@@ -354,7 +354,7 @@ namespace ImagineVR.Tests
                 foreach (string each in OwnWorld.Goal)
                 {
                     for (int i = 0; i < 2000 && !world.Authority.Stands; i++) yield return null;
-                    Assert.IsTrue(Statement.TryParse(each.Replace("morning", "clear_noon").Replace("concrete", "grass").Replace('\'', '"'), out Statement s), each);
+                    Assert.IsTrue(Statement.TryParse(each.Replace("morning", "clear_noon").Replace("concrete", "grass").Replace("'asset':'ball'", "'asset':'basketball'").Replace('\'', '"'), out Statement s), each);
                     world.Authority.Play(s, OwnWorld.Wish, ++line);
                 }
                 Wearer wearer = Hosted.Wearing();
@@ -403,12 +403,12 @@ namespace ImagineVR.Tests
                 Assert.AreEqual(0, world.Spectator.Camera.cullingMask & 1 << HostLook.Layer, "the app's own screens stand in the picture");
 
                 Assert.AreSame(world.Authority.Wearer.RightGrabber, ball.Holder, "watching must leave the held prop alone");
-                string ScoreShown() => host.GetComponentsInChildren<TMPro.TextMeshProUGUI>()
-                    .SingleOrDefault(text => text.name == "Watch score")?.text;
-                Assert.AreEqual("Goals 0", ScoreShown(), "show a labelled game score in Live view");
+                var score = host.GetComponentsInChildren<TMPro.TextMeshProUGUI>().Single(text => text.name == "Watch score");
+                Assert.AreEqual("Goals 0", score.text, "show a labelled game score in Live view");
+                Assert.IsFalse(score.isTextOverflowing, "the score is clipped");
                 world.World.Play.Set("score", 1.0);
                 yield return Settles();
-                Assert.AreEqual("Goals 1", ScoreShown(), "show changes in the live score");
+                Assert.AreEqual("Goals 1", score.text, "show changes in the live score");
                 // Put the game counter back for the next run, and leave the camera in Tabletop for the drag checks.
                 world.World.Play.Set("score", 0.0);
 
