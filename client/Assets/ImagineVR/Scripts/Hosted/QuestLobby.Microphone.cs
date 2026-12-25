@@ -64,7 +64,8 @@ namespace ImagineVR
         void Microphone(out string title, out string text)
         {
             bool has = _check.Now is SoundCheck.Step.Has or SoundCheck.Step.Plays, asks = has && _tried == null && !_macHeard && _link.CanTry;
-            (title, text) = _macSays ?? _check.Words;
+            (title, text) = _macSays ?? _check.Words(true);
+            if (_check.Finds == SoundCheck.Found.Silence) text += " Then speak again.";
             if (asks && _macSays == null && _check.Now == SoundCheck.Step.Has && _check.Finds == SoundCheck.Found.Good) text += " The Mac can say what it heard: that is free, and builds nothing.";
             if (_check.Now == SoundCheck.Step.Listens) Option("Listening…", () => { });      // (whoever holds A to speak, as in a world, does no harm)
             if (has)

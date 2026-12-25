@@ -80,14 +80,18 @@ namespace ImagineVR
             }
             _terminal.SetMic(_check.Level);
             if (_check.Finds == SoundCheck.Found.Nothing) return;
-            Tells(_check.Now == SoundCheck.Step.Has ? " " + Controls.AskHelp(_rig.XrActive) + " to hear it." : "");
+            Tells();
             _until = Time.unscaledTime + Keeps;
             Quiets();
             if (_check.Now == SoundCheck.Step.Has) _rig.Haptic(true, 0.3f, 0.05f);
             else End();
         }
 
-        void Tells(string more = "") { _terminal.Note(_check.Words.Big + ". " + _check.Words.Small + more); }
+        void Tells()
+        {
+            (string big, string small) = _check.Words(_rig.XrActive);
+            _terminal.Note(big + ". " + small + (_check.Finds == SoundCheck.Found.Nothing ? "" : " " + Controls.AskHelp(_rig.XrActive) + (_check.Now == SoundCheck.Step.Has ? " to hear it." : " to try again.")));
+        }
 
         void Quiets()
         {

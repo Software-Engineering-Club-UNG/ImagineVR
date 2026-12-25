@@ -20,12 +20,15 @@ namespace ImagineVR.Tests
         FakeEar _ear;
         GameObject _on;
         SoundCheck _check;
+        float _volume;
 
         [SetUp]
         public void SetUp()
         {
             _before = Ear.Here;
             Ear.Here = _ear = new FakeEar();
+            _volume = AudioListener.volume;
+            AudioListener.volume = 0f;          // it is played, and nobody has to hear a test
             _on = new GameObject("Sound check", typeof(AudioListener));
             _check = new SoundCheck(_on);
         }
@@ -35,6 +38,7 @@ namespace ImagineVR.Tests
         {
             _check.Close();
             Object.DestroyImmediate(_on);
+            AudioListener.volume = _volume;
             Ear.Here = _before;
         }
 
@@ -58,10 +62,10 @@ namespace ImagineVR.Tests
             void Says(SoundCheck.Step step, SoundCheck.Found found)
             {
                 Assert.AreEqual((step, found), (_check.Now, _check.Finds));
-                CollectionAssert.DoesNotContain(said.Select(each => each.Big), _check.Words.Big);
-                CollectionAssert.DoesNotContain(said.Select(each => each.Small), _check.Words.Small);
-                Assert.LessOrEqual(_check.Words.Big.Length, 29, "it is read at a glance, in one line");
-                said.Add(_check.Words);
+                CollectionAssert.DoesNotContain(said.Select(each => each.Big), _check.Words(true).Big);
+                CollectionAssert.DoesNotContain(said.Select(each => each.Small), _check.Words(true).Small);
+                Assert.LessOrEqual(_check.Words(true).Big.Length, 29, "it is read at a glance, in one line");
+                said.Add(_check.Words(true));
             }
 
             _ear.There = false;
@@ -71,7 +75,7 @@ namespace ImagineVR.Tests
             _ear.Allowed = false;
             _check.Tick(1.1f);
             Says(SoundCheck.Step.Waits, SoundCheck.Found.NotAllowed);
-            StringAssert.Contains("Settings", _check.Words.Small);
+            StringAssert.Contains("Settings", _check.Words(true).Small);
             Assert.AreEqual((0, 0), (_ear.Asked, _ear.Opened), "it was asked for nothing, as there was none");
             _check.Open(true);
             _check.Tick(1.1f);
@@ -85,7 +89,7 @@ namespace ImagineVR.Tests
             Hears(1f, FakeEar.Nothing);
             Says(SoundCheck.Step.Listens, SoundCheck.Found.Silence);
             Hears(1f, FakeEar.Speech());
-            Assert.AreEqual((SoundCheck.Found.Nothing, "I can hear you"), (_check.Finds, _check.Words.Big), "it listens on by itself");
+            Assert.AreEqual((SoundCheck.Found.Nothing, "I can hear you"), (_check.Finds, _check.Words(true).Big), "it listens on by itself");
             Hears(2.2f, FakeEar.Speech());
             Says(SoundCheck.Step.Has, SoundCheck.Found.Good);
 
@@ -167,7 +171,7 @@ namespace ImagineVR.Tests
             _check.Play();
             Assert.AreEqual((SoundCheck.Step.Plays, true), (_check.Now, speaker.isPlaying));
             AudioClip clip = speaker.clip;
-            Assert.AreEqual(3f, clip.length, 0.01f);
+            Assert.That(clip.length, Is.InRange(2.8f, 3.01f), "(they spoke at once, so there was no silence to keep from before it)");
             float most = 0f;
             for (int i = 0; i < 20; i++) { _check.Tick(Time.unscaledDeltaTime); most = Mathf.Max(most, _check.Level); yield return null; }
             Assert.Greater(most, 0.5f, "what is played can be seen as well");
@@ -211,9 +215,10 @@ namespace ImagineVR.Tests
     {
         IEar _before;
         FakeEar _ear;
+        float _volume;
 
-        [SetUp] public void Listens() { _before = Ear.Here; Ear.Here = _ear = new FakeEar(); }
-        [TearDown] public void LetsGo() { Ear.Here = _before; }
+        [SetUp] public void Listens() { (_before, _volume) = (Ear.Here, AudioListener.volume); Ear.Here = _ear = new FakeEar(); AudioListener.volume = 0f; }
+        [TearDown] public void LetsGo() { (Ear.Here, AudioListener.volume) = (_before, _volume); }
 
         IEnumerator Hears(float seconds, Func<float, float> sound)
         {
@@ -276,8 +281,9 @@ namespace ImagineVR.Tests
             yield return Keys(Key.Space);
             Assert.IsTrue(_ear.IsOpen && _app.Voice.Recording);
             for (float until = Time.time + 0.6f; Time.time < until;) { _ear.Hears(0.05f, FakeEar.Speech()); yield return null; }
-            yield return Press(Key.H);
+            yield return Keys(Key.Space, Key.H);
             Assert.IsTrue(_app.Voice.Recording, "nobody tries it while they speak");
+            yield return Keys();
             yield return Until(() => !_app.Voice.Recording, "the end of it");
             yield return Until(() => Turns.Count == 1, "the wish");
             Assert.IsFalse(_ear.IsOpen);
@@ -291,7 +297,7 @@ namespace ImagineVR.Tests
             float began = Time.time;
             yield return Until(() => !_ear.IsOpen, "the end of it");
             Assert.Greater(Time.time - began, 3f);
-            yield return Until(() => Printed().Contains("I hear nothing."), "what is wrong");
+            yield return Until(() => Printed().Contains("I hear nothing.") && Printed().Contains("Press H to try again."), "what is wrong");
             Assert.AreEqual((TerminalState.Ready, true), (_app.Terminal.State, _app.Voice.enabled));
 
             _app.ResetEverything("test");

@@ -77,7 +77,7 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>The panel as it is just now, left in $CHECK_OUT to be looked at.</summary>
-        static void Pictured(RectTransform panel, string name)
+        internal static void Pictured(RectTransform panel, string name)
         {
             if (!(Environment.GetEnvironmentVariable("CHECK_OUT") is string kept)) return;
             Canvas.ForceUpdateCanvases();
@@ -151,6 +151,7 @@ namespace ImagineVR.Tests
                 object[] connArgs = { LinkState.Lobby, null, null };
                 mConnected.Invoke(lobby, connArgs);
                 string[] lobbyLabels = Labels();
+                CollectionAssert.Contains(lobbyLabels, "Try the microphone");
                 Assert.LessOrEqual(lobbyLabels.Length, 8, "Lobby exceeded 8 rows: " + string.Join(", ", lobbyLabels));
                 CollectionAssert.Contains(lobbyLabels, "Disconnect");
                 CollectionAssert.Contains(lobbyLabels, "Return to Host only");
@@ -165,7 +166,10 @@ namespace ImagineVR.Tests
                 connArgs = new object[] { LinkState.Playing, null, null };
                 mConnected.Invoke(lobby, connArgs);
                 string[] pauseLabels = Labels();
-                Assert.LessOrEqual(pauseLabels.Length, 8, "Pause menu exceeded 8 rows: " + string.Join(", ", pauseLabels));
+                // (one more than there is room for, and only while they are watched: the last is one step up from the first, and the foot says how many there are)
+                Assert.LessOrEqual(pauseLabels.Length, 9, "Pause menu exceeded 9 rows: " + string.Join(", ", pauseLabels));
+                Assert.AreEqual("Disconnect", pauseLabels.Last());
+                CollectionAssert.Contains(pauseLabels, "Try the microphone");
                 CollectionAssert.Contains(pauseLabels, "Disconnect");
                 CollectionAssert.Contains(pauseLabels, "Return to Host only");
                 CollectionAssert.Contains(pauseLabels, "Watching & privacy");

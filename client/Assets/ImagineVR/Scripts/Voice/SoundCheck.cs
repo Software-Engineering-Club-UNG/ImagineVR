@@ -183,15 +183,15 @@ namespace ImagineVR
             Hears = false;
         }
 
-        /// <summary>What to tell them: a few words to be read at a glance, and what to do.</summary>
-        public (string Big, string Small) Words => Now == Step.Plays ? ("This is how you sound", "") : Finds switch
+        /// <summary>What to tell them, in a headset or at a computer: a few words to be read at a glance, and what to do.</summary>
+        public (string Big, string Small) Words(bool xr) => Now == Step.Plays ? ("This is how you sound", "") : Finds switch
         {
-            Found.NoMicrophone => ("No microphone", "None was found. As soon as there is one it begins by itself."),
+            Found.NoMicrophone => ("No microphone", "None was found. Is another app using it?"),
             Found.NotAllowed => ("Not allowed to listen", "Allow ImagineVR the microphone in the headset's Settings, under Privacy and safety."),
-            Found.Silence => ("I hear nothing", "Is the microphone muted? Look in the headset's Settings, under Audio. Then say something."),
-            Found.TooLoud => ("Too loud", "The words break up. Speak a little more softly, and try again."),
+            Found.Silence => ("I hear nothing", xr ? "Is the microphone muted? Look in the headset's Settings, under Audio." : "Is the microphone muted, or not allowed? Look in the System Settings, under Sound and under Privacy."),
+            Found.TooLoud => ("Too loud", "The words break up. Speak a little more softly."),
             Found.Good => ("That was good", "The microphone hears you well."),
-            _ => (Hears ? "I can hear you" : "Say something", "It listens for three seconds, and nothing leaves this headset.")
+            _ => (Hears ? "I can hear you" : "Say something", "It listens for three seconds, and nothing leaves this " + (xr ? "headset." : "computer."))
         };
     }
 }
