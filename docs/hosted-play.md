@@ -988,7 +988,7 @@ A line is written only if it helps to say what broke, for whom, how badly, or wh
 |---|---|
 | `turn_over` `failed`; `transcribed` `not_heard` | `turn_over` over 30 s |
 | `acted` or `confirmed` with a `code` but `done` | `first_token` over 5 s after its `dispatched` |
-| `saved` `failed` | `first_shown` over 10 s, or `usable` over 30 s, after `asked` |
+| `saved` `failed`; a process that ended without closing (`unclosed`, made by whoever reads) | `first_shown` over 10 s, or `usable` over 30 s, after `asked` |
 | `link` `closed` without a `code` | `confirmed` over 250 ms after its `input`; none for 5 s |
 | `room` `suspended`, but not for `not_ready` | a save over 2 s, or one that has not ended after 10 s |
 | `effect` with a `code`; `dropped` | `sample` with `late_ms` 100, `waited_ms` 250 or `slow_frames` 8, or more |
@@ -1019,6 +1019,19 @@ A calm half hour is at most 500 lines and 200 KB for all three together. The cas
 **What a wish cost.** From the turn's own record, numbers only. `requests` is how many a provider took or may have; `confirmed` is what the provider said they cost, `calculated` what follows from its count of tokens and its prices, `estimated` what was worked out because nobody counted, all in US dollars; `unpriced` is how many of the `requests` have no known price. `beside` is how many pictures and voices the turn had made, of which no cost is written (speech is made out on this Mac). A wish for which nothing was asked has all six at 0. Where the turn is still out when the wish ends (it was stopped, or whoever it was for has gone), `turn_over` has none of them, and S writes `spent` when the turn is over. A wish with neither, as in an older trace, cost an unknown sum, not nothing.
 
 **Keeping them.** Writing waits for a thread of its own and never for the game. When S begins a trace it keeps the 19 games before it, or fewer if they have more than 200 MB, and deletes the older ones whole, W's files too. One file ends at 50 MB. H does the same with its own.
+
+**If a process ends without closing.** What a writer holds is gone with the process, and a crash is when it is wanted most. So while a game runs, all that a writer is told is also on its disk, for a minute or two:
+
+- Two files beside its trace, `held-<game>-<role>-<process>-a.ndjson` and `-b`. Every line that the writer is **told** goes to the current one, written or not, as `{"h": n, "line": {…}}`: the line without `sequence` and `event_id`, and `h` counting 1, 2, 3 … through both files. `a` is the first.
+- When a line is told and the first line of the current file is 60 s older than it, or the file has reached 1,000,000 bytes, the other file is emptied and is the current one.
+- When the writer makes a `health` line, `{"h": n, "summed": true}` is added first: what was told before it is counted.
+- What is added reaches the disk within 5 s, and the current file's time of change is made new at least that often, also when there is nothing to add. It is only added to, and no more is done to have it on the disk than handing it to the system.
+- A writer that is put away and may never be woken (the headset's app paused) adds `{"h": n, "away": true}`.
+- Closed, the writer removes both, after all that it had to write. It removes none but its own: a writer that starts again has another process id, and what an earlier one left stays until its game is removed with the others.
+
+Writing them is never waited for and a failure costs only them. The cases that each writer is tested against are `held` in `shared/hosted-trace.json`.
+
+**Reading them.** Held files whose newest was changed over 30 s ago (and any that are read somewhere else, after the fact) were left behind: the process ended without closing. Review, the archive and the script then take in every line of them that is not in the trace already (the same event, `monotonic_ms`, `action`, `request_id` and details, `times` and `ms` apart), number them after the process's last, make one `health` of what was told after the last `summed`, and add one line, `unclosed` with the role, at the time of the last line: an error, unless the last thing in the files is `away`. Files that are still being changed are left alone.
 
 **Joining them.** `scripts/hosted_trace.py` does it. Nobody's time of day is believed.
 

@@ -1,5 +1,5 @@
 {
- "_comment": ["keeping (#323): what a writer makes of what it is told. `in`, in order: [monotonic_ms, event, details, more], or [\"tick\", ms], [\"keep\", ms], [\"close\", ms]. `out`: the lines written, in the order written, as [monotonic_ms, event, details]; only the details given are looked at. A request is written short.", 
+ "_comment": ["held (#323): what a writer has on the disk while the game runs. `in` as for keeping, and [\"away\", ms]. `a`, `b`: the two files after all of it, each as [h, monotonic_ms, event] or [h, \"summed\" | \"away\"]; null: there is no file.", "keeping (#323): what a writer makes of what it is told. `in`, in order: [monotonic_ms, event, details, more], or [\"tick\", ms], [\"keep\", ms], [\"close\", ms]. `out`: the lines written, in the order written, as [monotonic_ms, event, details]; only the details given are looked at. A request is written short.", 
   "Traces of a hosted game: docs/hosted-play.md, 'Traces'. Joined by openrouter-api/tests/test_hosted_trace.py, and `events` is meant for Unity's tests.",
   "events: all that may be written, by whom, and the names in `details` and `service_details`. codes: those whose value is a code, 1 to 24 of a-z 0-9 _. `to` is 16 hex, `objects` lists the allowed numeric fields for each object, and the others are numbers. Each event field may be null.",
   "logs: what three processes wrote by clocks that are 90 seconds apart. The headset's clock is set back by an hour and it is started twice, a world is replaced, some lines are there twice, two of the world's are lost, nobody wrote `first_shown`, one line is cut off, and there is another game.",
@@ -1109,5 +1109,56 @@
     ], "out": [
       [1000, "room", {"why": "not_ready"}]
     ]}
+  ],
+  "held": [
+    {"why": "all that is told is there, what is written and what is held", "in": [
+      [0, "link", {"what": "open"}],
+      [1000, "sample", {"poses": 72, "late_ms": 0}],
+      [1500, "input", {"do": "grab"}, {"action": 1}],
+      [1600, "confirmed", {"do": "grab", "code": "done"}, {"action": 1}]
+    ], "a": [
+      [1, 0, "link"],
+      [2, 1000, "sample"],
+      [3, 1500, "input"],
+      [4, 1600, "confirmed"]
+    ], "b": null},
+    {"why": "after a minute the other file, emptied, takes over", "in": [
+      [0, "applied", {"changes": 1, "bytes": 1}],
+      [30000, "applied", {"changes": 1, "bytes": 1}],
+      [60000, "applied", {"changes": 1, "bytes": 1}],
+      [90000, "applied", {"changes": 1, "bytes": 1}],
+      [120000, "applied", {"changes": 1, "bytes": 1}]
+    ], "a": [
+      [5, 120000, "applied"]
+    ], "b": [
+      [3, 60000, "applied"],
+      [4, 90000, "applied"]
+    ]},
+    {"why": "a minute that has been told as one is marked so", "in": [
+      [0, "sample", {"poses": 72, "late_ms": 0}],
+      [1000, "sample", {"poses": 72, "late_ms": 0}],
+      ["tick", 60000],
+      [61000, "sample", {"poses": 72, "late_ms": 0}]
+    ], "a": [
+      [1, 0, "sample"],
+      [2, 1000, "sample"],
+      [3, "summed"]
+    ], "b": [
+      [4, 61000, "sample"]
+    ]},
+    {"why": "put away", "in": [
+      [0, "link", {"what": "open"}],
+      ["away", 1000],
+      [2000, "sample", {"poses": 72, "late_ms": 0}]
+    ], "a": [
+      [1, 0, "link"],
+      [2, "away"],
+      [3, 2000, "sample"]
+    ], "b": null},
+    {"why": "closed, there is nothing left", "in": [
+      [0, "applied", {"changes": 1, "bytes": 1}],
+      [61000, "applied", {"changes": 1, "bytes": 1}],
+      ["close", 62000]
+    ], "a": null, "b": null}
   ]
 }
