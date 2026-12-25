@@ -394,7 +394,20 @@ namespace ImagineVR.Tests
             RoverSeen seen = _both.Headset.Rover;
             Assert.IsNotNull(seen);
             var trail = new Queue<(float T, Vector3 At)>();
-            float worst = 0f, jumps = 0f;
+            float worst = 0f, jumps = 0f, longest = 0f;
+            // (to the way between two frames, and not to where it was in one: a slow frame is no fault of the car's)
+            float Off(Vector3 at)
+            {
+                float least = float.MaxValue;
+                Vector3? before = null;
+                foreach (var (_, next) in trail)
+                {
+                    Vector3 from = before ?? next, way = next - from;
+                    least = Mathf.Min(least, Vector3.Distance(at, from + way * (way.sqrMagnitude > 0f ? Mathf.Clamp01(Vector3.Dot(at - from, way) / way.sqrMagnitude) : 0f)));
+                    before = next;
+                }
+                return least;
+            }
             Vector3 was = seen.Prop.transform.position;
             float began = Time.realtimeSinceStartup;
             car.Gas = 1f;
@@ -406,12 +419,13 @@ namespace ImagineVR.Tests
                 trail.Enqueue((t, car.At));
                 while (trail.Peek().T < t - 0.8f) trail.Dequeue();
                 Vector3 now = seen.Prop.transform.position;
-                if (t > 1f) worst = Mathf.Max(worst, trail.Min(each => Vector3.Distance(each.At, now)));
+                if (t > 1f) worst = Mathf.Max(worst, Off(now));
+                longest = Mathf.Max(longest, Time.unscaledDeltaTime);
                 jumps = Mathf.Max(jumps, Vector3.Distance(was, now) / Mathf.Max(Time.unscaledDeltaTime, 0.011f));
                 was = now;
                 return t > 6f;
             }, "it drives", 10f);
-            Assert.Less(worst, 0.05f, "off the way that it went");
+            Assert.Less(worst, 0.05f, "off the way that it went; the longest frame took " + longest);
             Assert.Less(jumps, loses == 0 ? 3f : 6f, "metres a second: it leaps");
             Assert.AreEqual((1, 0), (seen.Looks.Honks, seen.Looks.Puffed));
             (car.Gas, car.Steer) = (0f, 0f);

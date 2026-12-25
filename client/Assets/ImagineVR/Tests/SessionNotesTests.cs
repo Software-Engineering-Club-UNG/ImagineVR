@@ -260,8 +260,9 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator AListGoesWhereTheKeysGo([Values(HostPage.Review, HostPage.Export)] HostPage page)
         {
+            _played.Now(() => ((Dictionary<string, object>)_sessions[0])["now"] = true);
             yield return At(page);
-            yield return UntilRead("24 Dec, 21:00.*going on");
+            yield return UntilRead("24 Dec, 21:00.*going on.*23 Dec, 21:00.*20 min · 1 mark");
             const string last = "17 Dec, 21:00";
             HostList list = Screens.Order.OfType<HostList>().First();
             while (Screens.Focus != list) yield return Press(Key.Tab);

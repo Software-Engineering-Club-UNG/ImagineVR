@@ -377,7 +377,7 @@ namespace ImagineVR
                 {
                     RoverCar car = Car;
                     (string is_, Color shade) = no == "rover_off" ? ("Rover is off", HostLook.Dim) : Shut(no) ? ("paused", HostLook.Dim)
-                        : car != null ? car.Held ? ("being carried", HostLook.Yellow) : ("Esc ends it", HostLook.Green) : no == "asked" ? ("…", HostLook.Yellow) : ("to drive", HostLook.Dim);
+                        : car != null ? car.Held ? ("being carried", HostLook.Yellow) : (Controls.LetBe.Name(false) + " ends it", HostLook.Green) : no == "asked" ? ("…", HostLook.Yellow) : ("to drive", HostLook.Dim);
                     card.Says(is_, shade);
                     card.Label.alpha = Shut(no) ? 0.55f : 1f;
                     continue;
@@ -538,7 +538,7 @@ namespace ImagineVR
 
             string controls = mode switch
             {
-                _ when driven => "WASD or arrows drive it. Click the ground: it goes there.\nF waves its flag, H honks, Esc calls it back.",
+                _ when driven => "WASD or arrows drive it. Click the ground: it goes there.\nF waves its flag, H honks, " + Controls.LetBe.Name(false) + " calls it back.",
                 SpectatorCamera.ViewMode.Eyes => "They aim this view: nothing to drag or scroll.",
                 SpectatorCamera.ViewMode.Follow => "Scroll to set the distance.",
                 SpectatorCamera.ViewMode.Tabletop => "Drag to turn. Shift-drag to pan. Scroll to zoom.",
