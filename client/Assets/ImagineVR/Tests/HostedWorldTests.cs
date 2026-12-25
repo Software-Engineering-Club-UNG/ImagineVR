@@ -461,6 +461,57 @@ namespace ImagineVR.Tests
         }
 
         [Test]
+        public void AutomaticCheckpointsWaitForAWorldChangeAndCoalesceWhileWaitingForSafety()
+        {
+            Enters();
+            void Changes(string row)
+            {
+                long rev = ++_stand.Revision;
+                _world.Commit(rev, "{\"k\":\"commit\",\"g\":1,\"prev\":" + (rev - 1) + ",\"rev\":" + rev + ",\"changes\":[" + row.Replace('\'', '"') + "]}");
+            }
+
+            Changes("{'c':'game','elapsed':2,'hour':11}");
+            Goes(500);
+            Assert.IsEmpty(_service.Said("saving"), "clocks are not world changes");
+
+            Changes("{'c':'game','vars':{'score':1}}");
+            Until(() => _service.Said("saving").Count == 1, "a changed revision is put down by itself");
+            Dictionary<string, object> first = _service.Said("saving").Single();
+            Assert.AreEqual(2.0, first.Number("rev"));
+            Changes("{'c':'game','vars':{'score':2}}");
+            Goes(40000);
+            Assert.AreEqual(1, _service.Said("saving").Count, "the first one is waiting for durability");
+
+            _service.Says("k", "safe", "e", 2, "g", 1, "rev", 2, "id", first.Text("id"), "code", null);
+            Until(() => _service.Said("saving").Count == 2, "a later change gets its own checkpoint");
+            Assert.AreEqual(3.0, _service.Said("saving").Last().Number("rev"));
+        }
+
+        [Test]
+        public void TheMacUploadsOneCheckpointAndTheHeadsetAcknowledgesItsExactRevision()
+        {
+            const string id = "a011223344556677";
+            Enters();
+            _stand.Revision = 7;
+            _service.Says("k", "save", "e", 2, "g", 1, "id", id);
+            Until(() => _service.Said("saving").Count == 1, "the checkpoint was uploaded and announced");
+            Dictionary<string, object> saving = _service.Said("saving").Single();
+            Hosted.Has(saving, "id", id, "g", 1.0, "rev", 7.0, "tick", 70.0, "begun", false);
+            string snapshot = "/control/world/snapshot/" + saving.Text("snapshot");
+            var uploaded = _service.Calls(snapshot).Single();
+            Assert.AreEqual(7.0, MiniJson.ParseObject(uploaded.Body).Number("rev"));
+
+            _stand.Revision = 8;
+            _service.Says("k", "save", "e", 2, "g", 1, "id", id);
+            Goes(200);
+            Assert.AreEqual(1, _service.Calls(snapshot).Count);
+            Assert.AreEqual(1, _service.Said("saving").Count);
+            _service.Says("k", "safe", "e", 2, "g", 1, "rev", 7, "id", id, "code", null);
+            Goes(200);
+            Assert.AreEqual(8, _stand.Revision, "the acknowledgment did not move the working world back");
+        }
+
+        [Test]
         public void ThePictureOfTheWorldIsThereBeforeItIsSaidToBeAndIsOfThatRevision()
         {
             _stand.Commits = 2;         // what was in a hand is put down first
