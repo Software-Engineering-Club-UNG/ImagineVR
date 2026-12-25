@@ -265,6 +265,7 @@ namespace ImagineVR.Tests
         [TearDown]
         public void End()
         {
+            _commits.Clear();       // (all of these are of one object: the next would find what this one heard)
             if (_service == null) return;
             _link?.Dispose();
             while (_main.TryDequeue(out Action cleanup)) cleanup();
