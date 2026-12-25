@@ -54,16 +54,16 @@ namespace ImagineVR.Tests
             yield return Enters("{'op':'sky','preset':'day','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'post','asset':'street_lamp','at':[3,0,6]}");
             yield return Frames(3);
             Assert.IsEmpty(rig.Felt, "a world that is put up whole is put up in silence");
-            Assert.IsFalse(Sounds("blip"));
+            Assert.IsFalse(Plays("blip"));
             StringAssert.StartsWith("try \"", _play.Voice.HintText(), "there is an idea of what to ask for");
 
             _play.Type("a lamp");
             Arrives(Puts(First, "op", "spawn", "id", "lamp", "asset", "street_lamp", "at", new List<object> { 0, 0, 4 }));
             yield return Until(() => _play.Follower.World.Objects.Get("lamp") != null, "it was not built");
-            Assert.IsTrue(Sounds("blip"));
+            Assert.IsTrue(Plays("blip"));
             CollectionAssert.Contains(rig.Felt, (true, 0.15f));
             _play.Hears(Is(First, "done"));
-            Assert.IsTrue(Sounds("done"));
+            Assert.IsTrue(Plays("done"));
             yield return Until(() => _play.Terminal.Collapsed, "the terminal stayed open");
 
             _play.Terminal.SetCollapsed(false);

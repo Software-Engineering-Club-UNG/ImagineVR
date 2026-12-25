@@ -55,9 +55,15 @@ namespace ImagineVR
             _rig.Haptic(right, 0.5f, 0.05f);
             Show(shot, hand.transform, world);
             _reading++;
-            if (SystemInfo.supportsAsyncGPUReadback)
-                AsyncGPUReadback.Request(shot.Seen, 0, GraphicsFormat.R8G8B8A8_SRGB, got => Has(shot, got.hasError ? null : got.GetData<byte>().ToArray()));
-            else Has(shot, Pixels(shot.Seen));
+            if (!SystemInfo.supportsAsyncGPUReadback) { Has(shot, Pixels(shot.Seen)); return; }
+            // (read from one with smooth edges, each of the samples of a pixel would come as a pixel of its own)
+            RenderTexture plain = RenderTexture.GetTemporary(Width, Height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            Graphics.Blit(shot.Seen, plain);
+            AsyncGPUReadback.Request(plain, 0, GraphicsFormat.R8G8B8A8_SRGB, got =>
+            {
+                RenderTexture.ReleaseTemporary(plain);
+                Has(shot, got.hasError ? null : got.GetData<byte>().ToArray());
+            });
         }
 
         /// <summary>The picture over the hand goes: something else is before them now. It is kept all the same.</summary>
