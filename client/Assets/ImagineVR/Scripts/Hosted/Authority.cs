@@ -312,6 +312,8 @@ namespace ImagineVR
             _events.Clear();
         }
 
+        public bool HasStatements => _ledger.Count > 0;
+
         public string Statements() => Saves.ForServer(_ledger.Lines(true));
 
         public void Posed(in Wearer wearer, long t) { Wearer.Posed(wearer, t); }

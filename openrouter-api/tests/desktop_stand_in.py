@@ -4,6 +4,7 @@ where the real one would need the network or 145 MB. The stand-ins are put in he
     python tests/desktop_stand_in.py '{"speech": "ready", "provider": "http://127.0.0.1:1234", ...}' [path of desktop_service.py]
 """
 
+import hashlib
 import json
 import os
 import runpy
@@ -47,6 +48,13 @@ def main() -> None:
     config.use_key(how.get("key", ""))
     weights.SOURCE, weights.PAUSES = base + "/weights/", (0.05, 0.05)
     weights.FILES = {name: tuple(entry) for name, entry in how["files"].items()} if "files" in how else weights.FILES
+    if "speech_data" in how:
+        # A copy private to this test. It exercises normal speech startup without real weights.
+        pretend = b"scripted speech"
+        folder = weights.own(Path(how["speech_data"]))
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "model.bin").write_bytes(pretend)
+        weights.FILES = {"model.bin": (len(pretend), hashlib.sha256(pretend).hexdigest())}
     if "free" in how:
         weights.free = lambda _folder: how["free"]
     if "claude" in how:             # its limits, so that a test need not wait three minutes

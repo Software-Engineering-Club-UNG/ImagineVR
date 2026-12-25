@@ -27,6 +27,7 @@ namespace ImagineVR
         bool Listens(string id);
         /// <summary>The place as statements, for a builder that has forgotten it.</summary>
         string Statements();
+        bool HasStatements { get; }
         /// <summary>How whoever wears the headset is now, and when that was by its clock, in ms.</summary>
         void Posed(in Wearer wearer, long t);
         void Unposed();
@@ -534,6 +535,7 @@ namespace ImagineVR
             _held.Clear();
             _has = _sent = 0;
             NewCheckpointGeneration(why);
+            Session = Guid.NewGuid().ToString("N");
             RoomState = "recovering";
             _replacement = new Dictionary<string, object> { ["k"] = "world", ["g"] = generation, ["why"] = why };
             if (why == "load")
@@ -618,6 +620,7 @@ namespace ImagineVR
             var answer = _answer = new Answer { Wish = wish, Heard = _clock() };
             HttpRequestMessage request = Asks("/v1/turn", wish, Session, new StringContent("{\"wish\":true}", Encoding.UTF8, "application/json"));
             request.Headers.Add("X-Request-Attempt", wish.Attempt.ToString());
+            if (_world.HasStatements) request.Headers.Add("X-Session-Expected", "yes");
             Task.Run(() => Reads(answer, request));
         }
 

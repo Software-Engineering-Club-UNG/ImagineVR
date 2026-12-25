@@ -428,6 +428,7 @@ namespace ImagineVR.Tests
             }
             public WorldWishQueue.Applied Play(Statement s, string request, int line) => new WorldWishQueue.Applied(false, false, Generation, Revision);
             public void Ends() { }
+            public bool HasStatements => false;
             public string Statements() => "";
             public bool Listens(string id) => true;
             public void Posed(in Wearer wearer, long t) { }
@@ -449,6 +450,7 @@ namespace ImagineVR.Tests
             public bool Stands => true;
             public WorldWishQueue.Applied Play(Statement s, string request, int line) => new WorldWishQueue.Applied(false, false, Generation, 0);
             public void Ends() { }
+            public bool HasStatements => false;
             public string Statements() => "";
             public bool Listens(string id) => true;
             public void Posed(in Wearer wearer, long t) { }

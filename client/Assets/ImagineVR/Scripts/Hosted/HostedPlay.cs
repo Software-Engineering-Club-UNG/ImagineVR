@@ -295,7 +295,11 @@ namespace ImagineVR
             Along?.Tick(PlayAlong.Passed);
             // B does one thing: what was heard comes first, then what they ride, and then what was sent
             bool pressed = !Asks(plays) && plays && _rig.AltPressed;
-            if (pressed && Armed) Acts("fire", new Dictionary<string, object> { ["i"] = (double)_ride.Value.I });
+            if (pressed && Armed)
+            {
+                // A visible confirmation card owns the button even during the short time before it accepts input.
+                if (_card.Shown == null) Acts("fire", new Dictionary<string, object> { ["i"] = (double)_ride.Value.I });
+            }
             else if (pressed && Along != null && Along.Count > 0)
             {
                 _sentAway = Time.frameCount;

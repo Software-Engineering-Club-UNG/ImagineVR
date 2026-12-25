@@ -18,7 +18,7 @@ namespace ImagineVR.Tests
         /// <summary>The service: whatever is asked of it is written down, and answered as the test wants.</summary>
         public sealed class Service : IDisposable
         {
-            public sealed class Call { public string Path, Session, Request, Attempt, Body; public bool More; public volatile bool Cut; }
+            public sealed class Call { public string Path, Session, Request, Attempt, Body, Expected; public bool More; public volatile bool Cut; }
 
             readonly TcpListener _tcp = new TcpListener(IPAddress.Loopback, 0);
             readonly CancellationTokenSource _over = new CancellationTokenSource();
@@ -79,6 +79,7 @@ namespace ImagineVR.Tests
                 var call = new Call
                 {
                     Path = asked[1], Session = Header("X-Session-Id"), Request = Header("X-Request-Id"), Attempt = Header("X-Request-Attempt"), Body = Encoding.UTF8.GetString(body),
+                    Expected = Header("X-Session-Expected"),
                     More = Header("X-Preferences") != null || Header("X-Talk-To") != null
                 };
                 lock (_calls) _calls.Add(call);
@@ -172,6 +173,7 @@ namespace ImagineVR.Tests
             public void Ends() { Ended++; }
             public string Gone;      // whom nobody can speak to any more
             public bool Listens(string id) => id != Gone;
+            public bool HasStatements => true;
             public string Statements() => "{\"op\":\"sky\",\"time\":\"day\"}\n";
             public void Holding(long? left, long? right) { Held = (left, right); for (int i = 0; i < Commits; i++) Changes(); }
             public byte[] Snapshot() => Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"rev\":" + Revision + "}\n");
@@ -301,6 +303,8 @@ namespace ImagineVR.Tests
             CollectionAssert.AreEqual(new[] { (First, "1"), (First, "2") }, turns.Select(call => (call.Request, call.Attempt)));
             Assert.IsFalse(turns.Any(call => call.More), "whom it was said to, and what the wearer prefers, is not the world's to say");
             Assert.AreEqual((1, First, _stand.Statements()), (restored.Count, restored[0].Request, restored[0].Body));
+            CollectionAssert.AreEqual(new[] { "yes", "yes" }, turns.Select(call => call.Expected));
+            Assert.IsNull(restored[0].Expected);
             Assert.AreEqual(restored[0].Session, turns[1].Session);
             Assert.AreNotEqual(turns[0].Session, turns[1].Session);
             CollectionAssert.AreEqual(new[] { First + " 1 sky", First + " 2 done" }, _stand.Played);

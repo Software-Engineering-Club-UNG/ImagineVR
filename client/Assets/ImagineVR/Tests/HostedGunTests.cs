@@ -17,6 +17,7 @@ namespace ImagineVR.Tests
         Followed _pair;
         Wearer _wearer;
         long _t, _a;
+        int _heard;
 
         [TearDown]
         public void TearDown()
@@ -40,7 +41,7 @@ namespace ImagineVR.Tests
 
         IEnumerator Rides(string make, string asset)
         {
-            (_t, _a) = (100000, 0);
+            (_t, _a, _heard) = (100000, 0, 0);
             _pair = new Followed();
             _pair.Mac.Play("{'op':'terrain','type':'flat','t':0.1}");
             yield return PlayedService.Until(() => _pair.Mac.Authority.Stands, "waiting for the Mac's ground");
@@ -48,6 +49,7 @@ namespace ImagineVR.Tests
             _pair.Mac.Play("{'op':'ride','asset':'" + asset + "'}");
             _pair.Enters();
             yield return Until(() => _pair.InStep && _pair.Headset.Riding.HasValue, "the headset did not enter");
+            _pair.Headset.World.Once += each => { if (each.Text("act") == "sound" && each.Text("name") == "boom") _heard++; };
             _wearer = Hosted.Wearing();
             _wearer.In = _pair.Headset.Riding.Value.I;
             _wearer.Rig = _pair.Headset.Riding.Value.Seat;
@@ -60,7 +62,6 @@ namespace ImagineVR.Tests
 
         /// <summary>How many of that there were in the headset.</summary>
         int Felt() => _pair.Happened.Count(each => each.Text("act") == "haptic" && each.Text("hand") == "r");
-        int Heard() => _pair.Happened.Count(each => each.Text("act") == "sound" && each.Text("name") == "boom");
         static int Shots(World world) => world.Props.All.Count(p => p != null && p.GroupId == "shot");
 
         [UnityTest]
@@ -73,7 +74,7 @@ namespace ImagineVR.Tests
             Assert.AreEqual(Exchange.Under("outcome").Text("code"), Fires(_t).Text("code"));
             Assert.AreEqual(1, Shots(_pair.Mac.World));
             yield return Until(() => Shots(_pair.Headset.World) == 1, "the headset sees nothing of it");
-            yield return Until(() => Felt() == 1 && Heard() == 1, "they have not heard and felt the shot");
+            yield return Until(() => Felt() == 1 && _heard == 1, "they have not heard and felt the shot");
 
             // said again as after a break, and faster than it can: nothing more
             Assert.IsTrue(Fires(_t, a: _a).Yes("again"));
@@ -89,7 +90,7 @@ namespace ImagineVR.Tests
             Assert.AreEqual(3, Shots(_pair.Mac.World), "its three are gone, and it is being loaded");
             yield return Until(() => Shots(_pair.Headset.World) == 3 && Felt() == 3, "the headset has not seen and felt all three");
             yield return For(0.5f);
-            Assert.AreEqual((3, 3), (Felt(), Heard()), "each shot is heard and felt just once");
+            Assert.AreEqual((3, 3), (Felt(), _heard), "each shot is heard and felt just once");
 
             // it goes by the ride they were in as they pressed
             Assert.AreEqual("no_such", Fires(_t + 9000, _wearer.In + 1).Text("code"));

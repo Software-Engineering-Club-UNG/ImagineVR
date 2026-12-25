@@ -46,8 +46,9 @@ namespace ImagineVR.Tests
         {
             string service = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "openrouter-api")), program = Path.Combine(folder, "scripted.sh");
             Directory.CreateDirectory(folder);
+            string settings = MiniJson.Serialize(new Dictionary<string, object> { ["provider"] = provider, ["key"] = "scripted", ["speech_data"] = Path.Combine(folder, "service") });
             File.WriteAllText(program, "#!/bin/bash\ncd '" + service + "' || exit 1\nPATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin\"\n" +
-                "exec uv run --no-project --quiet --python 3.13 --with-requirements requirements.txt python tests/desktop_stand_in.py '{\"provider\":\"" + provider + "\",\"key\":\"scripted\"}'\n");
+                "exec uv run --no-project --quiet --python 3.13 --with-requirements requirements.txt python tests/desktop_stand_in.py '" + settings.Replace("'", "'\"'\"'") + "'\n");
             using (var may = System.Diagnostics.Process.Start("/bin/chmod", "+x \"" + program + "\"")) may.WaitForExit();
             return program;
         }
@@ -127,6 +128,7 @@ namespace ImagineVR.Tests
                 Assert.AreEqual(("done", (string)null), (ended.Last().State, ended.Last().Code), ended.Last().Message);
             }
 
+            Assert.AreEqual("ann", Creature.Addressed(_follower.World, _rig.Head), "the character must be in view in the headset");
             Assert.IsTrue(_play.Type("which way to the sea"));
             yield return Ends(1);
             Assert.AreEqual((1, 0), (toAnn.Count, toBuild.Count));

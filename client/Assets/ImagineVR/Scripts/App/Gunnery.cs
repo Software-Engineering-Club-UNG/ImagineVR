@@ -110,9 +110,15 @@ namespace ImagineVR
             Vector3 toEye = head.position - lands;
             float away = toEye.magnitude;
             if (away < 0.01f) return;
-            // just clear of the surface, facing the eye, and the same size to the eye however far off
-            _reticle.transform.SetPositionAndRotation(lands + toEye / away * Mathf.Min(away * 0.03f, 1.5f), Quaternion.LookRotation(-toEye));
-            _reticle.transform.localScale = Vector3.one * Mathf.Clamp(away * 0.03f, 0.05f, 8f);
+            // Face the eye at a steady apparent size. At a shallow angle the bottom of the ring
+            // can still sink into the ground or water even when its centre is clear.
+            Vector3 centre = lands + toEye / away * Mathf.Min(away * 0.03f, 1.5f);
+            Quaternion facing = Quaternion.LookRotation(-toEye);
+            float size = Mathf.Clamp(away * 0.03f, 0.05f, 8f);
+            Vector3 foot = centre - facing * Vector3.up * (_ring.bounds.extents.y * size);
+            centre.y += Mathf.Max(0f, Ground(foot) + 0.01f - foot.y);
+            _reticle.transform.SetPositionAndRotation(centre, facing);
+            _reticle.transform.localScale = Vector3.one * size;
             if (gun.Settled != _green) Paint(gun.Settled);
         }
 
