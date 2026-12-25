@@ -48,6 +48,9 @@ namespace ImagineVR
             _byAi = Button("Notes by AI", 360f, () => Service.SwitchNotes(answer => { _refused = answer.Good ? null : Refused(answer, "notes"); Again(); }));
         }
 
+        /// <summary>That one is marked. (A picture asks for it.)</summary>
+        public void Marks(int note) { _notes.Set(_noteRows.Count, note); Again(); }
+
         void ForgetNotes()
         {
             _made = null;

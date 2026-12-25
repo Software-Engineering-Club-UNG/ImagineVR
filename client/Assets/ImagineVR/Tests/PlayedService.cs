@@ -62,7 +62,7 @@ namespace ImagineVR.Tests
             Http.Auto = request =>
             {
                 if (Runs.Count == 0 || request.Header("X-App-Token") != Last.Secret) { request.Answer(401, "{\"code\":\"not_allowed\",\"message\":\"bad app token\"}"); return; }
-                if (!Answers.TryGetValue(request.Method + " " + request.Path, out var how)) { request.Answer(404, "{\"code\":\"not_here\",\"message\":\"There is nothing here.\"}"); return; }
+                if (!Answers.TryGetValue(request.Method + " " + request.Path, out var how) && !Answers.TryGetValue(request.Method + " " + request.Path.Split('?')[0], out how)) { request.Answer(404, "{\"code\":\"not_here\",\"message\":\"There is nothing here.\"}"); return; }
                 (int Status, string Said)? answer;
                 lock (Status) answer = how(request);
                 if (answer.HasValue) request.Answer(answer.Value.Status, answer.Value.Said);

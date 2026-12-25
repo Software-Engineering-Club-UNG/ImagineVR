@@ -139,7 +139,7 @@ namespace ImagineVR
         }
 
         /// <summary>Why nothing was changed, as the service says it of that field.</summary>
-        protected static string Refused(ServiceAnswer answer, string field)
+        internal static string Refused(ServiceAnswer answer, string field)
         {
             Dictionary<string, object> why = answer.Said.Each("problems").FirstOrDefault(each => each.Text("field") == field) ?? answer.Said.Each("problems").FirstOrDefault();
             if (why.Text("code") == "changed_since") return "Something was changed elsewhere meanwhile. This is how it is now: choose again if you still want to.";

@@ -15,7 +15,8 @@ namespace ImagineVR
         readonly HostButton _paste, _remember, _session, _check, _replace, _forget, _really, _rather, _again, _speech, _back;
         readonly Notice _state, _trouble, _said, _other;
         readonly TextMeshProUGUI _label, _builds, _note;
-        readonly HostButton _get;
+        readonly HostButton _get, _byAi;
+        readonly TextMeshProUGUI _suggest;
 
         bool _replacing, _sure, _busy, _rejected;
         Told.Kind _kind;
@@ -48,6 +49,8 @@ namespace ImagineVR
             _said = new Notice(At, "Said");
             _other = new Notice(At, "Budget");
             _speech = Button("Set up speech", 312f, () => Host.Go(HostPage.Speech));
+            _suggest = Text("Suggested", 14.5f, HostLook.Dim);
+            _byAi = Button("Notes by AI", 312f, () => Service.SwitchNotes(answer => { if (!answer.Good) Say(Told.Kind.Wrong, Refused(answer, "notes")); }));
             _back = Button("Back", 160f, Host.Back);
         }
 
@@ -139,12 +142,23 @@ namespace ImagineVR
 
         protected override float Lay(float y)
         {
+            _suggest.gameObject.SetActive(false);
             y = Choice(y);
             ShowBeside(Service.ByClaude ? 1 : 0);
             y = Service.ByClaude ? LayClaude(y) : LayKey(y);
             // never the other of the two: whoever presses Enter without a look has changed nothing
             if (First == null && Service.Choices.Text("by") != null) First = Service.ByClaude ? _claude : _openRouter;
             return y;
+        }
+
+        /// <summary>What else there is, for whoever has got as far as building. It is off until they switch it on.</summary>
+        float Suggest(float y)
+        {
+            if (Service.NotesByAi == null) return y;
+            y = Say(_suggest, "After a session, what went wrong in it can be put into words. " + Service.NotesCost, Pad, y, Main, 8f);
+            _byAi.Label.text = ReviewSheet.Switch(Service.NotesByAi == true);
+            Put(_byAi, Pad, y);
+            return y + High + 8f;
         }
 
         float LayKey(float y)
@@ -203,6 +217,7 @@ namespace ImagineVR
             }
             if (!_sure) y = _said.Put(wrong ? Told.Kind.Wrong : _kind, wrong ? Service.Building.Text("message") : _words, Pad, y, Main, 8f);
             y = _other.Put(Told.Kind.Waiting, _budget, Pad, y, Main);
+            if (has && !_replacing && !_sure && !wrong && trouble == null && (_words == null || _kind == Told.Kind.Good)) y = Suggest(y);
 
             Put(_back, Pad, y + 4f);
             if (barred && Service.Kept != KeyAnswer.Unavailable) Put(_again, Pad + 328f, y + 4f);

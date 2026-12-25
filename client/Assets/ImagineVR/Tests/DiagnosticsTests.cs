@@ -141,6 +141,13 @@ namespace ImagineVR.Tests
             StringAssert.Contains("wearer-rated", text);
             StringAssert.Contains("unreadable=1", text);
 
+            StringAssert.DoesNotContain("The headset", text);
+            overview.Under("breaks")["never_came_back"] = 1.0;
+            StringAssert.Contains("The headset went and did not come back.", ReviewSheet.FormatOverview(overview));
+            (overview.Under("breaks")["never_came_back"], overview.Under("breaks")["app_left_ms"]) = (0.0, 1817400.0);
+            StringAssert.Contains("The headset was put away at 30:17.", ReviewSheet.FormatOverview(overview));
+            StringAssert.DoesNotContain("did not come back", ReviewSheet.FormatOverview(overview));
+
             // Missing data must never render as 0.
             var missing = new Dictionary<string, object>
             {
