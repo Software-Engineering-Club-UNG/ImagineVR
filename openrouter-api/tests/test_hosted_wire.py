@@ -259,6 +259,30 @@ def test_the_example_of_the_page_from_end_to_end(tmp_path):
     plays(tmp_path, test)
 
 
+def test_a_ride_fire_goes_in_both_directions(tmp_path):
+    async def test(mac):
+        case = SAID["ride_fire"]
+        shot = case["act"]
+        world = World(shot["g"], shot["rev"] - 1)
+        app, wearer = await in_the_world(mac, world)
+        world.commit([case["ride"]])
+        await app.send_commits()
+        assert (await wearer.hears("commit"))["changes"] == [case["ride"]]
+
+        await wearer.act(shot["do"], i=shot["i"], t=shot["t"])
+        goes = await app.hears("act")
+        assert {key: goes[key] for key in shot if key != "n"} == {key: shot[key] for key in shot if key != "n"}
+        assert "hand" not in goes
+        world.commit([], acts=[shot["a"]])
+        await app.send_commits(shot["rev"])
+        await app.say(case["outcome"])
+        got = await wearer.hears("outcome")
+        assert {key: got[key] for key in case["outcome"]} == case["outcome"]
+        assert wearer.replica.rev == got["rev"]
+
+    plays(tmp_path, test)
+
+
 def test_a_lease_only_while_somebody_plays(tmp_path):
     async def test(mac):
         app = await mac.app()

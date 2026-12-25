@@ -54,6 +54,11 @@ namespace ImagineVR.Tests
 
             // the card comes first
             Heard("put fifteen trees by the door");
+            yield return Frames(1);
+            Assert.IsTrue(Asked);
+            yield return PressesB();
+            Assert.IsTrue(Asked, "the card is still settling");
+            CollectionAssert.AreEqual(new[] { fires, fires }, did, "the visible card owns B while it settles");
             yield return Waits(0.6f);
             Assert.IsTrue(Asked);
             yield return PressesB();
@@ -100,6 +105,10 @@ namespace ImagineVR.Tests
             _rig.Head.localRotation = Quaternion.Euler(0f, 30f, 0f);
             yield return Frames(2);
             Photo("aims", "guns");
+            Transform marker = ring();
+            float radius = marker.GetComponent<MeshFilter>().sharedMesh.bounds.extents.y;
+            Vector3 rim = marker.TransformPoint(Vector3.down * radius);
+            Assert.Greater(rim.y, _play.Follower.World.Terrain.HeightAt(rim.x, rim.z), "the whole ring is above the ground");
 
             // on foot there is none
             Commit("c", "ride", "i", null, "seat", null);
