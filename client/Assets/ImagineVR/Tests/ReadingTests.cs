@@ -92,6 +92,10 @@ namespace ImagineVR.Tests
             Transform panel = Board.transform.parent.GetComponentInChildren<MeshFilter>().transform == Board.transform ? Board.transform.parent.Find("Quad") : Board.transform.parent.GetComponentInChildren<MeshFilter>().transform;
             Assert.Less(Vector3.Dot(Board.transform.position - panel.position, way.normalized), 0f, "the panel is before the writing");
             StringAssert.Contains("LANE 7", Board.text);
+            Board.ForceMeshUpdate();
+            Assert.Greater(Board.textInfo.lineInfo[0].lineHeight, 0.2f, "from ten metres off it can't be read");
+            Assert.IsFalse(Board.isTextOverflowing, "it does not fit on its panel");
+            Assert.AreEqual(3, Board.textInfo.lineCount);
             StringAssert.Contains("FRAME  <b>1</b>", Board.text);
             StringAssert.DoesNotContain("SCORE", Board.text, "its own name, and not the one that the rules have for it");
             StringAssert.Contains("PINS LEFT  <b>10</b>", Board.text);

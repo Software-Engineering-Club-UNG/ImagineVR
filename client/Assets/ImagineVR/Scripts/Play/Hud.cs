@@ -206,6 +206,8 @@ namespace ImagineVR
             TextMeshPro text = Text(root.transform, 0.9f * size, TextAlignmentOptions.Center);
             text.rectTransform.sizeDelta = new Vector2(w, h);
             text.textWrappingMode = TextWrappingModes.Normal;
+            // it is read from the other end of a lane: as large as what it says leaves room for
+            (text.enableAutoSizing, text.fontSizeMin, text.fontSizeMax) = (true, 0.6f * size, 3.2f * size);
             var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             Destroy(quad.GetComponent<Collider>());
             quad.transform.SetParent(root.transform, false);
