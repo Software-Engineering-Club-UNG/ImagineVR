@@ -64,7 +64,7 @@ On the Mac, **Live view** then shows the world: **Follow** goes behind the playe
 |---|---|
 | The Mac is not under **Nearby computers** | System Settings, Privacy & Security, Local Network: allow ImagineVR. Then use **Scan desktop QR**. |
 | Neither way connects | Both on the same Wi-Fi, and not a guest network: those keep devices apart. If the Mac's firewall asks, allow ImagineVR. |
-| "It was made of another version" or the like | The two apps have to come from the same folder. Install both again; your saves stay. |
+| The Mac and the headset are said not to match, with a build of each | The two apps have to come from the same folder. Install both again; your saves stay. |
 | It hears you, and nothing is built | **Settings**, **AI key**: **Check the key**. Then **Spending**: the limit may be reached. |
 | It does not hear you | On the Mac: **Settings**, **Speech**. Until then, X and **Type a request**. |
 | The world stands still | The connection is broken and being mended. Wait, and do not start over: that is not what it is for. |

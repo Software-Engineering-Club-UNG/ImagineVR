@@ -808,6 +808,22 @@ namespace ImagineVR.Tests
             Assert.IsTrue(!string.IsNullOrEmpty(returnPath) && File.Exists(returnPath), "return point save file missing");
             Note("durable save confirmed on " + _link.Carrier.By + " at " + _link.ReturnPoint.Rev);
 
+            // each kind of mark that the panel offers is one that the Mac takes
+            _link.SetResearch(true);
+            yield return Until(() => _link.ResearchEnabled && _link.ResearchVersion > 0, "nobody said that research is on");
+            var marks = ((string Id, string Label)[])typeof(QuestLobby).GetField("FeedbackCategories", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).GetValue(null);
+            Assert.AreEqual(10, marks.Length);
+            foreach (var mark in marks)
+            {
+                (bool Taken, string Said)? answer = null;
+                _link.SendFeedback(mark.Id, null, null, (ok, message) => answer = (ok, message));
+                yield return Until(() => answer != null, "no answer to a mark: " + mark.Id);
+                Assert.AreEqual((true, "Feedback recorded."), answer.Value, mark.Id);
+            }
+            _link.DeleteResearch();
+            yield return Until(() => _link.ResearchDeleted == true && !_link.ResearchEnabled, "nobody said that the research is gone");
+            yield return Same("after marks and research");
+
             // Disconnect immediately revokes Watch and stays off across reconnect
             _reach.Stop();
             yield return Until(() => _link.State != LinkState.Playing && !_real.Watch.Watch && _real.Spectator == null, "Watch was not revoked on disconnect");
