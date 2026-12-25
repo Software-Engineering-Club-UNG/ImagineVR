@@ -72,6 +72,15 @@ async def _wait_room(peer, state: str) -> dict:
     return msg
 
 
+async def _reset_and_enter(mac: Mac, app, wearer: Wearer, g: int) -> None:
+    app.world.g, app.world.rev = g, 0
+    await app.say({"k": "world", "g": g, "why": "reset"})
+    mac.hosting.flush()
+    await _wait_room(wearer, "recovering")
+    await asyncio.gather(app.stands(), wearer.enters())
+    assert mac.hosting.room.state == "active", f"expected active after reset to g={g}, got {mac.hosting.room.state}"
+
+
 async def _reconnect(mac: Mac, app, wearer: Wearer, creds: dict[str, str]) -> Wearer:
     wearer.line.transport.abort()
     await _wait_room(app, "suspended")
@@ -151,11 +160,8 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
         mac.hosting.flush()
 
         # Generation 2 (world replacement).
-        app.world.g, app.world.rev = 2, 0
-        await app.say({"k": "world", "g": 2, "why": "reset"})
-        mac.hosting.flush()
+        await _reset_and_enter(mac, app, wearer, 2)
         summary["generations"] += 1
-        await asyncio.gather(app.stands(), wearer.enters())
 
         save_b = "222222222222222b"
         sha_b = hashlib.sha256(b"gen2-snapshot").hexdigest()
@@ -178,11 +184,8 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
         wearer = await _reconnect(mac, app, wearer, creds)
         summary["reconnects"] += 1
 
-        app.world.g, app.world.rev = 3, 0
-        await app.say({"k": "world", "g": 3, "why": "reset"})
-        mac.hosting.flush()
+        await _reset_and_enter(mac, app, wearer, 3)
         summary["generations"] += 1
-        await asyncio.gather(app.stands(), wearer.enters())
 
         # Feedback marker (idempotent retry -> exactly 1 stored marker, zero world change).
         rev_before_fb = app.world.rev
@@ -228,12 +231,9 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
                 wearer = await _reconnect(mac, app, wearer, creds)
                 summary["reconnects"] += 1
 
-                app.world.g, app.world.rev = next_gen, 0
+                await _reset_and_enter(mac, app, wearer, next_gen)
                 next_gen += 1
-                await app.say({"k": "world", "g": app.world.g, "why": "reset"})
-                mac.hosting.flush()
                 summary["generations"] += 1
-                await asyncio.gather(app.stands(), wearer.enters())
 
                 save_new = f"{summary['soak_rounds']:015x}b"
                 sha_new = hashlib.sha256(f"new-{app.world.g}".encode()).hexdigest()
