@@ -270,7 +270,7 @@ namespace ImagineVR.Tests
             Mesh glove = Hand();
             Assert.IsFalse(pin.gameObject.activeInHierarchy, "a pin is for the view from above");
             camera.SetMode(SpectatorCamera.ViewMode.Tabletop);
-            for (float until = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < until;) yield return null;
+            for (float until = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < until;) { proxy.Posed(pose, 1); yield return null; }
             Assert.IsTrue(pin.gameObject.activeInHierarchy, "nobody finds the player from above");
             Assert.That(Vector3.Distance(pin.position, proxy.Head.position), Is.LessThan(0.3f));
             float high = camera.Camera.WorldToViewportPoint(pin.position + Vector3.up * pin.lossyScale.y).y - camera.Camera.WorldToViewportPoint(pin.position).y;
