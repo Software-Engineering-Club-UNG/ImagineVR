@@ -31,7 +31,7 @@ namespace ImagineVR.Tests
             _play.Terminal.SetCollapsed(true);
 
             Dictionary<string, object> fixture = Hosted.Shared("hosted-voice"), spoken = fixture.Under("event");
-            var statement = new Dictionary<string, object>(spoken) { ["op"] = "speak" };
+            var statement = new Dictionary<string, object>(spoken);
             statement.Remove("act");
             var ask = _play.Lines.Asks;
             string requested = null, address = null;
@@ -44,7 +44,7 @@ namespace ImagineVR.Tests
             string macWords = null, headsetWords = null;
             _real.World.Play.Spoke += (_, words, _) => macWords = words;
             _follower.World.Play.Spoke += (_, words, _) => headsetWords = words;
-            _real.Authority.Play(Statement.Wrap(statement), OwnWorld.Wish, 1);
+            _real.Authority.Play(Statement.Wrap(statement).WithOp("speak"), OwnWorld.Wish, 1);
             Assert.AreEqual(spoken.Text("text"), macWords, "the Mac did not speak the line");
             yield return Until(() => headsetWords == macWords, "the speech did not arrive at the headset");
             yield return Until(() => answered, "the character's speech did not reach the voice service", 18.0);
