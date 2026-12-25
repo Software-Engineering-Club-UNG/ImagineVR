@@ -188,6 +188,7 @@ namespace ImagineVR
                 Carry(path, Path.Combine(BinPath, number.ToString(CultureInfo.InvariantCulture) + "-" + Path.GetFileName(path)));
             });
             if (gone && Key(Current) == Key(found)) Current = null;
+            if (gone) DropOlder(path);      // (before another save can have that file, and them with it)
             string last = null;
             if (gone)
             {

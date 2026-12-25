@@ -57,7 +57,7 @@ namespace ImagineVR
                 _forget[i] = Button("Forget", Main, () => Forget(_deviceRows[row]), 42f);
             }
 
-            Beside(("HOST ONLY", "The Mac processes the world, speech and requests. Viewing and desktop interaction are off."),
+            Beside(("WATCHING ALONG", "Whoever wears the headset has to allow it: X, Watching & privacy, Watch on Mac. Then open Live view here."),
                 ("FROM YOUR QUEST 3S", "Open Nearby computers, select this Mac and enter the six digits. Join the world on the headset when ready."),
                 ("CONNECTION", "Use the same private Wi-Fi on both devices. If discovery is blocked, check Local Network permission for ImagineVR in Mac System Settings."));
             _qrCard = HostLook.Block(At, "Pairing QR", 696f, 16f, 428f, 474f, Pal.Hex("#0B0D12"));
@@ -289,7 +289,7 @@ namespace ImagineVR
             {
                 HostButton confirm = _ending ? _end : _closing ? _close : _deleteResearch;
                 confirm.Label.text = _ending ? "End this session" : _closing ? "Close room and end" : "Confirm delete research";
-                Put(confirm, Pad, y);
+                Put(confirm, Pad, y, width: 320f);
                 y += High + 10f;
             }
             else if (state == "closed" && !_busy) { Put(_open, Pad, y, true); y += High + 10f; }
@@ -299,17 +299,17 @@ namespace ImagineVR
                 _end.Label.text = "End session";
                 _close.Label.text = "Stop hosting";
                 _deleteResearch.Label.text = "Delete research";
-                Put(_end, Pad, y);
-                Put(_close, 256f, y);
-                Put(_deleteResearch, 480f, y, width: 192f);
+                Put(_end, Pad, y, width: 184f);
+                Put(_close, Pad + 196f, y, width: 194f);
+                Put(_deleteResearch, Pad + 402f, y, width: 226f);
                 y += High + 10f;
             }
             if (!_showDevices && !_ending && !_closing && !_deletingResearch && Service.Runs)
             {
-                Put(_toReview, Pad, y, width: 136f);
-                Put(_toFeedback, Pad + 148f, y, width: 148f);
-                Put(_toExport, Pad + 308f, y, width: 136f);
-                Put(_toWatch, Pad + 456f, y, width: 144f);
+                Put(_toReview, Pad, y, width: 134f);
+                Put(_toFeedback, Pad + 146f, y, width: 150f);
+                Put(_toExport, Pad + 308f, y, width: 134f);
+                Put(_toWatch, Pad + 454f, y, width: 170f);
                 y += High + 10f;
             }
             _back.Label.text = _ending || _closing || _deletingResearch ? "Cancel" : "Back";

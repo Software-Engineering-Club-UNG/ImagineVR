@@ -588,6 +588,50 @@ namespace ImagineVR.Tests
             }
         }
 
+        [UnityTest]
+        public IEnumerator AnOlderVersionOfAHostedSaveIsBroughtBackToTheMacAsACopy()
+        {
+            using var mac = new OwnWorld();
+            mac.HasLease = true;
+            var disk = new HostedSaveDisk(_folder);
+            var shelf = new HostedShelf(disk);
+            shelf.Seat("p", "inst1", 1);
+            int saves = 0;
+            void Arrives(string name)
+            {
+                byte[] snap = mac.Authority.Snapshot();
+                string id = "s" + ++saves, sha = Crypto.Hex(Crypto.Sha256(snap));
+                if (name != null) shelf.Save(name, id, over: true);
+                shelf.Saving(Hosted.Said("id", id, "g", (int)mac.Authority.Generation, "rev", saves, "tick", saves, "bytes", snap.Length, "sha256", sha, "begun", false));
+                shelf.Fetched(id, snap, sha);
+                Assert.IsNull(shelf.LastError);
+            }
+            yield return PlayedService.Until(() => mac.Authority.Stands, "ground");
+            mac.Play("{'op':'spawn','id':'first','asset':'rock','at':[0,0,4]}");
+            Arrives("castle");
+            mac.Play("{'op':'spawn','id':'second','asset':'rock','at':[2,0,4]}");
+            Arrives("castle");
+            // what the Mac sends by itself, again and again, has no part in it
+            for (int i = 0; i < Saves.MaxOlder + 2; i++)
+            {
+                mac.Play("{'op':'spawn','id':'more" + i + "','asset':'rock','at':[" + i + ",0,8]}");
+                Arrives(null);
+            }
+            List<Saves.Older> versions = Saves.OlderOf(disk.PathOf("castle"));
+            Assert.AreEqual(1, versions.Count);
+            string newest = disk.Hash("castle");
+
+            string copy = Saves.CopyOlder(versions[0].Path, "castle", out string why);
+            Assert.AreEqual("castle copy", copy, why);
+            shelf.Bring(copy, "b1");
+            long before = mac.Authority.Generation;
+            Assert.IsTrue(mac.Authority.Load(shelf.PostQueue.Dequeue().Body, "b1", null));
+            yield return PlayedService.Until(() => mac.NewGeneration > before && mac.Authority.Stands, "loaded");
+            Assert.IsNotNull(mac.World.Objects.Get("first"));
+            Assert.IsNull(mac.World.Objects.Get("second"));
+            Assert.AreEqual(newest, disk.Hash("castle"));
+        }
+
         static List<Vector3> Cups(World world) => world.Props.All.Where(p => p != null && p.GroupId == "cup").Select(p => p.transform.position)
             .Concat(world.Objects.Get("cup")?.Items.Select(each => each.Position) ?? Enumerable.Empty<Vector3>()).ToList();
 

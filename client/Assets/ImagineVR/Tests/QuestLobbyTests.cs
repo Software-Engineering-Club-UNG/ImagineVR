@@ -260,6 +260,59 @@ namespace ImagineVR.Tests
             }
         }
 
+        [UnityTest]
+        public IEnumerator AnOlderVersionIsChosenOnThePanelAndSentToTheMacAsACopy()
+        {
+            _app = new GameObject("App");
+            QuestLobby lobby = _app.AddComponent<QuestLobby>();
+            yield return null;
+            const BindingFlags Inst = BindingFlags.Instance | BindingFlags.NonPublic;
+            FieldInfo Field(string name) => typeof(QuestLobby).GetField(name, Inst);
+            string worlds = Path.Combine(_data, "worlds");
+            var disk = new HostedSaveDisk(worlds);
+            foreach (string sky in new[] { "dawn", "dusk" })
+            {
+                byte[] bytes = System.Text.Encoding.UTF8.GetBytes("{\"op\":\"sky\",\"preset\":\"" + sky + "\"}\n");
+                Assert.IsNull(disk.WriteSnapshot("castle", bytes, null, false, false));
+            }
+            ((MacLink)Field("_link").GetValue(lobby)).Dispose();
+            var link = new MacLink(HeadsetSelf.Here("ABCD"), new HostedKeep(Path.Combine(_data, "keep"), "1.0.0-test"),
+                Object.FindAnyObjectByType<HostedPlay>().Follower, new Nearby(), null, null, null, disk);
+            Field("_link").SetValue(lobby, link);
+            object seat = typeof(MacLink).GetField("_seat", Inst).GetValue(link);
+            ((HostedShelf)seat.GetType().GetField("Saves").GetValue(seat)).Seat("p1", "inst1");
+            lobby.enabled = false;
+
+            var options = (List<(string Label, Action Do)>)Field("_options").GetValue(lobby);
+            var words = new object[2];
+            void Shows()
+            {
+                typeof(QuestLobby).GetMethod("LookAtDisk", Inst).Invoke(lobby, null);
+                options.Clear();
+                typeof(QuestLobby).GetMethod("Choices", Inst).Invoke(lobby, words);
+                ((TMPro.TextMeshProUGUI)Field("_heading").GetValue(lobby)).text = (string)words[0];
+                ((TMPro.TextMeshProUGUI)Field("_detail").GetValue(lobby)).text = (string)words[1];
+                typeof(QuestLobby).GetMethod("Draw", Inst).Invoke(lobby, new object[] { LinkState.Lobby });
+            }
+            void Chooses(string start)
+            {
+                Shows();
+                options.First(each => each.Label.StartsWith(start)).Do();
+            }
+            Type page = typeof(QuestLobby).GetNestedType("Page", BindingFlags.NonPublic);
+            typeof(QuestLobby).GetMethod("OpenSaves", Inst).Invoke(lobby, new[] { Enum.Parse(page, "Connecting") });
+            Chooses("Older versions");
+            Chooses("castle · 1 older");
+            Shows();
+            Pictured((RectTransform)((Component)Field("_heading").GetValue(lobby)).transform.parent, "older");
+            Assert.AreEqual("castle", words[0]);
+            Chooses("Open as a copy · ");
+            CollectionAssert.AreEquivalent(new[] { "castle", "castle copy" }, link.ListSoloSaves().Select(each => each.Name));
+            StringAssert.Contains("Sending \"castle copy\" to the Mac", (string)Field("_saveNotice").GetValue(lobby));
+            StringAssert.Contains("dawn", File.ReadAllText(disk.PathOf("castle copy")));
+            StringAssert.Contains("dusk", File.ReadAllText(disk.PathOf("castle")));
+        }
+
         /// <summary>A headset that is taken off may never wake its app again. That is no crash, and its log has to say so (#323).</summary>
         [UnityTest]
         public IEnumerator PutAwayItsLogSaysSo()

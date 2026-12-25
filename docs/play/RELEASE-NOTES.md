@@ -13,6 +13,8 @@ One Mac, one Quest 3S, one player.
 - **Switches say how they are**: what to press, not yet, locked, or used up. One that is locked doesn't click as if it had worked.
 - **A game can show the way**: a mark over what you are after, an arrow when you look elsewhere. Whoever watches at the Mac sees it too, and can call out directions.
 - **Worlds are kept on the headset.** The Mac sends them over by itself. After a break you go on where you were, and you can open the last one without the Mac.
+- **Older versions** of a world that you saved over are kept, and each can be opened as a copy.
+- **Characters answer aloud**, with the voices of your Mac: free, and nothing of it leaves the Mac. **A story goes on** by itself after what you do.
 - **Somebody can watch** at the Mac, only if you allow it: through your eyes, from behind you, flying freely, or from above.
 - **And join in**, if you allow that as well: fireflies that show you a way, a parade of ducks, a silly hat on something. One press sends it all away, and nothing of it is kept.
 - **And drive a toy car about your feet**, by a leave of its own. It waves a flag and honks, and you can pick it up and set it down on a roof.

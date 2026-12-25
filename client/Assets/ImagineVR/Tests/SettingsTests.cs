@@ -151,7 +151,7 @@ namespace ImagineVR.Tests
         public IEnumerator CharactersSpeakWithTheVoicesOfThisMacUntilThatIsSwitchedOff()
         {
             yield return At(HostPage.Settings);
-            yield return UntilRead("Speech.*Character voices are on");
+            yield return UntilRead("Speech.*Voices are on");
             yield return Choose("Speech");
             yield return UntilRead(@"That is free, and nothing is sent anywhere.*\[x\] Character voices  on");
             Whole("the voices");
