@@ -122,7 +122,7 @@ namespace ImagineVR
                         if (hand.Held != null) return "held";
                         Physics.SyncTransforms();
                         double i = act.Fields.Number("i") ?? 0;
-                        return i > 0 && i <= int.MaxValue && i == Math.Floor(i) && _world.TryPress(transform, (int)i, Allowance) ? "done" : "too_far";
+                        return i > 0 && i <= int.MaxValue && i == Math.Floor(i) && hand.Presses(_world, (int)i, Allowance) != Rules.Press.None ? "done" : "too_far";
                     case "board":
                         if (act.Clears("i"))
                         {

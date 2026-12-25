@@ -121,6 +121,7 @@ namespace ImagineVR
                     case "gone": foreach (object i in List(said, "list")) if (i is double n) Gone((int)n); break;
                     case "door": World.Structures.KeepDoor(s.Str("id", ""), s.Flag("open"), s.Flag("locked")); break;
                     case "joint": _holds[s.Str("id", "")] = List(said, "holds"); break;
+                    case "press": World.Rules.Hear(said.Under("rules")); break;
                     case "ground": Dig(said); break;
                     case "game": World.Play.Keep(said, (float)((_clock - tick) / 90.0)); break;
                     case "ride": Ride(said); break;
@@ -564,6 +565,7 @@ namespace ImagineVR
                             if (line.Get("holds") is Dictionary<string, object> holds) foreach (var each in holds) if (each.Value is List<object> links) _holds[each.Key] = links;
                             break;
                         case "doors": World.Structures.KeepDoors(List(line, "open").ConvertAll(id => id as string), List(line, "locked").ConvertAll(id => id as string)); break;
+                        case "press": World.Rules.Hear(line.Under("rules")); break;
                         case "ground": Dig(line); break;
                         case "scenery": Stood(line); break;
                         case "hurt":

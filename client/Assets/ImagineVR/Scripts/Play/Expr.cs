@@ -35,6 +35,8 @@ namespace ImagineVR
 
             /// <summary>Of a function of the world whose arguments are all written out: their names. They are the same each time, whoever asks.</summary>
             public IReadOnlyList<string> Names;
+            /// <summary>There is a `rand` in it.</summary>
+            public bool Chance;
 
             public Val Eval(IExprHost host)
             {
@@ -89,7 +91,19 @@ namespace ImagineVR
         public readonly string Source;
         public bool Valid => _root != null;
 
-        Expr(string source, Node root) { Source = source; _root = root; }
+        /// <summary>There is chance in it (`rand`), however deep: each time it is asked it may say something else.</summary>
+        public readonly bool Chance;
+
+        Expr(string source, Node root) { Source = source; _root = root; Chance = Rolls(root); }
+
+        static bool Rolls(Node n)
+        {
+            if (n == null) return false;
+            bool a = Rolls(n.A), b = Rolls(n.B);
+            n.Chance = a || b || n.Kind == Kind.Call && n.Name == "rand";
+            if (n.Args != null) foreach (Node each in n.Args) n.Chance |= Rolls(each);
+            return n.Chance;
+        }
 
         /// <summary>The expression for this text, parsed once. Never null: an unreadable one is not Valid and is false.</summary>
         public static Expr Of(string text)
@@ -119,6 +133,15 @@ namespace ImagineVR
 
         public double Number(IExprHost host) => Valid ? _root.Eval(host).Number : 0;
         public bool Truth(IExprHost host) => Valid && _root.Eval(host).True;
+
+        /// <summary>Whether it can be true as things are, whatever chance says. That is left open: nothing is rolled for it.</summary>
+        public bool May(IExprHost host) => Valid && May(_root, host);
+
+        static bool May(Node n, IExprHost host) =>
+            !n.Chance ? n.Eval(host).True
+            : n.Kind != Kind.Bin ? true
+            : n.Name == "and" ? May(n.A, host) && May(n.B, host)
+            : n.Name != "or" || May(n.A, host) || May(n.B, host);
 
         // ------------------------------------------------------------------ reading
 
