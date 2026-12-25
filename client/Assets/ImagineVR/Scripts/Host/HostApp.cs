@@ -102,6 +102,7 @@ namespace ImagineVR
             RectTransform frame = HostLook.Place(_canvas.transform, "Frame", 0f, 0f, Width, Height);
             frame.anchorMin = frame.anchorMax = frame.pivot = new Vector2(0.5f, 0.5f);
             Screens = new HostScreens(frame, _settings, Service, () => Readiness, () => Quit());
+            Screens.World = () => World;
             _opening = new Opening(frame, Screens, wood);
             IsOpening = !_settings.SkipOpening;
             if (IsOpening) Show(0f);

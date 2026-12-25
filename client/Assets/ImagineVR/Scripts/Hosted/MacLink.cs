@@ -384,6 +384,24 @@ namespace ImagineVR
         public bool ResearchEnabled { get { lock (_gate) return _seat.ResearchEnabled; } }
         public long ResearchVersion { get { lock (_gate) return _seat.ResearchVersion; } }
         public bool? ResearchDeleted { get { lock (_gate) return _seat.ResearchDeleted; } }
+        public bool WatchEnabled { get { lock (_gate) return _seat.WatchEnabled; } }
+        public bool HelpEnabled { get { lock (_gate) return _seat.HelpEnabled; } }
+        public bool MischiefEnabled { get { lock (_gate) return _seat.MischiefEnabled; } }
+        public long WatchVersion { get { lock (_gate) return _seat.WatchVersion; } }
+        public string WatchLabel
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    if (!_seat.WatchEnabled) return null;
+                    if (_seat.HelpEnabled && _seat.MischiefEnabled) return "MAC WATCH + HELP + MISCHIEF";
+                    if (_seat.HelpEnabled) return "MAC WATCH + HELP";
+                    if (_seat.MischiefEnabled) return "MAC WATCH + MISCHIEF";
+                    return "MAC WATCHING";
+                }
+            }
+        }
         public string LastRequestId { get { lock (_gate) return _seat.LastRequestId; } }
         public long ShownRevision { get { lock (_gate) return _seat.Has.Rev; } }
 
@@ -398,6 +416,14 @@ namespace ImagineVR
             lock (_gate) _seat.DeleteResearch();
             _wake.Set();
         }
+
+        public void SetWatch(bool watch, bool help = false, bool mischief = false)
+        {
+            lock (_gate) _seat.SetWatch(watch, help, mischief);
+            _wake.Set();
+        }
+
+        public void ReturnToHostOnly() => SetWatch(false, false, false);
 
         public void NoteFirstShown(string requestId, long g, long rev)
         {

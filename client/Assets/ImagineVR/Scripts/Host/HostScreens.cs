@@ -9,7 +9,7 @@ using UnityEngine.UI;
 
 namespace ImagineVR
 {
-    public enum HostPage { Home, Hosting, Settings, Help, Key, Speech, Choices, Models, Spending, CloseHosting, Review, Feedback, Export }
+    public enum HostPage { Home, Hosting, Settings, Help, Key, Speech, Choices, Models, Spending, CloseHosting, Review, Feedback, Export, Watch }
 
     /// <summary>
     /// The host's screens: Home, and those that lead from it. They are made once and shown one at a time, laid out by hand for a
@@ -41,6 +41,8 @@ namespace ImagineVR
         public HostService Service { get; }
         /// <summary>Opens a page in the browser, because somebody pressed for it. (A test puts another here.)</summary>
         public Action<string> Open = Application.OpenURL;
+        /// <summary>The active hosted world on the Mac, if any, for the consent-gated spectator view (#287).</summary>
+        public Func<HostWorld> World;
 
         readonly HostSettings _settings;
         readonly Func<IReadiness> _readiness;
@@ -119,6 +121,7 @@ namespace ImagineVR
             _sheets[HostPage.Review] = new ReviewSheet(this);
             _sheets[HostPage.Feedback] = new FeedbackSheet(this);
             _sheets[HostPage.Export] = new ExportSheet(this);
+            _sheets[HostPage.Watch] = new WatchSheet(this);
 
             foreach (KeyValuePair<HostPage, RectTransform> page in _pages) page.Value.gameObject.SetActive(page.Key == HostPage.Home);      // (measured first, which takes text that is there)
 

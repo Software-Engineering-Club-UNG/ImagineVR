@@ -115,6 +115,7 @@ namespace ImagineVR
             else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = _workshopDoneOpen = false; }
             // in the world the panel is only there when they want it
             _play.Workshop = _link.Workshop;
+            _play.WatchLabel = _link.WatchLabel;
             bool plays = state == LinkState.Playing && world != null && !_menu;
             _play.Tick(Time.deltaTime, plays && _focused && !_paused);
             if (state == LinkState.Playing && world != null)
@@ -272,11 +273,18 @@ namespace ImagineVR
                     break;
                 case LinkState.Lobby:
                     title = "Connected to " + alias;
-                    if (text.Length == 0) text = "The Mac processes speech and runs the world. Viewing and desktop interaction are off.";
+                    if (text.Length == 0) text = "The Mac processes speech and runs the world. Watching shares the accepted world on the Mac — never mic audio, terminal text, saves or keys.";
                     if (_saveNotice != null) text = _saveNotice;
                     Option("Enter world", _link.Enter);
                     Option("Try local workshop", () => { _wantWorkshop = true; _link.Enter(); });
                     if (_link.ListSoloSaves().Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
+                    Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
+                    if (_link.WatchEnabled)
+                    {
+                        Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled));
+                        Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled));
+                        Option("Return to Host only", _link.ReturnToHostOnly);
+                    }
                     Option(_link.ResearchEnabled ? "Research recording: On" : "Research recording: Off", () => _link.SetResearch(!_link.ResearchEnabled));
                     if (_link.ResearchVersion > 0) Option("Delete session research", _link.DeleteResearch);
                     if (_link.Remembered == false) Option("Remember this Mac", _link.Remember);
@@ -322,9 +330,17 @@ namespace ImagineVR
                         else
                         {
                             text = (_link.Workshop ? "LOCAL WORKSHOP · Free practice · Not saved over your world\n" : "") +
+                                (_link.WatchLabel != null ? _link.WatchLabel + " · " : "") +
                                 (_link.ResearchEnabled ? "Research recording: ON · " : "") + SavedStatusText();
                             Option("Back to the world", () => _menu = false);
                             Option("Mark feedback", () => { _feedbackFromMenu = true; _feedbackNotice = null; Go(Page.Feedback); });
+                            Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
+                            if (_link.WatchEnabled)
+                            {
+                                Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled));
+                                Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled));
+                                Option("Return to Host only", _link.ReturnToHostOnly);
+                            }
                             if (!_link.Workshop) Option("Try local workshop", () =>
                             {
                                 if (_link.StartWorkshop() != null) _menu = false;

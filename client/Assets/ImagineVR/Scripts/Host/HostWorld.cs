@@ -16,6 +16,8 @@ namespace ImagineVR
 
         public World World { get; private set; }
         public Authority Authority { get; private set; }
+        public SpectatorCamera Spectator { get; private set; }
+        public WatchGrant Watch => _up != null ? _up.Watch : default;
         /// <summary>It is known to the service, which lets nobody in before.</summary>
         public bool Connected => _up.Connected;
         public string RoomState => _up.RoomState;
@@ -39,14 +41,39 @@ namespace ImagineVR
             World.Roads = new RoadSystem(World);
             Authority = Authority.Of(World, new Ledger());
             _up = _speaks(Authority);
+            _up.WatchChanged += OnWatchChanged;
             Authority.Speaks(_up);
             _up.Start();
             _whose = null;
         }
 
+        void OnWatchChanged(WatchGrant grant)
+        {
+            if (!grant.Watch)
+            {
+                DropSpectator();
+                return;
+            }
+            if (Spectator == null && World != null && Authority != null)
+                Spectator = SpectatorCamera.Of(transform, World, Authority.Wearer);
+        }
+
+        void DropSpectator()
+        {
+            if (Spectator == null) return;
+            Spectator.SetVisible(false);
+            Destroy(Spectator.gameObject);
+            Spectator = null;
+        }
+
         void Leave()
         {
-            _up.Dispose();
+            DropSpectator();
+            if (_up != null)
+            {
+                _up.WatchChanged -= OnWatchChanged;
+                _up.Dispose();
+            }
             DestroyImmediate(Authority);        // the engine's clock is as it was, before anybody else takes it
             World.Props.SetGravity(1f);
             World.gameObject.SetActive(false);
@@ -63,6 +90,8 @@ namespace ImagineVR
                 Begin();
             }
             else _whose = whose;
+            if (Spectator != null && (!Watch.Watch || RoomState != "active"))
+                Spectator.SetVisible(false);
         }
 
         /// <summary>It is over at once, with all that it had changed of the engine.</summary>

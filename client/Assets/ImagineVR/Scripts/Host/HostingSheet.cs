@@ -11,7 +11,7 @@ namespace ImagineVR
     sealed class HostingSheet : HostSheet
     {
         const int PageSize = 3;
-        readonly HostButton _open, _pair, _cancelPairing, _end, _close, _devices, _previous, _next, _back, _enlarge, _deleteResearch, _toReview, _toFeedback, _toExport;
+        readonly HostButton _open, _pair, _cancelPairing, _end, _close, _devices, _previous, _next, _back, _enlarge, _deleteResearch, _toReview, _toFeedback, _toExport, _toWatch;
         readonly HostButton[] _forget = new HostButton[PageSize];
         readonly TextMeshProUGUI _state, _network, _notice, _code, _asking;
         readonly Box _qrCard;
@@ -50,6 +50,7 @@ namespace ImagineVR
             _toReview = Button("Review", 136f, () => Host.Go(HostPage.Review));
             _toFeedback = Button("Feedback", 148f, () => Host.Go(HostPage.Feedback));
             _toExport = Button("Export", 136f, () => Host.Go(HostPage.Export));
+            _toWatch = Button("Live view", 144f, () => Host.Go(HostPage.Watch));
             for (int i = 0; i < _forget.Length; i++)
             {
                 int row = i;
@@ -305,9 +306,10 @@ namespace ImagineVR
             }
             if (!_showDevices && !_ending && !_closing && !_deletingResearch && Service.Runs)
             {
-                Put(_toReview, Pad, y);
-                Put(_toFeedback, Pad + 148f, y);
-                Put(_toExport, Pad + 308f, y);
+                Put(_toReview, Pad, y, width: 136f);
+                Put(_toFeedback, Pad + 148f, y, width: 148f);
+                Put(_toExport, Pad + 308f, y, width: 136f);
+                Put(_toWatch, Pad + 456f, y, width: 144f);
                 y += High + 10f;
             }
             _back.Label.text = _ending || _closing || _deletingResearch ? "Cancel" : "Back";

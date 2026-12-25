@@ -96,6 +96,21 @@ namespace ImagineVR
         public bool Holds(double now) => now < _until;
     }
 
+    public readonly struct WatchGrant
+    {
+        public readonly bool Watch, Help, Mischief;
+        public readonly long Version, Generation;
+
+        public WatchGrant(bool watch, bool help, bool mischief, long version, long generation)
+        {
+            Watch = watch;
+            Help = watch && help;
+            Mischief = watch && mischief;
+            Version = version;
+            Generation = generation;
+        }
+    }
+
     /// <summary>
     /// The Mac's world and its service, docs/hosted-play.md: the lease, the commits, what `prepare` asks for, and the turns. Threads of its own only
     /// carry bytes; all that is decided is decided in `Tick`, on Unity's. Has no rig, microphone, terminal or keys.
@@ -171,6 +186,8 @@ namespace ImagineVR
 
         /// <summary>What the room is, as the service said last. Empty: nobody has said anything.</summary>
         public string RoomState { get; private set; } = "";
+        public WatchGrant Watch { get; private set; }
+        public event Action<WatchGrant> WatchChanged;
         public string Participant { get; private set; }
         /// <summary>The service has answered the hello of this connection.</summary>
         public bool Connected { get; private set; }
@@ -272,6 +289,7 @@ namespace ImagineVR
             _link = null;
             Connected = false;
             RoomState = "";
+            SetWatch(default);
             _world.Unposed();
             _prepare = null;
             _held.Clear();          // the queue says it all again
@@ -344,6 +362,11 @@ namespace ImagineVR
                     _queue.Again();
                     break;
                 case "room": Room(said); break;
+                case "watch_state":
+                    if (said.Number("e") != _e) break;
+                    SetWatch(new WatchGrant(said.Yes("watch"), said.Yes("help"), said.Yes("mischief"),
+                        (long)(said.Number("version") ?? 0), (long)(said.Number("g") ?? 0)));
+                    break;
                 case "lease":
                     if (said.Number("e") != _e) break;
                     long leaseN = (long)(said.Number("n") ?? 0);
@@ -383,6 +406,13 @@ namespace ImagineVR
             }
         }
 
+        void SetWatch(WatchGrant grant)
+        {
+            if (Watch.Watch == grant.Watch && Watch.Help == grant.Help && Watch.Mischief == grant.Mischief && Watch.Version == grant.Version && Watch.Generation == grant.Generation) return;
+            Watch = grant;
+            WatchChanged?.Invoke(grant);
+        }
+
         void Room(Dictionary<string, object> said)
         {
             long e = (long)(said.Number("e") ?? 0);
@@ -392,6 +422,7 @@ namespace ImagineVR
                 _lease.Over();
                 _world.Unposed();
                 _renewed = double.NegativeInfinity;
+                if (state != "active" && state != "recovering" && state != "connected") SetWatch(default);
             }
             if (e != _e)
             {

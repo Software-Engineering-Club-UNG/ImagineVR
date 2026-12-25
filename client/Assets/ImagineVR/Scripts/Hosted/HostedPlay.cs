@@ -19,6 +19,8 @@ namespace ImagineVR
         public Func<string, string> Saves = _ => null;
         public Func<string> LastSaveLabel = () => null;
         public bool Workshop;
+        /// <summary>Persistent unobtrusive Quest badge text while Watch/Help/Mischief is active (#286 #315). Never hidden by Mac Clean View.</summary>
+        public string WatchLabel;
         /// <summary>Raised once when the workshop reaches step 6 so the lobby can show next choices.</summary>
         public event Action WorkshopFinished;
 
@@ -39,7 +41,7 @@ namespace ImagineVR
         float _haltAt = -1f;
         bool _plays, _told, _stood, _workshopHinted, _workshopDone;
         GameObject _workshopRing;
-        TextMeshPro _workshopLabel;
+        TextMeshPro _workshopLabel, _watchBadge;
 
         public static HostedPlay Of(Transform parent, Rig rig)
         {
@@ -250,6 +252,7 @@ namespace ImagineVR
             if (plays != _plays) Play(plays);
             if (world != null) UpdateWorkshopGuides(world, plays);
             else HideWorkshopGuides();
+            UpdateWatchBadge();
             if (!plays)
             {
                 if (_walk != null && !_ride.HasValue) _walk.HoldWalking();
@@ -517,8 +520,36 @@ namespace ImagineVR
             _ => "Could not finish \"" + name + "\" (" + code + ")."
         };
 
+        void UpdateWatchBadge()
+        {
+            if (string.IsNullOrEmpty(WatchLabel))
+            {
+                if (_watchBadge != null) _watchBadge.gameObject.SetActive(false);
+                return;
+            }
+            if (_watchBadge == null && _rig?.Head != null)
+            {
+                var go = new GameObject("Watch indicator");
+                go.transform.SetParent(_rig.Head, false);
+                go.transform.localPosition = new Vector3(-0.34f, 0.24f, 1.0f);
+                go.transform.localRotation = Quaternion.identity;
+                _watchBadge = go.AddComponent<TextMeshPro>();
+                _watchBadge.font = _font;
+                _watchBadge.fontSize = 0.28f;
+                _watchBadge.color = Pal.Hex(Terminal.Yellow);
+                _watchBadge.alignment = TextAlignmentOptions.TopLeft;
+                _watchBadge.rectTransform.sizeDelta = new Vector2(0.8f, 0.14f);
+            }
+            if (_watchBadge != null)
+            {
+                _watchBadge.gameObject.SetActive(true);
+                _watchBadge.text = WatchLabel;
+            }
+        }
+
         void OnDestroy()
         {
+            if (_watchBadge != null) Destroy(_watchBadge.gameObject);
             if (_workshopRing != null)
             {
                 Renderer r = _workshopRing.GetComponent<Renderer>();

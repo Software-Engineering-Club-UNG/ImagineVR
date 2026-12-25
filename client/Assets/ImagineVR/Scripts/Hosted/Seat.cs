@@ -76,6 +76,12 @@ namespace ImagineVR
         public bool ResearchEnabled { get; private set; }
         public long ResearchVersion { get; private set; }
         public bool? ResearchDeleted { get; private set; }
+        /// <summary>Watch and Play-along consent confirmed by the Mac service (#286).</summary>
+        public bool WatchEnabled { get; private set; }
+        public bool HelpEnabled { get; private set; }
+        public bool MischiefEnabled { get; private set; }
+        public long WatchVersion { get; private set; }
+        public long WatchGeneration { get; private set; }
         public string LastRequestId { get; private set; }
         readonly HashSet<string> _shownRequests = new HashSet<string>();
         readonly HashSet<string> _usableRequests = new HashSet<string>();
@@ -118,6 +124,8 @@ namespace ImagineVR
                 ResearchEnabled = false;
                 ResearchVersion = 0;
                 ResearchDeleted = null;
+                WatchEnabled = HelpEnabled = MischiefEnabled = false;
+                WatchVersion = WatchGeneration = 0;
                 LastRequestId = null;
                 _shownRequests.Clear();
                 _usableRequests.Clear();
@@ -226,6 +234,18 @@ namespace ImagineVR
             ResearchDeleted = null;
             Say("{\"k\":\"research_delete\"}");
         }
+
+        public void SetWatch(bool watch, bool help = false, bool mischief = false)
+        {
+            if (!Connected) return;
+            bool h = watch && help, m = watch && mischief;
+            Say(MiniJson.Serialize(new Dictionary<string, object>
+            {
+                ["k"] = "watch", ["watch"] = watch, ["help"] = h, ["mischief"] = m
+            }));
+        }
+
+        public void ReturnToHostOnly() => SetWatch(false, false, false);
 
         // ------------------------------------------------------------------ what the wearer does
 
@@ -374,6 +394,13 @@ namespace ImagineVR
                     ResearchDeleted = said.Yes("ok");
                     if (ResearchDeleted == true) ResearchEnabled = false;
                     break;
+                case "watch_state":
+                    WatchEnabled = said.Yes("watch");
+                    HelpEnabled = WatchEnabled && said.Yes("help");
+                    MischiefEnabled = WatchEnabled && said.Yes("mischief");
+                    WatchVersion = (long)(said.Number("version") ?? 0);
+                    WatchGeneration = (long)(said.Number("g") ?? 0);
+                    break;
                 case "told":
                     string toldReq = Wire.Word(said, "request");
                     Dictionary<string, object> toldStmt = said.Under("s");
@@ -389,6 +416,7 @@ namespace ImagineVR
                 case "world":
                     Workshop = false;
                     Saves.SetWorkshop(false);
+                    WatchEnabled = HelpEnabled = MischiefEnabled = false;
                     Anew();
                     break;
                 case "remembered":
