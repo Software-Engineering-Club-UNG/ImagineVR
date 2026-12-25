@@ -500,6 +500,7 @@
    "dropped": {
     "busy": 3
    },
+   "unclosed": {},
    "unreadable_lines": 1,
    "unknown_versions": {
     "3": 1

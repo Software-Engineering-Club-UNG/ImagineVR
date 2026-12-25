@@ -17,7 +17,7 @@ import threading
 from collections import Counter
 from pathlib import Path
 
-from . import private, retention
+from . import held, private, retention
 from .joined import JUMP, ROLES, Game, _event, _key, _number, _utc, _word, clean_details, read
 from .markers import CATEGORIES, SOURCES
 from .traces import SPENT
@@ -86,12 +86,13 @@ class _Session:
             raise LookupError("no_such")
         self.id = session_id
         texts, self.unread = [], 0
-        for name in (name for folder, name in files if folder == "trace"):
+        for name in (name for folder, name in files if folder == "trace" and name.startswith("trace-")):
             raw = retention.read_regular(data / "trace", name)
             if raw is None:
                 self.unread += 1
             else:
                 texts.append(raw.decode("utf-8", errors="replace"))
+        texts += held.of_folder(data / "trace", [name for folder, name in files if folder == "trace"], retention.read_regular, texts).values()
         games, _, unreadable = read(texts)
         events = games.get(session_id, [])
         self.versions = _unknown_versions(texts, session_id) if unreadable else Counter()
@@ -357,7 +358,7 @@ def _missing(s: _Session) -> dict:
     for one in s.report["processes"]:
         lost[one["role"]] += one["missing"]
         dropped.update({why or "no_code": count for why, count in one["dropped"].items()})
-    return {"sources": [role for role in ROLES if role not in s.roles], "lost": {role: count for role, count in lost.items() if count}, "dropped": dict(dropped),
+    return {"sources": [role for role in ROLES if role not in s.roles], "unclosed": dict(Counter(e["device_role"] for e in s.order if e["event"] == "unclosed" and e["details"].get("code") != "away")), "lost": {role: count for role, count in lost.items() if count}, "dropped": dict(dropped),
             "unreadable_lines": s.unreadable, "unknown_versions": dict(s.versions), "unread_files": s.unread,
             "clock_unknown": sorted({one["role"] for one in s.report["processes"] if not one["clock_known"]})}
 
@@ -400,7 +401,7 @@ def _is_error(e: dict) -> bool:
             or kind in ("acted", "confirmed") and said.get("code") not in (None, "done") or kind == "saved" and said.get("what") == "failed"
             or kind == "link" and said.get("what") == "closed" and said.get("code") is None
             or kind == "room" and said.get("state") == "suspended" and said.get("why") != "not_ready"       # a lifted headset is play
-            or kind == "effect" and said.get("code") is not None or kind == "dropped")
+            or kind == "effect" and said.get("code") is not None or kind == "unclosed" and said.get("code") != "away" or kind == "dropped")
 
 
 def _slow(s: _Session) -> set[str]:
@@ -582,7 +583,7 @@ def sessions(data: Path) -> dict:
     out = []
     for session_id, files in found.items():
         roles, spans, began = Counter(), {}, []
-        for name in (name for folder, name in files if folder == "trace"):
+        for name in (name for folder, name in files if folder == "trace" and name.startswith("trace-")):
             role = name.split("-")[2]
             roles[role] += 1
             if ends := _ends(data, name):

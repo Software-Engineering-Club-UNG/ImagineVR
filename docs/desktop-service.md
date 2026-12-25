@@ -326,7 +326,7 @@ Made of what is on the disk of this Mac: the traces (`docs/hosted-play.md`, "Tra
 | `breaks` | `n`, `recovered`, `ended`, `open`, `why`, `recovery_ms` |
 | `feedback` | `markers`, `by_category`, `by_source`, `rated`, `ratings` (how many gave which number: only the wearer's own), `notes` (how many have one, not what it says), `partial` (markers around which not all is there) |
 | `costs` | `wishes` (of how many the cost is written), `requests`, `confirmed`, `calculated`, `estimated`, `unpriced_requests`, `beside`, and `by_outcome` with the same for those that ended each way. The sums are of the wishes whose cost is written and are null where there is none. What the three words mean, and `beside`: "Traces" |
-| `missing` | `sources` (who wrote nothing), `lost` (lines that are not there, by role), `dropped` (left out, by why), `unreadable_lines`, `unknown_versions` (lines of a newer build, by its `schema_version`), `unread_files` (too long, or not a plain file), `clock_unknown` |
+| `missing` | `sources` (who wrote nothing), `unclosed` (by role, processes that ended without closing: their last minute is read from what they left, `docs/hosted-play.md`), `lost` (lines that are not there, by role), `dropped` (left out, by why), `unreadable_lines`, `unknown_versions` (lines of a newer build, by its `schema_version`), `unread_files` (too long, or not a plain file), `clock_unknown` |
 
 Nothing of this is a judgement. An undo, a stop or leaving early is counted as what was seen; only a number that the wearer gave is a rating.
 

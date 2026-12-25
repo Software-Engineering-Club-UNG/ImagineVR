@@ -10,6 +10,7 @@ Not all that is told is written: keep.py says what is, for each game (#323).
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import logging
@@ -25,6 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import retention
+from .held import Held
 from .keep import Keeper
 from .windows import MarkerWindows
 
@@ -71,7 +73,7 @@ class Traces:
         """`now`: the clock whose time goes out as `at`."""
         self._data, self._folder, self._process, self._build, self._now, self._utc = data, data / "trace", process, build, now, utc
         self.windows = MarkerWindows(data, now, utc)
-        self._games: dict[str, list] = {}       # by trace: what keeps its lines, and the last number written. Only the last few can still come
+        self._games: dict[str, list] = {}       # by trace: what keeps its lines, the last number written, and what a kill would leave. Only the last few can still come
         self._lost: Counter = Counter()
         self._counting = threading.Lock()
         self._markers: deque = deque()
@@ -104,7 +106,12 @@ class Traces:
             "category": category, "event": event, "severity": "warning" if event == "dropped" or details.get("code") or details.get("why") else "info",
         }
         line = {name: value for name, value in said.items() if value is not None} | {"details": details}
-        self._send(trace, self._game(trace)[0].takes(line))
+        game = self._game(trace)
+        lines = game[0].takes(line)
+        self._summed(game, lines)
+        game[2].told(line)
+        self._start()
+        self._send(trace, lines)
 
     def keep(self, trace: str | None) -> None:
         """Trouble that is not a line of this process: what is held is written."""
@@ -120,13 +127,25 @@ class Traces:
         return True
 
     def _game(self, trace: str) -> list:
-        game = self._games.pop(trace, None) or [Keeper(), 0]
+        game = self._games.pop(trace, None) or [Keeper(), 0, Held(self._folder, trace, "service", self._process)]
         self._games[trace] = game
         while len(self._games) > 8:
             old = next(iter(self._games))
-            self._send(old, self._games[old][0].close(self._ms()))
+            self._ends(old)
             del self._games[old]
         return game
+
+    def _summed(self, game: list, lines: list[dict]) -> None:
+        if any(line["event"] == "health" for line in lines):
+            game[2].summed()
+
+    def _ends(self, trace: str) -> None:
+        """The game is closed: all it had is written, and then what a kill would have left is not wanted."""
+        game = self._games[trace]
+        self._send(trace, game[0].close(self._ms()))
+        if self._thread is not None:
+            with contextlib.suppress(queue.Full):
+                self._queue.put(game[2], timeout=0.5)
 
     def _ms(self) -> float:
         return round(self._now() * 1000, 1)
@@ -169,8 +188,10 @@ class Traces:
 
     def tick(self) -> None:
         """About once a second: what is due by now is written, and expired marker windows are closed on the writer thread."""
-        for trace, (keeper, _) in list(self._games.items()):
-            self._send(trace, keeper.tick(self._ms()))
+        for trace, game in list(self._games.items()):
+            lines = game[0].tick(self._ms())
+            self._summed(game, lines)
+            self._send(trace, lines)
         if self._thread is None:
             return
         try:
@@ -197,8 +218,8 @@ class Traces:
 
     def close(self) -> None:
         """All that waits is written, if that takes no more than a second."""
-        for trace, (keeper, _) in list(self._games.items()):
-            self._send(trace, keeper.close(self._ms()))
+        for trace in list(self._games):
+            self._ends(trace)
         self._games.clear()
         if self._thread is not None:
             try:
@@ -223,8 +244,13 @@ class Traces:
                 self._drain_markers()
                 continue
             if said is _TICK:
+                for game in list(self._games.values()):
+                    game[2].flush()
                 self._drain_markers()
                 self.windows.tick()
+                continue
+            if isinstance(said, Held):
+                said.remove()
                 continue
             trace, event, details, line, monotonic_ms, event_id = said
             self.windows.observe(trace, event, event_id, monotonic_ms, line)

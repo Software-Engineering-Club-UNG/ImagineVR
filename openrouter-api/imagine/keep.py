@@ -380,22 +380,28 @@ class Keeper:
         samples, self._samples = self._samples, []
         did, self._did = self._did, {}
         answered, self._answered = self._answered, []
-        last = samples[-1] if samples else self._last_did if did else None
-        if last is None:
-            return
-        said: dict = {"seconds": len(samples)}
-        for name in _SUMS:
-            if found := [each["details"][name] for each in samples if _number(each["details"].get(name))]:
-                said[name] = sum(found)
-        for name in _SPREADS:
-            if found := [each["details"][name] for each in samples if _number(each["details"].get(name))]:
-                said[name], said[name + "_worst"] = _middle(found)
-        for name in _QUEUES:
-            if found := [each["details"][name] for each in samples if isinstance(each["details"].get(name), dict)]:
-                said[name] = {key: max(each[key] for each in found) for key in found[0]}
-        if did:
-            said["did"] = did
-        if answered:
-            said["answered_ms"], said["answered_ms_worst"] = _middle(answered)
-        line = {name: value for name, value in last.items() if name not in ("action", "request_id", "attempt")}
-        self._write({**line, "category": "health", "event": "health", "severity": "info", "details": said})
+        if line := health(samples, did, answered, self._last_did):
+            self._write(line)
+
+
+def health(samples: list[dict], did: dict, answered: list[float], last_did: dict | None) -> dict | None:
+    """One line of so many samples, of what was done and of how fast it was answered. None: there is nothing to tell."""
+    last = samples[-1] if samples else last_did if did else None
+    if last is None:
+        return None
+    said: dict = {"seconds": len(samples)}
+    for name in _SUMS:
+        if found := [each["details"][name] for each in samples if _number(each["details"].get(name))]:
+            said[name] = sum(found)
+    for name in _SPREADS:
+        if found := [each["details"][name] for each in samples if _number(each["details"].get(name))]:
+            said[name], said[name + "_worst"] = _middle(found)
+    for name in _QUEUES:
+        if found := [each["details"][name] for each in samples if isinstance(each["details"].get(name), dict)]:
+            said[name] = {key: max(each[key] for each in found) for key in found[0]}
+    if did:
+        said["did"] = did
+    if answered:
+        said["answered_ms"], said["answered_ms_worst"] = _middle(answered)
+    line = {name: value for name, value in last.items() if name not in ("action", "request_id", "attempt")}
+    return {**line, "category": "health", "event": "health", "severity": "info", "details": said}
