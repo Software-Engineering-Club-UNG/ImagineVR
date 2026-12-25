@@ -143,6 +143,9 @@ namespace ImagineVR
             Hud.transform.SetParent(transform, false);
             Hud.Build(Rig.Head, _font, World.Play, World);
             World.Play.Hud = Hud;
+            var photos = gameObject.AddComponent<Photos>();
+            photos.Init(Rig, Terminal, () => World);
+            World.Photographed += photos.Take;
             World.Play.Directed += note => Conductor.SubmitEvent(note);
             Conductor.Lines.Of(World);
             World.Roads = new RoadSystem(World);

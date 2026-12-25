@@ -178,6 +178,8 @@ namespace ImagineVR
         // ---- things that shoot
         public Vector3 Muzzle;                  // where a shot leaves, in the model's own space
         public bool HasMuzzle;
+        /// <summary>Where a camera has its lens. It looks along the thing's own forward, so a hand holds it upright and not by its length, as it does a tool.</summary>
+        public Vector3? Lens;
         public string ShotSound = "zap";
         public string ShotAsset = "";           // what leaves the barrel in place of a ball of light: any asset, made ones too
         public string ShotBurst = "";           // a burst at the muzzle with each shot: confetti, fire, sparks...

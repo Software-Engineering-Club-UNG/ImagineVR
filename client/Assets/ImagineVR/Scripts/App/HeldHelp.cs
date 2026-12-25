@@ -121,7 +121,7 @@ namespace ImagineVR
                 case "repair": return Two(pull + " at a loose object within " + Metres(HeldItemRuntime.TouchReach) + " to steady it.", LetGo);
                 case "extinguish": return Two(hold + " to put out fire within " + Metres(HeldItemRuntime.TouchReach) + ".", LetGo);
                 case "spray": return Two(hold + " to paint loose things within " + Metres(HeldItemRuntime.TouchReach) + ".", LetGo);
-                case "camera": return Two(pull + " to take a photo of the view.", LetGo);
+                case "camera": return Two(pull + " to take a photo of what it points at.", LetGo);
                 case "grapple": return Two(pull + " at clear ground within " + Metres(HeldItemRuntime.GrappleReach) + " to be pulled there.", LetGo);
                 case "teleport": return Two(pull + " at clear ground within " + Metres(HeldItemRuntime.TeleportReach) + " to jump there.", LetGo);
                 case "music": return Two(pull + " to play a chime.", LetGo);

@@ -409,7 +409,7 @@ namespace ImagineVR
         Quaternion _lastRot = Quaternion.identity;
         Vector3 _gripOffset;
         Quaternion _gripRotation = Quaternion.identity;
-        bool _aimed;          // a gun: its barrel follows where the controller points, not the fist
+        bool _aimed;          // a gun or a camera: its barrel or its lens follows where the controller points, not the fist
         static readonly Quaternion ToolGrip = Quaternion.Euler(90f, 0f, 0f);
         float _fly = 1f;
         TrailRenderer _stroke;
@@ -675,7 +675,7 @@ namespace ImagineVR
         internal void Grab(Prop prop, string how)
         {
             Near(null);
-            _aimed = prop.Def.Tool && prop.Def.HasMuzzle;
+            _aimed = prop.Def.Tool && (prop.Def.HasMuzzle || prop.Def.Lens != null);
             SessionLog.Write("grab", "hand", _right ? "right" : "left", "result", "took", "asset", prop.Def.Id, "id", prop.GroupId, "how", how, "given", prop.Given,
                 "aim", _aimed ? (object)_rig.AimOffset(_right).eulerAngles : null);
             _rig.ActedAt = Time.time;
@@ -698,12 +698,12 @@ namespace ImagineVR
                 _lastShot = double.NegativeInfinity;
                 _triggerDown = false;
             }
-            _aimed = prop.Def.Tool && prop.Def.HasMuzzle;
+            _aimed = prop.Def.Tool && (prop.Def.HasMuzzle || prop.Def.Lens != null);
             if (prop.Def.Tool)
             {
                 // a tool's handle sits in the fist and its length runs out of the top of it, as a sword's does
                 _gripOffset = Vector3.zero;
-                _gripRotation = ToolGrip;
+                _gripRotation = prop.Def.Lens != null ? Quaternion.identity : ToolGrip;      // a camera is held upright, and looks where the hand points
             }
             else if (prop.Def.Holdable)
             {
@@ -827,7 +827,7 @@ namespace ImagineVR
         }
 
         Vector3 TargetPosition => transform.TransformPoint(_gripOffset);
-        Quaternion TargetRotation => transform.rotation * (_aimed ? _rig.AimOffset(_right) * ToolGrip : _gripRotation);
+        Quaternion TargetRotation => transform.rotation * (_aimed ? _rig.AimOffset(_right) * _gripRotation : _gripRotation);
 
         void FixedUpdate()
         {

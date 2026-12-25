@@ -251,6 +251,7 @@ namespace ImagineVR
                         if (s.Flag("passing")) World.Play.CallOut(s.Str("id"), s.Str("text"), s.Str("voice"));
                         else World.Play.Speak(s.Str("id"), s.Str("text"), s.Str("voice"), s.Str("audio"));
                         break;
+                    case "photo": World.Photograph(once.Text("hand") == "r"); break;
                     case "note": World.Note(s.Str("text", "")); break;
                     case "hurt": if (World.Play.Hud != null) World.Play.Hud.Hurt(at); happened?.Invoke(once); break;
                     default: happened?.Invoke(once); break;

@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
@@ -171,6 +172,39 @@ namespace ImagineVR.Tests
             Assert.AreEqual("done", Use(4, 1008, true), "a new pull");
             Assert.AreEqual(2.0, _mac.World.Play.Number("uses"));
             yield return null;
+        }
+
+        /// <summary>The picture is the headset's to take. The Mac has nobody's eyes, keeps nothing of a world, and where its files are is nobody's business.</summary>
+        [UnityTest]
+        public IEnumerator ACameraIsUsedOnceAndTheMacTakesNoPictureAndSaysNoPath()
+        {
+            string[] Files() => Directory.Exists(ImagineApp.Data) ? Directory.GetFiles(ImagineApp.Data, "ImagineVR-photo-*") : new string[0];
+            foreach (string old in Files()) File.Delete(old);
+            _mac.Play("{'op':'give','asset':'camera','id':'cam'}");
+            Prop camera = _mac.Only("cam");
+            _wearer.Right.At = camera.transform.position;
+            _mac.Authority.Posed(_wearer, 1000);
+            Assert.AreEqual("done", _mac.Authority.Acted(Act(1, "grab", camera)).Text("code"));
+            int before = _mac.Commits.Count;
+            string Use(long a, double t, bool on)
+            {
+                var act = Act(a, "use", camera);
+                (act["t"], act["on"]) = (t, on);
+                return _mac.Authority.Acted(act).Text("code");
+            }
+            Assert.AreEqual("done", Use(2, 1003, true));
+            Assert.AreEqual("done", Use(2, 1003, true), "it comes twice");
+            Assert.AreEqual("done", Use(3, 1005, false));
+            for (float until = Time.unscaledTime + 1f; Time.unscaledTime < until;) { _mac.World.Shows(); yield return null; }
+            List<string> said = _mac.Commits.Skip(before).ToList();
+            foreach (string commit in said)
+            {
+                StringAssert.DoesNotContain("ImagineVR-photo", commit);
+                StringAssert.DoesNotContain(MiniJson.Serialize(ImagineApp.Data).Trim('"'), commit);
+            }
+            Assert.AreEqual("r", _mac.Events("photo", before).Single().Text("hand"));
+            Assert.IsEmpty(_mac.Events("note", before));
+            Assert.IsEmpty(Files());
         }
 
         [UnityTest]
