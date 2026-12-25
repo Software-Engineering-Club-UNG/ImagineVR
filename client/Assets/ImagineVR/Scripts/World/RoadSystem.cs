@@ -947,10 +947,22 @@ namespace ImagineVR
             if (!_roads.TryGetValue(id, out Road road)) return;
             foreach (string gid in road.Groups) _world.Objects.Remove(gid, 0.3f);
             foreach (Ribbon ribbon in road.Ribbons) _decks.Remove(ribbon);
-            if (road.Root != null) Object.Destroy(road.Root);
+            Raze(road);
             _roads.Remove(id);
             _squares = null;
         }
+
+        /// <summary>With its shape, which nothing else shows.</summary>
+        static void Raze(Road road)
+        {
+            if (road.Root == null) return;
+            if (road.Root.TryGetComponent(out MeshFilter shown) && shown.sharedMesh != null) Object.Destroy(shown.sharedMesh);
+            if (road.Root.TryGetComponent(out MeshCollider solid) && solid.sharedMesh != null) Object.Destroy(solid.sharedMesh);
+            Object.Destroy(road.Root);
+        }
+
+        /// <summary>The world goes.</summary>
+        public void Dispose() { foreach (Road road in _roads.Values) Raze(road); }
 
         public void Clear()
         {

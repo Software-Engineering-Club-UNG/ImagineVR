@@ -47,7 +47,7 @@ namespace ImagineVR
         {
             var go = new GameObject("Debris");
             go.transform.SetParent(_world.transform, false);
-            _mesh = new Mesh { name = "Debris" };
+            _mesh = _world.Own(new Mesh { name = "Debris" });
             _mesh.MarkDynamic();
             _mesh.vertices = _verts;
             _mesh.normals = _normals;

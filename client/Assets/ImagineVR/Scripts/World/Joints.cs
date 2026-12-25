@@ -580,7 +580,7 @@ namespace ImagineVR
             }
             var go = new GameObject("Cords");
             go.transform.SetParent(_world.transform, false);
-            _mesh = new Mesh { name = "Cords" };
+            _mesh = _world.Own(new Mesh { name = "Cords" });
             _mesh.MarkDynamic();
             _mesh.vertices = _verts;
             _mesh.uv = _mesh.uv2 = new Vector2[_verts.Length];      // no glow, no sway

@@ -1106,6 +1106,8 @@ namespace ImagineVR
         {
             StopSolidWork();
             foreach (Mesh m in _colliderMeshes) if (m != null) UnityEngine.Object.Destroy(m);
+            foreach (Layer layer in new[] { _current, _old, _pending }) if (layer != null) Destroy(layer);
+            _current = _old = _pending = null;
         }
 
         /// <summary>New ground: solid at once, round the user.</summary>

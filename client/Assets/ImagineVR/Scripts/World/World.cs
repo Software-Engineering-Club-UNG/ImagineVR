@@ -706,12 +706,20 @@ namespace ImagineVR
             Objects.Render();
         }
 
+        readonly List<UnityEngine.Object> _own = new List<UnityEngine.Object>();
+        /// <summary>Made once for this world: it goes when the world does.</summary>
+        internal T Own<T>(T it) where T : UnityEngine.Object { _own.Add(it); return it; }
+
         void OnDestroy()
         {
             Lights.Leave(this);
             Music?.Dispose();
             Structures?.Dispose();
             Terrain?.Dispose();
+            Objects?.Dispose();
+            Roads?.Dispose();
+            Play?.Zones.Dispose();
+            foreach (UnityEngine.Object each in _own) if (each != null) Destroy(each);
             if (Instance == this) Instance = null;
         }
     }

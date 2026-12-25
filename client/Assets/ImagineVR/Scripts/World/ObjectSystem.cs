@@ -105,8 +105,9 @@ namespace ImagineVR
 
         readonly World _world;
         readonly Transform _root;
-        readonly Material _lit, _glow, _litBaked, _glowBaked;
-        readonly Material _litPlus, _litPlusBaked;   // for meshes with a finish or a pattern; the plain ones where the headset cannot run it
+        // the same for every world: play with a Mac makes a new one of those each time that they begin anew, and nothing is ever set on these for one of them
+        static Material _lit, _glow, _litBaked, _glowBaked;
+        static Material _litPlus, _litPlusBaked;     // for meshes with a finish or a pattern; the plain ones where the headset cannot run it
         readonly Dictionary<string, Group> _groups = new Dictionary<string, Group>();
         readonly List<Group> _order = new List<Group>();
         readonly List<Group> _dying = new List<Group>();
@@ -126,6 +127,7 @@ namespace ImagineVR
             _world = world;
             _root = new GameObject("Scenery").transform;
             _root.SetParent(world.transform, false);
+            if (_lit != null) return;
             _lit = new Material(Shader.Find("ImagineVR/Lit")) { name = "ImagineLit" };
             _glow = new Material(Shader.Find("ImagineVR/Glow")) { name = "ImagineGlow" };
             _litBaked = new Material(_lit) { name = "ImagineLitBaked" };
@@ -1438,6 +1440,12 @@ namespace ImagineVR
             single.SetVertices(v); single.SetNormals(n); single.SetColors(c); single.SetUVs(0, a); single.SetUVs(1, b);
             single.SetTriangles(tris, 0, true);
             return single;
+        }
+
+        /// <summary>The world goes: what was put together for it is no object of its own, and would stay for ever.</summary>
+        public void Dispose()
+        {
+            foreach (List<Group> all in new[] { _order, _dying }) foreach (Group g in all) { foreach (Mesh m in g.Combined) if (m != null) UnityEngine.Object.Destroy(m); g.Combined.Clear(); }
         }
 
         void Discard(Group g)

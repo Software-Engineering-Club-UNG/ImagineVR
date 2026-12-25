@@ -148,14 +148,24 @@ namespace ImagineVR
         public void Remove(string id)
         {
             if (!_zones.TryGetValue(id, out Zone z)) return;
-            if (z.Marker != null) Object.Destroy(z.Marker);
+            Unmark(z);
             _zones.Remove(id);
             if (z.Acts) { _acting--; WakeLoose(); }
         }
 
+        static void Unmark(Zone z)
+        {
+            if (z.Marker == null) return;
+            if (z.Marker.TryGetComponent(out MeshFilter shown) && shown.sharedMesh != null) Object.Destroy(shown.sharedMesh);
+            Object.Destroy(z.Marker);
+        }
+
+        /// <summary>The marks of all of them go, and the shapes of those marks.</summary>
+        public void Dispose() { foreach (Zone z in _zones.Values) Unmark(z); }
+
         public void Clear()
         {
-            foreach (Zone z in _zones.Values) if (z.Marker != null) Object.Destroy(z.Marker);
+            Dispose();
             _zones.Clear();
             if (_acting > 0) WakeLoose();
             _acting = 0;

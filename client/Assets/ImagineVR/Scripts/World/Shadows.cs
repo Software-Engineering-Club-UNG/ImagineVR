@@ -126,6 +126,7 @@ namespace ImagineVR
             {
                 var go = new GameObject("MovingShadows");
                 go.transform.SetParent(world.transform, false);
+                if (_moving != null) UnityEngine.Object.Destroy(_moving);       // (of a world that has gone)
                 _moving = new Mesh { name = "MovingShadows" };
                 _moving.MarkDynamic();
                 go.AddComponent<MeshFilter>().sharedMesh = _moving;
