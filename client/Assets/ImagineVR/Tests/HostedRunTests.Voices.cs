@@ -9,12 +9,23 @@ namespace ImagineVR.Tests
 {
     public sealed partial class HostedRunTests
     {
+        bool? _quietBeforeVoice;
+
+        [TearDown]
+        public void RestoreVoiceSetting()
+        {
+            if (_quietBeforeVoice is bool quiet) ImagineApp.Quiet = quiet;
+            _quietBeforeVoice = null;
+        }
+
         [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
         [Timeout(300000)]
         public IEnumerator ACharacterIsHeardAfterTheHeadsetFetchesTheVoice([Values(false, true)] bool spare)
         {
             yield return Meets(spare, new[] { "{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}",
                 "{'op':'spawn','id':'guide','asset':'knight','name':'Guide','behavior':'still','at':[-1,0,4]}" }, voiceSample: true);
+            _quietBeforeVoice = ImagineApp.Quiet;
+            ImagineApp.Quiet = false;
             HostedVoices.Of(_play.Lines, _link);
             yield return Until(() => _follower.World.Play.Speaker("guide") != null, "the guide did not reach the headset");
             _play.Terminal.SetCollapsed(true);
@@ -30,7 +41,12 @@ namespace ImagineVR.Tests
                 (requested, address, answered) = (words, url, true);
                 done(url);
             });
+            string macWords = null, headsetWords = null;
+            _real.World.Play.Spoke += (_, words, _) => macWords = words;
+            _follower.World.Play.Spoke += (_, words, _) => headsetWords = words;
             _real.Authority.Play(Statement.Wrap(statement), OwnWorld.Wish, 1);
+            Assert.AreEqual(spoken.Text("text"), macWords, "the Mac did not speak the line");
+            yield return Until(() => headsetWords == macWords, "the speech did not arrive at the headset");
             yield return Until(() => answered, "the character's speech did not reach the voice service", 18.0);
             Assert.AreEqual(fixture.Under("request").Text("text"), requested);
             StringAssert.EndsWith(".wav", address, "the service did not offer the scripted WAV");

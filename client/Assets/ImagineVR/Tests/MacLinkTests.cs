@@ -788,7 +788,8 @@ namespace ImagineVR.Tests
             always = _link.Wish(wav);
             yield return Until(() => _mac.Wished.Any(each => each.Request == always), "it never came");
             Hears(always, "check");
-            yield return Until(() => _link.Draft != null, "it is not shown");
+            yield return Until(() => _link.Draft != null && told.Any(each => each.Request == always && each.State == "stopped"),
+                "the draft and the end of its recording did not both arrive");
             told.Clear();
             _mac.Cut();
             yield return Until(LinkState.Paused);
