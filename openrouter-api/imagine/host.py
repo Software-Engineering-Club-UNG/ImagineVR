@@ -265,7 +265,7 @@ class Host:
         room, door = self._room, self.hosting.headset_door
         return {"state": room.state, "why": room.why, "left_ms": room.left_ms(), "alias": self._alias(), "address": self._address, "port": door.port if door else None,
                 "label": self.hosting.label, "addresses": [{"address": address, "interface": name} for address, name in self._addresses()],
-                "advertised": self._nearby.state, "world": room.here, "trace": room.trace if room.device else None, "research": self.hosting.research.state, "save": self.hosting.keeping.status()}
+                "advertised": self._nearby.state, "world": room.here, "trace": room.trace if room.device else None, "research": self.hosting.research.state, "watch": self.hosting.watch.state, "save": self.hosting.keeping.status()}
 
     async def end(self) -> dict:
         self._room.end("ended")

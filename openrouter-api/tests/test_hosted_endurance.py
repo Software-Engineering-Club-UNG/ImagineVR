@@ -1,0 +1,28 @@
+"""Smoke and fault-detection tests for the hosted endurance harness (#317)."""
+
+from __future__ import annotations
+
+from hosted_endurance import run
+
+
+def test_endurance_cycle_passes_and_does_not_claim_30min_qualification():
+    result = run(duration_seconds=0.0)
+    assert result["generations"] >= 3
+    assert result["reconnects"] >= 2
+    assert result["late_save_rejected"] is True
+    assert result["watch_revoked_and_stale_rejected"] is True
+    assert result["feedback_markers"] == 1
+    assert result["export_verified"] is True
+    assert result["restarted"] is True
+    assert result["divergences"] == []
+    assert result["qualified_30min"] is False
+
+
+def test_endurance_detects_duplicate_reward():
+    result = run(duration_seconds=0.0, inject="duplicate_reward")
+    assert any(d["step"] == "warmup_score" for d in result["divergences"])
+
+
+def test_endurance_detects_missing_checkpoint():
+    result = run(duration_seconds=0.0, inject="missing_checkpoint")
+    assert any(d["step"] == "checkpoint_b" for d in result["divergences"])
