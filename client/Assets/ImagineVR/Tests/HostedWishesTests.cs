@@ -91,7 +91,7 @@ namespace ImagineVR.Tests
         /// <summary>That was said, and all that the Mac did was to make it out.</summary>
         static void Hears(HostedWishes wishes, string request, string words, string code = "check")
         {
-            Assert.IsTrue(wishes.Add(request, new byte[] { 1 }, "audio/wav", check: "always"));
+            Assert.IsTrue(wishes.Add(request, new byte[] { 1 }, "audio/wav", "rosa", "calm", "always"));
             wishes.Answer(wishes.Next(1000 + request[0]), 200, Hosted.Said("state", "heard", "told", 0));
             wishes.Told(request, 1, Hosted.Said("op", "transcript", "text", words));
             wishes.Turn(request, Hosted.Said("request", request, "state", "stopped", "code", code, "told", 1, "asked", 0));
@@ -154,6 +154,7 @@ namespace ImagineVR.Tests
             Assert.IsNull(wishes.Draft, "nothing was heard of the third");
             HostedWishes.Upload upload = wishes.Next(5000);
             Assert.AreEqual(("d", "a", (string)null, "application/json"), (upload.Request, upload.Checked, upload.Check, upload.ContentType));
+            Assert.AreEqual(("rosa", "calm"), (upload.To, upload.Preferences), "to whom it was said, and as they like it");
             Assert.IsEmpty(wishes.Orders, "the Mac needs no word of a no");
         }
 
