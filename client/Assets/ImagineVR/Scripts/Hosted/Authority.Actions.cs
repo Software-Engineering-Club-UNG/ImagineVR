@@ -47,7 +47,8 @@ namespace ImagineVR
             if (!_up.HasLease || !Stands) return Refuses("not_now");
 
             string code = said.Yes("again") ? "given_up" : Does(Statement.Wrap(said));
-            if (code == "done" && _replacing == null)
+            // (what a hand does with the rover changes nothing in the world, and so there is nothing to commit)
+            if (code == "done" && _replacing == null && !OfRover(said.Number("i")))
             {
                 Look(act: a);
                 outcome["rev"] = Revision;
@@ -70,7 +71,11 @@ namespace ImagineVR
             Grabber hand = right ? Wearer.RightGrabber : Wearer.LeftGrabber;
             bool release = what == "release";
             if (!release && !Wearer.Tracks(right)) return "not_tracked";
-            if (release && (hand.Held == null || hand.Held.Number != act.Fields.Number("i"))) return "not_yours";
+            bool rover = OfRover(act.Fields.Number("i"));
+            if (rover && what != "grab" && !release) return "no_such";
+            if (rover && Rover == null) return release ? "done" : "no_such";        // it has gone, and the hand is empty as it is
+            if (release && (rover ? !Rover.HeldBy(right) : hand.Held == null || hand.Held.Number != act.Fields.Number("i"))) return "not_yours";
+            if (!release && Rover != null && Rover.HeldBy(right) && !(what == "board" && act.Clears("i"))) return "held";      // that hand is full
 
             var frame = act.Fields.Get("at") as List<object>;
             bool located = HandAt(frame, out Vector3 at, out Quaternion turn) && act.Fields.Number("in") == Wearer.Ride;
@@ -88,7 +93,8 @@ namespace ImagineVR
             if (!located || !Wearer.Tracks(right) || release && act.Flag("lost"))
             {
                 if (!release) return "too_far";
-                hand.ForceRelease();
+                if (rover) { Rover.LetGo(); Rover.Counts(); }
+                else hand.ForceRelease();
                 return "done";
             }
 
@@ -100,12 +106,21 @@ namespace ImagineVR
                 switch (what)
                 {
                     case "grab":
-                        return Take(hand, act);
+                        if (!rover) return Take(hand, act);
+                        string taken = Rover.Takes(hand, act.Str("how"), Allowance);
+                        if (taken == "done") Rover.Counts();
+                        return taken;
                     case "release":
                         hand.SeatHeld();
                         bool thrown = act.Flag("thrown");
                         Vector3 speed = Vector3.ClampMagnitude(act.Vec("v", Vector3.zero), thrown ? 30f : Grabber.ThrowSpeed);
                         Vector3 spin = Vector3.ClampMagnitude(act.Vec("spin", Vector3.zero), 25f);
+                        if (rover)
+                        {
+                            Rover.LetGo(thrown ? speed * 1.2f : speed, thrown ? spin : Vector3.zero);
+                            Rover.Counts();
+                            return "done";
+                        }
                         hand.Drop(true, thrown && speed.magnitude >= Grabber.ThrowSpeed, speed, spin);
                         return "done";
                     case "use":
@@ -188,6 +203,8 @@ namespace ImagineVR
             float far = there.magnitude - Allowance;
             return far <= 0f || !Physics.Raycast(from, there.normalized, out RaycastHit hit, far, ~0, QueryTriggerInteraction.Ignore) || hit.collider.GetComponentInParent<Prop>() != null;
         }
+
+        static bool OfRover(double? i) => i == ImagineVR.Rover.Number;
 
         static bool HandAt(List<object> frame, out Vector3 at, out Quaternion turn)
         {

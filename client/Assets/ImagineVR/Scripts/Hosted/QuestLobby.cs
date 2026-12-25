@@ -97,6 +97,7 @@ namespace ImagineVR
             _play.Follower.FirstShown += _link.NoteFirstShown;
             _link.WishChanged += _play.Hears;
             _link.Sent += _play.Sees;
+            _link.Rover += _play.Drives;
             _play.SendsAway = _link.Dismiss;
             _link.SaveChanged += OnSaveChanged;
             BuildMicrophone();
@@ -283,11 +284,12 @@ namespace ImagineVR
                     text = (_link.WatchEnabled
                         ? "Help: fireflies. Mischief: ducks and hats; " + Controls.Alt.Name(_rig.XrActive) + " sends them away."
                         : "Watch shows the Mac your world, never sound, saves or keys.") + " Research keeps your words on the Mac; a few may go to its AI for notes.";
-                    Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
+                    Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled, _link.WatchEnabled && _link.RoverEnabled));
                     if (_link.WatchEnabled)
                     {
-                        Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled));
-                        Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled));
+                        Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled, _link.RoverEnabled));
+                        Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled, _link.RoverEnabled));
+                        Option(_link.RoverEnabled ? "Rover (toy car): On" : "Rover (toy car): Off", () => _link.SetWatch(true, _link.HelpEnabled, _link.MischiefEnabled, !_link.RoverEnabled));
                         Option("Return to Host only", _link.ReturnToHostOnly);
                     }
                     Option(_link.ResearchEnabled ? "Research recording: On" : "Research recording: Off", () => _link.SetResearch(!_link.ResearchEnabled));

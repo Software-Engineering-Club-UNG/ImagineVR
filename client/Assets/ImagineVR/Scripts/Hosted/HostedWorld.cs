@@ -105,14 +105,15 @@ namespace ImagineVR
 
     public readonly struct WatchGrant
     {
-        public readonly bool Watch, Help, Mischief;
+        public readonly bool Watch, Help, Mischief, Rover;
         public readonly long Version, Generation;
 
-        public WatchGrant(bool watch, bool help, bool mischief, long version, long generation)
+        public WatchGrant(bool watch, bool help, bool mischief, long version, long generation, bool rover = false)
         {
             Watch = watch;
             Help = watch && help;
             Mischief = watch && mischief;
+            Rover = watch && rover;
             Version = version;
             Generation = generation;
         }
@@ -202,6 +203,7 @@ namespace ImagineVR
         public event Action<WatchGrant> WatchChanged;
         /// <summary>What the friend at this Mac has sent the wearer to see (#288).</summary>
         public Offers Offers { get; }
+        public RoverAsks Rover { get; }
         public string Participant { get; private set; }
         /// <summary>The service has answered the hello of this connection.</summary>
         public bool Connected { get; private set; }
@@ -234,7 +236,9 @@ namespace ImagineVR
             _day = day ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             _capabilities = capabilities ?? TurnClient.Capabilities;
             _trace = trace;
-            Offers = new Offers(_clock, said => { if (_link == null || !Connected) return false; Say(said); return true; });
+            bool Asks(Dictionary<string, object> said) { if (_link == null || !Connected) return false; Say(said); return true; }
+            Offers = new Offers(_clock, Asks);
+            Rover = new RoverAsks(_clock, Asks);
             _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, PlayLine, _world.Listens);
             _world.Directed += Happened;
         }
@@ -308,6 +312,7 @@ namespace ImagineVR
             Connected = false;
             RoomState = "";
             Offers.Plays(false);
+            Rover.Plays(false);
             SetWatch(default);
             _world.Unposed();
             _prepare = null;
@@ -367,6 +372,7 @@ namespace ImagineVR
             _queue.Time(now / 1000);
             Listens(now);
             Offers.Tick();
+            Rover.Tick();
             SaveTick(now);
             if (_world.Stands) _queue.Play();
         }
@@ -389,10 +395,13 @@ namespace ImagineVR
                 case "watch_state":
                     if (said.Number("e") != _e) break;
                     SetWatch(new WatchGrant(said.Yes("watch"), said.Yes("help"), said.Yes("mischief"),
-                        (long)(said.Number("version") ?? 0), (long)(said.Number("g") ?? 0)));
+                        (long)(said.Number("version") ?? 0), (long)(said.Number("g") ?? 0), said.Yes("rover")));
                     break;
                 case "effect": case "effect_no": case "effect_over":
                     if (said.Number("e") == _e) Offers.Hears(said);
+                    break;
+                case "rover": case "rover_no": case "rover_over":
+                    if (said.Number("e") == _e) Rover.Hears(said);
                     break;
                 case "lease":
                     if (said.Number("e") != _e) break;
@@ -436,9 +445,10 @@ namespace ImagineVR
 
         void SetWatch(WatchGrant grant)
         {
-            if (Watch.Watch == grant.Watch && Watch.Help == grant.Help && Watch.Mischief == grant.Mischief && Watch.Version == grant.Version && Watch.Generation == grant.Generation) return;
+            if (Watch.Watch == grant.Watch && Watch.Help == grant.Help && Watch.Mischief == grant.Mischief && Watch.Rover == grant.Rover && Watch.Version == grant.Version && Watch.Generation == grant.Generation) return;
             Watch = grant;
             Offers.Allowed(grant);
+            Rover.Allowed(grant);
             WatchChanged?.Invoke(grant);
         }
 
@@ -457,6 +467,7 @@ namespace ImagineVR
             {
                 _prepare = null;
                 Offers.Plays(false);
+                Rover.Plays(false);
                 _posed = 0;        // a restarted headset may resume the same seat with new pose numbers
             }
             _e = e;
@@ -468,6 +479,7 @@ namespace ImagineVR
             {
                 SetWatch(default);
                 Offers.Forget();
+                Rover.Forget();
                 _queue.Gone();
                 _waitForHistoryPose = double.NegativeInfinity;
                 _spoken.Clear();
@@ -479,6 +491,7 @@ namespace ImagineVR
             }
             Participant = participant;
             Offers.Plays(state == "active");
+            Rover.Plays(state == "active");
             if (said.Text("trace") is string traceId) _trace?.Game(traceId);
         }
 
@@ -544,6 +557,7 @@ namespace ImagineVR
         public void NewWorld(long generation, string why, string id = null, string request = null)
         {
             Offers.Plays(false, "new_world");
+            Rover.Plays(false, "new_world");
             SetWatch(default);
             bool spokenHistory = why == "history" && request != null;
             _waitForHistoryPose = spokenHistory ? double.PositiveInfinity : double.NegativeInfinity;

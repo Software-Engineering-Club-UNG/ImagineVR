@@ -40,6 +40,8 @@ namespace ImagineVR
             "thing" => "Something stands there. Point at clear ground.",
             "wall" => "That is a wall. Point at clear ground.",
             "water" => "Too deep to walk in.",
+            "wet" => "It can't swim. Point at dry ground.",
+            "steep" => "Too steep for it.",
             "harm" => "It would hurt them to go there.",
             "stand" => "Nobody can stand there.",
             "near" => "Too close to them.",
@@ -89,7 +91,7 @@ namespace ImagineVR
             else if (on == "wearer") choice.No = on;
             else if (kind == Effect.Hat) choice.No = on == "thing" ? MayWear(thing, hats) : "ground";
             else if (on != null) choice.No = on;
-            else choice.No = kind == Effect.Ducks ? Patch(choice.At, seed, choice.Points) : Way(choice.At, choice.Points);
+            else choice.No = kind == Rover.Kind ? Parks(choice.At) : kind == Effect.Ducks ? Patch(choice.At, seed, choice.Points) : Way(choice.At, choice.Points);
             return choice;
         }
 
@@ -253,6 +255,24 @@ namespace ImagineVR
         }
 
         // ------------------------------------------------------------------ clear ground
+
+        /// <summary>Whether a toy car may be set down there: level, dry and clear, and not at their feet, where they would step on it. Else why not.</summary>
+        string Parks(Vector3 spot)
+        {
+            float away = Flat(spot - _wearer.Feet).magnitude;
+            if (away < RoverCar.Away) return "near";
+            if (away > Furthest) return "far";
+            Sight.Floor(_world, spot, out bool wet);
+            if (wet) return "wet";
+            _there = new ObjectSystem.Obstacles(_world, spot, 3f);
+            if (!Free(spot, false)) return "thing";
+            for (int k = 0; k < 4; k++)
+            {
+                Vector3 by = Quaternion.Euler(0f, k * 90f, 0f) * new Vector3(0f, 0f, 0.15f);
+                if (Mathf.Abs(Sight.Floor(_world, spot + by, out _) - spot.y) > 0.09f) return "steep";
+            }
+            return null;
+        }
 
         /// <summary>From where to where ducks may walk over that spot, across what the wearer sees; else why not.</summary>
         public string Patch(Vector3 spot, uint seed, List<Vector3> points)

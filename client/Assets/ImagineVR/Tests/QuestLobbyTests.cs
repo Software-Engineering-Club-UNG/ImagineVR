@@ -145,6 +145,7 @@ namespace ImagineVR.Tests
                 SetSeat("WatchEnabled", true);
                 SetSeat("HelpEnabled", true);
                 SetSeat("MischiefEnabled", true);
+                SetSeat("RoverEnabled", true);
                 SetSeat("ResearchEnabled", true);
                 SetSeat("ResearchVersion", 2L);
                 typeof(MacLink).GetField("_remembered", Inst).SetValue(link, false);
@@ -205,7 +206,7 @@ namespace ImagineVR.Tests
                 string[] privacyLabels = Privacy(true, "Help", "Mischief", "sends them away");
                 Assert.LessOrEqual(privacyLabels.Length, 8, "Privacy exceeded 8 rows: " + string.Join(", ", privacyLabels));
                 CollectionAssert.Contains(privacyLabels, "Delete session research");
-                CollectionAssert.IsSubsetOf(new[] { "Watch on Mac: On", "Help from Mac: On", "Mischief from Mac: On" }, privacyLabels, "each leave is seen, and has a switch of its own");
+                CollectionAssert.IsSubsetOf(new[] { "Watch on Mac: On", "Help from Mac: On", "Mischief from Mac: On", "Rover (toy car): On" }, privacyLabels, "each leave is seen, and has a switch of its own");
                 CollectionAssert.Contains(privacyLabels, "Return to Host only");
                 CollectionAssert.Contains(privacyLabels, "Back");
 

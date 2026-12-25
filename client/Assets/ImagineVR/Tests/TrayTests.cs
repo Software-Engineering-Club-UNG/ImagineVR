@@ -18,7 +18,7 @@ namespace ImagineVR.Tests
     /// A friend at the Mac who sends the wearer something to see (#288): the page with its mouse and keys, the Mac's own world, and a service that a test plays.
     /// The pictures are left in $CHECK_OUT/play-along, to be looked at.
     /// </summary>
-    public sealed class TrayTests : OnHost
+    public sealed partial class TrayTests : OnHost
     {
         static readonly string[] Yard =
         {
@@ -74,6 +74,7 @@ namespace ImagineVR.Tests
                 Dictionary<string, object> said = _answers(asked[_heard]);
                 if (said != null) _service.Says(said.SelectMany(each => new[] { each.Key, each.Value }).ToArray());
             }
+            Rovers();
         }
 
         IEnumerator Until_(Func<bool> so, string what, float seconds = 10f)
@@ -95,8 +96,8 @@ namespace ImagineVR.Tests
             return said;
         }
 
-        void Allows(bool watch, bool help, bool mischief) =>
-            _service.Says("k", "watch_state", "e", E, "watch", watch, "help", help, "mischief", mischief, "version", (double)++_version, "g", (double)_world.Authority.Generation);
+        void Allows(bool watch, bool help, bool mischief, bool rover = false) =>
+            _service.Says("k", "watch_state", "e", E, "watch", watch, "help", help, "mischief", mischief, "rover", rover, "version", (double)++_version, "g", (double)_world.Authority.Generation);
 
         void Room(string state) => _service.Says("k", "room", "e", E, "state", state, "participant", "aaaa1111bbbb2222", "g", (double)_world.Authority.Generation, "rev", 0.0);
 
@@ -110,7 +111,7 @@ namespace ImagineVR.Tests
         IEnumerator Opens(IEnumerable<string> lines, bool help = true, bool mischief = true)
         {
             _answers = Taken;
-            _skipped = _leased = _pose = _version = _heard = 0;
+            _skipped = _leased = _pose = _version = _heard = _roversAsked = _roversEnded = 0;
             _service = new HostedWorldTests.Service();
             _world = HostWorld.Of(null, authority => new HostedWorld(_service.Port, _service.Port, "token", authority, () => HostedClock.Now * 1000.0 + _skipped,
                 () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + _skipped, "none"));
@@ -158,7 +159,7 @@ namespace ImagineVR.Tests
         Transform Preview => _world.World.transform.Find("Would be sent");
         bool Previews => Preview != null && Preview.Cast<Transform>().Any(each => each.gameObject.activeSelf);
         string Tip => _host.GetComponentsInChildren<TextMeshProUGUI>().SingleOrDefault(each => each.name == "Tip words")?.text;
-        HostButton Card(string kind) => Button(Offers.Name(kind));
+        HostButton Card(string kind) => Button(kind == Rover.Kind ? "Rover" : Offers.Name(kind));
         string Side(string kind) => Card(kind).GetComponentsInChildren<TextMeshProUGUI>().Single(each => each.name == "Side").text;
 
         /// <summary>Where a place in the world is on the Mac's screen, by the picture of it.</summary>

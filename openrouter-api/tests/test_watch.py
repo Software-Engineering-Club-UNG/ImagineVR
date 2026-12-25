@@ -24,7 +24,7 @@ class _Clock(Clock):
 
 def test_defaults_to_host_only_and_independent_revocation():
     w = watch.Watch()
-    assert w.state == {"watch": False, "help": False, "mischief": False, "version": 0, "g": 0}
+    assert w.state == {"watch": False, "help": False, "mischief": False, "rover": False, "version": 0, "g": 0}
     assert w.follow("a" * 16, 1, 1, True) is False
 
     # Cannot grant Help or Mischief while Watch is off.
@@ -33,17 +33,17 @@ def test_defaults_to_host_only_and_independent_revocation():
 
     # Enable Watch alone.
     assert w.set("a" * 16, 1, 1, watch=True) is True
-    assert w.state == {"watch": True, "help": False, "mischief": False, "version": 1, "g": 1}
+    assert w.state == {"watch": True, "help": False, "mischief": False, "rover": False, "version": 1, "g": 1}
 
     # Enable Help & Mischief, then revoke only Help -> Watch stays on.
     assert w.set("a" * 16, 1, 1, watch=True, help_=True, mischief=True) is True
     assert w.state["version"] == 2
     assert w.set("a" * 16, 1, 1, watch=True, help_=False, mischief=True) is True
-    assert w.state == {"watch": True, "help": False, "mischief": True, "version": 3, "g": 1}
+    assert w.state == {"watch": True, "help": False, "mischief": True, "rover": False, "version": 3, "g": 1}
 
     # One action returning to Host only clears all three and bumps version.
     assert w.set("a" * 16, 1, 1, watch=False, help_=True, mischief=True) is True
-    assert w.state == {"watch": False, "help": False, "mischief": False, "version": 4, "g": 1}
+    assert w.state == {"watch": False, "help": False, "mischief": False, "rover": False, "version": 4, "g": 1}
 
 
 def test_stale_grant_scope_expiry_replay_and_forbidden_categories():
@@ -96,7 +96,7 @@ def test_revoked_on_disconnect_world_change_and_new_seat():
     w.follow(trace, 2, 2, True)
     w.set(trace, 2, 2, watch=True)
     assert w.follow("b" * 16, 1, 1, True) is True  # new seat/identity resets version to 0
-    assert w.state == {"watch": False, "help": False, "mischief": False, "version": 0, "g": 1}
+    assert w.state == {"watch": False, "help": False, "mischief": False, "rover": False, "version": 0, "g": 1}
 
 
 def test_hosting_only_allows_wearer_to_grant_and_never_desktop_control(tmp_path: pathlib.Path):

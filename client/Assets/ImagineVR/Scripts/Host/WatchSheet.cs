@@ -16,11 +16,12 @@ namespace ImagineVR
     {
         readonly RawImage _view;
         readonly TextMeshProUGUI _status, _legend, _score;
-        readonly HostButton _eyes, _follow, _free, _tabletop, _return, _pause, _clean, _hide, _back;
+        readonly HostButton _eyes, _behind, _follow, _free, _tabletop, _return, _pause, _clean, _hide, _back;
         readonly TextMeshProUGUI _title, _said, _tip;
         readonly Box _under, _cross, _overGoal;
         readonly TextMeshProUGUI _goal, _mark, _arrow;
         readonly Card[] _cards;
+        readonly Card _rover;
         Tray _tray;
         bool _cleanView, _hidden, _dragging, _byKeys;
         Vector2 _pressed, _aim = new Vector2(0.5f, 0.45f), _mouse;       // where a button went down, in pixels; and what is aimed at, from the picture's lower left corner
@@ -46,10 +47,11 @@ namespace ImagineVR
             _view.color = Color.white;
             _view.gameObject.SetActive(false);
 
-            _eyes = Button("Through their eyes", 296f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Eyes), 36f);
-            _follow = Button("Follow", 136f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Follow), 36f);
-            _free = Button("Free flight", 168f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Free), 36f);
-            _tabletop = Button("Tabletop", 144f, () => ActiveWorld?.Spectator?.SetMode(SpectatorCamera.ViewMode.Tabletop), 36f);
+            _eyes = Button("Through their eyes", 296f, () => Views(SpectatorCamera.ViewMode.Eyes), 36f);
+            _behind = Button("Car", 96f, () => Views(SpectatorCamera.ViewMode.Rover), 36f);
+            _follow = Button("Follow", 136f, () => Views(SpectatorCamera.ViewMode.Follow), 36f);
+            _free = Button("Free flight", 168f, () => Views(SpectatorCamera.ViewMode.Free), 36f);
+            _tabletop = Button("Tabletop", 144f, () => Views(SpectatorCamera.ViewMode.Tabletop), 36f);
             _return = Button("Return", 120f, () => ActiveWorld?.Spectator?.ReturnToPlayer(), 36f);
             _pause = Button("Pause", 144f, TogglePause, 36f);
             _clean = Button("Clean view", 144f, () => { _cleanView = !_cleanView; Again(); }, 40f);
@@ -58,7 +60,8 @@ namespace ImagineVR
 
             _title = Text("Send title", 14.5f, HostLook.Dim);
             _said = Text("Send words", 14f, HostLook.Text);
-            _cards = Array.ConvertAll(new[] { Effect.Fireflies, Effect.Ducks, Effect.Hat }, kind => Made(Card.Make(At, kind, this)));
+            _cards = Array.ConvertAll(new[] { Effect.Fireflies, Effect.Ducks, Effect.Hat, Rover.Kind }, kind => Made(Card.Make(At, kind, this)));
+            _rover = _cards[3];
             // over the picture: where the keyboard aims, and what is there
             _cross = HostLook.Block(At, "Aim", 0f, 0f, 22f, 22f, Color.clear, 11f);
             _cross.Set(Color.clear, HostLook.Bright, 2.5f, 11f);
@@ -87,6 +90,7 @@ namespace ImagineVR
         public override void Closed()
         {
             _tray?.Drop();
+            Car?.Stays();       // nobody is at the wheel
             ActiveWorld?.Spectator?.SetVisible(false);
             _view.texture = null;
             _view.gameObject.SetActive(false);
@@ -107,13 +111,14 @@ namespace ImagineVR
                 if (kb.rKey.wasPressedThisFrame) ActiveWorld?.Spectator?.ReturnToPlayer();
                 if (!_cleanView)
                     for (int i = 0; i < _cards.Length; i++)
-                        if ((i == 0 ? kb.digit1Key : i == 1 ? kb.digit2Key : kb.digit3Key).wasPressedThisFrame && _cards[i].gameObject.activeInHierarchy) { Host.Select(_cards[i]); Takes(_cards[i].Kind, false); }
+                        if ((i == 0 ? kb.digit1Key : i == 1 ? kb.digit2Key : i == 2 ? kb.digit3Key : kb.digit4Key).wasPressedThisFrame && _cards[i].gameObject.activeInHierarchy) { Host.Select(_cards[i]); Takes(_cards[i].Kind, false); }
             }
             bool wasShowing = _view.gameObject.activeSelf;
             bool showing = SyncVisibility();
+            Drives(kb, showing);
             Handles(Mouse.current);
             SpectatorCamera cam = ActiveWorld?.Spectator;
-            var shown = cam != null ? (cam.Mode, cam.Paused, cam.Degraded, cam.Tracking, ActiveWorld.RoomState) : default;
+            var shown = cam != null ? (cam.Mode, cam.Paused, cam.Degraded, cam.Tracking, ActiveWorld.RoomState + (Car != null ? " with a rover" : "")) : default;
             if (showing != wasShowing || !shown.Equals(_told)) Again();
             _told = shown;
             ReadScore(now, showing && !_cleanView);
@@ -187,8 +192,12 @@ namespace ImagineVR
             _mouse = at;
             if (mouse.leftButton.wasPressedThisFrame) _pressed = over ? at : new Vector2(float.NaN, 0f);
             // a click is one that did not go anywhere: so the view can still be turned while something is chosen
-            if (mouse.leftButton.wasReleasedThisFrame && over && (at - _pressed).magnitude < Drags && Aiming) Sends();
-            if (cam.Mode == SpectatorCamera.ViewMode.Eyes) { _dragging = false; return; }
+            if (mouse.leftButton.wasReleasedThisFrame && over && (at - _pressed).magnitude < Drags)
+            {
+                if (Aiming) Sends();
+                else if (Car is RoverCar car && !car.Held && ActiveWorld.Places.Under(Rover.Kind, cam.Camera.ViewportPointToRay(aim), 0) is { On: true } there) car.Drives(there.At);
+            }
+            if (cam.Mode is SpectatorCamera.ViewMode.Eyes or SpectatorCamera.ViewMode.Rover) { _dragging = false; return; }
             bool left = mouse.leftButton.isPressed, other = mouse.rightButton.isPressed;
             if (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) _dragging = over;
             if (!left && !other) _dragging = false;
@@ -209,7 +218,7 @@ namespace ImagineVR
             public static Card Make(Transform at, string kind, WatchSheet sheet)
             {
                 Card it = null;
-                it = Make<Card>(at, Offers.Name(kind), 0f, 0f, 296f, 34f, 16f, () => sheet.Takes(it.Kind, true), false, true);
+                it = Make<Card>(at, kind == Rover.Kind ? "Rover" : Offers.Name(kind), 0f, 0f, 296f, 34f, 16f, () => sheet.Takes(it.Kind, true), false, true);
                 (it._sheet, it.Kind) = (sheet, kind);
                 it._side = HostLook.Write(it.transform, "Side", 146f, 7f, 138f, 20f, 14f, HostLook.Dim, "", TextAlignmentOptions.TopRight);
                 it._side.textWrappingMode = TextWrappingModes.NoWrap;
@@ -224,8 +233,8 @@ namespace ImagineVR
 
             public override void OnMove(AxisEventData e)
             {
-                if (_sheet._tray?.Kind == null) base.OnMove(e);
-                else e.Use();
+                if (_sheet._tray?.Kind == null && !(this == _sheet._rover && _sheet.Car != null)) base.OnMove(e);
+                else e.Use();       // (they aim, or drive)
             }
 
             public override void Keys(string typed, Keyboard keys, float now)
@@ -237,11 +246,64 @@ namespace ImagineVR
 
             public override bool Clear()
             {
-                if (_sheet._tray?.Kind == null) return false;
-                _sheet.LetsBe();
+                if (_sheet._tray?.Kind != null) { _sheet.LetsBe(); return true; }
+                if (this != _sheet._rover || _sheet.Car == null) return false;
+                _sheet.CallsBack();
                 return true;
             }
         }
+
+        // ------------------------------------------------------------------ the rover (#289)
+
+        /// <summary>The toy car that is out, or null.</summary>
+        RoverCar Car => ActiveWorld?.Authority != null ? ActiveWorld.Authority.Rover : null;
+        RoverCar _wasOut;
+
+        /// <summary>Another view. Whoever drives goes on driving: the arrows are for the car still.</summary>
+        void Views(SpectatorCamera.ViewMode mode)
+        {
+            ActiveWorld?.Spectator?.SetMode(mode);
+            if (Car != null) Host.Select(_rover);
+        }
+
+        void CallsBack() { ActiveWorld?.Rover?.End("called_back"); Again(); }
+
+        /// <summary>Each frame: what the keys say, straight to the car, which is in this same app. The letters drive it wherever the keyboard is on this page, and the arrows while it is at its card.</summary>
+        void Drives(Keyboard kb, bool showing)
+        {
+            RoverCar car = Car;
+            SpectatorCamera cam = ActiveWorld?.Spectator;
+            if (cam != null) cam.KeysTaken = car != null;
+            if (car != _wasOut)
+            {
+                // it is there: get behind it, and the keyboard is for it
+                if (car != null && cam != null) { cam.SetMode(SpectatorCamera.ViewMode.Rover); if (!_cleanView) Host.Select(_rover); }
+                _wasOut = car;
+                Again();
+            }
+            if (car == null) return;
+            if (kb == null || !showing) { (car.Gas, car.Steer) = (0f, 0f); return; }
+            bool arrows = !Aiming && (Host.Focus == _rover || _cleanView);
+            float Of(UnityEngine.InputSystem.Controls.KeyControl letter, UnityEngine.InputSystem.Controls.KeyControl arrow) => letter.isPressed || arrows && arrow.isPressed ? 1f : 0f;
+            car.Gas = Of(kb.wKey, kb.upArrowKey) - Of(kb.sKey, kb.downArrowKey);
+            car.Steer = Of(kb.dKey, kb.rightArrowKey) - Of(kb.aKey, kb.leftArrowKey);
+            if (kb.fKey.isPressed) car.Waves();
+            if (kb.hKey.wasPressedThisFrame && !car.Honks()) _breath = Time.unscaledTime + 1.5f;
+        }
+        float _breath;
+
+        /// <summary>What the car does, for whoever drives it.</summary>
+        string Driving(RoverCar car) =>
+            Time.unscaledTime < _breath ? "Twice is enough for now."
+            : car.Held ? "Being carried. It drives again when they set it down."
+            : car.Flies ? "Whee!"
+            : car.Lost ? "It can't get there. Try another way."
+            : car.Goal.HasValue ? "On its way there."
+            : car.Stopped ? "Something is in its way."
+            : "Yours to drive. They can pick it up.";
+
+        static string No(HostWorld world, string kind) => kind == Rover.Kind ? world.Rover.No : world.Offers.No(kind);
+        static bool Shut(string no) => no is "not_playing" or "watch_off" or "help_off" or "mischief_off" or "rover_off";
 
         bool Aiming => _tray?.Kind != null;
         static string OrNot => Controls.LetBe.Name(false) + " lets it be.";
@@ -254,8 +316,9 @@ namespace ImagineVR
             HostWorld world = ActiveWorld;
             if (world == null || world.Offers == null) return;
             if (_tray == null || _tray.World != world) { _tray?.Dispose(); _tray = new Tray(world); }
+            if (kind == Rover.Kind && Car != null) { _tray.Drop(); CallsBack(); return; }
             // with no leave for it there is nothing to choose, and its card says so
-            if (world.Offers.No(kind) is "not_playing" or "watch_off" or "help_off" or "mischief_off") { _tray.Drop(); Again(); return; }
+            if (Shut(No(world, kind))) { _tray.Drop(); Again(); return; }
             _hidden = false;
             _tray.Take(kind);
             _byKeys = (enter || !pressed) && !Within(_mouse, out _);
@@ -299,17 +362,26 @@ namespace ImagineVR
             Offers offers = world?.Offers;
             if (_tray != null && (world == null || _tray.World != world || world.World == null)) { _tray.Dispose(); _tray = null; }
             Camera cam = world?.Spectator?.Camera;
-            if (Aiming && (!showing || _cleanView || !(Host.Focus is Card) || offers.No(_tray.Kind) is "not_playing" or "watch_off" or "help_off" or "mischief_off")) LetsBe();
+            if (Aiming && (!showing || _cleanView || !(Host.Focus is Card) || Shut(No(world, _tray.Kind)))) LetsBe();
             bool points = Aiming && cam != null && (_byKeys || Within(_mouse, out _));
             if (Aiming) _tray.Point(points ? cam.ViewportPointToRay(_aim) : (Ray?)null, now);
-            Tips(points ? _tray.Choice : null, offers);
+            Tips(points ? _tray.Choice : null, world);
             if (offers == null || !_title.gameObject.activeSelf) return;
 
             foreach (Card card in _cards)
             {
                 bool chosen = Aiming && _tray.Kind == card.Kind;
                 if (card.Leads != chosen) card.Leads = chosen;
-                string no = offers.No(card.Kind);
+                string no = No(world, card.Kind);
+                if (card == _rover)
+                {
+                    RoverCar car = Car;
+                    (string is_, Color shade) = no == "rover_off" ? ("Rover is off", HostLook.Dim) : Shut(no) ? ("paused", HostLook.Dim)
+                        : car != null ? car.Held ? ("being carried", HostLook.Yellow) : ("Esc ends it", HostLook.Green) : no == "asked" ? ("…", HostLook.Yellow) : ("to drive", HostLook.Dim);
+                    card.Says(is_, shade);
+                    card.Label.alpha = Shut(no) ? 0.55f : 1f;
+                    continue;
+                }
                 Offers.Offer on = null;
                 foreach (Offers.Offer each in offers.OnShow) if (each.Is.Kind == card.Kind) on = each;
                 string help = Effect.Helps(card.Kind) ? "Help" : "Mischief";
@@ -322,35 +394,45 @@ namespace ImagineVR
                 card.Says(side, color);
                 card.Label.alpha = no is "help_off" or "mischief_off" or "not_playing" or "watch_off" ? 0.55f : 1f;
             }
-            int news = offers.News * 16 + (_byKeys ? 8 : 0) + (Aiming ? 1 + Array.FindIndex(_cards, card => card.Kind == _tray.Kind) : 0);
+            if (Car != null && !Aiming)
+            {
+                string does = Driving(Car);
+                if (_said.text != does) _said.text = does;
+                _said.color = HostLook.Text;
+                _toldNews = -1;
+                return;
+            }
+            int news = (offers.News + world.Rover.News) * 16 + (_byKeys ? 8 : 0) + (Aiming ? 1 + Array.FindIndex(_cards, card => card.Kind == _tray.Kind) : 0);
             if (news == _toldNews) return;
             _toldNews = news;
-            bool none = offers.No(Effect.Fireflies) == "help_off" && offers.No(Effect.Ducks) == "mischief_off";
-            _title.text = "Send them something · keys 1 2 3";
+            bool none = offers.No(Effect.Fireflies) == "help_off" && offers.No(Effect.Ducks) == "mischief_off" && world.Rover.No == "rover_off";
+            // (of the two that may have something to say, the one that it happened to last)
+            bool ofRover = world.Rover.Told != null && (offers.Last == null || world.Rover.At >= offers.Last.At);
             _said.text = Aiming && _byKeys ? "Arrows aim, " + Controls.Send.Name(false) + " sends it.\n" + OrNot : Aiming ? _tray.Kind switch
                 {
                     Effect.Fireflies => "Click where the way should lead.\n" + OrNot,
                     Effect.Ducks => "Click clear ground they can see.\n" + OrNot,
+                    Rover.Kind => "Click clear ground to set it down.\n" + OrNot,
                     _ => "Click what should wear it. Press the card again for another hat."
                 }
-                : offers.Last != null ? Offers.Told(offers.Last)
+                : ofRover ? world.Rover.Told : offers.Last != null ? Offers.Told(offers.Last)
                 : none ? "They can allow it in the headset, under Watching & privacy." : "Free, and never in their save or score.";
-            _said.color = offers.Last != null && !Aiming ? HostLook.Text : HostLook.Dim;
+            _said.color = (ofRover || offers.Last != null) && !Aiming ? HostLook.Text : HostLook.Dim;
         }
 
         static string Seconds(double ms) => Mathf.CeilToInt((float)(ms / 1000.0)) + " s";
 
         /// <summary>Beside what is aimed at: that it will do, or why not.</summary>
-        void Tips(Places.Choice choice, Offers offers)
+        void Tips(Places.Choice choice, HostWorld world)
         {
             _cross.gameObject.SetActive(choice != null && _byKeys);
             _under.gameObject.SetActive(choice != null);
             if (choice == null) return;
-            string no = offers.No(_tray.Kind);
+            string no = No(world, _tray.Kind);
             bool good = choice.Good && no == null;
             string enter = _byKeys ? "Enter" : "Click";
-            _tip.text = !choice.Good ? Places.Words(choice.No) : no == "cooldown" ? "Wait " + Seconds(offers.Wait) + "." : no != null ? Offers.Words(no)
-                : choice.Beacon ? "No safe way. " + enter + " to light it." : enter + " to send.";
+            _tip.text = !choice.Good ? Places.Words(choice.No) : no == "cooldown" ? "Wait " + Seconds(world.Offers.Wait) + "." : no != null ? RoverAsks.Words(no)
+                : choice.Beacon ? "No safe way. " + enter + " to light it." : enter + (_tray.Kind == Rover.Kind ? " to set it down." : " to send.");
             _tip.color = good ? HostLook.Green : HostLook.Yellow;
             RectTransform view = _view.rectTransform;
             Vector2 corner = view.anchoredPosition, size = view.sizeDelta;
@@ -428,10 +510,13 @@ namespace ImagineVR
                 : $"{cam?.ModeName}{(cam != null && cam.Paused ? " · Paused" : "")}{(trackingLost ? " · " + waiting : "")}{(cam != null && cam.Degraded ? " · Reduced rate" : "")}";
             Say(_status, statusText, Pad, 60f, 748f, 0f);
 
-            const float sx = 804f, row = 44f;
+            const float sx = 804f, row = 41f;
             float sy = 82f;
             SpectatorCamera.ViewMode? mode = cam?.Mode;
-            Put(_eyes, sx, sy, mode == SpectatorCamera.ViewMode.Eyes);
+            bool driven = Car != null;
+            _eyes.Label.text = driven ? "Their eyes" : "Through their eyes";
+            Put(_eyes, sx, sy, mode == SpectatorCamera.ViewMode.Eyes, width: driven ? 192f : 296f);
+            if (driven) Put(_behind, sx + 200f, sy, mode == SpectatorCamera.ViewMode.Rover);
             Put(_follow, sx, sy += row, mode == SpectatorCamera.ViewMode.Follow, width: 144f);
             Put(_tabletop, sx + 152f, sy, mode == SpectatorCamera.ViewMode.Tabletop);
             Put(_free, sx, sy += row, mode == SpectatorCamera.ViewMode.Free);
@@ -441,24 +526,26 @@ namespace ImagineVR
             _hide.Label.text = _hidden ? "Show" : "Hide";
             Put(_hide, sx + 152f, sy);
 
-            sy += row + 1f;
+            sy += row;
             _title.gameObject.SetActive(true);
+            _title.text = "Send them something · keys 1-4";
             HostLook.Move(_title.rectTransform, sx, sy, 296f, 20f);
-            sy += 26f;
-            foreach (Card card in _cards) { Put(card, sx, sy); sy += 38f; }
-            HostLook.Move(_said.rectTransform, sx, sy + 4f, 296f, 38f);
+            sy += 22f;
+            foreach (Card card in _cards) { Put(card, sx, sy); sy += 37f; }
+            HostLook.Move(_said.rectTransform, sx, sy + 2f, 296f, 38f);
             _said.gameObject.SetActive(true);
             _toldNews = -1;
 
             string controls = mode switch
             {
+                _ when driven => "WASD or arrows drive it. Click the ground: it goes there.\nF waves its flag, H honks, Esc calls it back.",
                 SpectatorCamera.ViewMode.Eyes => "They aim this view: nothing to drag or scroll.",
                 SpectatorCamera.ViewMode.Follow => "Scroll to set the distance.",
                 SpectatorCamera.ViewMode.Tabletop => "Drag to turn. Shift-drag to pan. Scroll to zoom.",
                 _ => "Drag to look, shift-drag to move, scroll to travel.\nWASD QE move, IJKL turn,"
             };
             bool free = mode is null or SpectatorCamera.ViewMode.Free;
-            SayLines(_legend, controls + (free ? " R returns, C cleans up." : "\nR returns to them. C hides the controls."), 352f, 26f, 428f, 0f);
+            SayLines(_legend, controls + (driven ? "" : free ? " R returns, C cleans up." : "\nR returns to them. C hides the controls."), 352f, 26f, 428f, 0f);
             Put(_clean, sx, 462f);
             _clean.Label.text = "Clean";
             Put(_back, sx + 152f, 462f, width: 144f);

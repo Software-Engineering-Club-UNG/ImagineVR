@@ -22,7 +22,7 @@ _WISH = {
     "price_unknown": "the model's price was not known and a spending limit is set", "claude_off": "Claude was switched off", "claude_not_listening": "Claude was not waiting for wishes",
     "claude_busy": "Claude was still on something else", "claude_slow": "Claude took too long", "claude_gone": "Claude went away", "claude_gave_up": "Claude said that it could not build it",
 }
-_EFFECT = {"not_playing": "nobody was playing", "bad_effect": "there is no such thing to do", "cooldown": "it came too soon after the last one", "too_many": "there were too many at once",
+_EFFECT = {"not_playing": "nobody was playing", "bad_effect": "there is no such thing to do", "bad_rover": "that is no place for the rover", "cooldown": "it came too soon after the last one", "too_many": "there were too many at once",
            "stale_grant": "the player's permission had ended"}
 
 SENTENCES: dict[str, str] = {

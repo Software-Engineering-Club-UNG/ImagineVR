@@ -35,6 +35,7 @@ from .markers import MarkerStore
 from .pairing import About, Pairing, Shown
 from .research import Grant, Research
 from .room import WORLD, Clock, Refused, Room, bye
+from .rover import Rover
 from .spare import Spare
 from .traces import Traces
 from .watch import Watch
@@ -55,7 +56,7 @@ LOOKS = 0.1                 # so often the clock is looked at
 HELLO = 5.0                 # so long the first message may take
 MOST_WAITING, MOST_WAITING_BYTES = 256, 1_048_576       # of what is ordered, for a headset
 KEEP_EVERY = 5          # seconds between two that tell the others to write what they hold (#323)
-FAULTS = ("wrong_scope", "stale_grant", "replayed", "bad_effect")       # refusals of an effect that point to a fault
+FAULTS = ("wrong_scope", "stale_grant", "replayed", "bad_effect", "bad_rover")       # refusals of an effect or the rover that point to a fault
 MOST_UNANSWERED = 32
 MOST_SNAPSHOT, MOST_LINES = 4_194_304, 20_000
 MOST_SOUND, MOST_TYPED, MOST_FEEDBACK = 1_100_000, 4096, 8192
@@ -237,6 +238,7 @@ class Hosting:
         self.research = Research(data, self.clock.now)
         self.watch = Watch()
         self.effects = Effects(self.watch)
+        self.rover = Rover(self.watch)
         self.markers = MarkerStore(data, self.clock.now)
         self._counts: Counter = Counter()       # since the last sample
         self._late, self._looked, self._sampled = 0.0, self.clock.awake(), self.clock.now()
@@ -313,6 +315,7 @@ class Hosting:
         if self.watch.follow(self.room.trace, self.room.e, self.room.g, self.room.state in ("connected", "recovering", "active")):
             self._tell_watch()
         self._tell_effects(self.effects.look(g=self.room.g, playing=self.room.state == "active", now=self.clock.now()))
+        self._tell_effects(self.rover.look(g=self.room.g, playing=self.room.state == "active"))
         conn = self.room.conn
         if conn is None:
             return
@@ -780,13 +783,13 @@ class Hosting:
         elif kind == "research_delete":
             self.delete_research(end)
         elif kind == "watch":
-            if any(type(said.get(flag)) is not bool for flag in ("watch", "help", "mischief")):
+            if any(type(said.get(flag)) is not bool for flag in ("watch", "help", "mischief")) or type(said.get("rover", False)) is not bool:
                 raise Fault("not_understood")
             room.look()
             self.flush()
             if end is room.conn:
                 if room.state in ("connected", "recovering", "active"):
-                    self.watch.set(room.trace, room.e, room.g, watch=said["watch"], help_=said["help"], mischief=said["mischief"])
+                    self.watch.set(room.trace, room.e, room.g, watch=said["watch"], help_=said["help"], mischief=said["mischief"], rover=said.get("rover", False))      # (a headset from before the rover does not name it)
                 self._tell_watch()
 
     def _tell_watch(self) -> None:
@@ -813,6 +816,19 @@ class Hosting:
             end.line.say(found, room.e)
             return
         self.traces.write(room.trace, "effect", epoch=room.epoch, what=found["kind"])
+        self._tell_effects([found])
+
+    def _asked_rover(self, end: End, said: dict) -> None:
+        """A toy car for the friend at the Mac (#289)."""
+        room = self.room
+        self.flush()
+        found = self.rover.ask(_id(said, "id"), said, trace=room.trace, g=room.g, playing=room.state == "active")
+        if found["k"] == "rover_no":
+            if found["code"] in FAULTS:
+                self.traces.write(room.trace, "effect", epoch=room.epoch, what="rover", code=found["code"])
+            end.line.say(found, room.e)
+            return
+        self.traces.write(room.trace, "effect", epoch=room.epoch, what="rover")
         self._tell_effects([found])
 
     def _research_grant(self) -> Grant | None:
@@ -1000,6 +1016,10 @@ class Hosting:
             self._asked_effect(end, said)
         elif kind == "effect_end":
             self._tell_effects(self.effects.end(_id(said, "id"), str(said.get("why"))))
+        elif kind == "rover":
+            self._asked_rover(end, said)
+        elif kind == "rover_end":
+            self._tell_effects(self.rover.end(_id(said, "id"), str(said.get("why"))))
         elif said.get("e") != room.e:
             return
         elif kind == "commit":
