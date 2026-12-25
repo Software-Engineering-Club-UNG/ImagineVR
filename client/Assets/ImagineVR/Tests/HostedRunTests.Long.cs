@@ -140,7 +140,8 @@ namespace ImagineVR.Tests
                 yield return Waits(0.4);
                 InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.E));
                 yield return Waits(0.1);
-                _play.Take(_rig.RightGrabber, Ball(), false);       // (its body in the headset's world is switched off here: Follows)
+                typeof(HostedPlay).GetMethod("Take", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(Grabber), typeof(Prop), typeof(bool) }, null)
+                    .Invoke(_play, new object[] { _rig.RightGrabber, Ball(), false });       // (its body in the headset's world is switched off here: Follows)
                 yield return Until(() => _rig.RightGrabber.Held != null && _real.World.Props.All.Any(p => p.Held), "nothing is in the hand in both");
                 _rig.DesktopLookAt(0f, 0f);
                 yield return Waits(0.3);
