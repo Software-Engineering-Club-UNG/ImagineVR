@@ -245,7 +245,8 @@ def test_the_headset_does_every_action_that_is_advertised():
 
 def test_a_player_can_say_all_that_the_server_knows_of():
     client = (SCRIPTS / "Net/TurnClient.cs").read_text(encoding="utf-8")
-    assert re.search(r'Capabilities => [^"]*"([^"]+)"', client)[1] == ALL
+    # goal-v1 is last until the headset shows the mark (#262): the app that does says it, and this line then asks for all of them again
+    assert re.search(r'Capabilities => [^"]*"([^"]+)"', client)[1] in (ALL, ALL.removesuffix(",goal-v1"))
 
 
 # ---- over the wire

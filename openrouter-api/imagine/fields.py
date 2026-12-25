@@ -59,7 +59,7 @@ _INSIDE: dict[str, tuple[dict, ...]] = {
 _LISTS = frozenset(("make.parts", "terrain.regions", "structure.rooms", "sfx.layers"))
 # what an action cannot do without
 _ACTS: dict[str, tuple[dict, ...]] = {
-    "set": ({"var": "score"},), "add": ({"var": "score"},), "banner": ({"text": "hi"},), "teleport": ({"to": "zbox"},), "give": ({"asset": "cube"},), "enable": ({"rule": "pop"},),
+    "set": ({"var": "score"},), "add": ({"var": "score"},), "banner": ({"text": "hi"},), "objective": ({"text": "Win"},), "teleport": ({"to": "zbox"},), "give": ({"asset": "cube"},), "enable": ({"rule": "pop"},),
     "disable": ({"rule": "pop"},), "speak": ({"text": "hi"},), "narrate": ({"text": "hi"},), "door": ({"id": "zhouse_exit"},), "modify": ({"target": "zbox", "tint": "#FFFFFF"},),
     "direct": ({"note": "hi"},), "ride": ({"asset": "car"},), "spawn": ({"asset": "cube"}, {"pattern": "dots"}), "explode": ({},),
 }

@@ -35,7 +35,7 @@ from imagine.prompts import Prompts
 from imagine.session import Session
 
 CASES = SERVER / "evals" / "cases.json"
-CAPABILITIES = "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,ready-v1,locks-v1"
+CAPABILITIES = "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,ready-v1,locks-v1,goal-v1"
 PUTS = ("spawn", "scatter", "give", "ride", "make", "structure", "road")
 
 

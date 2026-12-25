@@ -55,6 +55,7 @@ class Purse:
     def empty(self) -> None:
         self.since = time.time()
         self.money = Money()
+        self.notes = Money()                            # of which the notes of sessions (#324): counted in `money` too
         self.last: dict | None = None                   # the last turn that was over
         self.unresolved = 0.0                           # how much more, at most, the estimates may have cost
         self._aside: dict[object, float | None] = {}    # each request under way -> the most it can cost, or None when nobody knows
@@ -84,12 +85,18 @@ class Purse:
         if request.cost_from == "estimate" and most is not None:
             self.unresolved += max(most - request.cost, 0.0)
 
+    def noted(self, requests: list) -> None:
+        """Those for the notes of a session, which `settle` has counted: on a line of their own as well."""
+        for request in requests:
+            if request.sent:
+                self.notes.add(request.cost, request.cost_from, request.read, request.wrote)
+
     def beside(self, cost: float | None) -> None:
         """A picture or a voice. Most of them come without a word of what they cost."""
         self.money.add(cost, "provider")
 
     def tell(self, ceiling: float = 0.0) -> dict:
-        return {"since": datetime.fromtimestamp(self.since, timezone.utc).isoformat(timespec="seconds"), "session": self.money.told(), "last_turn": self.last,
+        return {"since": datetime.fromtimestamp(self.since, timezone.utc).isoformat(timespec="seconds"), "session": self.money.told(), "last_turn": self.last, "notes": self.notes.told(),
                 "under_way": {"requests": len(self._aside), "at_most": dollars(self.aside), "unpriced": sum(most is None for most in self._aside.values())},
                 "unresolved_at_most": dollars(self.unresolved), "ceiling": ceiling or None, "left": dollars(max(self.left(ceiling), 0.0)) if ceiling else None}
 

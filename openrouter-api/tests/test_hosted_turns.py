@@ -68,7 +68,7 @@ class Played:
             kind, data = ("audio/wav", step["sound"].encode()) if "sound" in step else ("application/json", json.dumps({"text": step["text"]}).encode())
             w.comes(a)
             try:
-                return {"answer": w.claim(a, Words(kind, data, step.get("to", "")))}
+                return {"answer": w.claim(a, Words(kind, data, step.get("to", ""), "", step.get("check", ""), step.get("checked", "")))}
             finally:
                 w.went(a)
         elif what in ("comes", "went", "goes", "stop"):

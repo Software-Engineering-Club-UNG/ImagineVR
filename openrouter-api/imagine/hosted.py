@@ -44,6 +44,7 @@ from .wishes import ENDS, WORDS, WORKSHOP, Wishes, Words
 log = logging.getLogger("imagine.hosted")
 
 PATH, SNAPSHOTS = "/v1/hosted", "/v1/hosted/snapshot/"
+CAN = ("check-v1",)          # what a headset may ask of this Mac that an older one has not: it shows a switch only then
 WISH, SAVE = (re.compile(rf"/v1/hosted/{each}/([0-9a-f]{{16}})/([0-9a-f]{{16}})") for each in ("wish", "save"))
 FEEDBACK, FEEDBACK_TRANSCRIBE = "/v1/hosted/feedback", "/v1/hosted/feedback/transcribe"
 SPEAK, MADE = "/v1/speak", re.compile(r"/v1/audio/[0-9a-f]{32}\.(?:mp3|wav)|/v1/gen/[0-9a-f]{24}")
@@ -210,7 +211,10 @@ def _words(headers, data: bytes) -> Words:
         if not isinstance(text, str) or not (text := text.strip()[:LETTERS]):
             raise _NotTaken(400, "nothing_said")
         data = json.dumps({"text": text}).encode()
-    return Words(kind.decode(), data, name_of(_head(headers, b"x-talk-to").decode("latin-1")), _head(headers, b"x-preferences").decode("latin-1"))
+    check, checked = (_head(headers, name).decode("latin-1") for name in (b"x-check", b"x-checked"))
+    check = check if kind == b"audio/wav" and check in ("always", "unsure") else ""
+    checked = checked if kind == b"application/json" and _ID.fullmatch(checked) else ""
+    return Words(kind.decode(), data, name_of(_head(headers, b"x-talk-to").decode("latin-1")), _head(headers, b"x-preferences").decode("latin-1"), check, checked)
 
 
 class Hosting:
@@ -692,7 +696,7 @@ class Hosting:
         end.trace, end.epoch = room.trace, room.epoch
         self.traces.write(room.trace, "paired", epoch=room.epoch, way=shown.way)
         self.traces.write(room.trace, "link", epoch=room.epoch, what="open")
-        end.line.plain({"k": "admitted", "e": room.epoch, "instance": self.instance, "room": room.room, "participant": room.participant, "trace": room.trace, "pass": room.passes, "state": room.state, **shown.more})
+        end.line.plain({"k": "admitted", "e": room.epoch, "instance": self.instance, "room": room.room, "participant": room.participant, "trace": room.trace, "pass": room.passes, "state": room.state, "can": list(CAN), **shown.more})
         self.flush()
 
     @contextlib.contextmanager

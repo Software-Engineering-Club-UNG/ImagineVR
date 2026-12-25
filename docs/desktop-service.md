@@ -329,10 +329,12 @@ Made of what is on the disk of this Mac: the traces (`docs/hosted-play.md`, "Tra
 | `actions`, `refused_actions` | `total` and `by_do`, so that `undo`, `redo` and `reset` are each under their own name; those that were not done, `by_code`. Since traces of version 2 an action is written only around trouble (`docs/hosted-play.md`, "What is written"): the total is what each minute counted, and `unavailable` is of the actions that are written |
 | `answered` | from the wearer's hand to the answer, at the headset: `median_ms`, `worst_ms`. Of version 2 the middle is that of the minutes' middles. Null where nothing says |
 | `saves` | `n`, `durable`, `failed`, `unknown`, `durable_ms` |
-| `breaks` | `n`, `recovered`, `ended`, `open`, `why`, `recovery_ms` |
+| `breaks` | `n`, `recovered`, `ended`, `open`, `why`, `recovery_ms`, `never_came_back`, `app_left_ms` |
 | `feedback` | `markers`, `by_category`, `by_source`, `rated`, `ratings` (how many gave which number: only the wearer's own), `notes` (how many have one, not what it says), `partial` (markers around which not all is there) |
 | `costs` | `wishes` (of how many the cost is written), `requests`, `confirmed`, `calculated`, `estimated`, `unpriced_requests`, `beside`, and `by_outcome` with the same for those that ended each way. The sums are of the wishes whose cost is written and are null where there is none. What the three words mean, and `beside`: "Traces" |
 | `missing` | `sources` (who wrote nothing), `unclosed` (by role, processes that ended without closing: their last minute is read from what they left, `docs/hosted-play.md`), `lost` (lines that are not there, by role), `dropped` (left out, by why), `unreadable_lines`, `unknown_versions` (lines of a newer build, by its `schema_version`), `unread_files` (too long, or not a plain file), `clock_unknown` |
+
+A break after which the headset was never there again, at which it was only left (its app put away, taken off, or a goodbye), is how somebody stopped playing and not a break: it is in none of these figures, and `app_left_ms` says how far into the session it was. Any other that was never mended counts, and `never_came_back` says so. The session's notes judge it by the same function.
 
 Nothing of this is a judgement. An undo, a stop or leaving early is counted as what was seen; only a number that the wearer gave is a rating.
 
@@ -351,6 +353,37 @@ Nothing of this is a judgement. An undo, a stop or leaving early is counted as w
 **Words.** No answer has any, unless it is asked for them: `include_research=1` adds `words`, by request, of the wishes in that page, from what was recorded with the wearer's consent; `include_notes=1` puts its `note` on a marker.
 
 The archive's `summary.txt` has the same figures, one line `figures.<field>: <JSON>` for each but `session_id`, from the same function.
+
+## Session notes (#324)
+
+After a session the service writes one page about what went wrong in it. It is for whoever mends ImagineVR, and it is read on the Mac and nowhere else. The host switches it on; it is off until they have.
+
+**The switch.** `notes` in the settings, `true` or `false`, kept like the rest; `POST /control/settings {"notes": true}`. `GET /control/settings` tells `"notes": {"on", "model", "chosen", "price", "at_most"}`: `price` as that of a model, `at_most` the most in US dollars that the notes of one session can cost with that model (`null`: nobody knows, or Claude is the builder). Another model is chosen with `{"models": {"notes": "..."}}`; it is not among `models` in what is told, and it does not follow the builder's.
+
+**When.** A session is what the traces call one: from a headset being admitted until the room is closed or ended, or another is admitted. Some seconds after its end the service makes the notes, when the switch is on. Nothing else starts them by itself: no empty room, no restart, no session from before. Closing the app while they are made ends that; what was on its way is not sent again. **Make notes** (below) does it for any session that is on the disk.
+
+**The case.** Made by our code out of what a review reads, at most 12,000 characters:
+- `figures`: the session in short, with a review's names (`wishes`, `asked_to_shown_ms` and the others as `median_ms` and `worst_ms`, `transcribed_ms`, `frames`, `breaks` with each `recovery_ms`, `refused_actions`, `saves`).
+- `groups`, at most 24: one kind of line with one code, with a sentence for it (`means`), how often (what two ends saw of one thing within a second is once), when, `every_ms` when the distances are even, `always_with` for groups that come within a second of it, `took_ms` where the time is the trouble, `refused_between` (tries refused while what was late to use could already be seen), `follows` for a group that only comes of another (it has no `around`; the same refusal seen at the other end also says so in `also`), three of its lines with their `details`, and `around` the first of them: the nearest lines of all three ends, and of its wish, with how many ms away. Speech that took 4 s or more, and something seen 3 s or more before it could be used, are trouble too.
+- the marks that are not `liked`.
+
+When it is too long, what goes is, in this order and the least of the trouble first: `around`, `details`, words, marks beyond eight, all but one line of each, then groups. No group and no such mark: the page says so in two lines, nobody is asked. Words of the player, and what they wrote with a mark, are in it only if research recording was on in that session, only for the wishes of the case, and cut to 200 characters each. Without that there is no word of theirs in it.
+
+**Who is asked.** With OpenRouter: one request, no tools, a short answer, counted against the spending limit and on its own line in `GET /control/spending` (`"notes": {...}`, in the shape of `session`). It is asked again only when the failed one cannot have been paid for. With Claude as the builder: a job of the kind `notes` for a connected Claude in place of that request (`next_job` hands the case as `what_happened`, and `build` takes one object a note). A wish comes before it: the job then ends and the groups are the page.
+
+**What comes of it.** At most five notes. Each has to name lines or marks of the case (`evidence`); one that names none, or one that is not there, is dropped. The counts, times, "seen in N of the last M", the order and the area's name from the fixed list are put in by our code. **Stopped play** is what ended the session or kept it from going on: a program that ended without closing, a world that could not be saved, a headset that was back only after more than 15 s. A wish that failed, and a line that came back, **hurt** it. A line that **never** came back is how most sessions end: a goodbye is nothing; if the headset says that its app was put away, or it was taken off within a minute before, it is nothing either (`breaks` in the case has `never_came_back` and `app_left_ms`); else it is a group of its own, `link:gone`, which is *odd*, and *stopped play* only when the headset's program ended without closing or it was turned down on the way back.
+
+If nobody could be asked, or nothing of the answer can be used, the groups themselves are the notes and `why` says which: `off`, `no_key`, `limit`, `price_unknown`, `failed`, `bad_answer`, `claude_not_listening`, `wish_first` (a wish came while Claude was writing them). Their titles are the sentences (`openrouter-api/imagine/trouble.py`; a kind or code without one reads `kind: code`), what only follows from another is told with it, and the page says how often and how far into the session, with the ids short at the end of the line. "seen in" is left out while there is only one session. Closing the app while they are made leaves none; **Make notes** does it then.
+
+**Where.** `data/notes/notes-<session>.json` and `.md` (40 lines at most). They are kept as long as the session and go with it. Export takes the page along as `notes.md`; if words went into the case, only when words are exported too.
+
+| | |
+|---|---|
+| `GET /control/notes` `?session_id=<16 hex>` | `{"session_id", "state": "none" or "making" or "made", ...the page's parts when made}` |
+| `POST /control/notes` `{"session_id"}` | makes them, or makes them again. Answers at once with `state: "making"`. Asks an AI only when the switch is on; else the groups, `why: "off"`. 404 `no_such`, 409 `busy` while notes are being made or a headset is playing that very session |
+| `GET /control/reviews` | each session has `"notes": true` or `false` |
+
+When `made`: `shared/desktop-notes.json` has the whole shape, for the Mac's pages. `page` is the markdown that **Copy for an agent** copies. A note's `evidence` are ids of the timeline (`GET /control/review/events`), so a note leads to its place.
 
 ## The headset's door
 

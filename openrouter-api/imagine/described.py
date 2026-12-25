@@ -86,6 +86,9 @@ structure.at        m       where the entrance is, [x, 0, z]; it is moved to fit
 scatter.at          m       with a room: how far the whole arrangement is moved
 zone.at             m       the middle of the volume, and not its underside
 joint.at            m       the pivot
+hud.at              -       the id of the thing or zone that the objective is about: it is marked
+stage.at            -       the id of the thing or zone that `goal` is about: it is marked
+do.objective.at     -       the id of the thing or zone that `text` is about: it is marked
 hud.board.at        m       the middle of the board
 do.at               m       where it happens, or an id; where the event did when left out
 attack              s       how long it takes to swell
