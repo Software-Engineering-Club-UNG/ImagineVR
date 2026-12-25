@@ -58,6 +58,21 @@ namespace ImagineVR
         public event Action<string> Directed;
         /// <summary>Whoever plays in it.</summary>
         public Proxy Wearer { get; private set; }
+        /// <summary>The toy car that a friend drives, or null (#289). It goes in the steps of this world and is no part of it: no look at what is there finds it, and nothing here is told of it but what moves.</summary>
+        public RoverCar Rover { get; private set; }
+
+        public RoverCar SetsDown(Rover.Call call)
+        {
+            TakesAway();
+            return Rover = new RoverCar(_world, Wearer, call);
+        }
+
+        public void TakesAway()
+        {
+            Rover?.Release();
+            Rover = null;
+        }
+
         bool _goes;
         float _stepWas, _longestWas, _scaleWas;
         long _looked, _moved;
@@ -170,6 +185,7 @@ namespace ImagineVR
             if (!_goes) return;
             Tick++;
             if (_world.Vehicle.Riding) _world.Vehicle.Drive(Time.fixedDeltaTime);
+            Rover?.Step(Step);
         }
 
         void LateUpdate()
@@ -716,6 +732,7 @@ namespace ImagineVR
         void Move()
         {
             int count = 0;
+            if (Rover != null) _motion.Things[count++] = Rover.Moves();
             foreach (HostedState.Thing now in _now)
             {
                 if (count == 511) break;        // as many as one message holds
@@ -723,7 +740,7 @@ namespace ImagineVR
                 if (count == _motion.Things.Length) Array.Resize(ref _motion.Things, 511);
                 _motion.Things[count++] = new HostedMotion.Thing { I = now.I, At = now.At, Turn = now.Q, Speed = now.V, Does = now.Does };
             }
-            if (count == 0 && Tick - _moved < Beat) return;
+            if ((count == 0 || count == 1 && Rover != null && !Rover.Flies && Rover.Speed == 0f) && Tick - _moved < Beat) return;
             _moved = Tick;
             (_motion.G, _motion.Tick, _motion.Rev, _motion.Rate, _motion.Count) = (Generation, Tick, Revision, _world.Play.Rate, count);
             _up.Moves(_motion);

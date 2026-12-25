@@ -483,6 +483,7 @@ namespace ImagineVR
         public bool WatchEnabled { get { lock (_gate) return _seat.WatchEnabled; } }
         public bool HelpEnabled { get { lock (_gate) return _seat.HelpEnabled; } }
         public bool MischiefEnabled { get { lock (_gate) return _seat.MischiefEnabled; } }
+        public bool RoverEnabled { get { lock (_gate) return _seat.RoverEnabled; } }
         public long WatchVersion { get { lock (_gate) return _seat.WatchVersion; } }
         public string WatchLabel
         {
@@ -491,10 +492,8 @@ namespace ImagineVR
                 lock (_gate)
                 {
                     if (!_seat.WatchEnabled) return null;
-                    if (_seat.HelpEnabled && _seat.MischiefEnabled) return "MAC WATCH + HELP + MISCHIEF";
-                    if (_seat.HelpEnabled) return "MAC WATCH + HELP";
-                    if (_seat.MischiefEnabled) return "MAC WATCH + MISCHIEF";
-                    return "MAC WATCHING";
+                    string more = (_seat.HelpEnabled ? " + HELP" : "") + (_seat.MischiefEnabled ? " + MISCHIEF" : "") + (_seat.RoverEnabled ? " + ROVER" : "");
+                    return more.Length > 0 ? "MAC WATCH" + more : "MAC WATCHING";
                 }
             }
         }
@@ -513,9 +512,9 @@ namespace ImagineVR
             _wake.Set();
         }
 
-        public void SetWatch(bool watch, bool help = false, bool mischief = false)
+        public void SetWatch(bool watch, bool help = false, bool mischief = false, bool rover = false)
         {
-            lock (_gate) _seat.SetWatch(watch, help, mischief);
+            lock (_gate) _seat.SetWatch(watch, help, mischief, rover);
             _wake.Set();
         }
 
@@ -523,6 +522,8 @@ namespace ImagineVR
 
         /// <summary>What the friend at the Mac sends to be seen, on the main thread: one, and how many seconds ago it began; the id of one that is over; or neither, and then all are.</summary>
         public event Action<Effect, float, string> Sent;
+        /// <summary>The rover that they have set down; null when there is none any more.</summary>
+        public event Action<Rover.Call> Rover;
 
         public void Dismiss()
         {
@@ -705,6 +706,16 @@ namespace ImagineVR
                     if (effect != null) late = _seat.Behind(effect, _clock());
                 }
                 Sent?.Invoke(effect, late, over);
+            }
+            while (true)
+            {
+                Rover.Call rover;
+                lock (_gate)
+                {
+                    if (_seat.Rovers.Count == 0) break;
+                    rover = _seat.Rovers.Dequeue();
+                }
+                Rover?.Invoke(rover);
             }
             if (_building != null) return;
             bool moves;

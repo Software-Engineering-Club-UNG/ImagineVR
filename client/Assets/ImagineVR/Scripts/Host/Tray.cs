@@ -15,6 +15,7 @@ namespace ImagineVR
 
         readonly HostWorld _world;
         Sight _looks;
+        RoverLooks _car;        // for the rover, which is no sight that is over by itself (#289)
         Effect _of;
         Transform _root;
         uint _seed;
@@ -27,7 +28,7 @@ namespace ImagineVR
         public string Kind { get; private set; }
         /// <summary>What is under the pointer, or null when that is nowhere.</summary>
         public Places.Choice Choice { get; private set; }
-        public bool Shows => _looks != null;
+        public bool Shows => _looks != null || _car != null;
         /// <summary>How it would look there, or null.</summary>
         public Sight Preview => _looks;
 
@@ -73,6 +74,11 @@ namespace ImagineVR
             if (Kind == null || _world.Offers == null) return null;
             Looks(ray);
             if (!Choice.Good) return null;
+            if (Kind == Rover.Kind)
+            {
+                if (_world.Rover.Ask(Choice.At, Ahead, _seed, _world.Authority.Generation)) Drop();
+                return null;
+            }
             Offers.Offer sent = _world.Offers.Ask(Made(Choice), _world.Authority.Generation);
             if (sent != null) Drop();
             return sent;
@@ -82,17 +88,39 @@ namespace ImagineVR
         {
             Choice = _world.Places.Under(Kind, ray, _seed, Wears);
             if (!Choice.Good) { Hides(); return; }
+            Under();
+            if (Kind == Rover.Kind)
+            {
+                if (_car != null) return;
+                _car = RoverLooks.Of(_world.World, _seed, _root);
+                _car.Ghost = true;
+                _car.Where = () => new Pose(Choice != null ? Choice.At : _car.transform.position, Quaternion.Euler(0f, Ahead, 0f));
+                return;
+            }
             Effect would = Made(Choice);
             if (_looks != null && Same(would, _of)) return;
             Hides();
             _of = would;
-            if (_root == null)
-            {
-                _root = new GameObject("Would be sent").transform;
-                _root.SetParent(_world.World.transform, false);
-            }
             _looks = PlayAlong.Of(_world.World, would, _root);
             if (_looks != null) _looks.Silent = true;
+        }
+
+        void Under()
+        {
+            if (_root != null) return;
+            _root = new GameObject("Would be sent").transform;
+            _root.SetParent(_world.World.transform, false);
+        }
+
+        /// <summary>Away from whoever drives it, so that forwards is up in the picture.</summary>
+        float Ahead
+        {
+            get
+            {
+                Transform sees = _world.Spectator != null ? _world.Spectator.transform : _world.transform;
+                Vector3 way = Mathf.Abs(sees.forward.y) > 0.9f ? sees.up : sees.forward;
+                return Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg;
+            }
         }
 
         bool Wears(int i)
@@ -119,6 +147,12 @@ namespace ImagineVR
         {
             _looks?.Release();
             _looks = null;
+            if (_car != null)
+            {
+                _car.gameObject.SetActive(false);
+                Object.Destroy(_car.gameObject);
+            }
+            _car = null;
         }
 
         public void Dispose()

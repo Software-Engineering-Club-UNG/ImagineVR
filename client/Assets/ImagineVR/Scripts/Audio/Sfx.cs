@@ -257,6 +257,21 @@ namespace ImagineVR
                         }
                     }
                     return b;
+                case "toot":      // the horn of a toy car: twice, and pleased with itself
+                    b = Buffer(0.34f);
+                    foreach (float at in new[] { 0f, 0.16f })
+                        foreach ((float f, float v) in new[] { (622f, 0.2f), (784f, 0.17f), (1244f, 0.09f), (1568f, 0.08f), (1866f, 0.05f), (2352f, 0.04f) })
+                            Tone(b, at, at == 0f ? 0.1f : 0.17f, f * 0.98f, f * (at == 0f ? 1.02f : 1f), v, 0.7f, 0.008f);
+                    return b;
+                case "toy_motor": // loops: a small electric motor and its gears
+                    b = Buffer(1f);
+                    for (int i = 0; i < b.Length; i++)
+                    {
+                        double t = i / (double)Rate * 2.0 * Math.PI, gears = 0.8 + 0.2 * Math.Sin(t * 24);
+                        // (whole numbers of cycles in one second, so that the loop has no seam)
+                        b[i] = (float)((0.34 * Math.Sin(t * 168) + 0.22 * Math.Sin(t * 336 + 0.8) + 0.13 * Math.Sin(t * 505 + 2) + 0.12 * Math.Sin(t * 1012 + 1.1) + 0.05 * Math.Sin(t * 1526)) * gears);
+                    }
+                    return b;
                 case "engine":    // loops: a motor ticking over; pitch it up with speed
                     b = Buffer(1f);
                     for (int i = 0; i < b.Length; i++)

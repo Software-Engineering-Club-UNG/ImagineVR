@@ -80,6 +80,9 @@ namespace ImagineVR
             public bool Flies, Rails;
             Vector3 _seat;
 
+            /// <summary>The toy car that a friend drives, or null. No commit knows of it: it is where `motion` says.</summary>
+            public RoverSeen Rover;
+
             public (int I, Transform Frame, Vector3 Seat)? Riding =>
                 _ride > 0 && _things.TryGetValue(_ride, out Known known) && known.Shown != null
                     ? (_ride, known.Shown.transform, _seat) : null;
@@ -278,6 +281,7 @@ namespace ImagineVR
                 for (int k = 0; k < moves.Count; k++)
                 {
                     HostedMotion.Thing thing = moves.Things[k];
+                    if (thing.I == ImagineVR.Rover.Number) { Rover?.Hears(moves.Tick, thing); continue; }
                     if (!_things.TryGetValue((int)thing.I, out Known known)) continue;
                     List<Sample> was = known.Was;
                     if (was.Count > 0 && was[was.Count - 1].Tick >= moves.Tick) continue;       // a commit has put it somewhere since
@@ -298,6 +302,7 @@ namespace ImagineVR
                 if (Time.unscaledTime >= _restAt) { _restAt = float.MaxValue; Settle(true); }
                 World.Joints.Hold(_holds);
                 foreach (Known known in _things.Values) Show(known, Math.Max(_clock, _head - Behind), dt);
+                Rover?.Show(Math.Max(_clock, _head - Behind), dt);
                 World.Ridden = _ride > 0 && _things.TryGetValue(_ride, out Known ride) ? ride.Shown as Mover : null;
             }
 
@@ -355,16 +360,18 @@ namespace ImagineVR
             {
                 string side = right ? "r" : "l";
                 foreach (Known known in _things.Values) if (known.Is.Held == side) return known.Shown as Prop;
-                return null;
+                return Rover != null && Rover.HeldBy(right) ? Rover.Prop : null;
             }
 
             public void Throws(Prop prop, Vector3 speed, Vector3 spin)
             {
-                if (_things.TryGetValue(prop.Number, out Known known)) known.Flight = (speed, spin, 0f);
+                if (prop.Number == ImagineVR.Rover.Number) Rover?.Throws(speed, spin);
+                else if (_things.TryGetValue(prop.Number, out Known known)) known.Flight = (speed, spin, 0f);
             }
 
             public void Restore(int number)
             {
+                if (number == ImagineVR.Rover.Number) Rover?.Restore();
                 if (!_things.TryGetValue(number, out Known known)) return;
                 known.Flight = null;
                 known.Was.Clear();
@@ -663,6 +670,28 @@ namespace ImagineVR
 
         public void Moves(HostedMotion motion) { _shown?.Moves(motion); }
 
+        /// <summary>The toy car that a friend drives here, or null.</summary>
+        public RoverSeen Rover => _shown?.Rover;
+
+        /// <summary>One is set down in the world that is shown; or with null there is none any more. A hand that had it is empty then, and waits for nothing.</summary>
+        public void Drives(Rover.Call call)
+        {
+            if (_shown?.Rover is RoverSeen was)
+            {
+                foreach (Grabber hand in _rig != null ? new[] { _rig.LeftGrabber, _rig.RightGrabber } : Array.Empty<Grabber>())
+                {
+                    if (hand.Held == was.Prop) hand.HideHold(false, false);
+                    int side = hand.Right ? 1 : 0;
+                    if (_letGo[side] == ImagineVR.Rover.Number) (_letGo[side], _sendDrop[side]) = (0, false);
+                }
+                _hands.RemoveAll(input => input.Prop == ImagineVR.Rover.Number);
+                _shown.Rover = null;
+                was.Release(true);
+            }
+            if (call != null && _shown != null && _shown.G == call.G) _shown.Rover = new RoverSeen(_shown.World, call);
+            Hands();
+        }
+
         public void Came(HostedAct act)
         {
             _answers.Add(act);
@@ -720,6 +749,7 @@ namespace ImagineVR
                     var (_, hand, number) = _hands[pending];
                     _hands.RemoveAt(pending);
                     int side = hand.Right ? 1 : 0;
+                    if (number == ImagineVR.Rover.Number && act.Code == "done") _shown?.Rover?.Did(act.Do == "grab", hand.Right);
                     if (act.Do == "release" && _letGo[side] == number && act.Code is "not_now" or "missing" or "given_up") _sendDrop[side] = true;
                     if (act.Code != "done" && _shown?.G == act.G && !_hands.Exists(input => input.Hand == hand))
                     {

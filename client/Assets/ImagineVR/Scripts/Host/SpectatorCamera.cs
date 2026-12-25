@@ -10,7 +10,7 @@ namespace ImagineVR
     /// </summary>
     public sealed class SpectatorCamera : MonoBehaviour
     {
-        public enum ViewMode { Follow, Free, Tabletop, Eyes }
+        public enum ViewMode { Follow, Free, Tabletop, Eyes, Rover }
 
         public const int DefaultWidth = 960, DefaultHeight = 540;
         const float FollowDistance = 4.2f, FollowHeight = 2.0f, FollowSmooth = 7f, FollowTurn = 1.5f, ProbeRadius = 0.25f;
@@ -27,6 +27,10 @@ namespace ImagineVR
         SpectatorFigure _figure;
         ViewMode _mode = ViewMode.Eyes;
         bool _eyesReady;
+        ViewMode _before = ViewMode.Eyes;       // where it looked from until it got behind the rover
+        Vector3 _carAt;
+        float _carYaw;
+        bool _carHeld;
         uint _eyesCut;
         int _eyesRide;
         float _eyesYaw, _eyesPitch;
@@ -39,6 +43,9 @@ namespace ImagineVR
         float _nextRender, _slowTime, _goodTime;
 
         public ViewMode Mode => _mode;
+        /// <summary>The toy car that is driven from here, or null (#289); and that the keys which fly this camera drive that just now.</summary>
+        public System.Func<RoverCar> Car;
+        public bool KeysTaken;
         public bool Visible => _visible;
         public bool Paused => _paused;
         public bool Degraded => _degraded;
@@ -47,6 +54,7 @@ namespace ImagineVR
         {
             ViewMode.Eyes => "Through their eyes",
             ViewMode.Free => "Free flight",
+            ViewMode.Rover => "Behind the rover",
             _ => _mode.ToString()
         };
         public RenderTexture Texture => _visible ? _target : null;
@@ -81,7 +89,9 @@ namespace ImagineVR
 
         public void SetMode(ViewMode mode)
         {
-            bool changesEyes = mode != _mode && (mode == ViewMode.Eyes || _mode == ViewMode.Eyes);
+            if (mode == ViewMode.Rover && Car?.Invoke() == null) return;
+            bool changesEyes = mode != _mode && (mode is ViewMode.Eyes or ViewMode.Rover || _mode is ViewMode.Eyes or ViewMode.Rover);
+            if (mode == ViewMode.Rover && _mode != mode) (_before, _carYaw, _carHeld) = (_mode, Car().Looks.transform.eulerAngles.y, false);
             _mode = mode;
             Lens();
             if (mode == ViewMode.Tabletop) FrameTabletop();
@@ -97,7 +107,7 @@ namespace ImagineVR
         void Lens()
         {
             _cam.fieldOfView = _mode == ViewMode.Eyes ? EyesFov : WorldFov;
-            _cam.nearClipPlane = _mode == ViewMode.Eyes ? 0.04f : 0.1f;
+            _cam.nearClipPlane = _mode == ViewMode.Eyes ? 0.04f : _mode == ViewMode.Rover ? 0.03f : 0.1f;
         }
 
         public void SetPaused(bool paused) => _paused = paused;
@@ -146,14 +156,14 @@ namespace ImagineVR
         /// <summary>Trackpad / pointer drag input for Free or Tabletop modes. Never touches gameplay state.</summary>
         public void Orbit(Vector2 deltaDegrees)
         {
-            if (_paused || !_visible || _mode is ViewMode.Eyes or ViewMode.Follow) return;
+            if (_paused || !_visible || _mode is ViewMode.Eyes or ViewMode.Follow or ViewMode.Rover) return;
             _freeYaw += deltaDegrees.x;
             _freePitch = Mathf.Clamp(_freePitch - deltaDegrees.y, -80f, 80f);
         }
 
         public void Pan(Vector2 delta)
         {
-            if (_paused || !_visible || _mode is ViewMode.Eyes or ViewMode.Follow) return;
+            if (_paused || !_visible || _mode is ViewMode.Eyes or ViewMode.Follow or ViewMode.Rover) return;
             if (_mode == ViewMode.Tabletop)
             {
                 Vector3 right = Quaternion.Euler(0f, _freeYaw, 0f) * Vector3.right;
@@ -169,7 +179,7 @@ namespace ImagineVR
 
         public void Zoom(float delta)
         {
-            if (_paused || !_visible || _mode == ViewMode.Eyes) return;
+            if (_paused || !_visible || _mode is ViewMode.Eyes or ViewMode.Rover) return;
             if (_mode == ViewMode.Tabletop)
                 _tabletopSpan = Mathf.Clamp(_tabletopSpan * (1f - delta * 0.1f), MinTabletop, MaxTabletop);
             else if (_mode == ViewMode.Follow)
@@ -229,6 +239,7 @@ namespace ImagineVR
             float dt = Time.unscaledDeltaTime;
             AdaptCadence(dt);
             if (!Tracking) _eyesReady = false;
+            if (_mode == ViewMode.Rover && Car?.Invoke() == null) SetMode(_before);      // it has gone, and this view with it
             if (!_paused)
             {
                 if (_mode == ViewMode.Free) ReadFreeKeys(dt);
@@ -263,7 +274,7 @@ namespace ImagineVR
         void ReadFreeKeys(float dt)
         {
             Keyboard kb = Keyboard.current;
-            if (kb == null) return;
+            if (kb == null || KeysTaken) return;
             float speed = (kb.leftShiftKey.isPressed ? 12f : 5f) * dt;
             Vector3 move = Vector3.zero;
             if (kb.wKey.isPressed) move += transform.forward;
@@ -288,6 +299,10 @@ namespace ImagineVR
             if (_mode == ViewMode.Eyes)
             {
                 StepEyes(dt);
+            }
+            else if (_mode == ViewMode.Rover)
+            {
+                StepRover(dt);
             }
             else if (_mode == ViewMode.Follow)
             {
@@ -322,6 +337,46 @@ namespace ImagineVR
                 transform.position = Vector3.Lerp(transform.position, pos, t);
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation((_tabletopCenter - pos).normalized, Vector3.up), t);
             }
+        }
+
+        /// <summary>
+        /// Low behind the car, a little slower round a bend than it is. In a hand it goes up and down and round faster than anybody could watch: then this stays where
+        /// it is and looks at it, and comes after only when it is carried off.
+        /// </summary>
+        void StepRover(float dt)
+        {
+            RoverCar car = Car?.Invoke();
+            if (car == null) return;
+            Transform at = car.Looks.transform;
+            bool leaps = dt >= 1f || (at.position - _carAt).sqrMagnitude > 4f && !car.Held;
+            _carAt = leaps ? at.position : Vector3.Lerp(_carAt, at.position, 1f - Mathf.Exp(-dt * (car.Held ? 5f : 16f)));
+            Vector3 wanted, sees;
+            if (car.Held)
+            {
+                Vector3 off = transform.position - _carAt;
+                float up = Mathf.Clamp(off.y, -0.35f, 0.7f);
+                off.y = 0f;
+                if (off.sqrMagnitude < 0.0001f) off = Quaternion.Euler(0f, _carYaw, 0f) * Vector3.back;
+                wanted = _carAt + off.normalized * Mathf.Clamp(off.magnitude, 1f, 1.7f) + Vector3.up * up;
+                (sees, _carHeld) = (_carAt, true);
+            }
+            else
+            {
+                if (!car.Flies) _carYaw = leaps ? at.eulerAngles.y : Mathf.LerpAngle(_carYaw, at.eulerAngles.y, 1f - Mathf.Exp(-dt * (_carHeld ? 1.5f : 4.5f)));
+                if (Mathf.Abs(Mathf.DeltaAngle(_carYaw, at.eulerAngles.y)) < 10f) _carHeld = false;
+                Vector3 ahead = Quaternion.Euler(0f, _carYaw, 0f) * Vector3.forward;
+                wanted = _carAt - ahead * 0.6f + Vector3.up * 0.3f;
+                sees = _carAt + ahead * 0.3f + Vector3.up * 0.09f;
+            }
+            Vector3 from = _carAt + Vector3.up * 0.14f, way = wanted - from;
+            float far = way.magnitude;
+            if (!car.Held && Physics.SphereCast(from, 0.04f, way / far, out RaycastHit hit, far, ~0, QueryTriggerInteraction.Ignore)) wanted = from + way / far * Mathf.Max(0.12f, hit.distance - 0.02f);
+            float ground = _world.SurfaceHeight(wanted.x, wanted.z) + 0.07f;
+            if (wanted.y < ground) wanted.y = ground;
+            float soft = leaps ? 1f : 1f - Mathf.Exp(-dt * (car.Held ? 2.5f : _carHeld ? 3f : 12f));
+            transform.position = Vector3.Lerp(transform.position, wanted, soft);
+            Vector3 look = sees - transform.position;
+            if (look.sqrMagnitude > 0.0001f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(look, Vector3.up), leaps ? 1f : 1f - Mathf.Exp(-dt * (car.Held ? 5f : 12f)));
         }
 
         void StepEyes(float dt)

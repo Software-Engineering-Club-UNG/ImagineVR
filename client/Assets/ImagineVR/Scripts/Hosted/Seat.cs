@@ -80,6 +80,7 @@ namespace ImagineVR
         public bool WatchEnabled { get; private set; }
         public bool HelpEnabled { get; private set; }
         public bool MischiefEnabled { get; private set; }
+        public bool RoverEnabled { get; private set; }
         public long WatchVersion { get; private set; }
         public long WatchGeneration { get; private set; }
         public string LastRequestId { get; private set; }
@@ -92,6 +93,8 @@ namespace ImagineVR
         public HostedShelf.Upload ToPostSave;
         /// <summary>What the friend at the Mac sends to be seen (#288), for the main thread: an Effect, the id of one that is over, or null when all of them are.</summary>
         public readonly Queue<(Effect Is, string Over)> Sent = new Queue<(Effect, string)>();
+        /// <summary>The rover that the friend at the Mac has set down (#289); or with neither, that there is none any more.</summary>
+        public readonly Queue<Rover.Call> Rovers = new Queue<Rover.Call>();
         /// <summary>For the main thread, in this order: HostedSnapshot, HostedCommit, HostedAct, and Gone.</summary>
         public readonly Queue<object> Told = new Queue<object>();
         public static readonly object Gone = new object();
@@ -130,7 +133,7 @@ namespace ImagineVR
                 ResearchEnabled = false;
                 ResearchVersion = 0;
                 ResearchDeleted = null;
-                WatchEnabled = HelpEnabled = MischiefEnabled = false;
+                WatchEnabled = HelpEnabled = MischiefEnabled = RoverEnabled = false;
                 WatchVersion = WatchGeneration = 0;
                 LastRequestId = null;
                 _shownRequests.Clear();
@@ -195,6 +198,7 @@ namespace ImagineVR
             Connected = false;
             ResearchEnabled = false;
             Sent.Enqueue((null, null));
+            Rovers.Enqueue(null);
             Wishes.Lost();
             Saves.Lost();
             ToFetchSave = null;
@@ -244,13 +248,14 @@ namespace ImagineVR
             Say("{\"k\":\"research_delete\"}");
         }
 
-        public void SetWatch(bool watch, bool help = false, bool mischief = false)
+        public void SetWatch(bool watch, bool help = false, bool mischief = false, bool rover = false)
         {
             if (!Connected) return;
-            bool h = watch && help, m = watch && mischief;
+            bool h = watch && help, m = watch && mischief, r = watch && rover;
+            if (!r) Rovers.Enqueue(null);       // out of the hand as well, and at once: they needn't wait for the Mac to say so
             Say(MiniJson.Serialize(new Dictionary<string, object>
             {
-                ["k"] = "watch", ["watch"] = watch, ["help"] = h, ["mischief"] = m
+                ["k"] = "watch", ["watch"] = watch, ["help"] = h, ["mischief"] = m, ["rover"] = r
             }));
         }
 
@@ -422,6 +427,7 @@ namespace ImagineVR
                     WatchEnabled = said.Yes("watch");
                     HelpEnabled = WatchEnabled && said.Yes("help");
                     MischiefEnabled = WatchEnabled && said.Yes("mischief");
+                    RoverEnabled = WatchEnabled && said.Yes("rover");
                     WatchVersion = (long)(said.Number("version") ?? 0);
                     WatchGeneration = (long)(said.Number("g") ?? 0);
                     break;
@@ -432,6 +438,11 @@ namespace ImagineVR
                     if (effect != null && State == "active" && effect.G == _g && (Effect.Helps(effect.Kind) ? HelpEnabled : MischiefEnabled)) Sent.Enqueue((effect, null));
                     break;
                 case "effect_over": if (said.Text("id") is string over) Sent.Enqueue((null, over)); break;
+                case "rover":
+                    Rover.Call rover = Rover.Call.Read(said);
+                    if (rover != null && State == "active" && rover.G == _g && RoverEnabled) Rovers.Enqueue(rover);
+                    break;
+                case "rover_over": Rovers.Enqueue(null); break;     // (there is never more than one)
                 case "told":
                     string toldReq = Wire.Word(said, "request");
                     Dictionary<string, object> toldStmt = said.Under("s");
@@ -448,7 +459,8 @@ namespace ImagineVR
                     Workshop = false;
                     Saves.SetWorkshop(false);
                     Sent.Enqueue((null, null));
-                    WatchEnabled = HelpEnabled = MischiefEnabled = false;
+                    Rovers.Enqueue(null);
+                    WatchEnabled = HelpEnabled = MischiefEnabled = RoverEnabled = false;
                     Anew();
                     break;
                 case "remembered":
@@ -476,7 +488,7 @@ namespace ImagineVR
                 Workshop = said.Yes("workshop");
                 Saves.SetWorkshop(Workshop);
             }
-            if (State != "active") Sent.Enqueue((null, null));
+            if (State != "active") { Sent.Enqueue((null, null)); Rovers.Enqueue(null); }
             _until = said.Number("left_ms") is double left ? _now + left / 1000.0 : State == "active" || State == "connected" ? null : _until;
             if (State == "active")
             {

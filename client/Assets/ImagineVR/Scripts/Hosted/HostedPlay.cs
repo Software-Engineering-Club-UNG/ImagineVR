@@ -351,6 +351,7 @@ namespace ImagineVR
         {
             ref bool took = ref _took[hand.Right ? 1 : 0];
             if (on ? Answers(hand) : took) { took = on; return; }       // the pull was for the card, and so is letting go
+            if (hand.Held.Number == Rover.Number) return;       // (the horn is the friend's)
             var fields = HandFields(hand, hand.Held.Number);
             fields["on"] = on;
             fields["amount"] = (double)_rig.Trigger(hand.Right);
@@ -365,6 +366,15 @@ namespace ImagineVR
 
         /// <summary>Of the friend at the Mac: one to be seen, which began so many seconds ago; or one that is over; or all of them are.</summary>
         public void Sees(Effect effect, float late, string over) => Along?.Hears(effect, late, over);
+
+        /// <summary>The friend has set a toy car down, or there is none any more (#289).</summary>
+        public void Drives(Rover.Call call)
+        {
+            Follower.Drives(call);
+            _hadRover = false;
+        }
+
+        bool _hadRover;     // they have had it in a hand, and need not be told that it can be
 
         Dictionary<string, object> HandFields(Grabber hand, int number)
         {
@@ -907,14 +917,17 @@ namespace ImagineVR
         /// <summary>Who sent what is to be seen there, and what sends it away.</summary>
         string FromTheMac()
         {
-            if (Along == null || Along.Count == 0) return "";
+            RoverSeen rover = Follower.Rover;
+            _hadRover |= rover != null && rover.Prop.Held;
+            string car = rover != null && !_hadRover ? "A toy car from the Mac" + (_plays ? " · " + Controls.Grip(true).Name(_rig.XrActive) + " picks it up" : "") + "\n" : "";
+            if (Along == null || Along.Count == 0) return car;
             string what = "";
             for (int i = 0; i < Along.Count; i++)
             {
                 string one = Along.At(i).Kind switch { Effect.Fireflies => "fireflies", Effect.Ducks => "ducks", _ => "a silly hat" };
                 if (!what.Contains(one)) what += (what.Length > 0 ? " and " : "") + one;
             }
-            return char.ToUpperInvariant(what[0]) + what.Substring(1) + " from the Mac" + (_plays && _card.Shown == null && !Armed ? " · " + Controls.Alt.Name(_rig.XrActive) + " sends that away" : "") + "\n";
+            return char.ToUpperInvariant(what[0]) + what.Substring(1) + " from the Mac" + (_plays && _card.Shown == null && !Armed ? " · " + Controls.Alt.Name(_rig.XrActive) + " sends that away" : "") + "\n" + car;
         }
 
         void UpdateWatchBadge()

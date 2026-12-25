@@ -21,6 +21,8 @@ namespace ImagineVR
         /// <summary>What a friend here has sent the wearer to see, what of it is on show in this world, and where more of it may go (#288).</summary>
         public Offers Offers => _up?.Offers;
         public PlayAlong Along { get; private set; }
+        /// <summary>The toy car that a friend here drives (#289): what the service says of it. Where it is, is Authority's.</summary>
+        public RoverAsks Rover => _up?.Rover;
         public Places Places { get; private set; }
         const float Looks = 0.25f;
         Hat.Finder _finder;
@@ -56,6 +58,10 @@ namespace ImagineVR
             PlayAlong along = Along;
             _up.Offers.Began += effect => along.Show(effect);
             _up.Offers.Ended += (id, _) => along.Over(id);
+            Authority authority = Authority;
+            RoverAsks rover = _up.Rover;
+            rover.Began += call => authority.SetsDown(call).Gone += () => rover.End("gone");
+            rover.Ended += _ => authority.TakesAway();
             _up.Start();
             _whose = null;
         }
@@ -68,7 +74,11 @@ namespace ImagineVR
                 return;
             }
             if (Spectator == null && World != null && Authority != null)
+            {
+                Authority authority = Authority;
                 Spectator = SpectatorCamera.Of(transform, World, Authority.Wearer);
+                Spectator.Car = () => authority != null ? authority.Rover : null;
+            }
         }
 
         void DropSpectator()
