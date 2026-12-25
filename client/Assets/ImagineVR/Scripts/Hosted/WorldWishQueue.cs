@@ -10,6 +10,7 @@ namespace ImagineVR
         public sealed class Wish
         {
             public readonly string Request, To;
+            public readonly BuilderPosition Position;
             public int Attempt { get; internal set; } = 1;
             internal readonly Queue<Statement> Incoming = new Queue<Statement>();
             internal bool Feeding, Ended, Usable;
@@ -17,7 +18,7 @@ namespace ImagineVR
             internal double Updated;
             internal Dictionary<string, object> Last;
 
-            internal Wish(string request, string to) => (Request, To) = (request, to);
+            internal Wish(string request, string to, BuilderPosition position) => (Request, To, Position) = (request, to, position);
         }
 
         public readonly struct Applied
@@ -52,7 +53,7 @@ namespace ImagineVR
 
         public Wish Current => _wishes.Count == 0 ? null : _wishes[0];
 
-        public void Arrives(string request, string to)
+        public void Arrives(string request, string to, BuilderPosition position = default)
         {
             if (request == null) return;
             if (_finished.TryGetValue(request, out Dictionary<string, object> last))
@@ -61,7 +62,7 @@ namespace ImagineVR
                 return;
             }
             if (_wishes.Count >= PendingLimit || _wishes.Any(wish => wish.Request == request)) return;
-            _wishes.Add(new Wish(request, to) { Updated = _now });
+            _wishes.Add(new Wish(request, to, position) { Updated = _now });
             Start();
         }
 

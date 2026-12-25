@@ -50,6 +50,8 @@ namespace ImagineVR.Tests
             string id = fixture.Under("answer").Text("id");
             yield return Until(() => _real.World.Objects.Get(id)?.Items.Count == 1 && _follower.World.Objects.Get(id)?.Items.Count == 1,
                 "the tree did not reach both worlds", 40.0);
+            _play.Terminal.SetCollapsed(true);
+            HostedPlayTests.Photo(_rig, (spare ? "spare" : "websocket") + (check ? "-checked" : "-typed"), "builder-context");
             Vector2 expected = Map(scene.Vec("lands", Vector3.zero));
             foreach (ImagineVR.World world in new[] { _real.World, _follower.World })
             {

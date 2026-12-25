@@ -27,7 +27,8 @@ namespace ImagineVR
         bool Listens(string id);
         /// <summary>The place as statements, for a builder that has forgotten it.</summary>
         string Statements();
-        bool HasStatements { get; }
+        BuilderContext Context();
+        BuilderPosition Position();
         /// <summary>How whoever wears the headset is now, and when that was by its clock, in ms.</summary>
         void Posed(in Wearer wearer, long t);
         void Unposed();
@@ -171,6 +172,8 @@ namespace ImagineVR
         readonly IAuthority _world;
         readonly WorldWishQueue _queue;
         readonly WorldLease _lease = new WorldLease();
+        readonly Dictionary<string, BuilderPosition> _spoken = new Dictionary<string, BuilderPosition>();
+        readonly Queue<string> _spokenOrder = new Queue<string>();
         readonly HttpClient _http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = Timeout.InfiniteTimeSpan };
         readonly ConcurrentQueue<Action> _came = new ConcurrentQueue<Action>();
         readonly CancellationTokenSource _over = new CancellationTokenSource();
@@ -410,7 +413,7 @@ namespace ImagineVR
                     break;
                 case "wish":
                     _wishWorkshop = said.Yes("workshop");
-                    _queue.Arrives(said.Text("request"), said.Text("to"));
+                    WishArrived(said);
                     break;
                 case "stop": _queue.Stop(said.Text("request")); break;
                 case "no":
@@ -456,6 +459,8 @@ namespace ImagineVR
                 SetWatch(default);
                 Offers.Forget();
                 _queue.Gone();
+                _spoken.Clear();
+                _spokenOrder.Clear();
                 _posed = 0;
                 _placedRequests.Clear();
                 Session = Guid.NewGuid().ToString("N");
@@ -615,12 +620,27 @@ namespace ImagineVR
             else Say(played);
         }
 
+        void WishArrived(Dictionary<string, object> said)
+        {
+            string request = said.Text("request");
+            if (request == null) return;
+            if (!_spoken.TryGetValue(request, out BuilderPosition pose))
+            {
+                string checkedRequest = said.Text("checked");
+                if (checkedRequest == null || !_spoken.TryGetValue(checkedRequest, out pose)) pose = _world.Position();
+                _spoken.Add(request, pose);
+                _spokenOrder.Enqueue(request);
+                if (_spokenOrder.Count > 16) _spoken.Remove(_spokenOrder.Dequeue());
+            }
+            _queue.Arrives(request, said.Text("to"), pose);
+        }
+
         void Ask(WorldWishQueue.Wish wish)
         {
             var answer = _answer = new Answer { Wish = wish, Heard = _clock() };
             HttpRequestMessage request = Asks("/v1/turn", wish, Session, new StringContent("{\"wish\":true}", Encoding.UTF8, "application/json"));
             request.Headers.Add("X-Request-Attempt", wish.Attempt.ToString());
-            if (_world.HasStatements) request.Headers.Add("X-Session-Expected", "yes");
+            _world.Context().Write(request.Headers.Add, _world.Position().For(wish.Position), 0, Session);
             Task.Run(() => Reads(answer, request));
         }
 

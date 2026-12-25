@@ -100,7 +100,8 @@
      "want": {
       "answer": {
        "state": "heard"
-      }
+      },
+      "to_w": [{"k": "wish", "request": "bbbbbbbbbbbbbbbb", "checked": "aaaaaaaaaaaaaaaa"}]
      }
     },
     {

@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text;
 using TMPro;
 using UnityEngine;
@@ -90,8 +89,8 @@ namespace ImagineVR
             Client = gameObject.AddComponent<TurnClient>();
             Client.Settings = _settings;
             Pictures.Server = _settings;
-            Client.Pose = UserPose;
-            Client.UserState = UserState;
+            Client.Pose = () => BuilderContext.Where(World, Rig);
+            Client.UserState = () => BuilderContext.State(World, Rig, Saves);
             Client.PlayState = World.Play.Header;
             Client.History = () => Saves.History();
             Client.Outcomes = World.Outcomes.Header;
@@ -211,19 +210,6 @@ namespace ImagineVR
             Terminal.SetCollapsed(true);
         }
 
-        /// <summary>
-        /// Where the user's head is in the world and which way it faces, as "x,z,yaw" for the
-        /// server; "home" in the dark room, where the next place is built around them anyway.
-        /// </summary>
-        string UserPose()
-        {
-            if (World.Unbuilt) return "home";
-            Vector3 p = Rig.Head.position, look = Rig.Head.forward;
-            look.y = 0f;
-            float yaw = look.sqrMagnitude > 0.01f ? Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg : Rig.transform.eulerAngles.y;
-            return string.Format(CultureInfo.InvariantCulture, "{0:0.00},{1:0.00},{2:0.0}", p.x, p.z, yaw);
-        }
-
         public Hud Hud { get; private set; }
 
         /// <summary>
@@ -251,26 +237,6 @@ namespace ImagineVR
                 if (found != null) Conductor.SpeakAs(speaker, found);
                 else Sfx.Play("babble", speaker.position + Vector3.up * 1.5f, 0.5f, Random.Range(0.9f, 1.2f));
             }));
-        }
-
-        /// <summary>The headset's own account of the user, which the model is told to trust over its memory of what it gave them.</summary>
-        string UserState()
-        {
-            var parts = new List<string>();
-            Prop left = Rig.LeftGrabber != null ? Rig.LeftGrabber.Held : null, right = Rig.RightGrabber != null ? Rig.RightGrabber.Held : null;
-            if (right != null) parts.Add("holding " + right.Def.Id + " in the right hand");
-            if (left != null) parts.Add("holding " + left.Def.Id + " in the left hand");
-            if (left == null && right == null) parts.Add("hands empty");
-            var waiting = new List<string>();
-            foreach (Prop p in World.Props.All) if (p != null && p.Given && !p.Held && !waiting.Contains(p.Def.Id)) waiting.Add(p.Def.Id);
-            if (waiting.Count > 0) parts.Add("within reach, not yet taken: " + string.Join(", ", waiting));
-            parts.Add(World.Vehicle != null && World.Vehicle.Riding ? "riding " + World.Vehicle.Asset : "on foot");
-            if (World.Rules.Score != 0) parts.Add("score " + World.Rules.Score);
-            string interior = World.Structures.Context(Rig.Head.position);
-            if (interior.Length > 0) parts.Add(interior);
-            if (Saves != null && Saves.Summary != null) parts.Add(Saves.Summary);
-            if (Saves != null && Saves.Asking != null) parts.Add(Saves.Asking);
-            return string.Join("; ", parts);
         }
 
         // ------------------------------------------------------------------ what to try next

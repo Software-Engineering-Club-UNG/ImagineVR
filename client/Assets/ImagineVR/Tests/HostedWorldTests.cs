@@ -18,7 +18,7 @@ namespace ImagineVR.Tests
         /// <summary>The service: whatever is asked of it is written down, and answered as the test wants.</summary>
         public sealed class Service : IDisposable
         {
-            public sealed class Call { public string Path, Session, Request, Attempt, Body, Expected; public bool More; public volatile bool Cut; }
+            public sealed class Call { public string Path, Session, Request, Attempt, Body, Expected, Pose, User, Play; public bool More; public volatile bool Cut; }
 
             readonly TcpListener _tcp = new TcpListener(IPAddress.Loopback, 0);
             readonly CancellationTokenSource _over = new CancellationTokenSource();
@@ -79,7 +79,7 @@ namespace ImagineVR.Tests
                 var call = new Call
                 {
                     Path = asked[1], Session = Header("X-Session-Id"), Request = Header("X-Request-Id"), Attempt = Header("X-Request-Attempt"), Body = Encoding.UTF8.GetString(body),
-                    Expected = Header("X-Session-Expected"),
+                    Expected = Header("X-Session-Expected"), Pose = Header("X-User-Pose"), User = Header("X-User-State"), Play = Header("X-Play-State"),
                     More = Header("X-Preferences") != null || Header("X-Talk-To") != null
                 };
                 lock (_calls) _calls.Add(call);
@@ -173,7 +173,10 @@ namespace ImagineVR.Tests
             public void Ends() { Ended++; }
             public string Gone;      // whom nobody can speak to any more
             public bool Listens(string id) => id != Gone;
-            public bool HasStatements => true;
+            public BuilderContext Current = new BuilderContext(null, null, null, true);
+            public BuilderPosition Place;
+            public BuilderContext Context() => Current;
+            public BuilderPosition Position() => Place;
             public string Statements() => "{\"op\":\"sky\",\"time\":\"day\"}\n";
             public void Holding(long? left, long? right) { Held = (left, right); for (int i = 0; i < Commits; i++) Changes(); }
             public byte[] Snapshot() => Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"rev\":" + Revision + "}\n");
@@ -286,6 +289,28 @@ namespace ImagineVR.Tests
             _service.Says("k", "room", "e", e, "state", state, "participant", participant, "g", (double)_stand.Generation, "rev", has);
             // (it asks for a lease at once: so it knows of this one, and not only of the one before)
             Until(() => _world.RoomState == state && _world.Participant == participant && (state != "active" || _service.Said("renew").Any(said => said.Number("e") == e)), "the room is " + state);
+        }
+
+        [TestCase("walk", "12,7,90")]
+        [TestCase("ride", "20,8,0")]
+        [TestCase("moved by the world", "20,8,0")]
+        [TestCase("tracking lost", null)]
+        [TestCase("unbuilt room", "home")]
+        public void AQueuedWishKeepsItsPlaceAndUsesCurrentState(string moved, string expected)
+        {
+            _stand.Place = new BuilderPosition("12,7,90", 1, 0, 0);
+            _leases = false;
+            Enters();
+            _service.Says("k", "wish", "request", First, "to", null);
+            Goes(200);
+            Assert.IsEmpty(_service.Calls("/v1/turn"));
+            string current = moved == "tracking lost" ? null : moved == "unbuilt room" ? "home" : "20,8,0";
+            _stand.Place = new BuilderPosition(current, 1, moved == "ride" ? 3 : 0, moved == "moved by the world" ? 1u : 0u);
+            _stand.Current = new BuilderContext("holding torch in the right hand", "score 3", null, true);
+            _leases = true;
+            Until(() => _service.Said("played").Any(said => said.Text("over") == "done"), "the wish was not played");
+            Service.Call call = _service.Calls("/v1/turn").Single();
+            Assert.AreEqual((expected, "holding torch in the right hand", "score 3"), (call.Pose, call.User, call.Play));
         }
 
         [Test]
