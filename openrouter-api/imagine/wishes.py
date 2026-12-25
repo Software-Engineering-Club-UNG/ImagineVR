@@ -306,8 +306,13 @@ class Wishes:
         wish.trying, wish.begun = False, True
         if wish.workshop:
             self.room.stands = "workshop"
-        self._is(wish, "transcribing" if wish.words is not None and wish.words.kind == "audio/wav" else "asking")
+        self._is(wish, "transcribing" if wish.words is not None and wish.words.kind == "audio/wav" else self._asked_of())
         return True
+
+    @staticmethod
+    def _asked_of() -> str:
+        """Claude is waited for until it takes the job (#325); a model is at work at once."""
+        return "waiting" if config.BY_CLAUDE else "asking"
 
     def turned_down(self, request: str, status: int) -> None:
         """The builder did not take it. Nothing was asked of anybody."""
@@ -336,7 +341,7 @@ class Wishes:
             self._mark(wish, "transcribed", seconds=round(self._clock.now() - wish.begun_at, 3), outcome="heard" if stmt["text"] else "not_heard")
             self._tell(wish, stmt)
             if stmt["text"]:
-                self._is(wish, "asking")
+                self._is(wish, self._asked_of())
         elif op in FOR_THE_WEARER:
             wish.pending.append((wish.lines, stmt))
         elif op == "ready":

@@ -15,10 +15,14 @@ from pathlib import Path
 
 import httpx
 import pytest
+
+import macworld
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from desktop import LAUNCHER, SECRET, SERVER, until
+from desktop import LAUNCHER, SECRET, SERVER, catalog, until
+from headset import Knocks, SpareLine, Wearer, carrier
+from imagine import LANGUAGE_VERSION
 from imagine import claude as claude_desk
 from test_desktop_service import _turn, home, outside, start  # noqa: F401 - the fixtures
 
@@ -391,3 +395,135 @@ def test_a_door_that_cannot_be_opened_stays_shut(tmp_path):
     with pytest.raises(OSError):
         desk.switch(True)
     assert not desk.on and desk.state() == "off"
+
+
+# ---------------------------------------------------------------------------- with a headset
+
+class Play:
+    """The app's world and a headset, on the outside of the service, both kept alive beside whatever else goes on."""
+
+    async def open(self, app, carrier_of) -> "Play":
+        self.app = app
+        self.port = app.post("room/open", {"address": "127.0.0.1"})["port"]
+        shown = app.post("pairing/open")
+        self.world = await macworld.App(macworld.World(1, 0, {}), app.line["world"], SECRET).open()
+        at_the_door = Knocks(await carrier_of(self.port))
+        await at_the_door.hello(catalog=catalog(), language=LANGUAGE_VERSION)
+        self.wearer = Wearer(at_the_door.line, await at_the_door.by_code(shown["code"]))
+        await asyncio.gather(self.world.stands(), self.wearer.enters())
+        while self.world.state != "active":
+            await self.world.hears("room")
+        self._alive = asyncio.create_task(self._lives())
+        return self
+
+    async def _lives(self) -> None:
+        with contextlib.suppress(Exception):
+            while True:
+                await self.world.renew()
+                await self.wearer.beat()
+                await self.wearer.pose()
+                await asyncio.sleep(0.2)
+
+    def turn(self, request: str) -> Asked:
+        """As the world asks for it once it has heard of the wish."""
+        turn = Asked.__new__(Asked)
+        turn.lines, turn.done = [], threading.Event()
+
+        def run():
+            with contextlib.suppress(httpx.HTTPError):
+                with self.app.client.stream("POST", "/v1/turn", headers={"X-Session-Id": "w", "X-Request-Id": request, "X-Client-Capabilities": "play-v1,edits-v1"}, json={"wish": True}) as response:
+                    for line in response.iter_lines():
+                        if line:
+                            turn.lines.append(json.loads(line))
+            turn.done.set()
+        threading.Thread(target=run, daemon=True).start()
+        return turn
+
+    async def wishes(self, raw: "Raw", request: str, text: str = "a ball"):
+        """A wish from the headset, up to where Claude has its job."""
+        waits = asyncio.create_task(raw.ask("next", {"wait_seconds": 30}))
+        await listening(self.app)
+        assert (await self.wearer.wishes(self.port, request, text))[1]["state"] == "heard"
+        while (await self.world.hears("wish"))["request"] != request:
+            pass
+        turn = self.turn(request)
+        return turn, await waits
+
+    async def states(self, request: str, until_: str) -> list[dict]:
+        found = []
+        while not found or found[-1]["state"] != until_:
+            said = await self.wearer.hears("turn", seconds=10)
+            if said["request"] == request:
+                found.append(said)
+        return found
+
+    async def close(self) -> None:
+        self._alive.cancel()
+        await asyncio.gather(self._alive, return_exceptions=True)
+        for line in (self.world.line, self.wearer.line):
+            with contextlib.suppress(Exception):
+                line.transport.abort()
+
+
+async def spare(port: int):
+    return SpareLine(port)
+
+
+@pytest.mark.parametrize("carried", [carrier, spare], ids=["by a WebSocket", "by the spare"])
+def test_a_wish_made_in_the_headset_is_built_from_start_to_end(mac, home, carried):  # noqa: F811
+    async def plays():
+        play, raw = await Play().open(mac, carried), Raw(mac)
+        try:
+            turn, job = await play.wishes(raw, "a" * 16, "a marmalade ball")
+            assert job["player_said"] == "a marmalade ball"
+            assert [each["state"] for each in await play.states("a" * 16, "asking")][-2:] == ["waiting", "asking"]
+            await raw.ask("build", {"job": job["job"], "lines": [BALL]})
+            await turn.has(lambda line: line.get("id") == "ball")
+            await raw.ask("build", {"job": job["job"], "lines": [SAY], "done": True})
+            lines = await turn.over()
+            assert lines[-1]["outcome"] == "world_changed"
+            await play.world.say({"k": "played", "request": "a" * 16, "line": len(lines), "landed": 1, "usable": True, "over": "done", "g": play.world.world.g, "rev": play.world.world.rev})
+            said = (await play.states("a" * 16, "done"))[-1]
+            assert said["asked"] == 0, "it has cost nothing"
+        finally:
+            await play.close()
+    asyncio.run(plays())
+    traced = [json.loads(line) for path in (mac.data / "trace").glob("trace-*-service-*.ndjson") for line in path.read_text().splitlines()]
+    assert [each["details"]["who"] for each in traced if each["event"] == "dispatched"] == ["claude"] and "first_token" in {each["event"] for each in traced}
+    assert "marmalade" not in mac.log() + json.dumps(traced)
+
+
+@pytest.mark.parametrize("how, over", [("stop", "stopped"), ("world", "stopped"), ("end", "headset_gone")], ids=["Stop", "a new world", "the headset is let go"])
+def test_stop_a_new_world_and_a_headset_that_is_gone_end_the_job(mac, how, over):
+    async def plays():
+        play, raw = await Play().open(mac, carrier), Raw(mac)
+        try:
+            turn, job = await play.wishes(raw, "a" * 16)
+            await raw.ask("build", {"job": job["job"], "lines": [BALL]})
+            await turn.has(lambda line: line.get("id") == "ball")
+            if how == "stop":
+                await play.wearer.say("stop", request="a" * 16)
+            elif how == "world":
+                play.world.world, play.world.has = macworld.World(play.world.world.g + 1, 0, {}), 0
+                await play.world.say({"k": "world", "g": play.world.world.g, "why": "load"})
+            else:
+                mac.post("room/end")
+            await turn.over()
+            if how == "stop":
+                await play.world.say({"k": "played", "request": "a" * 16, "line": len(turn.lines), "landed": 1, "usable": False, "over": "stopped", "g": play.world.world.g, "rev": play.world.world.rev})
+            assert (await raw.ask("build", {"job": job["job"], "lines": [TREE]})) == {"over": "new_world" if how == "world" else over}
+            assert not any(line.get("id") == "tree" for line in turn.lines)
+            await asyncio.to_thread(until, lambda: mac.get("claude")["state"] != "building", 10, "it is still building")
+            if how != "end":            # and the next wish works
+                if how == "world":
+                    while play.wearer.state == "active":
+                        await play.wearer.hears("room")
+                    await asyncio.gather(play.world.stands(), play.wearer.enters())
+                    while play.world.state != "active":
+                        await play.world.hears("room")
+                turn, job = await play.wishes(raw, "b" * 16)
+                assert (await raw.ask("build", {"job": job["job"], "lines": [TREE], "done": True}))["done"]
+                assert (await turn.over())[-1]["outcome"] == "world_changed"
+        finally:
+            await play.close()
+    asyncio.run(plays())
