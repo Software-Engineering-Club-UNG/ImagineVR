@@ -58,6 +58,7 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 18b | Ask for somebody with a name who knows something. Look at them from two steps off, hold A and ask. Then turn your back on them and ask for a tree | They answer, and nothing is built. The tree is built, and they say nothing |
 | 18c | "Save this as castle", ask for something more, then "load castle" | The board says that it is saved on the headset, and the place comes back as it was |
 | 18d | "Give me a camera", hold it at something and pull the trigger | The photo hangs over your hand, shows what you pointed at, and nothing of the board or your hands |
+| 18e | "A pool of lava that hurts me, and a door that fades to dark and takes me somewhere else when I go through". Touch the lava, then go through the door | Your view dims for a moment when it hurts. At the door it goes dark and comes back by itself, and neither is unpleasant |
 | 19 | Minimise the app on the Mac, play for ten minutes | It goes on as before |
 
 ### Ask for something of your own

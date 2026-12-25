@@ -15,6 +15,7 @@ Meeting one of these is no news, but how much it bothers you is.
 - **The words over a switch**: whether they are large enough and in the way of nothing, and whether the knock of a locked one can be told from the click.
 - **The voices of characters**: they are the Mac's own, and nobody has listened to them in a headset. Whether each suits who speaks, and is loud enough, is a guess. English only. The first line after a while can take some seconds, and the words are up before it.
 - **The mark over a goal**, and the arrow to it: whether they are large enough, quiet enough, and easy on the eyes when something stands in between.
+- **Darkness before your eyes**: a game can fade your view, and being hurt dims it for a moment. How dark, and whether it is easy on the eyes, was only measured with a simulated headset.
 
 ## Put off until there is a headset
 
