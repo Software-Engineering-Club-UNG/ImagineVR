@@ -8,7 +8,12 @@ QUIET = frozenset({"paired", "clock", "input", "committed", "applied", "asked", 
 
 _REFUSED = {
     "aloft": "it was in the air", "given_up": "it had been given up", "held": "it was already held", "locked": "it was locked",
-    "no_such": "it was not there any more", "not_tracked": "the headset did not know where it was", "not_yours": "it belonged to somebody else", "too_far": "it was out of reach",
+    "no_such": "the Mac's world had no such thing (not yet, or not any more)", "not_tracked": "the headset did not know where it was", "not_yours": "it belonged to somebody else", "too_far": "it was out of reach",
+}
+# what was tried, as the `do` of an action has it (the contract's `did`, and stop)
+DOING = {
+    "grab": "Picking something up", "release": "Letting something go", "use": "Using something", "colour": "Colouring something", "press": "Pressing a switch", "door": "Opening a door",
+    "board": "Getting on a ride", "undo": "Undoing", "redo": "Doing again", "reset": "Starting over", "stop": "Stopping what was being built",
 }
 _WISH = {
     "key_rejected": "the AI provider did not accept the key", "out_of_credit": "the AI account had no credit left", "model_unavailable": "the chosen AI model could not be used",
@@ -43,6 +48,10 @@ SENTENCES: dict[str, str] = {
 }
 
 
-def sentence(kind: str, code: str) -> str:
-    """Of one that nobody has words for yet: what it is called, and nothing made up."""
+def sentence(kind: str, code: str, do: str | None = None) -> str:
+    """
+    `do`: what was tried, when all or most of them tried the same. Of one that nobody has words for yet: what it is called, and nothing made up.
+    """
+    if kind in ("acted", "confirmed") and do in DOING and (why := _REFUSED.get(code)):
+        return f"{DOING[do]} was refused: {why}"
     return SENTENCES.get(f"{kind}:{code}") or (f"{kind}: {code}" if code else SENTENCES.get(kind, kind))

@@ -333,6 +333,13 @@ def test_the_case_shows_that_something_was_seen_long_before_it_could_be_used(tmp
     assert [line["code"] for line in late["around"] if line["kind"] == "acted"].count("no_such") == 3
     assert groups["acted:no_such"]["times"] == 3 and groups["confirmed:no_such"]["id"] in groups["acted:no_such"]["always_with"]
     assert groups["acted:no_such"]["examples"][0]["details"] == {"do": "door", "code": "no_such"}
+    assert groups["acted:no_such"]["means"] == "Opening a door was refused: the Mac's world had no such thing (not yet, or not any more)"
+    assert groups["usable:late"]["refused_between"] == 3
+    follower = groups["confirmed:no_such"]
+    assert follower["follows"] == groups["acted:no_such"]["id"] and follower["also"] == "seen from the headset as well"
+    assert not any("around" in e for e in follower["examples"]) and "around" in groups["acted:no_such"]["examples"][0]
+    page = make(tmp_path, PLAYED)["page"]
+    assert "Opening a door was refused" in page and "4.2 s from being seen to being usable, and three tries in between were refused." in page
     assert made["case"]["figures"]["wishes"]["attempted"] == 3 and made["case"]["figures"]["frames"]["per_second"] == 72
 
 
@@ -382,7 +389,8 @@ def test_a_wish_that_failed_hurt_and_did_not_stop(tmp_path):
 def test_what_was_next_to_it_goes_first_and_then_the_details(tmp_path, monkeypatch):
     whole = of(tmp_path, played_sessions.door_seen_before_it_opens())["case"]["groups"]
     examples = sum(len(g["examples"]) for g in whole)
-    assert sum("around" in e for g in whole for e in g["examples"]) == len(whole)
+    around = sum("follows" not in g for g in whole)
+    assert sum("around" in e for g in whole for e in g["examples"]) == around == len(whole) - 1
 
     def kept(most: int) -> tuple[int, int, int]:
         monkeypatch.setattr(notes, "MOST_CASE", most)
@@ -390,8 +398,8 @@ def test_what_was_next_to_it_goes_first_and_then_the_details(tmp_path, monkeypat
         return tuple(sum(name in e for g in groups for e in g["examples"]) for name in ("id", "around", "details"))
 
     full = len(notes.case(tmp_path, PLAYED)["text"])
-    assert kept(full) == (examples, len(whole), examples)
-    assert kept(full - 1) == (examples, len(whole) - 1, examples)
+    assert kept(full) == (examples, around, examples)
+    assert kept(full - 1) == (examples, around - 1, examples)
     monkeypatch.setattr(notes, "MOST_CASE", 100_000)
     without = json.loads(notes.case(tmp_path, PLAYED)["text"])
     for group in without["groups"]:
@@ -406,7 +414,8 @@ def test_what_was_next_to_it_goes_first_and_then_the_details(tmp_path, monkeypat
 def test_everything_that_can_be_trouble_has_a_sentence():
     root = Path(__file__).resolve().parents[2]
     said = json.loads((root / "shared" / "hosted-trace.json").read_text(encoding="utf-8"))
-    missing = [event for event in said["events"] if event not in trouble.QUIET and event not in trouble.SENTENCES]
+    missing = [event for event in [*said["events"], "unclosed"] if event not in trouble.QUIET and event not in trouble.SENTENCES]      # unclosed: what our joining makes
+    missing += [f"do:{do}" for do in [*said["objects"]["did"], "stop"] if do not in trouble.DOING]
     seen: set[tuple[str, str]] = set()
 
     def walk(value):

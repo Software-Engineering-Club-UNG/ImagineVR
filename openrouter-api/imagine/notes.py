@@ -184,6 +184,20 @@ def _around(s, n: int) -> list[dict]:
              **({"same_wish": True} if request and e.get("request_id") == request else {})} for m in sorted(chosen, key=lambda m: _start(s, m)) for e in [s.order[m]]]
 
 
+def _between(s, late: dict, refusals: list[int]) -> int:
+    """How many tries were refused while a wish could be seen and could not yet be used."""
+    tried: set[int] = set()
+    for _, n in late["moments"]:
+        at = s.wishes.get(s.order[n].get("request_id"))
+        if not at or at["first_shown"] is None:
+            continue
+        shown, usable = s.order.index(at["first_shown"]), s.order.index(at["usable"])
+        since, until = _start(s, shown), _start(s, usable)
+        if since is not None and until is not None:
+            tried.update(line for when, line in _moments(s, refusals) if when is not None and since <= when <= until)
+    return len(tried)
+
+
 def _figures(s) -> dict:
     """The session in short, with the names that a review uses. What nobody wrote down is left out."""
     every = list(s.wishes.values())
@@ -230,7 +244,9 @@ def case(data: Path, session_id: str) -> dict:
         for (kind, code), lines in _trouble(s).items():
             moments = _moments(s, lines)
             at = [when for when, _ in moments if when is not None]
-            found.append({"key": f"{kind}:{code}", "kind": kind, "code": code, "means": words.sentence(kind, code), "weight": _weight(s, kind, code, moments),
+            does = [review._word(s.order[n]["details"].get("do")) for n in lines]
+            most = max(set(does), key=does.count)
+            found.append({"key": f"{kind}:{code}", "kind": kind, "code": code, "means": words.sentence(kind, code, most if most and does.count(most) * 2 > len(does) else None), "weight": _weight(s, kind, code, moments),
                           "area": _AREA.get(kind, "app"), "times": _times(s, moments), "moments": moments, "at": at, "lines": lines,
                           "first_ms": round(at[0]) if at else None, "last_ms": round(at[-1]) if at else None, "every_ms": _even(at), "took_ms": _took(s, kind, code, moments),
                           "wishes": list(dict.fromkeys(request for n in lines if (request := review._request(s.order[n].get("request_id")))))})
@@ -246,6 +262,14 @@ def case(data: Path, session_id: str) -> dict:
         for group in groups:        # those that always come within a second of it
             group["with"] = [other["id"] for other in groups if other is not group and group["at"]
                              and all(any(abs(mine - its) <= TOGETHER for its in other["at"]) for mine in group["at"])]
+        refusals = [n for g in found if g["kind"] in ("acted", "confirmed") and g["code"] != "slow" for n in g["lines"]]
+        for group in groups:
+            if (group["kind"], group["code"]) == ("usable", "late") and (tried := _between(s, group, refusals)):
+                group["refused_between"] = tried
+        for group in groups:        # one that only follows has its neighbours told already
+            if lead := next((other for other in groups if other is not group and _follows(group, other)), None):
+                group["follows"] = lead["id"]
+                group["shown"][0].pop("around", None)
         worded = any(folder == "research" for folder, _ in review._files(data, session_id))
         marks, liked = {}, 0
         for entry in s.feedback:
@@ -270,7 +294,9 @@ def case(data: Path, session_id: str) -> dict:
         figures = _figures(s)
     told = {"session_id": session_id, **about, "figures": figures, "models": settings.now().models(),
             "groups": [{"id": g["id"], "kind": g["kind"], "code": g["code"], "means": g["means"], "weight": g["weight"], "times": g["times"], "first_ms": g["first_ms"], "last_ms": g["last_ms"],
-                        **({"every_ms": g["every_ms"]} if g["every_ms"] else {}), **({"took_ms": g["took_ms"]} if g["took_ms"] else {}), **({"always_with": g["with"]} if g["with"] else {}),
+                        **({"every_ms": g["every_ms"]} if g["every_ms"] else {}), **({"took_ms": g["took_ms"]} if g["took_ms"] else {}),
+                        **({"refused_between": g["refused_between"]} if g.get("refused_between") else {}), **({"follows": g["follows"]} if "follows" in g else {}),
+                        **({"also": "seen from the headset as well"} if g.get("follows") and g["kind"] == "confirmed" else {}), **({"always_with": g["with"]} if g["with"] else {}),
                         "examples": g["shown"], "wishes": g["wishes"][:MOST_EXAMPLES], "marks": g.get("marks", [])[:MOST_EXAMPLES]} for g in groups],
             "marks": list(marks.values()), **({"words": said} if said else {})}
     text = _within(told)
@@ -399,6 +425,9 @@ def _measured(group: dict) -> str | None:
         return None
     low, high = (f"{ms / 1000:.1f}" for ms in took)
     span = f"{low} s" if low == high else f"{low} to {high} s"
+    if group["kind"] == "usable" and (tried := group.get("refused_between")):
+        many = ("one try", "two tries", "three tries", "four tries", "five tries", "six tries", "seven tries", "eight tries", "nine tries")
+        return f"{span} from being seen to being usable, and {many[tried - 1] if tried <= len(many) else f'{tried} tries'} in between {'was' if tried == 1 else 'were'} refused"
     return {"transcribed": f"It took {span}", "usable": f"{span} from being seen to being usable"}.get(group["kind"], f"The headset was back after {span}")
 
 
