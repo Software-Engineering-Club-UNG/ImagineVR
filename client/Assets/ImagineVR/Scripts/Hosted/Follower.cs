@@ -84,7 +84,7 @@ namespace ImagineVR
 
             // -------------------------------------------------------------- what is told
 
-            public void Commit(HostedCommit commit, Action<Dictionary<string, object>> happened, Action<string, long, long> firstShown = null)
+            public void Commit(HostedCommit commit, Action<Dictionary<string, object>> happened, Action<string, long, long> firstShown = null, Action<string, string> built = null)
             {
                 Rev = commit.Rev;
                 _newest = Math.Max(_newest, commit.Tick);
@@ -97,6 +97,7 @@ namespace ImagineVR
                             if (c.Text("c") == "put" && c.Get("by") is List<object> by && by.Count > 0 && by[0] is string req && _shownRequests.Add(req))
                                 firstShown?.Invoke(req, G, Rev);
                             Change(c.Text("c"), c, commit.Tick);
+                            if (c.Text("c") == "put" && c.Get("by") is List<object> && c.Under("s") is Dictionary<string, object> put) built?.Invoke(put.Text("op"), put.Text("id"));
                         }
                 }
                 finally { World.Quiet = false; }
@@ -595,6 +596,8 @@ namespace ImagineVR
         public event Action<HostedAct> Refused;
         /// <summary>Fired once per request when its first accepted `put` is shown on this headset (#305 #310).</summary>
         public event Action<string, long, long> FirstShown;
+        /// <summary>A wish, and no rule, has put that into the world: what it does, and the name of what it is about, if it has one.</summary>
+        public event Action<string, string> Built;
 
         /// <param name="make">A world with nothing in it, as the app has one.</param>
         public Follower(Func<World> make, Rig rig = null)
@@ -622,7 +625,7 @@ namespace ImagineVR
         /// <summary>One after another. What comes after new ground waits until that is there.</summary>
         void Plays()
         {
-            while (_shown != null && _waits.Count > 0 && _shown.Stands) _shown.Commit(_waits.Dequeue(), Happened, FirstShown);
+            while (_shown != null && _waits.Count > 0 && _shown.Stands) _shown.Commit(_waits.Dequeue(), Happened, FirstShown, Built);
             Answers();
             Hands();
         }

@@ -19,7 +19,10 @@ namespace ImagineVR
         SoundCheck _check;
         TerminalState _before;
         bool _hushed, _folded;
-        float _until;
+        float _until, _offered = -1f;
+
+        /// <summary>The first build, which whoever asks for help with nothing in their hands may have come for as well (#165).</summary>
+        public Action ShowsFirst;
 
         public void Init(Rig rig, Terminal terminal, Voice voice, World world)
         {
@@ -43,6 +46,12 @@ namespace ImagineVR
         void Update()
         {
             bool asks = Asks;
+            if (Time.unscaledTime < _offered && _rig.AltPressed && _rig.LeftGrabber.Held == null && _rig.RightGrabber.Held == null)
+            {
+                _offered = -1f;
+                End();
+                ShowsFirst();
+            }
             if (_check.Now == SoundCheck.Step.Closed)
             {
                 if (asks && !_voice.Recording) Begin();
@@ -104,6 +113,9 @@ namespace ImagineVR
             (string big, string small) = _check.Words(_rig.XrActive);
             Action<string> says = _check.Finds is SoundCheck.Found.NoMicrophone or SoundCheck.Found.NotAllowed or SoundCheck.Found.Silence ? _terminal.Error : _terminal.Say;
             says(big + ". " + small + (_check.Finds == SoundCheck.Found.Nothing ? "" : " " + Controls.AskHelp(_rig.XrActive) + (_check.Now == SoundCheck.Step.Has ? " to hear it." : " to try again.")));
+            if (_check.Finds == SoundCheck.Found.Nothing || ShowsFirst == null) return;
+            _terminal.Note(Controls.Alt.Name(_rig.XrActive) + " shows you a first build, step by step.");
+            _offered = Time.unscaledTime + Keeps;
         }
 
         void Quiets()

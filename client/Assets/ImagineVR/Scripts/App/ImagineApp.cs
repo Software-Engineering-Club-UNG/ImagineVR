@@ -24,6 +24,8 @@ namespace ImagineVR
         public TurnClient Client { get; private set; }
         public Voice Voice { get; private set; }
         public Hints Hints { get; private set; }
+        /// <summary>What a newcomer is shown, once by itself and again when they ask for it (#165).</summary>
+        public FirstBuild First { get; private set; }
         public HeldHelp Help { get; private set; }
         public VoiceTrial Trial { get; private set; }
         public Saves Saves { get; private set; }
@@ -137,6 +139,15 @@ namespace ImagineVR
             Help.Init(Rig);
             Trial = gameObject.AddComponent<VoiceTrial>();
             Trial.Init(Rig, Terminal, Voice, World);
+
+            First = new FirstBuild(Terminal, Rig, () => World, false)       // (Hints are beside the hands already)
+            {
+                Again = () => "To see it again: " + Controls.AskHelp(Rig.XrActive).ToLowerInvariant() + " with empty hands, and then " + Controls.Alt.Name(Rig.XrActive) + "."
+            };
+            First.Went += NextIdea;
+            Trial.ShowsFirst = () => First.Begin();
+            Conductor.Landed += s => First.Built(s.Op, s.Str("id"));
+            Conductor.TurnEnded += _ => First.Ended(Terminal.State == TerminalState.Problem ? First.Once : null);
 
             // the game drawn in front of the user, a story calling back, and characters' voices
             Hud = new GameObject("Hud").AddComponent<Hud>();
@@ -320,6 +331,12 @@ namespace ImagineVR
 
         void NextIdea()
         {
+            if (First.Idea != null)
+            {
+                Voice.Idea = First.Idea;
+                Terminal.SetHint(Voice.HintText());
+                return;
+            }
             var pool = new List<string>();
             if (World.Unbuilt) pool.AddRange(Places);
             else
@@ -378,6 +395,7 @@ namespace ImagineVR
             Rig.Haptic(true, 0.3f, 0.5f);
             Rig.Haptic(false, 0.3f, 0.5f);
             Welcome();
+            bool newcomer = StartWithSave == null && !FirstBuild.Known;
             if (StartWithSave != null)
             {
                 string path = StartWithSave, label = StartWithSaveLabel ?? "your hosted world";
@@ -388,6 +406,7 @@ namespace ImagineVR
             Preferences.Offer();
             NextIdea();
             Hints.Arm();
+            if (newcomer) First.Begin();
             yield return new WaitForSeconds(0.6f);
             yield return WatchServer();
         }
@@ -559,6 +578,7 @@ namespace ImagineVR
             DarkRoomSound();
 
             AutoFold();
+            First.Tick(Rig.AltPressed && Rig.LeftGrabber.Held == null && Rig.RightGrabber.Held == null && !World.Vehicle.Riding);
 
             // X (or R): a tap recentres the terminal, and holding it down resets everything
             if (Rig.MenuPressed && !Typing)
@@ -624,6 +644,7 @@ namespace ImagineVR
             SessionLog.Write("reset", "what", "everything", "why", why);
             Voice.Cancel();
             Trial.End();
+            First.End();
             Conductor.Abort();
             Saves.ForgetUndo();
             string old = Client.NewSession();
@@ -643,6 +664,7 @@ namespace ImagineVR
             Terminal.Note("started over: the world, what you were holding and the conversation are all cleared");
             Hints.Arm();
             NextIdea();
+            if (!FirstBuild.Known) First.Begin();
 
             Sfx.Play("whoosh", Terminal.transform.position, 0.7f, 0.8f);
             Rig.Haptic(true, 0.8f, 0.2f);
