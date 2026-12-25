@@ -289,6 +289,15 @@ namespace ImagineVR.Tests
         }
 
         [Test]
+        public void ReplacingTheWorldStartsANewBuilderSession()
+        {
+            Enters();
+            string before = _world.Session;
+            _world.NewWorld(++_stand.Generation, "load", "loaded", First);
+            Assert.AreNotEqual(before, _world.Session);
+        }
+
+        [Test]
         public void AWishIsAskedForUnderALeaseAndOnceMoreWhenTheBuilderHasForgottenThePlace()
         {
             _service.Turn = call => call.Attempt == "1" ? (409, "{\"code\":\"unknown_session\"}") : (200, Service.Built);
