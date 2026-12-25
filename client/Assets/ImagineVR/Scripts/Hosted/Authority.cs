@@ -70,7 +70,7 @@ namespace ImagineVR
         readonly Dictionary<string, (double Value, double Rate, float At)> _clocks = new Dictionary<string, (double, double, float)>();
         int _dug, _ridden;
         string _armed;      // what fires the guns of the ride, as it was told last
-        string _gauge = "";      // and its dashboard, and the step at which that was told: on foot there is none, and nobody has got off anything
+        string _gauge;      // and its dashboard, and the step at which that was told
         long _gauged;
 
         readonly List<HostedState.Thing> _now = new List<HostedState.Thing>();
@@ -447,6 +447,7 @@ namespace ImagineVR
         void Ride()
         {
             int riding = Wearer.Ride;
+            if (riding == 0 && _ridden == 0) return;        // (who gets off is put on their feet, and who rode nothing stays where they are)
             string armed = _world.Vehicle.Guns, gauge = riding != 0 ? _world.Play.Gauge : "";
             // (the dashboard changes all the time: twice a second is enough for that)
             if (riding == _ridden && armed == _armed && (gauge == _gauge || Tick - _gauged < 45)) return;

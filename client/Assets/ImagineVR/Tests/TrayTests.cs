@@ -143,6 +143,7 @@ namespace ImagineVR.Tests
             yield return Until_(() => _world.Watch.Watch, "they let somebody watch");
             Screens.Go(HostPage.Watch);
             yield return Passes(1.6f);
+            Assert.IsFalse(_world.Authority.Wearer.Put, "they stand where they stood: nothing has put them anywhere since");
         }
 
         // ------------------------------------------------------------------ the mouse and the page
