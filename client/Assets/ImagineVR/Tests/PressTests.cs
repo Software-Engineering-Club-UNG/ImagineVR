@@ -193,12 +193,31 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1, Count("pulled"));
         }
 
+        [UnityTest]
+        public IEnumerator WhatCanBeRiddenIsGotIntoWhenItsRuleDoesNotFire()
+        {
+            yield return Built();
+            Play("{'op':'spawn','id':'cart','asset':'golf_cart','at':[0,0,8]}", "{'op':'when','id':'honks','event':'press','target':'cart','if':'coins >= 1','do':[{'act':'add','var':'rung'}]}");
+            yield return Seconds(0.5f);
+            _world.Play.Set("coins", 1.0);
+            yield return Aim("cart", 2f);
+            Assert.AreEqual("Pull the trigger", Says);
+            yield return Pulls();
+            Assert.AreEqual((1, 1, false), (Count("rung"), Clicks, _vehicle.Riding), "a rule about it comes first");
+            _world.Play.Set("coins", 0.0);
+            yield return Seconds(0.6f);
+            Assert.IsNull(Says, "it isn't locked: they can get in");
+            yield return Pulls();
+            Assert.AreEqual((1, 1, 0, true), (Count("rung"), Clicks, Dull, _vehicle.Riding));
+        }
+
         /// <summary>How it looks to whoever stands there: left in $CHECK_OUT/press, to be looked at. The words are over the switch, are seen whole, and cover nothing of it.</summary>
         [UnityTest]
         public IEnumerator TheWordsStandOverTheSwitch()
         {
             Play("{'op':'sky','preset':'morning','t':0.1}");
             yield return Built();
+            _rigObject.GetComponentInChildren<Terminal>().gameObject.SetActive(false);      // (it would stand before the bell)
             foreach (string id in new[] { "gate", "bell", "lever" })
             {
                 Vector3 at = Middle(id), eyes = new Vector3(at.x + 0.3f, 1.65f, at.z - 1.9f);

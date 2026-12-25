@@ -664,8 +664,8 @@ namespace ImagineVR
             else if (h != null) subject = Rules.Of(h);
             else return Rules.Press.None;
             Rules.Press now = Rules.PressOf(subject, named);
-            // (a cart whose lever has been used up can still be got into)
-            return now == Rules.Press.Used && PointedRide(hand, out _, out _, out _, allowance) != 0 ? Rules.Press.None : now;
+            // (a cart whose rule doesn't fire now can still be got into)
+            return now != Rules.Press.None && now != Rules.Press.Works && PointedRide(hand, out _, out _, out _, allowance) != 0 ? Rules.Press.None : now;
         }
 
         static readonly int RealId = Shader.PropertyToID("_ImReal");

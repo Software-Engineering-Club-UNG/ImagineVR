@@ -103,9 +103,9 @@ namespace ImagineVR
         public static string Words(Rules.Press press, bool xr, bool right) => press switch
         {
             Rules.Press.Works => "<b>" + Controls.Pull(xr, right) + "</b>",
-            Rules.Press.Soon => Terminal.Tag(Terminal.Dim, "Not yet"),
-            Rules.Press.Locked => Terminal.Tag(Terminal.Dim, "Locked"),
-            _ => Terminal.Tag(Terminal.Dim, "Used up")
+            Rules.Press.Soon => Terminal.Tag(Terminal.Text, "Not yet"),
+            Rules.Press.Locked => Terminal.Tag(Terminal.Text, "Locked"),
+            _ => Terminal.Tag(Terminal.Text, "Used up")
         };
     }
 }
