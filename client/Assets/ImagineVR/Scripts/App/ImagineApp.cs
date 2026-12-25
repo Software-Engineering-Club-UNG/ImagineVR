@@ -136,7 +136,7 @@ namespace ImagineVR
             Help = gameObject.AddComponent<HeldHelp>();
             Help.Init(Rig);
             Trial = gameObject.AddComponent<VoiceTrial>();
-            Trial.Init(Rig, Terminal, Voice);
+            Trial.Init(Rig, Terminal, Voice, World);
 
             // the game drawn in front of the user, a story calling back, and characters' voices
             Hud = new GameObject("Hud").AddComponent<Hud>();

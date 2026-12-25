@@ -10,29 +10,39 @@ namespace ImagineVR
     public sealed class VoiceTrial : MonoBehaviour
     {
         const float Keeps = 20f;        // seconds, for whoever wants to hear it
+        const float Rests = 0.3f;       // a stick that is pushed less only has a thumb on it
 
         Rig _rig;
         Terminal _terminal;
         Voice _voice;
+        World _world;
         SoundCheck _check;
         TerminalState _before;
         bool _hushed, _folded;
         float _until;
 
-        public void Init(Rig rig, Terminal terminal, Voice voice)
+        public void Init(Rig rig, Terminal terminal, Voice voice, World world)
         {
             _rig = rig;
             _terminal = terminal;
             _voice = voice;
+            _world = world;
             _check = new SoundCheck(gameObject);
         }
 
         /// <summary>It listens, or plays what it heard: nobody else does then.</summary>
         bool Goes => _check.Now is SoundCheck.Step.Listens or SoundCheck.Step.Plays;
 
+        /// <summary>
+        /// They ask for it. In a headset the stick that is clicked is the one that they walk and drive with, and a thumb that pushes it clicks it by accident:
+        /// there it only counts while they stand still, on their own feet.
+        /// </summary>
+        bool Asks => _rig.HelpPressed && _rig.LeftGrabber.Held == null && _rig.RightGrabber.Held == null
+            && (!_rig.XrActive || _rig.MoveStick.magnitude < Rests && !_world.Vehicle.Riding && !_world.Vehicle.Climber.Active);
+
         void Update()
         {
-            bool asks = _rig.HelpPressed && _rig.LeftGrabber.Held == null && _rig.RightGrabber.Held == null;
+            bool asks = Asks;
             if (_check.Now == SoundCheck.Step.Closed)
             {
                 if (asks && !_voice.Recording) Begin();

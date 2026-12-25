@@ -107,7 +107,7 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
-        public IEnumerator WorstCaseLobbyPausePrivacyAndSavesMenusNeverExceedEightRows()
+        public IEnumerator InTheirWorstCaseLobbyPausePrivacyAndSavesCanStillBeReadAndReached()
         {
             _app = new GameObject("App");
             QuestLobby lobby = _app.AddComponent<QuestLobby>();

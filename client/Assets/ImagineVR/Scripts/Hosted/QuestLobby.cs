@@ -272,7 +272,7 @@ namespace ImagineVR
                     title = "Watching & privacy";
                     // (there is room for three lines, and each choice says itself whether it is on. The last sentence is what they agree to: it is never the one to be shortened)
                     text = (_link.WatchEnabled
-                        ? "Help: fireflies. Mischief: ducks, hats. " + Controls.Alt.Name(_rig.XrActive) + " then sends them away."
+                        ? "Help: fireflies. Mischief: ducks and hats; " + Controls.Alt.Name(_rig.XrActive) + " sends them away."
                         : "Watch shows the Mac your world, never sound, saves or keys.") + " Research keeps your words on the Mac; a few may go to its AI for notes.";
                     Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
                     if (_link.WatchEnabled)
