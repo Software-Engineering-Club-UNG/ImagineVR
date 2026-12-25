@@ -94,7 +94,7 @@ namespace ImagineVR
                 heard = heard.Trim();
                 if (heard.Length > 70) heard = heard.Substring(0, 69).TrimEnd() + "…";
                 _macHeard = true;
-                _macSays = ("The Mac heard", "“" + heard + "” It cost nothing, and nothing is built from it.");
+                _macSays = ("The Mac heard", "“" + heard + "” It was free, and nothing is built.");
             }
             if (!notice.Final) return;
             _tried = null;

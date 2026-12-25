@@ -79,16 +79,22 @@ namespace ImagineVR.Tests
         /// <summary>The panel as it is just now, left in $CHECK_OUT to be looked at.</summary>
         internal static void Pictured(RectTransform panel, string name)
         {
-            if (!(Environment.GetEnvironmentVariable("CHECK_OUT") is string kept)) return;
             Canvas.ForceUpdateCanvases();
-            var eye = new RenderTexture(1200, 960, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
             Camera cam = panel.GetComponent<Canvas>().worldCamera;
             var stood = new Pose(cam.transform.position, cam.transform.rotation);
             cam.transform.SetPositionAndRotation(panel.position - panel.forward * 0.95f, panel.rotation);
+            Pictured(cam, name);
+            cam.transform.SetPositionAndRotation(stood.position, stood.rotation);
+        }
+
+        /// <summary>What is before that camera, from where it is.</summary>
+        internal static void Pictured(Camera cam, string name)
+        {
+            if (!(Environment.GetEnvironmentVariable("CHECK_OUT") is string kept)) return;
+            var eye = new RenderTexture(1200, 960, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
             cam.targetTexture = eye;
             cam.Render();
             cam.targetTexture = null;
-            cam.transform.SetPositionAndRotation(stood.position, stood.rotation);
             RenderTexture was = RenderTexture.active;
             RenderTexture.active = eye;
             var picture = new Texture2D(eye.width, eye.height, TextureFormat.RGB24, false);

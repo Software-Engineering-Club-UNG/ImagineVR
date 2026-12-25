@@ -247,9 +247,12 @@ namespace ImagineVR.Tests
             yield return Press(Key.H);
             Assert.AreEqual((TerminalState.Listening, true, false), (_app.Terminal.State, _ear.IsOpen, _app.Voice.enabled));
             yield return Until(() => Printed().Contains("Say something."), "what to do");
-            yield return Hears(3.5f, FakeEar.Speech());
+            yield return Hears(1f, FakeEar.Speech(0.06f));
+            QuestLobbyTests.Pictured(_app.Rig.Cam, "microphone-alone-1-hears");
+            yield return Hears(3f, FakeEar.Speech());
             Assert.AreEqual((TerminalState.Ready, false, true), (_app.Terminal.State, _ear.IsOpen, _app.Voice.enabled));
             yield return Until(() => Printed().Contains("That was good.") && Printed().Contains("Press H to hear it."), "how it was");
+            QuestLobbyTests.Pictured(_app.Rig.Cam, "microphone-alone-2-good");
             Assert.AreEqual("is silent", Speaker());
             yield return Press(Key.H);
             Assert.AreEqual("plays", Speaker());
@@ -298,6 +301,7 @@ namespace ImagineVR.Tests
             yield return Until(() => !_ear.IsOpen, "the end of it");
             Assert.Greater(Time.time - began, 3f);
             yield return Until(() => Printed().Contains("I hear nothing.") && Printed().Contains("Press H to try again."), "what is wrong");
+            QuestLobbyTests.Pictured(_app.Rig.Cam, "microphone-alone-3-silence");
             Assert.AreEqual((TerminalState.Ready, true), (_app.Terminal.State, _app.Voice.enabled));
 
             _app.ResetEverything("test");
