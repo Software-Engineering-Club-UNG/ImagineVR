@@ -55,6 +55,8 @@ namespace ImagineVR.Tests
         /// <summary>How many there are of each name, without the numbers in it.</summary>
         static Dictionary<string, int> Named(Type kind) => Resources.FindObjectsOfTypeAll(kind).GroupBy(each => System.Text.RegularExpressions.Regex.Replace(each.name, "[0-9]+", "#")).ToDictionary(each => each.Key, each => each.Count());
 
+        static string More(Type kind, Dictionary<string, int> than) => string.Join(", ", Named(kind).Select(each => (each.Key, More: each.Value - than.GetValueOrDefault(each.Key))).Where(each => each.More > 0).OrderByDescending(each => each.More).Take(14).Select(each => each.Key + " +" + each.More));
+
         static readonly System.Text.RegularExpressions.Regex Went = new System.Text.RegularExpressions.Regex(@"^(creature|mover) .*: at \((.*?)\) \| \((.*?)\)$");
 
         static bool Passes(string line)
@@ -199,12 +201,14 @@ namespace ImagineVR.Tests
                 GC.Collect();
                 long[] now = Kinds.Select(kind => (long)Resources.FindObjectsOfTypeAll(kind).Length).Concat(new[] { Profiler.GetTotalAllocatedMemoryLong() >> 10, GC.GetTotalMemory(true) >> 10 }).ToArray();
                 counts.Add(now);
-                if (round == 4) early = Kinds.Select(Named).ToArray();
+                if (round == 1) early = Kinds.Select(Named).ToArray();
+                else if (round > 1 && file != null)
+                    File.WriteAllLines(Path.ChangeExtension(file, "txt"), Kinds.Select((kind, i) => kind.Name + " since the second round, after " + round + ": " + More(kind, early[i])));
                 if (file != null) File.AppendAllText(file, "{\"round\":" + round + ",\"at_s\":" + (int)(Time.realtimeSinceStartupAsDouble - from) + ",\"took_s\":" + (Time.realtimeSinceStartupAsDouble - began).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
                     + "," + string.Join(",", Kinds.Select((kind, i) => "\"" + kind.Name + "\":" + now[i])) + ",\"native_kb\":" + now[Kinds.Length] + ",\"managed_kb\":" + now[Kinds.Length + 1] + "}\n");
                 // three wishes in a round, and no more in a minute than the service takes from anybody (TURNS_PER_MINUTE): nobody speaks as fast as this
-                double rest = began + 12.0 - Time.realtimeSinceStartupAsDouble;
-                if (round >= 5 && rest > 0.0) yield return Waits(rest);
+                double rest = began + 10.5 - Time.realtimeSinceStartupAsDouble;
+                if (rest > 0.0) yield return Waits(rest);
                 round++;
             }
             while (round < 3 || Time.realtimeSinceStartupAsDouble - from < seconds);
@@ -217,7 +221,7 @@ namespace ImagineVR.Tests
                 // the least of the last four, against the least of four in the middle: what is only not yet swept up is not counted
                 double grew = (counts.Skip(counts.Count - 4).Min(c => c[i]) - counts.Skip(half - 2).Take(4).Min(c => c[i])) / (double)(counts.Count - half - 1);
                 Note(Kinds[i].Name + ": " + grew.ToString("0.00") + " more in each round");
-                Note("  since the fifth: " + string.Join(", ", Named(Kinds[i]).Select(each => (each.Key, More: each.Value - early[i].GetValueOrDefault(each.Key))).Where(each => each.More > 2).OrderByDescending(each => each.More).Take(12).Select(each => each.Key + " +" + each.More)));
+                Note("  since the second: " + More(Kinds[i], early[i]));
                 if (grew > 1.0) { worst++; Note("  too many"); }
             }
             Assert.AreEqual(0, worst, "something of each world stays when it is gone");
