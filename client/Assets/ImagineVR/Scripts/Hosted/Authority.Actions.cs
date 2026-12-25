@@ -14,6 +14,8 @@ namespace ImagineVR
 
         public void Unposed() => Wearer.Unposed();
 
+        public bool Listens(string id) => Creature.Listens(_world, id);
+
         /// <summary>Acts are ordered for the seat, even when its connection changes.</summary>
         public Dictionary<string, object> Acted(Dictionary<string, object> said)
         {

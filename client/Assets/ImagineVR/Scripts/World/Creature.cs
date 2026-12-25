@@ -61,13 +61,15 @@ namespace ImagineVR
         public bool StayDown;
         /// <summary>Someone with a persona or a name: what the user says while facing them is said to them.</summary>
         public bool Talks;
+        /// <summary>Whether a statement makes someone of what it is about.</summary>
+        public static bool IsSomeone(Statement s) => s != null && (s.Has("persona") || s.Has("name"));
         string _role = "";
         float _damage = 8f, _sight = 30f, _readyAt, _windupUntil = -1f, _flinchUntil = -1f;
 
         /// <summary>What a spawn or a `modify` says about how it behaves: `behavior`, `speed`, `damage`, `sight`.</summary>
         public void Configure(Statement s)
         {
-            if (s.Has("persona") || s.Has("name")) Talks = true;
+            if (IsSomeone(s)) Talks = true;
             if (s.Has("damage")) _damage = Mathf.Clamp(s.Num("damage"), 0f, 1000f);
             if (s.Has("sight")) { _sight = Mathf.Clamp(s.Num("sight"), 1f, 200f); _sighted = true; }
             if (s.Has("speed")) { _speed = Mathf.Clamp(s.Num("speed"), 0.1f, 6f); _paced = true; }

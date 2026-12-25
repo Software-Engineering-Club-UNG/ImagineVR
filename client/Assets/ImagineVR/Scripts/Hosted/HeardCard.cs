@@ -24,6 +24,8 @@ namespace ImagineVR
         static readonly float[] Sizes = { 46f, 38f, 31f, 25f, 20f };
         /// <summary>There are words behind it, and none of them may be read through it.</summary>
         static readonly Color Back = HostLook.Of("#0B0D12", 1f), Raised = HostLook.Of("#1C212B", 1f), Lit = HostLook.Of("#8A4420", 1f);
+        /// <summary>So many of them fit on the first of the three, which says whom it tells if that is a character.</summary>
+        const int Letters = 19;
         /// <summary>So long it is only looked at: what was pressed as it came was meant for something else.</summary>
         const float Settles = 0.4f;
 
@@ -90,6 +92,10 @@ namespace ImagineVR
             _title.text = draft.Unsure ? draft.Message : "I heard";
             _title.color = draft.Unsure ? HostLook.Yellow : HostLook.Dim;
             _words.text = draft.Text;
+            string build = draft.To == null ? "Build it" : "Tell " + TurnClient.NameOf(draft.To);
+            if (build.Length > Letters) build = "Tell them";
+            _ways[0].Name.text = build;
+            _ways[0].Name.fontSize = build.Length > 13 ? 26f : 36f;
             float needs = 0f;
             foreach (float size in Sizes)
             {

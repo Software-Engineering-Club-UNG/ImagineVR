@@ -472,7 +472,10 @@ namespace ImagineVR
                     ? Creature.Create(World, def, thing.At, thing.Size.x, thing.Tint, thing.Role ?? "still", thing.Of)
                     : Mover.Create(World, def, new Route(new List<Vector3> { thing.At, thing.At + thing.Q * Vector3.forward }, false), 0f, 0f, thing.Size, thing.Tint, thing.Of);
                 g.Extras.Add(made);
-                return thing.As == "creature" ? made.GetComponent<Creature>() : (Component)made.GetComponent<Mover>();
+                if (thing.As != "creature") return made.GetComponent<Mover>();
+                Creature it = made.GetComponent<Creature>();
+                it.Talks = Creature.IsSomeone(g.Source);
+                return it;
             }
 
             void Settle(string of)

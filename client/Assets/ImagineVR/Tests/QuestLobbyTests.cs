@@ -420,7 +420,7 @@ namespace ImagineVR.Tests
 
                 var sent = new List<string>();
                 bool goes = false;
-                play.Types = wish => { sent.Add(wish); return goes ? "1111222233334444" : null; };
+                play.Types = (wish, _) => { sent.Add(wish); return goes ? "1111222233334444" : null; };
                 Field("_menu").SetValue(lobby, true);
                 // the trigger that is held as it opens writes nothing
                 PointAt("a");

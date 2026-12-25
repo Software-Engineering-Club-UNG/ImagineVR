@@ -23,6 +23,8 @@ namespace ImagineVR
         WorldWishQueue.Applied Play(Statement s, string request, int line);
         /// <summary>Of the wish in hand nothing more comes.</summary>
         void Ends();
+        /// <summary>Whether that character is still there to be spoken to.</summary>
+        bool Listens(string id);
         /// <summary>The place as statements, for a builder that has forgotten it.</summary>
         string Statements();
         /// <summary>How whoever wears the headset is now, and when that was by its clock, in ms.</summary>
@@ -223,7 +225,7 @@ namespace ImagineVR
             _capabilities = capabilities ?? TurnClient.Capabilities;
             _trace = trace;
             Offers = new Offers(_clock, said => { if (_link == null || !Connected) return false; Say(said); return true; });
-            _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, PlayLine);
+            _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, PlayLine, _world.Listens);
         }
 
         public void Start() { Task.Run(Connects); }

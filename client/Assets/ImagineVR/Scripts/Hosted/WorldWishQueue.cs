@@ -39,14 +39,16 @@ namespace ImagineVR
         readonly Action<Wish> _ask, _cut, _restore;
         readonly Action<Dictionary<string, object>> _tell;
         readonly Func<Statement, Applied> _play;
+        /// <summary>Whether that character is still there to be spoken to.</summary>
+        readonly Func<string, bool> _listens;
         Stage _stage;
         bool _restoringAfterStop;
         bool _lease;
         double _now;
         long _g, _rev;
 
-        public WorldWishQueue(Action<Wish> ask, Action<Wish> cut, Action<Wish> restore, Action<Dictionary<string, object>> tell, Func<Statement, Applied> play) =>
-            (_ask, _cut, _restore, _tell, _play) = (ask, cut, restore, tell, play);
+        public WorldWishQueue(Action<Wish> ask, Action<Wish> cut, Action<Wish> restore, Action<Dictionary<string, object>> tell, Func<Statement, Applied> play,
+            Func<string, bool> listens = null) => (_ask, _cut, _restore, _tell, _play, _listens) = (ask, cut, restore, tell, play, listens ?? (_ => true));
 
         public Wish Current => _wishes.Count == 0 ? null : _wishes[0];
 
@@ -72,6 +74,14 @@ namespace ImagineVR
         void Start()
         {
             if (!_lease || _stage != Stage.Waiting || Current == null) return;
+            if (Current.To != null && !_listens(Current.To))
+            {
+                // they were speaking to someone who has gone since: it is not quietly told to anyone else
+                Wish unheard = Current;
+                Tell(unheard, "failed", "nobody_there");
+                Next(unheard);
+                return;
+            }
             _stage = Stage.Asking;
             Current.Updated = _now;
             _ask(Current);

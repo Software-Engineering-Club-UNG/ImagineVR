@@ -106,8 +106,8 @@ namespace ImagineVR.Tests
         {
             var typed = new List<string>();
             int said = 0, stopped = 0;
-            _play.Types = text => { typed.Add(text); return typed.Count == 1 ? First : null; };
-            _play.Speaks = wav => { said++; return Second; };
+            _play.Types = (text, _) => { typed.Add(text); return typed.Count == 1 ? First : null; };
+            _play.Speaks = (wav, _) => { said++; return Second; };
             _play.Stops = () => stopped++;
             yield return Enters("{'op':'sky','preset':'day','t':0.1}", "{'op':'spawn','id':'lamp','asset':'street_lamp','at':[0,0,4]}");
             Assert.IsFalse(_play.Terminal.gameObject.activeSelf || _play.Voice.enabled, "nothing is asked for before they are in it");

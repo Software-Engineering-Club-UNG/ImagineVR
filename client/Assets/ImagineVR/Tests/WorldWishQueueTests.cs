@@ -90,6 +90,25 @@ namespace ImagineVR.Tests
         }
 
         [Test]
+        public void WhatWasSaidToSomeoneWhoHasGoneIsNotToldToAnybodyElse()
+        {
+            var told = new List<Dictionary<string, object>>();
+            var sent = new List<string>();
+            var there = new HashSet<string> { "ann", "bob" };
+            var queue = new WorldWishQueue(wish => sent.Add(wish.Request), _ => { }, _ => { }, told.Add, _ => new WorldWishQueue.Applied(false, false, 1, 0), there.Contains);
+            queue.Arrives("a", null);
+            queue.Arrives("b", "ann");
+            queue.Arrives("c", "bob");
+            queue.Lease(true);
+            there.Remove("ann");        // while the first of them was in hand
+            queue.Stop("a");
+            CollectionAssert.AreEqual(new[] { "a", "c" }, sent);
+            Assert.AreEqual(("b", "failed", "nobody_there"), (told[1].Text("request"), told[1].Text("over"), told[1].Text("code")));
+            Assert.AreEqual("c", queue.Current.Request);
+            Assert.AreEqual(2, told.Count);
+        }
+
+        [Test]
         public void StoppingAllOrStoppingWhileAskingReportsStoppedWithoutHanging()
         {
             var told = new List<Dictionary<string, object>>();

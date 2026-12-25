@@ -82,8 +82,8 @@ namespace ImagineVR
             _letters = new KeyPad(_panel);
             _play = HostedPlay.Of(transform, _rig);
             _link = MacLink.OfThisHeadset(_play.Follower);
-            _play.Types = text => _link.Wish(text);
-            _play.Speaks = wav => _link.Wish(wav);
+            _play.Types = (text, to) => _link.Wish(text, to);
+            _play.Speaks = (wav, to) => _link.Wish(wav, to);
             _play.Stops = _link.StopWishes;
             _play.Draft = () => _link.Draft;
             _play.Builds = draft => _link.Build(draft);

@@ -11,7 +11,7 @@ namespace ImagineVR.Tests
     public sealed class AddressedTests : InApp
     {
         // the user stands in the first room and faces the door to the second, two metres off
-        const string Rooms = "{\"op\":\"structure\",\"id\":\"inn\",\"entry\":\"hall\",\"enter\":true,\"zones\":[" +
+        internal const string Rooms = "{\"op\":\"structure\",\"id\":\"inn\",\"entry\":\"hall\",\"enter\":true,\"zones\":[" +
             "{\"id\":\"hall\",\"center\":[0,0,0],\"size\":[6,3,4],\"openings\":[{\"side\":\"north\",\"door\":\"way\"}]}," +
             "{\"id\":\"wall\",\"center\":[0,0,2.2],\"size\":[2,3,0.4],\"openings\":[{\"side\":\"north\"},{\"side\":\"south\"}]}," +
             "{\"id\":\"shop\",\"center\":[0,0,5.4],\"size\":[6,3,6],\"openings\":[{\"side\":\"south\"}]}],\"doors\":[{\"id\":\"way\"}]}";

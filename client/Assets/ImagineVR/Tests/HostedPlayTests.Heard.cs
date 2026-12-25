@@ -40,7 +40,7 @@ namespace ImagineVR.Tests
             _play.Draft = () => _draft;
             _play.Builds = draft => { _did.Add("build " + draft.Text); _draft = null; return Second; };
             _play.LetsGo = draft => { _did.Add("no"); _draft = null; };
-            _play.Speaks = wav => { _did.Add("say"); return First; };
+            _play.Speaks = (wav, _) => { _did.Add("say"); return First; };
             _play.Acts = (what, fields) => { _acts.Add(new HostedAct { Do = what, G = 1, Number = _acts.Count + 1 }); return _acts.Last(); };
             Points(null, true);
             Points(null, false);

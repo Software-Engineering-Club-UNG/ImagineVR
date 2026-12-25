@@ -251,10 +251,11 @@ namespace ImagineVR.Tests
         }
 
         /// <summary>In the world of a Mac that knows how, or doesn't.</summary>
-        IEnumerator InAWorld(bool can)
+        IEnumerator InAWorld(bool can, byte[] world = null)
         {
             yield return Opens();
             _mac = new StandInMac { Can = can ? new List<object> { "check-v1" } : null };
+            if (world != null) _mac.World = world;
             Link.Dispose();
             HostedPlay play = Of<HostedPlay>("_play");
             var link = new MacLink(HeadsetSelf.Here("ABCD"), new HostedKeep(Path.Combine(_data, "keep"), "1.0.0-test"), play.Follower, new Nearby(), null, null, (by, reach) =>
@@ -428,6 +429,31 @@ namespace ImagineVR.Tests
             Object.DestroyImmediate(_app);
             foreach (string file in Directory.GetFiles(_data, "*", SearchOption.AllDirectories))
                 foreach (string never in new[] { "fifteen", "blue hat", "red boat" }) StringAssert.DoesNotContain(never, File.ReadAllText(file), file);
+        }
+
+        [UnityTest]
+        public IEnumerator WhomTheyLookAtIsSaidToTheMacWithTheirWords()
+        {
+            byte[] world;
+            using (var mac = new OwnWorld())
+            {
+                yield return PlayedService.Until(() => mac.Authority.Stands, "there is no ground");
+                mac.Play("{'op':'spawn','id':'ann','asset':'knight','name':'Ann','behavior':'still','at':[0,0,3]}");
+                world = mac.Authority.Snapshot();
+            }
+            yield return InAWorld(false, world);
+            HostedPlay play = Of<HostedPlay>("_play");
+            foreach (bool away in new[] { false, true })
+            {
+                _rig.Head.rotation = Quaternion.Euler(0f, away ? 180f : 0f, 0f);
+                int before = _mac.Wished.Count;
+                yield return Down(GamepadButton.South);
+                for (float until = Time.time + 0.6f; Time.time < until;) { _ear.Hears(0.05f, FakeEar.Speech()); yield return null; }
+                yield return Down();
+                Assert.IsTrue(play.Type("good morning"));
+                yield return Until(() => _mac.Wished.Count == before + 2, "the Mac was not asked");
+                foreach (StandInMac.Came each in _mac.Wished.Skip(before)) Assert.AreEqual(away ? null : "ann", each.To, each.Type);
+            }
         }
 
         [UnityTest]

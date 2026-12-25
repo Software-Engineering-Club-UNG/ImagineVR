@@ -11,9 +11,9 @@ namespace ImagineVR
     /// </summary>
     public sealed class HostedPlay : MonoBehaviour
     {
-        /// <summary>Sends what was typed or said, and gives the name of that request or null.</summary>
-        public Func<string, string> Types = _ => null;
-        public Func<byte[], string> Speaks = _ => null;
+        /// <summary>Sends what was typed or said, to the character of that id or with null to the builder, and gives the name of that request or null.</summary>
+        public Func<string, string, string> Types = (_, _) => null;
+        public Func<byte[], string, string> Speaks = (_, _) => null;
         public Action Stops = () => { };
         public Func<string, Dictionary<string, object>, HostedAct> Acts = (_, _) => null;
         public Func<string, string> Saves = _ => null;
@@ -481,19 +481,29 @@ namespace ImagineVR
         // ------------------------------------------------------------------ what they ask for
 
         /// <summary>False if it could not be sent, and whoever wrote it had better keep it.</summary>
-        public bool Type(string text) => Asked(Types(text), text);
+        public bool Type(string text)
+        {
+            string to = Addressed;
+            return Asked(Types(text, to), text, to);
+        }
+
         public void Say(byte[] wav)
         {
             if (_over != null) NotBuilt(_over);     // they have said it again
             _over = null;
-            Asked(Speaks(wav), Terminal.Ellipsis);
+            string to = Addressed;
+            Asked(Speaks(wav, to), Terminal.Ellipsis, to);
         }
 
-        bool Asked(string request, string text)
+        /// <summary>Whom they speak to, by what is before them here as they let go of the button or send what they typed: as for who plays alone.</summary>
+        string Addressed => Creature.Addressed(Follower.World, _rig.Head);
+
+        bool Asked(string request, string text, string to)
         {
             object line = Terminal.Prompt(text);
             if (request != null) _open[request] = line;
             else Terminal.Error("That could not be sent just now. Say it again in a moment.");
+            if (request != null && to != null) Terminal.Note("to " + TurnClient.NameOf(to));
             Now(request == null ? "Not sent." : null);
             return request != null;
         }
@@ -566,7 +576,7 @@ namespace ImagineVR
         {
             LetsGo(draft);
             _card.Show(null, false);
-            if (_drafted.Remove(draft.Request)) Terminal.Note("Not built.");
+            if (_drafted.Remove(draft.Request)) Terminal.Note(draft.To == null ? "Not built." : "Not said.");
         }
 
         /// <summary>What the status line says: how it is with the last that is still open, or what went wrong with the one before.</summary>

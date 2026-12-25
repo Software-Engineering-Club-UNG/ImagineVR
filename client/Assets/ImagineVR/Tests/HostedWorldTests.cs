@@ -170,6 +170,8 @@ namespace ImagineVR.Tests
             public Dictionary<string, object> Acted(Dictionary<string, object> said) => throw new NotSupportedException();
 
             public void Ends() { Ended++; }
+            public string Gone;      // whom nobody can speak to any more
+            public bool Listens(string id) => id != Gone;
             public string Statements() => "{\"op\":\"sky\",\"time\":\"day\"}\n";
             public void Holding(long? left, long? right) { Held = (left, right); for (int i = 0; i < Commits; i++) Changes(); }
             public byte[] Snapshot() => Encoding.UTF8.GetBytes("{\"op\":\"snapshot\",\"rev\":" + Revision + "}\n");

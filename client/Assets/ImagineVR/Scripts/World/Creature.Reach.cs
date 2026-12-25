@@ -32,6 +32,37 @@ namespace ImagineVR
             return false;
         }
 
+        /// <summary>
+        /// The character of that world whom somebody with their head there is speaking to, if any: someone with a persona or a name, within five metres, that they are
+        /// looking at and can see: nobody hears through a wall or a closed door. What they say goes to that character and not to the builder.
+        /// </summary>
+        public static string Addressed(World world, Transform head)
+        {
+            if (world == null || head == null) return null;
+            string best = null;
+            float bestScore = float.MaxValue;
+            Physics.SyncTransforms();       // a door that has just swung
+            foreach (Creature c in All)
+            {
+                if (!HostedState.Of(world, c) || !c.Up || string.IsNullOrEmpty(c.GroupId) || !c.Talks) continue;
+                Vector3 to = c.transform.position + Vector3.up * (c.Height * 0.8f) - head.position;
+                float d = to.magnitude;
+                if (d > 5f) continue;
+                float angle = Vector3.Angle(head.forward, to);
+                if (angle > 28f) continue;
+                float score = d + angle * 0.08f;
+                if (score < bestScore && c.Seen(head.position)) { bestScore = score; best = c.GroupId; }
+            }
+            return best;
+        }
+
+        /// <summary>Is there still someone by that id in that world to speak to? One knocked over who will get up again counts.</summary>
+        public static bool Listens(World world, string id)
+        {
+            foreach (Creature c in All) if (HostedState.Of(world, c) && c.GroupId == id && c.Talks && !c.Finished) return true;
+            return false;
+        }
+
         /// <summary>Is it in plain sight from there? Over a counter, or under an awning, its face or its middle is enough.</summary>
         public bool Seen(Vector3 from)
         {

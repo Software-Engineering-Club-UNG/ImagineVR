@@ -18,7 +18,9 @@ namespace ImagineVR
         public string Request, Text, Message;
         /// <summary>The recogniser was unsure of it. Else it is shown because they want to see all of them.</summary>
         public bool Unsure;
-        internal string To, Preferences;
+        /// <summary>The character that it was said to, or null: the builder.</summary>
+        public string To;
+        internal string Preferences;
         internal double Since;
     }
 

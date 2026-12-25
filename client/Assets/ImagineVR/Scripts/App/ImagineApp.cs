@@ -95,7 +95,7 @@ namespace ImagineVR
             Client.PlayState = World.Play.Header;
             Client.History = () => Saves.History();
             Client.Outcomes = World.Outcomes.Header;
-            Client.TalkTo = Addressed;
+            Client.TalkTo = () => Creature.Addressed(World, Rig != null ? Rig.Head : null);
             Client.World = World;
             Client.RestoredChanged += OnRestored;
             TextAsset version = Resources.Load<TextAsset>("CatalogVersion");
@@ -224,32 +224,6 @@ namespace ImagineVR
         }
 
         public Hud Hud { get; private set; }
-
-        /// <summary>
-        /// The character the user is speaking to, if any: someone with a persona or a name, within five
-        /// metres, that they are looking at and can see: nobody hears through a wall or a closed door. What
-        /// they say goes to that character and not to the builder.
-        /// </summary>
-        string Addressed()
-        {
-            Transform head = Rig != null ? Rig.Head : null;
-            if (head == null) return null;
-            string best = null;
-            float bestScore = float.MaxValue;
-            Physics.SyncTransforms();       // a door that has just swung
-            foreach (Creature c in Creature.All)
-            {
-                if (c == null || !c.Up || string.IsNullOrEmpty(c.GroupId) || !c.Talks) continue;
-                Vector3 to = c.transform.position + Vector3.up * (c.Height * 0.8f) - head.position;
-                float d = to.magnitude;
-                if (d > 5f) continue;
-                float angle = Vector3.Angle(head.forward, to);
-                if (angle > 28f) continue;
-                float score = d + angle * 0.08f;
-                if (score < bestScore && c.Seen(head.position)) { bestScore = score; best = c.GroupId; }
-            }
-            return best;
-        }
 
         /// <summary>
         /// A line said by a character or the narrator: its voice from the server, at the speaker. A story's has its
