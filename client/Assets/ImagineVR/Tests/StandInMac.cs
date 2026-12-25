@@ -63,6 +63,11 @@ namespace ImagineVR.Tests
         public bool False;
         /// <summary>It answers nothing any more, and reads nothing.</summary>
         public volatile bool Mute;
+        /// <summary>What it says that it can, or null as an older one.</summary>
+        public List<object> Can;
+        /// <summary>The words that came, by the name of the request, and with what it answers them.</summary>
+        public readonly List<(string Request, string Type, string Check, int Bytes)> Wished = new List<(string, string, string, int)>();
+        public (int Status, string Code) Answer = (200, null);
         /// <summary>Where a connection is cut: "hello", "rounds" or null.</summary>
         public string Cuts;
         public byte[] Host => Crypto.Sha256(_certificate.GetRawCertData());
@@ -195,6 +200,13 @@ namespace ImagineVR.Tests
                         tls.Write(World, 0, breaks ? World.Length / 2 : World.Length);
                         tls.Flush();
                         if (breaks) return;
+                        continue;
+                    }
+                    if (what.StartsWith("POST /v1/hosted/wish/" + Participant + "/") && Header(head, "x-imagine-pass") == Pass && Pass != "")
+                    {
+                        string request = what.Substring(what.LastIndexOf('/') + 1);
+                        lock (_gate) Wished.Add((request, Header(head, "content-type"), Header(head, "x-check"), length));
+                        Answers(tls, Answer.Status, Encoding.UTF8.GetBytes(Text("request", request, "state", "heard", "code", Answer.Code, "told", 0)));
                         continue;
                     }
                     Answers(tls, 401, new byte[0]);
@@ -423,6 +435,7 @@ namespace ImagineVR.Tests
                 if (Participant == null) (Participant, _entered) = (Crypto.Hex(Crypto.Random(8)), false);
                 State = _entered ? "recovering" : "connected";
                 var said = Hosted.Said("k", "admitted", "e", E, "instance", "1567546f20ed65b6", "room", "aabb", "participant", Participant, "trace", "5c0f9a1be2d34876", "pass", Pass, "state", State);
+                if (Can != null) said["can"] = Can;
                 if (paired.HasValue) (said["device"], said["secret"]) = (paired.Value.Device, paired.Value.Secret);
                 end.Seated = true;
                 end.Sends(MiniJson.Serialize(said));

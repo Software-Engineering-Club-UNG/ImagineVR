@@ -578,6 +578,75 @@ namespace ImagineVR.Tests
             Assert.AreEqual((CarrierKind.WebSocket, (string)null), _link.Carrier);
         }
 
+        /// <summary>What the Mac hears when somebody tries their microphone (#186) is asked once, told apart from their wishes and gone with the line; an older Mac isn't asked.</summary>
+        [UnityTest]
+        public IEnumerator WhatTheMacHearsOfATestIsNoWish([Values(false, true)] bool spare)
+        {
+            _mac.Spare = spare;
+            if (spare) _breaks = reach => new MissingMethodException("x");
+            var tried = new List<WishNotice>();
+            var wished = new List<WishNotice>();
+            var taken = new List<string>();
+            _link.Tried += notice => { if (notice.State == "heard") taken.Add(notice.Request); else tried.Add(notice); };
+            _link.WishChanged += wished.Add;
+            byte[] wav = Voice.EncodeWav(new float[1600], 1, 16000);
+            yield return Plays();
+            Assert.AreEqual(spare ? CarrierKind.Spare : CarrierKind.WebSocket, _link.Carrier.By);
+            Assert.IsFalse(_link.CanTry, "an older Mac");
+            Assert.IsNull(_link.Try(wav));
+
+            _mac.Can = new List<object> { "something-v9", "check-v1" };
+            _mac.Cut();
+            yield return Until(LinkState.Paused);
+            Assert.IsFalse(_link.CanTry, "nobody is there");
+            yield return Until(LinkState.Playing);
+            Assert.IsTrue(_link.CanTry);
+            Assert.AreEqual(0, _mac.Wished.Count);
+            string first = _link.Try(wav);
+            yield return Until(() => _mac.Wished.Count == 1, "it never came");
+            Assert.AreEqual((first, "audio/wav", "always", wav.Length), _mac.Wished[0]);
+            yield return Until(() => taken.Contains(first), "nobody said that the Mac has it");
+            _mac.Says("k", "turn", "request", first, "state", "transcribing", "told", 0);
+            _mac.Says("k", "told", "request", first, "i", 1, "s", Hosted.Said("op", "transcript", "text", "a red boat"));
+            _mac.Says("k", "turn", "request", first, "state", "stopped", "code", "check", "told", 1, "asked", 0, "landed", 0);
+            yield return Until(() => tried.Any(each => each.Final), "no end of it");
+            Assert.AreEqual(("transcribing", "a red boat", "stopped", "check", (bool?)false), (tried[0].State, tried[1].Line.Text("text"), tried[2].State, tried[2].Code, tried[2].MayHaveCost));
+            Assert.AreEqual((3, 0), (tried.Count, wished.Count), "their wishes know nothing of it");
+
+            // what they wish for afterwards goes as ever
+            string wish = _link.Wish(wav);
+            yield return Until(() => wished.Count > 0, "the wish was not taken");
+            Assert.AreEqual((wish, "audio/wav", (string)null, wav.Length), _mac.Wished[1]);
+            Assert.AreEqual((wish, 3), (wished[0].Request, tried.Count));
+
+            // refused; and let go of
+            _mac.Answer = (409, "full");
+            string refused = _link.Try(wav);
+            yield return Until(() => tried.Count == 4, "nobody said that it was refused");
+            Assert.AreEqual((refused, "failed", "full"), (tried[3].Request, tried[3].State, tried[3].Code));
+            _mac.Answer = (200, null);
+            string dropped = _link.Try(wav);
+            _link.Drop(dropped);
+            yield return Until(() => _mac.All.Contains("\"k\":\"stop\",\"request\":\"" + dropped + "\""), "the Mac goes on with it");
+
+            // the line breaks: it isn't sent again, as a wish is
+            _mac.Answer = (500, null);
+            yield return Until(() => _mac.Wished.Any(each => each.Request == dropped), "that one never came");
+            string lost = _link.Try(wav);
+            yield return Until(() => _mac.Wished.Any(each => each.Request == lost), "it never came");
+            _mac.Cut();
+            yield return Until(LinkState.Paused);
+            yield return Until(LinkState.Playing);
+            double on = Time.realtimeSinceStartupAsDouble;
+            yield return Until(() => Time.realtimeSinceStartupAsDouble - on > 1.5, "");
+            Assert.AreEqual(1, _mac.Wished.Count(each => each.Request == lost));
+
+            _link.Dispose();
+            string log = string.Concat(Directory.GetFiles(Path.Combine(_folder, "logs")).Select(File.ReadAllText));
+            StringAssert.Contains(wish, log);
+            foreach (string each in new[] { first, refused, dropped, lost, "a red boat" }) StringAssert.DoesNotContain(each, log);
+        }
+
         /// <summary>When a connection was used again, so that nobody was asked: it is believed by what else was let through there, and only if that leaves no doubt.</summary>
         [Test]
         public void AConnectionOfWhichNobodyWasAskedIsWhoseAllTheOthersAre()

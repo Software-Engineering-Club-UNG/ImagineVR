@@ -348,7 +348,20 @@ namespace ImagineVR.Tests
             Note("ClientWebSocket reaches the way in for the world, with its header");
         }
 
-        IEnumerator SendsOneWishAndStopsBeforeAnyProvider()
+        /// <summary>That, by a voice of this Mac, as a headset would send it.</summary>
+        byte[] Spoken(string words)
+        {
+            string file = Path.Combine(_folder, "spoken.wav");
+            using (var says = System.Diagnostics.Process.Start("/usr/bin/say", "-o \"" + file + "\" --file-format=WAVE --data-format=LEI16@16000 \"" + words + "\"")) says.WaitForExit();
+            byte[] all = File.ReadAllBytes(file);
+            int at = 12;
+            while (System.Text.Encoding.ASCII.GetString(all, at, 4) != "data") at += 8 + BitConverter.ToInt32(all, at + 4);
+            var samples = new float[BitConverter.ToInt32(all, at + 4) / 2];
+            for (int i = 0; i < samples.Length; i++) samples[i] = BitConverter.ToInt16(all, at + 8 + 2 * i) / 32768f;
+            return Voice.EncodeWav(samples, 1, 16000);
+        }
+
+        IEnumerator SendsOneWishAndOneTestAndStopsBeforeAnyProvider()
         {
             var notices = new List<WishNotice>();
             _link.WishChanged += notices.Add;
@@ -358,6 +371,18 @@ namespace ImagineVR.Tests
             _link.StopWishes();
             yield return Until(() => notices.Any(each => each.Request == request && each.State == "stopped"), "the wish did not stop");
             Assert.AreEqual(false, notices.Single(each => each.Request == request && each.State == "stopped").MayHaveCost);
+
+            // what somebody says to try their microphone (#186) is taken as well, told apart from their wishes, and let go of
+            var tried = new List<WishNotice>();
+            _link.Tried += tried.Add;
+            int told = notices.Count;
+            Assert.IsTrue(_link.CanTry, "this Mac doesn't say that it can");
+            request = _link.Try(Voice.EncodeWav(new float[16000], 1, 16000));
+            yield return Until(() => tried.Any(each => each.Request == request && each.State == "heard"), "the test of a microphone was not taken: " + tried.LastOrDefault()?.Code);
+            _link.Drop(request);
+            yield return Until(() => tried.Any(each => each.Request == request && each.Final), "it was not let go of");
+            Assert.AreEqual(("stopped", (bool?)false, told), (tried.Last().State, tried.Last().MayHaveCost, notices.Count));
+            _link.Tried -= tried.Add;
             _link.WishChanged -= notices.Add;
         }
 
@@ -405,7 +430,7 @@ namespace ImagineVR.Tests
             _link.Enter();
             yield return Until(LinkState.Playing);
             Assert.AreEqual((1, 5001), (_shown.Wholes, _shown.Lines));
-            yield return SendsOneWishAndStopsBeforeAnyProvider();
+            yield return SendsOneWishAndOneTestAndStopsBeforeAnyProvider();
             Task commits = world.Commits();
             yield return Until(() => _shown.Rev == 1, "no commit came");
             HostedAct act = _link.Act("grab", new Dictionary<string, object> { ["hand"] = "r", ["i"] = 1007 });
@@ -497,7 +522,7 @@ namespace ImagineVR.Tests
             _link.Enter();
             yield return Until(LinkState.Playing);
             Assert.AreEqual((1, 5001), (_shown.Wholes, _shown.Lines));
-            yield return SendsOneWishAndStopsBeforeAnyProvider();
+            yield return SendsOneWishAndOneTestAndStopsBeforeAnyProvider();
             HostedAct act = _link.Act("grab", new Dictionary<string, object> { ["hand"] = "r", ["i"] = 1007 });
             yield return Until(() => act.Code == "done" && _shown.Rev == act.Rev, "no outcome");
             int posed = _world.Poses;
@@ -589,6 +614,21 @@ namespace ImagineVR.Tests
             yield return Same("when it is built");
             ImagineVR.World shown = _follower.World;
             Note("a place of " + mac.Objects.Groups.Count + " groups, the same in both, at revision " + _real.Authority.Revision);
+
+            // somebody tries their microphone (#186): what they said goes all the way through the Mac's world, comes back as words, and leaves nothing there
+            var tried = new List<WishNotice>();
+            _link.Tried += tried.Add;
+            string test = _link.Try(Spoken("Build a small red boat."));
+            yield return Until(() => tried.Any(each => each.Request == test && each.Final), "the Mac never said what it heard", 30.0);
+            string heard = tried.Select(each => each.Line.Text("text")).LastOrDefault(each => !string.IsNullOrEmpty(each));
+            Note("tried the microphone: " + tried.Last().State + ", " + tried.Last().Code + ", " + heard);
+            Assert.AreEqual(false, tried.Last().MayHaveCost);
+            if (tried.Last().Code != "speech_not_ready")        // (as it is where the files for speech are missing)
+            {
+                Assert.AreEqual(("stopped", "check"), (tried.Last().State, tried.Last().Code));
+                StringAssert.Contains("red boat", heard);
+            }
+            yield return Same("after somebody tried their microphone");
 
             Prop ball = mac.Props.All.Single(p => p.GroupId == "ball");
             _wearer.Rig = new Vector3(ball.transform.position.x, 0f, ball.transform.position.z);

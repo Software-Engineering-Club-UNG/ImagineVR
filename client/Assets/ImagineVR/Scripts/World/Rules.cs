@@ -140,7 +140,7 @@ namespace ImagineVR
         }
 
         /// <summary>
-        /// What pressing it would come to. It asks what firing asks, and nothing is used up by asking. `named`: only what a rule names is meant, and not
+        /// What pressing it would come to. It asks what firing asks, and nothing is used up by asking. What is left to chance is open until it is pressed: nothing is rolled here. `named`: only what a rule names is meant, and not
         /// everything there is because one is about `any`.
         /// </summary>
         public Press PressOf(in Subject subject, bool named = false)
@@ -159,7 +159,7 @@ namespace ImagineVR
         {
             if (_world.Follows) return r.Told;
             if (r.Spent || Exhausted(r)) return Press.Used;
-            if (!Met(r)) return Press.Locked;
+            if (r.If != null && !r.If.May(_world.Play) || !Comes(r)) return Press.Locked;
             return Cools(r) ? Press.Soon : Press.Works;
         }
 
@@ -184,6 +184,8 @@ namespace ImagineVR
             foreach (var each in said) _said[each.Key] = each.Value is string code && Codes.TryGetValue(code, out Press press) ? press : Press.Works;
             foreach (Rule r in _rules) if (_said.TryGetValue(r.Id, out Press press)) r.Told = press;
         }
+        // It is as the Mac keeps it, which tells only what is another. So a place that is cleared leaves it alone: a rule that comes after it by the same name is still
+        // told of, or told of anew. A baseline is always a world of its own, and begins with nothing here.
         readonly Dictionary<string, Press> _said = new Dictionary<string, Press>();
 
         /// <summary>Would anything happen if this event happened to this thing? (A press is only taken when it would.)</summary>
@@ -281,18 +283,25 @@ namespace ImagineVR
         {
             if (_world.Restoring) return false;
             if (rule.Stage != null && rule.Stage != _world.Play.Stage) return false;
-            return !Cools(rule) && !Exhausted(rule) && Met(rule);
+            // (its own condition is asked once: chance has one say in it)
+            return !Cools(rule) && !Exhausted(rule) && (rule.If == null || rule.If.Truth(_world.Play)) && Comes(rule);
         }
 
         static bool Cools(Rule rule) => rule.Cooldown > 0f && Time.time - rule.LastFired < rule.Cooldown;
         static bool Exhausted(Rule rule) => rule.Times > 0 && rule.Fired >= rule.Times;
 
-        /// <summary>Its condition. One about a press for which everything that it would do has a condition of its own needs one of these too: pressing it would come to nothing.</summary>
-        bool Met(Rule rule)
+        /// <summary>
+        /// Something can come of it. A press for which everything that it would do has a condition of its own, and none of them can be met, comes to nothing. What chance
+        /// has a say in is asked when it is done, and not here.
+        /// </summary>
+        bool Comes(Rule rule)
         {
-            if (rule.If != null && !rule.If.Truth(_world.Play)) return false;
             if (rule.Event != "press" || rule.Do.Count == 0) return true;
-            foreach (Dictionary<string, object> action in rule.Do) if (Allowed(Statement.Wrap(action))) return true;
+            foreach (Dictionary<string, object> action in rule.Do)
+            {
+                Statement a = Statement.Wrap(action);
+                if (!a.Has("if") || Expr.Of(a.Str("if")).May(_world.Play)) return true;
+            }
             return false;
         }
 

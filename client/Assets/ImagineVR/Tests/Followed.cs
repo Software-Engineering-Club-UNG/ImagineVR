@@ -22,6 +22,8 @@ namespace ImagineVR.Tests
         public readonly List<(Vector3 Feet, float Yaw)> Sent = new List<(Vector3, float)>();
         /// <summary>The Mac may go on while the headset is in it.</summary>
         public bool Goes = true;
+        /// <summary>The line has broken: nothing that the Mac says arrives, until they enter again.</summary>
+        public bool Away { get; private set; }
         public int Asked, Came, Worlds;
 
         readonly System.Random _chance;
@@ -73,6 +75,13 @@ namespace ImagineVR.Tests
         {
             if (Link.Seat.State == null || !Link.Seat.Connected) Link.LetsIn();
             Link.Seat.Enter();
+            Away = false;
+        }
+
+        public void Breaks()
+        {
+            Away = true;
+            Link.Seat.Lost(null, Link.Now);
         }
 
         /// <summary>What the service and the headset's app do in each frame. To be called when the frame's own updates are done.</summary>
@@ -86,7 +95,7 @@ namespace ImagineVR.Tests
             Link.Reads();
             foreach (Dictionary<string, object> heard in Link.Heard.ToList()) Service(heard);
             Link.Heard.Clear();
-            if (_active)
+            if (_active && !Away)
             {
                 while (_said < Mac.Commits.Count) { long rev = ++_said; Carries(6, () => Says(rev)); }
                 foreach (var each in _under.Where(each => each.At <= _frame).ToList()) { _under.Remove(each); each.Does(); }

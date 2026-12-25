@@ -98,6 +98,10 @@ namespace ImagineVR
         /// <summary>Whether the wearer's wish to be remembered came true: null as long as it is not known.</summary>
         public bool? Remembered { get; private set; }
 
+        /// <summary>This Mac can do something that an older one can't, by its name in `can` of docs/hosted-play.md.</summary>
+        public bool Can(string what) => Connected && _can.Contains(what);
+        readonly HashSet<string> _can = new HashSet<string>();
+
         string _instance;
         double _answered, _heardAt, _looked, _readingUntil;
         double? _until;
@@ -146,6 +150,8 @@ namespace ImagineVR
             Saves.Seat(participant, instance, _g);
             Device = said.Text("device") ?? Device;
             Secret = said.Text("secret") ?? Secret;
+            _can.Clear();
+            if (said.Get("can") is List<object> can) foreach (object each in can) if (each is string known) _can.Add(known);
             Entered |= state == "recovering";
             Connected = true;
             Bye = null;

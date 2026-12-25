@@ -25,6 +25,7 @@ namespace ImagineVR
         public Voice Voice { get; private set; }
         public Hints Hints { get; private set; }
         public HeldHelp Help { get; private set; }
+        public VoiceTrial Trial { get; private set; }
         public Saves Saves { get; private set; }
         public Preferences Preferences { get; private set; }
         public Halt Halt { get; private set; }
@@ -136,6 +137,8 @@ namespace ImagineVR
             Help.Init(Rig);
             gameObject.AddComponent<PressHint>().Init(Rig, right => World.Vehicle == null || !World.Vehicle.Riding);
             gameObject.AddComponent<GoalMark>().Init(Rig);
+            Trial = gameObject.AddComponent<VoiceTrial>();
+            Trial.Init(Rig, Terminal, Voice, World);
 
             // the game drawn in front of the user, a story calling back, and characters' voices
             Hud = new GameObject("Hud").AddComponent<Hud>();
@@ -622,6 +625,7 @@ namespace ImagineVR
             _holdSince = -1f;
             SessionLog.Write("reset", "what", "everything", "why", why);
             Voice.Cancel();
+            Trial.End();
             Conductor.Abort();
             Saves.ForgetUndo();
             string old = Client.NewSession();

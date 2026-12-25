@@ -313,7 +313,7 @@ A commit is everything that changed for good in one tick. W numbers them, S take
 | `gone` | `list` of `i` | |
 | `door` | `id`, `open`, `locked` | |
 | `joint` | `id`, `holds` | which links still hold, as `Joints.Holds` |
-| `press` | `rules` | which of the rules about a `press` would not fire now, and why: `{"gate":"locked","bell":null}`. `locked`: what it needs is not so; `soon`: it has just gone off, and its `cooldown` is not over; `used`: it has gone off as often as it may; `off`: a rule has switched it off, and it is as if it weren't there. Null: it would fire again, or is gone. Only what has changed. Of a rule that was told of nothing H says that it would fire. With this H says what a press would come to before anybody presses (#261); it never says what is missing |
+| `press` | `rules` | which of the rules about a `press` would not fire now, and why: `{"gate":"locked","bell":null}`. `locked`: what it needs is not so; `soon`: it has just gone off, and its `cooldown` is not over; `used`: it has gone off as often as it may; `off`: a rule has switched it off, and it is as if it weren't there. Null: it would fire again, or is gone. Only what has changed. Of a rule that was told of nothing H says that it would fire: a baseline without the line says that all would. What is left to chance (`rand`) is open until it is pressed, and counts as one that would fire. A change is told once it has been so for 18 ticks, or at once with something new that is built: a condition near its limit (`dist`, `speed`, `time`) can change many times a second. With this H says what a press would come to before anybody presses (#261); it never says what is missing |
 | `ground` | `edits` | as in a save |
 | `game` | what changed of `vars` (null: gone), `stage`, `elapsed`, `objective`, `mark`, `goal`, `hp`, `max`, `down`, `checkpoint`, `feet`, `hour` | as in a save's `game`; `hour` is the sky's. What runs by itself (a counter with a `rate`, `elapsed`, `down`, `hour`) is told only when it is not where it would have got to: H counts too |
 | `ride` | `i` or null, `seat` | what the wearer is in or on, and where in it the rig is |
@@ -385,7 +385,7 @@ What a wearer does once. H sends it at once, shows its own hand doing it, and wa
 | `release` | `i`, `thrown`, `v`, `spin` | that hand holds it. `v` is cut to 30 m/s |
 | `use` | `i`, `on` | that hand holds it. `on: false` is the trigger let go |
 | `colour` | `i` | that hand holds a brush |
-| `press` | `i` | it is pointed at within 3.5 m and a rule is about it. One that is locked, not ready again or used up is `done` as well: it has been pressed. It gives a dull sound instead of a click, and a short pulse in that hand, and nothing else happens. What is used up and can be ridden is not pressed any more: that is for `board` |
+| `press` | `i` | it is pointed at within 3.5 m and a rule is about it. One that is locked, not ready again or used up is `done` as well: it has been pressed. It gives a dull sound instead of a click, and a short pulse in that hand, and nothing else happens. What can be ridden, and has no rule that would fire now, is not pressed: that is for `board` |
 | `door` | `id` | it is pointed at within 2 m |
 | `board` | `i` | it is within 3.5 m and can be ridden. `i` null: get off |
 | `undo`, `redo`, `reset` | no hand | |
@@ -471,6 +471,7 @@ A headset may have what was said made out and shown before anything is asked or 
 - **Build it** is a new wish with its own `request`: the words as `{"text":"…"}` (they may be put right first), with `X-Talk-To` again if they were for a character, and `X-Checked`. It is sent again until answered, like every wish, so pressed twice is once. **Say it again** and **Never mind** send nothing about the old one.
 - S builds what was shown **once**, and only while what it was said to is still there: the same world (`g`), the same epoch (a line that was lost in between voids it) and not more than 600 s later. Else 409 `stale`, and `message` says to say it again. H drops the draft by itself when it sees another world or a new epoch.
 - It costs one of the wishes of a minute, not two.
+- **Trying the microphone (#186)** is such a wish as well: H sends what it recorded once with `always` when somebody asks what the Mac heard, shows the transcript and never builds it. It isn't sent again, and H says `stop` when nobody waits for it any more. So words of `always` are not recorded for research, also where that is on; what is built of them is.
 
 **Where the recogniser is unsure.** It gives for each part of what it made out the mean log probability of its words; a wish is unsure when the lowest is under **−0.5** (`stt.UNSURE`). Measured on 2026-12-25 with `base.en` on 160 recordings (16 sayings of the game, two of the Mac's `say` voices each, clean, with noise at 10 and at 0 dB, faint, and cut short at both ends): 47 had a word wrong, and 8 of those were under the line; of the 113 that were right, 2. At −0.3 it would be 16 and 10, at −0.8 2 and 0. So it asks seldom without need, and it **misses most mistakes**: "fifty" heard as "fifteen" is made out as surely as anything (−0.04), and only the switch catches that. The voices are made ones and the noise is even, so what a person in a room gets is not measured.
 
@@ -907,7 +908,7 @@ If W's connection breaks while the wearer is in the world, the room is suspended
 
 On the Mac, **Pair a headset** displays the current invitation, nearby discovery status and any pending headset label. **New code** replaces the invitation. Leaving the pairing screen closes it. A headset must choose **Remember this Mac** to be saved. The Mac can revoke access under **Remembered headsets**.
 
-On Quest, the beta app opens the lobby before creating a standalone world or microphone client. The six-digit route uses the controller. The scanner uses Unity's OpenXR marker tracking support, requests spatial data access when scanning starts and reads only decoded QR text. It cancels the pending tracker work on success, back, timeout or suspension. Nearby computers remains available after permission denial. For the native contract, see [OpenXR marker tracking](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#XR_EXT_spatial_marker_tracking).
+On Quest, the beta app opens the lobby before creating a standalone world or microphone client; there it listens only while **Try the microphone** is open. The six-digit route uses the controller. The scanner uses Unity's OpenXR marker tracking support, requests spatial data access when scanning starts and reads only decoded QR text. It cancels the pending tracker work on success, back, timeout or suspension. Nearby computers remains available after permission denial. For the native contract, see [OpenXR marker tracking](https://registry.khronos.org/OpenXR/specs/1.1/html/xrspec.html#XR_EXT_spatial_marker_tracking).
 
 ### The world in the two apps
 

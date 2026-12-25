@@ -361,6 +361,71 @@ namespace ImagineVR.Tests
             Assert.IsNull(headset().Play.Mark);
         }
 
+        /// <summary>What was said of a press belongs to the world that it was said in. A baseline stands for all, and says nothing of what would fire.</summary>
+        [UnityTest]
+        public IEnumerator WhatWasSaidOfAPressIsNotKeptForAnotherWorld([Values("unlocked while they are away", "another world with a rule of that name")] string how)
+        {
+            _two = new Followed();
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            OwnWorld mac = _two.Mac;
+            const string gate = "{'op':'spawn','id':'gate','asset':'push_button','at':[0,0,4]}", rule = "{'op':'when','id':'win','event':'press','target':'gate',WHEN'do':[{'act':'sound','name':'bell'}]}";
+            Rules.Press Would() => _two.Headset.World.Rules.PressOf(new Rules.Subject { Group = "gate" });
+            bool Told() => System.Text.Encoding.UTF8.GetString(mac.Authority.Snapshot()).Contains("\"k\":\"press\"");
+            yield return Plays("{'op':'terrain','type':'flat','t':0.1}", "{'op':'var','name':'coins','value':0}", gate, rule.Replace("WHEN", "'if':'coins >= 3',"));
+            yield return Until(() => Would() == Rules.Press.Locked, "the gate is locked");
+            Assert.IsTrue(Told());
+
+            _two.Breaks();
+            if (how.StartsWith("unlocked")) mac.World.Play.Set("coins", 3.0);
+            else yield return Plays("{'op':'clear','everything':true}", "{'op':'terrain','type':'flat','t':0.1}", gate, rule.Replace("WHEN", ""));
+            yield return Until(() => mac.Authority.Stands && !Told(), "the Mac has nothing to say of it any more");
+            Assert.AreEqual(Rules.Press.Locked, Would(), "they are away");
+            World was = _two.Headset.World;
+            _two.Enters();
+            yield return Until(() => _two.Headset.World != was && _two.InStep, "they are back");
+            Assert.AreEqual(Rules.Press.Works, Would());
+        }
+
+        /// <summary>The place is cleared and built again in one go, with a rule of the same name that is as locked as the one before: the Mac has nothing to tell of it.</summary>
+        [UnityTest]
+        public IEnumerator ARuleThatIsBuiltAgainIsAsLockedAsBefore()
+        {
+            _two = new Followed();
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            const string gate = "{'op':'spawn','id':'gate','asset':'push_button','at':[0,0,4]}", locked = "{'op':'when','id':'win','event':'press','target':'gate','if':'coins >= 3','do':[{'act':'sound','name':'bell'}]}";
+            Rules.Press Would() => _two.Headset.World.Rules.PressOf(new Rules.Subject { Group = "gate" });
+            yield return Plays("{'op':'terrain','type':'flat','t':0.1}", "{'op':'var','name':'coins','value':0}", gate, locked);
+            yield return Until(() => Would() == Rules.Press.Locked, "the gate is locked");
+            foreach (string line in new[] { "{'op':'clear','keep':['terrain']}", "{'op':'var','name':'coins','value':0}", gate, locked }) _two.Mac.Play(line);
+            yield return Until(() => _two.InStep && _two.Headset.World.Rules.Count == 1, "it is built again");
+            var watch = Stopwatch.StartNew();
+            yield return Until(() => watch.Elapsed.TotalSeconds > 0.6, "and some time goes by");
+            Assert.AreEqual(Rules.Press.Locked, _two.Mac.World.Rules.PressOf(new Rules.Subject { Group = "gate" }));
+            Assert.AreEqual(Rules.Press.Locked, Would());
+        }
+
+        /// <summary>A condition near its limit can change many times a second, and one with chance in it whenever it is asked. A commit isn't spent on each.</summary>
+        [UnityTest]
+        public IEnumerator WhatChangesAllTheTimeIsNotToldEachTime()
+        {
+            _two = new Followed();
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            yield return Plays("{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'gate','asset':'push_button','at':[0,0,4]}", "{'op':'spawn','id':'bell','asset':'push_button','at':[3,0,4]}", "{'op':'spawn','id':'lever','asset':'lever','at':[6,0,4]}",
+                "{'op':'when','id':'luck','event':'press','target':'gate','if':'rand(0,1) < 0.5','do':[{'act':'sound','name':'bell'}]}",
+                "{'op':'when','id':'lucks','event':'press','target':'bell','do':[{'act':'sound','name':'bell','if':'rand(0,1) < 0.5'}]}",
+                "{'op':'when','id':'blinks','event':'press','target':'lever','if':'time % 0.0667 < 0.0333','do':[{'act':'sound','name':'bell'}]}");
+            OwnWorld mac = _two.Mac;
+            yield return Until(() => _two.InStep, "all is told");
+            int before = mac.Commits.Count;
+            long tick = mac.Authority.Tick;
+            yield return Until(() => mac.Authority.Tick - tick >= 270, "three seconds");
+            Assert.AreEqual(0, mac.Changes("press", before).Count, "commits in three seconds");
+            Assert.AreEqual(Rules.Press.Works, _two.Headset.World.Rules.PressOf(new Rules.Subject { Group = "gate" }));
+        }
+
         [UnityTest]
         public IEnumerator NothingFallsThinksOrIsDecidedInTheHeadset()
         {

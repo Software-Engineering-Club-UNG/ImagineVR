@@ -1,8 +1,5 @@
 using System;
 using UnityEngine;
-#if UNITY_ANDROID
-using UnityEngine.Android;
-#endif
 
 namespace ImagineVR
 {
@@ -19,12 +16,11 @@ namespace ImagineVR
         /// <summary>Takes what was said: 16 kHz, mono.</summary>
         public Action<byte[]> Send;
 
-        const int SampleRate = 16000;
+        public const int SampleRate = 16000;
         const int MaxSeconds = 30;
         const float MinSeconds = 0.4f;
 
-        AudioClip _clip;
-        string _device;
+        IEar _ear;
         bool _recording;
         float _startedAt;
         TerminalState _stateBefore;
@@ -32,14 +28,10 @@ namespace ImagineVR
         bool _warned;
         float _peak;   // loudest level heard in this recording: 0 means the microphone gave silence
 
-        public bool HasMicrophone => Microphone.devices != null && Microphone.devices.Length > 0;
+        /// <summary>They are speaking just now.</summary>
+        public bool Recording => _recording;
 
-        void Start()
-        {
-#if UNITY_ANDROID
-            if (!Permission.HasUserAuthorizedPermission(Permission.Microphone)) Permission.RequestUserPermission(Permission.Microphone);
-#endif
-        }
+        void Start() { if (!Ear.Here.Allowed) Ear.Here.Ask(); }
 
         void Update()
         {
@@ -55,7 +47,8 @@ namespace ImagineVR
         void Begin()
         {
             _peak = 0f;
-            if (!HasMicrophone)
+            _ear = Ear.Here;
+            if (!_ear.There)
             {
                 SessionLog.Write("voice", "what", "no microphone");
                 if (!_warned)
@@ -65,12 +58,10 @@ namespace ImagineVR
                 }
                 return;
             }
-            _device = Microphone.devices[0];
-            _clip = Microphone.Start(_device, false, MaxSeconds, SampleRate);
-            if (_clip == null) return;
+            if (!_ear.Open(MaxSeconds)) return;
             _recording = true;
             _startedAt = Time.time;
-            SessionLog.Write("voice", "what", "listening", "microphone", _device);
+            SessionLog.Write("voice", "what", "listening", "microphone", _ear.Name);
             _stateBefore = Terminal.State == TerminalState.Listening ? TerminalState.Ready : Terminal.State;
             Terminal.SetState(TerminalState.Listening);
             Terminal.SetHint("release to send");
@@ -81,14 +72,16 @@ namespace ImagineVR
         void End()
         {
             _recording = false;
-            int position = Microphone.GetPosition(_device);
-            Microphone.End(_device);
             float seconds = Time.time - _startedAt;
+            int position = _ear.At, channels = _ear.Channels, rate = _ear.Rate;
+            float[] samples = seconds < MinSeconds || position <= 0 ? null : new float[Mathf.Min(position, _ear.Room) * channels];
+            if (samples != null) _ear.Read(samples, 0);
+            _ear.Close();
             Terminal.SetMic(0f);
             Terminal.SetHint(HintText());
             Sfx.Play("listen_off", Terminal.transform.position, 0.45f);
 
-            if (_clip == null || seconds < MinSeconds || position <= 0)
+            if (samples == null)
             {
                 SessionLog.Write("voice", "what", "dropped", "seconds", seconds, "samples", position,
                     "why", seconds < MinSeconds ? "too short" : "nothing recorded");
@@ -96,11 +89,9 @@ namespace ImagineVR
                 Terminal.SetState(_stateBefore == TerminalState.Problem || !Busy() ? TerminalState.Ready : _stateBefore);
                 return;
             }
-            SessionLog.Write("voice", "what", "sent", "seconds", seconds, "samples", position, "rate", _clip.frequency, "loudest", _peak);
-            var samples = new float[Mathf.Min(position, _clip.samples) * _clip.channels];
-            _clip.GetData(samples, 0);
+            SessionLog.Write("voice", "what", "sent", "seconds", seconds, "samples", position, "rate", rate, "loudest", _peak);
             // the server takes 16 kHz mono only; some microphones ignore the rate they were asked for
-            byte[] wav = EncodeWav(ToMono16k(samples, _clip.channels, _clip.frequency), 1, SampleRate);
+            byte[] wav = EncodeWav(ToMono16k(samples, channels, rate), 1, SampleRate);
             Terminal.SetState(TerminalState.Thinking);   // acknowledge straight away
             Send(wav);
         }
@@ -110,7 +101,7 @@ namespace ImagineVR
         {
             if (!_recording) return;
             _recording = false;
-            Microphone.End(_device);
+            _ear.Close();
             Terminal.SetMic(0f);
             Terminal.SetHint(HintText());
             SessionLog.Write("voice", "what", "cancelled");
@@ -130,17 +121,23 @@ namespace ImagineVR
         /// <summary>Loudness of the last few milliseconds, 0..1, for the terminal's meter.</summary>
         float Level()
         {
-            if (_clip == null) return 0f;
-            int position = Microphone.GetPosition(_device);
-            int start = position - _meter.Length;
+            int start = _ear.At - _meter.Length;
             if (start < 0) return 0f;
-            _clip.GetData(_meter, start);
-            float sum = 0f;
-            for (int i = 0; i < _meter.Length; i++) sum += _meter[i] * _meter[i];
-            float rms = Mathf.Sqrt(sum / _meter.Length);
-            _peak = Mathf.Max(_peak, Mathf.Clamp01(rms * 9f));
-            return Mathf.Clamp01(rms * 9f);
+            _ear.Read(_meter, start);
+            float level = Level(Rms(_meter, 0, _meter.Length));
+            _peak = Mathf.Max(_peak, level);
+            return level;
         }
+
+        public static float Rms(float[] samples, int from, int count)
+        {
+            float sum = 0f;
+            for (int i = from; i < from + count; i++) sum += samples[i] * samples[i];
+            return Mathf.Sqrt(sum / count);
+        }
+
+        /// <summary>How far a meter goes, 0..1, at that loudness.</summary>
+        public static float Level(float rms) => Mathf.Clamp01(rms * 9f);
 
         /// <summary>Mixes down to mono and, if the microphone recorded at another rate, resamples to 16 kHz.</summary>
         public static float[] ToMono16k(float[] samples, int channels, int rate)

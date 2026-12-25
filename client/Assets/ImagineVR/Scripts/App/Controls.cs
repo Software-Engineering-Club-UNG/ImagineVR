@@ -103,6 +103,9 @@ namespace ImagineVR
         /// <summary>The same as a thing that is done, for a row of them.</summary>
         public static string Uses(bool xr, bool right) => xr ? "trigger" : right ? "click" : TriggerL.Name(false);
 
+        /// <summary>Asking what the hands hold, or with nothing in them trying the microphone; as an order.</summary>
+        public static string AskHelp(bool xr) => (xr ? "Click " : "Press ") + Help.Name(xr);
+
         /// <summary>Between two things in a row of the welcome.</summary>
         public const string Gap = "   ";
 
@@ -127,7 +130,8 @@ namespace ImagineVR
                 new[] { Of(Fold.Name(true), "tucks this away"), Of(Menu.Name(true), "recentres"), Of("hold " + Menu.Name(true), "starts over") },
                 new[] { Of(Halt.Name(true), "stops building"), Of("hold " + Halt.Name(true), "undoes"), Of(Halt.Name(true) + " + " + Alt.Name(true), "redoes") },
                 new[] { Of(StickR.Name(true) + " up", "reads back what has gone by") },
-                new[] { Of("click " + Help.Name(true), "says what the thing in your hand does") }
+                new[] { Of("click " + Help.Name(true), "says what the thing in your hand does") },
+                new[] { Of("click " + Help.Name(true), "tries your microphone, with empty hands") }
             };
             return new[]
             {
@@ -135,7 +139,8 @@ namespace ImagineVR
                 new[] { Of("hold " + GripR.Name(false), "to take"), Of("release", "to drop"), Of(Uses(false, true), "to use") },
                 new[] { Of(Fold.Name(false), "tucks this away"), Of(StartOver.Name(false), "starts over"), Of(Earlier.Name(false), "reads back") },
                 new[] { Of(Halt.Name(false), "stops building"), Of(Undo.Name(false), "undoes"), Of(Redo.Name(false), "redoes") },
-                new[] { Of(Help.Name(false), "says what the thing in your hand does") }
+                new[] { Of(Help.Name(false), "says what the thing in your hand does") },
+                new[] { Of(Help.Name(false), "tries your microphone, with empty hands") }
             };
         }
     }

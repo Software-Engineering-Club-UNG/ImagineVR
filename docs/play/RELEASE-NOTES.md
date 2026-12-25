@@ -5,6 +5,7 @@ One Mac, one Quest 3S, one player.
 - **The Mac hosts.** It has a home screen of its own and says what is ready. It listens, asks the AI and runs the world, and goes on when it is minimised. It needs no Python and no developer's tools.
 - **The headset joins** by six digits or by looking at a code, and remembers the Mac. The connection is encrypted and held to that Mac.
 - **You say or type what you want**, and it is built around you. Change it, take it away, undo it, stop it.
+- **Try the microphone** before you need it: hear yourself, and see what the Mac makes of it. It costs nothing and nothing is kept.
 - **A workshop that costs nothing** shows how to take, throw and press.
 - **Switches say how they are**: what to press, not yet, locked, or used up. One that is locked doesn't click as if it had worked.
 - **A game can show the way**: a mark over what you are after, an arrow when you look elsewhere. Whoever watches at the Mac sees it too, and can call out directions.
