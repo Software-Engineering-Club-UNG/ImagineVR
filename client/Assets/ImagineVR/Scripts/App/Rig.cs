@@ -249,6 +249,16 @@ namespace ImagineVR
             if (Remote) return go.transform;    // the Mac draws the wearer's hands in Live view
             visual = new GameObject("Visual");
             visual.transform.SetParent(go.transform, false);
+            visual.AddComponent<MeshFilter>().sharedMesh = HandShape(right).Build("Hand");
+            var mr = visual.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = new Material(Shader.Find("ImagineVR/Lit")) { name = "Hand" };
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return go.transform;
+        }
+
+        /// <summary>A hand as the wearer sees their own. The Mac draws the same for whoever looks through their eyes.</summary>
+        public static MeshBuilder HandShape(bool right)
+        {
             var mb = new MeshBuilder();
             Color shell = Pal.Hex("#2A2D34"), accent = right ? Pal.Hex("#FF8A4C") : Pal.Hex("#6CB6FF");
             mb.Col(shell).Capsule(new Vector3(0f, -0.035f, -0.06f), 0.022f, 0.1f, 8);
@@ -256,11 +266,7 @@ namespace ImagineVR
             mb.Col(accent).Emit(1f).Torus(Vector3.zero, 0.042f, 0.006f, 14, 5);
             mb.Pop();
             mb.Emit(1f).Sphere(new Vector3(0f, 0f, 0.012f), 0.008f, 0);
-            visual.AddComponent<MeshFilter>().sharedMesh = mb.Build("Hand");
-            var mr = visual.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = new Material(Shader.Find("ImagineVR/Lit")) { name = "Hand" };
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            return go.transform;
+            return mb;
         }
 
         public void ShowHand(bool right, bool show)

@@ -219,7 +219,7 @@ namespace ImagineVR
 
         void PlaceFigure(float dt)
         {
-            if (_visible && Tracking) _figure.Place(_wearer, _mode == ViewMode.Eyes, dt);
+            if (_visible && Tracking) _figure.Place(_wearer, _mode, transform.position, dt);
             else _figure.Hide();
         }
 

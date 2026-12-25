@@ -265,7 +265,23 @@ namespace ImagineVR.Tests
             }
             Assert.IsEmpty(proxy.GetComponentsInChildren<MeshRenderer>(true), "simulation hands must not overlap the figure");
 
+            Transform pin = figure.Find("Pin");
+            Mesh Hand() => right.GetComponent<MeshFilter>().sharedMesh;
+            Mesh glove = Hand();
+            Assert.IsFalse(pin.gameObject.activeInHierarchy, "a pin is for the view from above");
+            camera.SetMode(SpectatorCamera.ViewMode.Tabletop);
+            for (float until = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < until;) yield return null;
+            Assert.IsTrue(pin.gameObject.activeInHierarchy, "nobody finds the player from above");
+            Assert.That(Vector3.Distance(pin.position, proxy.Head.position), Is.LessThan(0.3f));
+            float high = camera.Camera.WorldToViewportPoint(pin.position + Vector3.up * pin.lossyScale.y).y - camera.Camera.WorldToViewportPoint(pin.position).y;
+            Assert.That(high, Is.InRange(0.02f, 0.12f), "how much of the picture the pin takes");
+
             camera.SetMode(SpectatorCamera.ViewMode.Eyes);
+            Assert.IsFalse(pin.gameObject.activeInHierarchy);
+            Assert.AreNotSame(glove, Hand());
+            Mesh own = Rig.HandShape(true).Build("own");
+            CollectionAssert.AreEqual(own.vertices, Hand().vertices, "their hands are not the ones that they see");
+            UnityEngine.Object.DestroyImmediate(own);
             camera.SetPaused(true);
             Vector3 paused = camera.transform.position;
             Quaternion turn = camera.transform.rotation;

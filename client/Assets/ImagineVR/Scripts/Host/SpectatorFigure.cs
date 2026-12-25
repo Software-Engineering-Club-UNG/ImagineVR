@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -6,9 +7,13 @@ namespace ImagineVR
     /// <summary>A small explorer drawn during the spectator camera's render. It has no part in the hosted world.</summary>
     sealed class SpectatorFigure
     {
+        const float PinSize = 0.06f;        // of how far away it is: a twentieth of the picture's height
+
         readonly GameObject _root;
-        readonly Material _material;
-        readonly MeshRenderer _head, _body, _left, _right;
+        readonly Material _material, _lit;
+        readonly MeshRenderer _head, _body, _left, _right, _pin;
+        readonly Mesh _leftGlove, _rightGlove, _leftSeen, _rightSeen;      // as others see the hands, and as the wearer does
+        readonly List<Mesh> _shapes = new List<Mesh>();
         readonly MeshRenderer[] _parts;
         bool _standing;
         uint _cut;
@@ -20,19 +25,32 @@ namespace ImagineVR
             _root = new GameObject("Spectator wearer");
             _root.transform.SetParent(parent, false);
             _material = new Material(Shader.Find("ImagineVR/Unlit")) { name = "Spectator wearer" };
-            _head = Part("Head", Head());
-            _body = Part("Body", Body());
-            _left = Part("LeftHand", Hand(false));
-            _right = Part("RightHand", Hand(true));
-            _parts = new[] { _head, _body, _left, _right };
+            _lit = new Material(Shader.Find("ImagineVR/Lit")) { name = "Spectator hands" };
+            _leftGlove = Shape("LeftHand", Hand(false));
+            _rightGlove = Shape("RightHand", Hand(true));
+            _leftSeen = Shape("left as seen", Rig.HandShape(false));
+            _rightSeen = Shape("right as seen", Rig.HandShape(true));
+            _head = Part("Head", Shape("Head", Head()));
+            _body = Part("Body", Shape("Body", Body()));
+            _left = Part("LeftHand", _leftGlove);
+            _right = Part("RightHand", _rightGlove);
+            _pin = Part("Pin", Shape("Pin", Pin()));
+            _parts = new[] { _head, _body, _left, _right, _pin };
             Hide();
         }
 
-        MeshRenderer Part(string name, MeshBuilder shape)
+        Mesh Shape(string name, MeshBuilder shape)
+        {
+            Mesh mesh = shape.Build("Spectator " + name);
+            _shapes.Add(mesh);
+            return mesh;
+        }
+
+        MeshRenderer Part(string name, Mesh shape)
         {
             var part = new GameObject(name);
             part.transform.SetParent(_root.transform, false);
-            part.AddComponent<MeshFilter>().sharedMesh = shape.Build("Spectator " + name);
+            part.AddComponent<MeshFilter>().sharedMesh = shape;
             var renderer = part.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = _material;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
@@ -81,9 +99,27 @@ namespace ImagineVR
             return mesh;
         }
 
-        public void Place(Proxy wearer, bool eyes, float dt)
+        /// <summary>From above a person is a speck. It stands with its tip on their head and is one unit high.</summary>
+        static MeshBuilder Pin()
         {
+            var mesh = new MeshBuilder();
+            mesh.Col("#202C3D").Cyl(Vector3.zero, 0.02f, 0.2f, 0.55f, 10);
+            mesh.Col("#FF8A4C").Sphere(new Vector3(0f, 0.7f, 0f), 0.3f);
+            return mesh;
+        }
+
+        /// <param name="from">Where it is looked at from.</param>
+        public void Place(Proxy wearer, SpectatorCamera.ViewMode mode, Vector3 from, float dt)
+        {
+            bool eyes = mode == SpectatorCamera.ViewMode.Eyes, above = mode == SpectatorCamera.ViewMode.Tabletop;
             _root.SetActive(true);
+            _pin.gameObject.SetActive(above);
+            if (above)
+            {
+                Vector3 tip = wearer.Head.position + Vector3.up * 0.25f;
+                _pin.transform.SetPositionAndRotation(tip, Quaternion.identity);
+                _pin.transform.localScale = Vector3.one * Mathf.Max(0.4f, Vector3.Distance(from, tip) * PinSize);
+            }
             _head.gameObject.SetActive(!eyes);
             _body.gameObject.SetActive(!eyes);
             Transform head = wearer.Head;
@@ -97,14 +133,17 @@ namespace ImagineVR
                 _body.transform.localScale = new Vector3(1f, Mathf.Clamp(head.localPosition.y / 1.52f, 0.42f, 1.3f), 1f);
             }
             (_standing, _cut, _ride) = (!eyes, wearer.PoseCut, wearer.Ride);
-            Match(_left, wearer.LeftHand, wearer.Is.Left.Tracked);
-            Match(_right, wearer.RightHand, wearer.Is.Right.Tracked);
+            Match(_left, wearer.LeftHand, wearer.Is.Left.Tracked, eyes ? _leftSeen : _leftGlove, eyes);
+            Match(_right, wearer.RightHand, wearer.Is.Right.Tracked, eyes ? _rightSeen : _rightGlove, eyes);
         }
 
-        static void Match(MeshRenderer part, Transform hand, bool tracked)
+        void Match(MeshRenderer part, Transform hand, bool tracked, Mesh shape, bool eyes)
         {
             part.gameObject.SetActive(tracked);
-            if (tracked) part.transform.SetPositionAndRotation(hand.position, hand.rotation);
+            if (!tracked) return;
+            part.transform.SetPositionAndRotation(hand.position, hand.rotation);
+            part.GetComponent<MeshFilter>().sharedMesh = shape;
+            part.sharedMaterial = eyes ? _lit : _material;
         }
 
         public void Hide()
@@ -122,9 +161,9 @@ namespace ImagineVR
 
         public void Release()
         {
-            foreach (MeshRenderer part in _parts)
-                if (part != null) Object.Destroy(part.GetComponent<MeshFilter>().sharedMesh);
+            foreach (Mesh shape in _shapes) Object.Destroy(shape);
             Object.Destroy(_material);
+            Object.Destroy(_lit);
         }
     }
 }
