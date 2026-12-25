@@ -197,7 +197,9 @@ namespace ImagineVR.Tests
             yield return Until(() => _host.Service.Choices != null, "it is up");
             var models = _played.Answers["GET /control/models"];
             _played.Answers["GET /control/models"] = _ => null;
+            int before = _played.Http.To("/control/models").Count;
             Screens.Models("builder");
+            yield return Until(() => _played.Http.To("/control/models").Count > before, "the list to be asked for");      // (the older one has had its answer)
             yield return Frames(2);
             Assert.AreEqual("Back", Screens.Focus.name);
             _time += 2.0;
