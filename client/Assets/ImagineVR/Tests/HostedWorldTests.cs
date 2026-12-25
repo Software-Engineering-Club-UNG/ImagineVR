@@ -241,6 +241,36 @@ namespace ImagineVR.Tests
             if (state == "active") Until(() => _world.HasLease || !_leases, "a lease");
         }
 
+        /// <summary>The world's own trace: once a second somebody looks after it, and what it held is written when the service says that there is trouble (#323).</summary>
+        [Test]
+        public void ItsTraceIsLookedAfterAndDoesAsTheServiceSays()
+        {
+            const string game = "5c0f9a1be2d34876";
+            string folder = Path.Combine(ImagineApp.Data, "world-trace-tests");
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            string[] Told() => Directory.GetFiles(folder, "trace-" + game + "-host-*").SelectMany(Hosted.Peeks).Select(each => MiniJson.ParseObject(each).Text("event")).ToArray();
+            _world.Dispose();
+            _world = _stand.At = new HostedWorld(_service.Port, _service.Port, "token", _stand, () => _clock, () => _day, "none", trace: new HeadsetTrace(folder, "1.0.0-test", () => _clock / 1000.0, "host"));
+            try
+            {
+                _world.Start();
+                Until(() => _service.Said("hello").Count > 0, "it does not say who it is");
+                _service.Says("k", "hello", "instance", "abcd", "g", 1.0, "rev", 0.0);
+                _service.Says("k", "room", "e", 1.0, "state", "active", "participant", First, "trace", game, "g", 1.0, "rev", 0.0);
+                Until(() => _world.RoomState == "active", "nobody plays");
+                _stand.Changes();
+                for (int i = 0; i < 110; i++, _clock += 10, _day += 10) Frame();        // (a step of a second would be a world that stood still, and trouble)
+                Until(() => Directory.Exists(folder) && Directory.GetFiles(folder, "held-" + game + "-host-*").Length == 1, "nobody looks after it");
+                CollectionAssert.DoesNotContain(Told(), "committed", "it went well, and is not worth telling yet");
+                _service.Says("k", "keep");
+                Until(() => Told().Contains("committed"), "it does not do as the service says");
+                _world.Dispose();
+                CollectionAssert.IsSubsetOf(new[] { "committed", "sample", "health" }, Told());
+                Assert.IsEmpty(Directory.GetFiles(folder, "held-*"), "it was closed");
+            }
+            finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        }
+
         void Room(double e, string state, string participant = "aaaa1111bbbb2222", double has = 0)
         {
             _service.Says("k", "room", "e", e, "state", state, "participant", participant, "g", (double)_stand.Generation, "rev", has);

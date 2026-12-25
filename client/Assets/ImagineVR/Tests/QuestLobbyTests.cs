@@ -243,6 +243,28 @@ namespace ImagineVR.Tests
             }
         }
 
+        /// <summary>A headset that is taken off may never wake its app again. That is no crash, and its log has to say so (#323).</summary>
+        [UnityTest]
+        public IEnumerator PutAwayItsLogSaysSo()
+        {
+            _app = new GameObject("App");
+            QuestLobby lobby = _app.AddComponent<QuestLobby>();
+            yield return null;
+            FieldInfo link = typeof(QuestLobby).GetField("_link", BindingFlags.Instance | BindingFlags.NonPublic);
+            ((MacLink)link.GetValue(lobby)).Dispose();
+            string logs = Path.Combine(_data, "logs");
+            var trace = new HeadsetTrace(logs, "1.0.0-test", () => HostedClock.Now);
+            trace.Game("5c0f9a1be2d34876");
+            trace.Write("link", 1, 0, null, null, "what", "open");
+            link.SetValue(lobby, new MacLink(HeadsetSelf.Here("ABCD"), new HostedKeep(Path.Combine(_data, "keep"), "1.0.0-test"), Object.FindAnyObjectByType<HostedPlay>().Follower, new Nearby(), trace));
+            bool Away() => Directory.Exists(logs) && Directory.GetFiles(logs, "held-*").Any(each => Hosted.Peeks(each).Last().EndsWith("\"away\":true}"));
+            for (float until = Time.realtimeSinceStartup + 1.5f; Time.realtimeSinceStartup < until;) yield return null;
+            Assert.IsFalse(Away());
+            _app.SendMessage("OnApplicationPause", true);
+            for (float until = Time.realtimeSinceStartup + 5f; !Away() && Time.realtimeSinceStartup < until;) yield return null;
+            Assert.IsTrue(Away());
+        }
+
         /// <summary>The last world of a Mac is on the first panel, and there has to be a way there from the end of a session.</summary>
         [UnityTest]
         public IEnumerator BackLeadsToTheFirstPanelAfterASessionHasEnded()

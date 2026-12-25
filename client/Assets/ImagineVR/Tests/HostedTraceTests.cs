@@ -102,7 +102,7 @@ namespace ImagineVR.Tests
             Assert.AreEqual(0, lines[0].Under("details").Count);
             Assert.AreEqual(1, lines[1].Under("details").Count);
             Assert.AreEqual(new[] { ("bad_value", 2.0), ("unknown_event", 1.0), ("unknown_field", 1.0) },
-                lines.Skip(2).Select(each => (each.Under("details").Text("why"), each.Under("details").Number("count").Value)).OrderBy(each => each.Item1).ToArray());
+                lines.Where(each => each.Text("event") == "dropped").Select(each => (each.Under("details").Text("why"), each.Under("details").Number("count").Value)).OrderBy(each => each.Item1).ToArray());
             string all = File.ReadAllText(Directory.GetFiles(_folder).Single());
             foreach (string never in new[] { "somebody", "192.168", "042137" }) StringAssert.DoesNotContain(never, all);
         }
@@ -198,7 +198,7 @@ namespace ImagineVR.Tests
         string[] Left(string game, string process, string name)
         {
             string path = Path.Combine(_folder, "held-" + game + "-headset-" + process + "-" + name + ".ndjson");
-            return !File.Exists(path) ? null : File.ReadAllLines(path).Select(MiniJson.ParseObject).Select(each => each.Number("h") + " "
+            return !File.Exists(path) ? null : Hosted.Peeks(path).Select(MiniJson.ParseObject).Select(each => each.Number("h") + " "
                 + (each.Under("line") is Dictionary<string, object> line ? line.Number("monotonic_ms") + " " + line.Text("event") : each.Yes("summed") ? "summed" : each.Yes("away") ? "away" : "?")).ToArray();
         }
 
@@ -221,20 +221,21 @@ namespace ImagineVR.Tests
                 trace.Tick();
             }
             string[] a = null, b = null;
-            Waits(() => (a = Left(Game, trace.Process, "a"))?.Length > 60 && (b = Left(Game, trace.Process, "b"))?.Length >= 30);
+            // the first and 59 samples; then the other file, with 31 and that the first minute has been told
+            Waits(() => (a = Left(Game, trace.Process, "a"))?.Length == 60 && (b = Left(Game, trace.Process, "b"))?.Length == 32);
             StringAssert.EndsWith("link", a[0]);
-            Assert.IsTrue(a.Concat(b).Any(each => each.EndsWith("summed")));
+            Assert.AreEqual(1, b.Count(each => each.EndsWith("summed")));
             trace.Away();
             Waits(() => Left(Game, trace.Process, "b").Last().EndsWith("away"));
-            string left = File.ReadAllLines(Directory.GetFiles(_folder, "held-*-b.ndjson").Single())[0];
+            string left = Hosted.Peeks(Directory.GetFiles(_folder, "held-*-b.ndjson").Single())[0];
             Hosted.Has(MiniJson.ParseObject(left).Under("line"), "schema_version", 2, "world_generation", 3, "revision", 7);
             StringAssert.DoesNotContain("sequence", left);
 
             Dictionary<string, object>[] lines = Lines(trace);
             Assert.AreEqual(new[] { "link", "health", "health" }, lines.Select(each => each.Text("event")).ToArray());
             Assert.AreEqual(new[] { 1.0, 2.0, 3.0 }, lines.Select(each => each.Number("sequence").Value).ToArray());
-            Hosted.Has(lines[1].Under("details"), "seconds", 61, "frames", 61 * 72, "late_ms", 0.5);
-            Hosted.Has(lines[2].Under("details"), "seconds", 29);
+            Hosted.Has(lines[1].Under("details"), "seconds", 60, "frames", 60 * 72, "late_ms", 0.5);
+            Hosted.Has(lines[2].Under("details"), "seconds", 30);
             Assert.IsEmpty(Directory.GetFiles(_folder, "held-*"), "it was closed, and has left nothing");
         }
 
