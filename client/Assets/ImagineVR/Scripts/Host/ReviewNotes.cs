@@ -13,7 +13,7 @@ namespace ImagineVR
     /// </summary>
     public sealed partial class ReviewSheet
     {
-        const float Often = 1.5f, Side = 420f, Broad = 684f, Room = 360f, Row = 388f;
+        const float Often = 1.5f, Side = 420f, Broad = 684f, Room = 364f, Row = 391f;
         const int Titled = 44;
 
         HostButton _viewNotes, _make, _copy, _toPlace, _byAi;
@@ -36,9 +36,9 @@ namespace ImagineVR
             _notes.Moved = () => { _copied = null; Again(); };
             _title = Text("Note title", 15.5f, HostLook.Bright);
             _where = Text("Note where", 14f, HostLook.Dim);
-            _what = Text("Note what", 14.5f, HostLook.Text);
-            _likely = Text("Note likely", 14.5f, HostLook.Text);
-            _after = Text("Note next", 14.5f, HostLook.Text);
+            _what = Text("Note what", 14f, HostLook.Text);
+            _likely = Text("Note likely", 14f, HostLook.Text);
+            _after = Text("Note next", 14f, HostLook.Text);
             _make = Button("Make notes", 180f, MakeNotes, 42f);
             _copy = Button("Copy for an agent", 242f, () =>
             {
@@ -151,7 +151,7 @@ namespace ImagineVR
             bool made = state == "made", on = Service.NotesByAi == true;
             _rightHead.text = _copied ?? (made ? Heading(_made) : "Notes");
 
-            float at = y + 26f, end = at + Room;
+            float at = y + 25f, end = at + Room;
             (Told.Kind kind, string words) = (_refused ?? _lost) is string wrong ? (Told.Kind.Wrong, wrong) : _selectedId == null ? (Told.Kind.Waiting, "What went wrong in a session is written down here after it.") :
                 state == null ? (Told.Kind.Waiting, "Asking for the notes.") : state == "making" || _making ? (Told.Kind.Busy, "The notes are being made.") :
                 !made ? chosen.Yes("now") ? (Told.Kind.Waiting, "This session is going on. Its notes are made when it is over.") : (Told.Kind.Waiting, "There are no notes of this session.") :
@@ -207,8 +207,8 @@ namespace ImagineVR
             double of = note.Number("of") ?? 0.0;
             y = Say(_where, note.Text("area") + (of > 1.0 ? $" · {note.Number("seen"):0} of the last {of:0} sessions" : "") + " · " + When(note), Side, y, Broad, 5f);
             y = Say(_what, Fits(note.Text("what") ?? note.Text("measured")), Side, y, Broad, 4f);
-            y = Say(_likely, note.Text("likely") is string guess ? "Likely (a guess): " + Fits(guess) : null, Side, y, Broad, 4f);
-            return Say(_after, note.Text("next") is string next ? "Look at next: " + Fits(next) : null, Side, y, Broad, 0f);
+            y = Say(_likely, note.Text("likely") is string guess ? "A guess: " + Fits(guess) : null, Side, y, Broad, 4f);
+            return Say(_after, note.Text("next") is string next ? "Next: " + Fits(next) : null, Side, y, Broad, 0f);
         }
 
         /// <summary>As whoever played remembers it: how often, and how far into the session.</summary>
