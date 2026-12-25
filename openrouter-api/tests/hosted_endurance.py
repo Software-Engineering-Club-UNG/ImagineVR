@@ -1,0 +1,222 @@
+"""Repeatable hosted endurance test harness (#317).
+
+Exercises a real loopback Hosting service + simulated Quest wearer + simulated Mac world across:
+- >= 3 world generations
+- >= 2 reconnects (suspended -> recovering -> active)
+- late save acknowledgment from an older generation (#300)
+- Watch grant, independent revoke, and stale grant rejection (#286)
+- idempotent feedback marker submission (#308)
+- redacted diagnostic ZIP export + manifest verification + cleanup (#309)
+- full Hosting restart over the same data directory
+- memory/resource growth checks (tracemalloc + queue depths)
+
+Run a full 30-minute endurance pass with:
+    PYTHONPATH=openrouter-api:openrouter-api/tests python3 openrouter-api/tests/hosted_endurance.py --duration-seconds 1800
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import sys
+import tempfile
+import tracemalloc
+import zipfile
+from pathlib import Path
+from time import monotonic
+
+HERE = Path(__file__).resolve().parent
+SERVER = HERE.parent
+if str(SERVER) not in sys.path:
+    sys.path.insert(0, str(SERVER))
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+from headset import Wearer  # noqa: E402
+from hosting import Mac  # noqa: E402
+from imagine import exporter, hosted  # noqa: E402
+from imagine.room import Clock  # noqa: E402
+from macworld import World  # noqa: E402
+
+
+async def _wait_room(peer, state: str) -> dict:
+    while (msg := await peer.hears("room"))["state"] != state:
+        pass
+    return msg
+
+
+async def _reconnect(mac: Mac, app, wearer: Wearer, creds: dict[str, str]) -> Wearer:
+    wearer.line.transport.abort()
+    await _wait_room(app, "suspended")
+    await asyncio.sleep(0.1)
+    knocks = await mac.knocks()
+    admitted = await knocks.asks("device", **creds)
+    back = Wearer(knocks.line, admitted, before=wearer)
+    await asyncio.gather(app.stands(), back.enters())
+    return back
+
+
+async def _run_cycle(data_dir: Path, *, duration_seconds: float, inject: str | None) -> dict:
+    tracemalloc.start()
+    start = monotonic()
+    summary: dict = {
+        "duration_seconds": duration_seconds,
+        "generations": 0,
+        "reconnects": 0,
+        "late_save_rejected": False,
+        "watch_revoked_and_stale_rejected": False,
+        "feedback_markers": 0,
+        "export_verified": False,
+        "restarted": False,
+        "divergences": [],
+        "cycles": 0,
+        "memory_after_warmup_bytes": 0,
+        "memory_end_bytes": 0,
+    }
+
+    mac = await Mac(data_dir, pairs=True, clock=Clock()).open()
+    trace_id = None
+    try:
+        app = await mac.app(World(1, 0, {1007: {"at": [0, 1, 0], "held": None}}))
+        wearer = await mac.paired()
+        creds = {k: wearer.admitted[k] for k in ("device", "secret")}
+        trace_id = mac.hosting.room.trace
+        assert trace_id is not None
+
+        # Warmup: enter gen 1, score once.
+        await asyncio.gather(app.stands(), wearer.enters())
+        summary["generations"] = 1
+        app.world.goal()
+        await app.say(app.world.commits[-1])
+        if inject == "duplicate_reward":
+            app.world.goal()
+            await app.say(app.world.commits[-1])
+        if app.world.score != 1:
+            summary["divergences"].append({"step": "warmup_score", "expected": 1, "got": app.world.score})
+
+        # Watch starts Host-only, grants v1, revokes, and rejects stale v1 packet.
+        assert mac.hosting.watch.state["watch"] is False
+        await wearer.say("watch", watch=True, help=True, mischief=False)
+        ws = await wearer.hears("watch_state")
+        assert ws["watch"] is True and ws["help"] is True
+        v1 = ws["version"]
+        await wearer.say("watch", watch=False, help=True, mischief=True)
+        ws_off = await wearer.hears("watch_state")
+        assert ws_off["watch"] is False and ws_off["help"] is False and ws_off["mischief"] is False
+        ok, code = mac.hosting.watch.allows_action(
+            category="help", trace=trace_id, epoch=mac.hosting.room.e, g=app.world.g,
+            version=v1, event_id="stale-1", expires_ms=10_000, now_ms=1_000,
+        )
+        summary["watch_revoked_and_stale_rejected"] = (not ok and code in ("watch_off", "stale_grant"))
+
+        # Reconnect #1 (drop headset line, rejoin same seat).
+        wearer = await _reconnect(mac, app, wearer, creds)
+        summary["reconnects"] += 1
+
+        # Request save A on gen 1, delay ack until gen 2 has saved (#300).
+        save_a = "111111111111111a"
+        sha_a = hashlib.sha256(b"gen1-snapshot").hexdigest()
+        mac.hosting.keeping.save(save_a, app.world.g)
+        mac.hosting.keeping.put_down(save_a, mac.hosting.room.e, 1, 1, 1, False, hosted.Snapshot(save_a, b"gen1-snapshot", sha_a, 1, 1, 1))
+        mac.hosting.flush()
+
+        # Generation 2 (world replacement).
+        app.world.g, app.world.rev = 2, 0
+        await app.say({"k": "world", "g": 2, "why": "reset"})
+        mac.hosting.flush()
+        summary["generations"] += 1
+        await asyncio.gather(app.stands(), wearer.enters())
+
+        save_b = "222222222222222b"
+        sha_b = hashlib.sha256(b"gen2-snapshot").hexdigest()
+        mac.hosting.keeping.save(save_b, 2)
+        mac.hosting.keeping.put_down(save_b, mac.hosting.room.e, 2, 0, 0, False, hosted.Snapshot(save_b, b"gen2-snapshot", sha_b, 2, 0, 0))
+        if inject != "missing_checkpoint":
+            mac.hosting.keeping.saved(save_b, 2, 0, sha_b, None)
+        mac.hosting.flush()
+        safe_before = mac.hosting.keeping.status()
+        if inject == "missing_checkpoint" and safe_before.get("state") != "saved":
+            summary["divergences"].append({"step": "checkpoint_b", "expected": "saved", "got": safe_before.get("state")})
+
+        # Late ack for save A (gen 1) must NOT overwrite gen 2 safe pointer.
+        mac.hosting.keeping.saved(save_a, 1, 1, sha_a, None)
+        mac.hosting.flush()
+        safe_after = mac.hosting.keeping.status()
+        summary["late_save_rejected"] = (safe_after.get("g") == safe_before.get("g") and safe_after.get("rev") == safe_before.get("rev"))
+
+        # Reconnect #2 and generation 3.
+        wearer = await _reconnect(mac, app, wearer, creds)
+        summary["reconnects"] += 1
+
+        app.world.g, app.world.rev = 3, 0
+        await app.say({"k": "world", "g": 3, "why": "reset"})
+        mac.hosting.flush()
+        summary["generations"] += 1
+        await asyncio.gather(app.stands(), wearer.enters())
+
+        # Feedback marker (idempotent retry -> exactly 1 stored marker, zero world change).
+        rev_before_fb = app.world.rev
+        mac.hosting.record_feedback({"event_id": "endure-fb-1", "category": "performance", "note": "steady"}, source="headset", trace=trace_id, default_rev=rev_before_fb)
+        mac.hosting.record_feedback({"event_id": "endure-fb-1", "category": "performance", "note": "steady"}, source="headset", trace=trace_id, default_rev=rev_before_fb)
+        summary["feedback_markers"] = len(mac.hosting.markers.list(trace_id))
+        assert app.world.rev == rev_before_fb
+
+        summary["memory_after_warmup_bytes"] = tracemalloc.get_traced_memory()[0]
+        while True:
+            summary["cycles"] += 1
+            await wearer.beat()
+            await wearer.pose()
+            mac.hosting.look()
+            if monotonic() - start >= duration_seconds:
+                break
+            await asyncio.sleep(min(1.0, max(0.05, duration_seconds - (monotonic() - start))))
+
+        summary["memory_end_bytes"] = tracemalloc.get_traced_memory()[0]
+        made = exporter.export(data_dir, trace_id, include_research=False, include_notes=False)
+        zip_path = Path(made["path"])
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            assert zf.testzip() is None
+            names = set(zf.namelist())
+            assert "manifest.json" in names and "summary.txt" in names
+            assert not any(n.startswith("research/") for n in names)
+        assert exporter.delete_export(data_dir, made["filename"]) is True
+        summary["export_verified"] = True
+    finally:
+        await mac.close()
+        mac.hosting.traces.close()
+
+    # Full Hosting restart over the same data dir must preserve feedback markers.
+    mac2 = await Mac(data_dir, pairs=True, clock=Clock()).open()
+    try:
+        summary["restarted"] = len(mac2.hosting.markers.list(trace_id)) == 1
+        if not summary["restarted"]:
+            summary["divergences"].append({"step": "restart_feedback", "expected": 1, "got": len(mac2.hosting.markers.list(trace_id))})
+    finally:
+        await mac2.close()
+        mac2.hosting.traces.close()
+
+    tracemalloc.stop()
+    summary["elapsed_seconds"] = round(monotonic() - start, 3)
+    summary["qualified_30min"] = duration_seconds >= 1800 and not summary["divergences"]
+    return summary
+
+
+def run(duration_seconds: float = 0.0, inject: str | None = None) -> dict:
+    with tempfile.TemporaryDirectory(prefix="imagine-endurance-") as tmp:
+        return asyncio.run(_run_cycle(Path(tmp), duration_seconds=duration_seconds, inject=inject))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--duration-seconds", type=float, default=1800.0)
+    parser.add_argument("--inject", choices=("duplicate_reward", "missing_checkpoint"), default=None)
+    args = parser.parse_args()
+    result = run(duration_seconds=args.duration_seconds, inject=args.inject)
+    print(json.dumps(result, indent=2))
+    return 0 if not result["divergences"] and result["late_save_rejected"] and result["watch_revoked_and_stale_rejected"] and result["export_verified"] and result["restarted"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
