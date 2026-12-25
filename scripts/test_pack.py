@@ -41,7 +41,8 @@ if (!$child) {
     while (my $line = <$one>) { $length = $1 if $line =~ /^content-length:\s*(\d+)/i; last if $line =~ /^\r?\n$/ }
     read($one, my $sent, $length) if $length;
     my $said = '{"state":"%s","speech":{"state":"%s"}}';
-    $said = '{"ok":true,"filename":"a.zip"}' if $asked =~ m{/control/(export|research|feedback)};
+    $said = '{"ok":true,"filename":"a.zip"}' if $asked =~ m{/control/(export|research|feedback|reviews)};
+    $said = '{"watch":{"watch":false,"help":false,"mischief":false,"version":0,"g":0}}' if $asked =~ m{/control/room};
     $said = '' if $how eq 'cannot pack diagnostics' and $asked =~ m{/control/export };
     $said = qq({"op":"transcript","text":"Ask not what your country can do for you."}\n{"op":"done"}\n) if $asked =~ m{/v1/turn};
     $said = qq({"op":"transcript","text":""}\n{"op":"done"}\n) if $asked =~ m{/v1/turn} and $how eq 'deaf';
