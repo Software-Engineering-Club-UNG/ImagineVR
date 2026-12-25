@@ -273,25 +273,34 @@ def test_a_prompt_that_cannot_be_made_to_fit_says_so_and_goes(monkeypatch, caplo
 
 def test_every_call_of_a_turn_keeps_to_the_limit(monkeypatch, caplog):
     caplog.set_level(logging.INFO)
-    monkeypatch.setattr(config, "PROMPT_LETTERS", 50_000)
     told = []
-    session = Session("t")
-    session.world = town(1507)
-    session.history.extend([("a town", "Done.")] * 6)
-    new = [{"op": "spawn", "id": f"tent_{i}", "asset": "tent", "at": [i, 0, 9]} for i in range(12)]
-    rough = {"op": "make", "name": "stall", "parts": [{"shape": "cube"}], "refine": "a market stall"}
     starts = turn._Lines.start
     monkeypatch.setattr(turn._Lines, "start", lambda self, source, ask, *a: told.append((source[0], ask)) or starts(self, source, ask, *a))
-    run(monkeypatch, {"director": [{"op": "road", "id": "lane", "points": [[0, 0, 0], [0, 0, 50]]}, *new, rough,
-                                   {"op": "spawn", "id": "it", "asset": "zorblax", "at": [0, 0, 20]}, SAY]},
-        text="a market by Rosa's Flowers", session=session, frame=[700.0, 0.0, 0.0])
-    assert sorted(who for who, _ in told) == ["craft", "detail", "director", "missing", "play"]
-    for who, ask in told:
-        assert len(ask.system) + len(ask.content) <= 50_000 and (who == "craft" or HEAD in ask.content and '"id":"corner_shop"' in ask.content)
-        # (`missing` only makes the one thing that nobody has: it is told what the director was, which costs next to nothing, or anew if that is too much)
-        assert who in ("craft", "director", "missing") or named(ask.content)[0] >= {s["id"] for s in new}, "what this turn has built is what the others are to work on"
-        assert who != "missing" or ask.content.endswith("colour doing half the work.")
-    assert record(caplog)["over"] == {} and record(caplog)["world"].keys() == {"director", "detail", "missing", "play"}
+    new = [{"op": "spawn", "id": f"tent_{i}", "asset": "tent", "at": [i, 0, 9]} for i in range(12)]
+    rough = {"op": "make", "name": "stall", "parts": [{"shape": "cube"}], "refine": "a market stall"}
+
+    def asked(limit):
+        told.clear()
+        caplog.clear()
+        monkeypatch.setattr(config, "PROMPT_LETTERS", limit)
+        session = Session("t")
+        session.world = town(1507)
+        session.history.extend([("a town", "Done.")] * 6)
+        run(monkeypatch, {"director": [{"op": "road", "id": "lane", "points": [[0, 0, 0], [0, 0, 50]]}, *new, rough,
+                                       {"op": "spawn", "id": "it", "asset": "zorblax", "at": [0, 0, 20]}, SAY]},
+            text="a market by Rosa's Flowers", session=session, frame=[700.0, 0.0, 0.0])
+        assert sorted(who for who, _ in told) == ["craft", "detail", "director", "missing", "play"]
+        for who, ask in told:
+            assert len(ask.system) + len(ask.content) <= limit and (who == "craft" or HEAD in ask.content and '"id":"corner_shop"' in ask.content)
+            assert who in ("craft", "director", "missing") or named(ask.content)[0] >= {s["id"] for s in new}, "what this turn has built is what the others are to work on"
+            assert who != "missing" or ask.content.endswith("colour doing half the work.")
+        assert record(caplog)["over"] == {}
+        return dict(told)
+
+    # whoever makes what nobody has is told the same as the director and more, or, where that is too much, anew: of the world as it is by now.
+    # How much the director leaves over is as it comes, so this looks for a limit at which it is too little
+    full = next(full for full in map(asked, range(50_000, 52_000, 100)) if not full["missing"].content.startswith(full["director"].content))
+    assert named(full["missing"].content)[0] >= {s["id"] for s in new} and record(caplog)["world"].keys() == {"director", "detail", "missing", "play"}
 
 
 def test_somebody_in_a_big_town_knows_who_they_are_and_what_is_round_them(monkeypatch):
