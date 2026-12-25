@@ -154,6 +154,7 @@ namespace ImagineVR.Tests
                 string[] privacyLabels = Labels();
                 Assert.LessOrEqual(privacyLabels.Length, 8, "Privacy exceeded 8 rows: " + string.Join(", ", privacyLabels));
                 CollectionAssert.Contains(privacyLabels, "Delete session research");
+                Assert.IsFalse(privacyLabels.Any(each => each.StartsWith("Help") || each.StartsWith("Mischief")), "nothing on the Mac uses that leave yet");
                 CollectionAssert.Contains(privacyLabels, "Return to Host only");
                 CollectionAssert.Contains(privacyLabels, "Back");
 

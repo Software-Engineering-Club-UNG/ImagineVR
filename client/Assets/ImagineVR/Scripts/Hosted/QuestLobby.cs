@@ -45,6 +45,8 @@ namespace ImagineVR
         string _scanNotice, _saveNotice, _feedbackNotice;
         float _saveNoticeEnds;
         double _scanEnds;
+        /// <summary>Whether there is anything on the Mac yet that helps or teases (#288, #289). The leave for it is there and is tested; a switch that does nothing is not shown.</summary>
+        static readonly bool PlaysAlong = false;
         int _first;      // the first choice that is on show, of more than there are rows
         bool _looked;    // at the disk, since the panel turned to what it shows
         IReadOnlyList<(string Path, string Name)> _saves;
@@ -257,8 +259,8 @@ namespace ImagineVR
                     Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
                     if (_link.WatchEnabled)
                     {
-                        Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled));
-                        Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled));
+                        if (PlaysAlong) Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled));
+                        if (PlaysAlong) Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled));
                         Option("Return to Host only", _link.ReturnToHostOnly);
                     }
                     Option(_link.ResearchEnabled ? "Research recording: On" : "Research recording: Off", () => _link.SetResearch(!_link.ResearchEnabled));
