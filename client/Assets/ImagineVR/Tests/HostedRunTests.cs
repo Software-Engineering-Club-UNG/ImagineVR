@@ -936,7 +936,14 @@ namespace ImagineVR.Tests
                 Assert.AreEqual((Offers.Stands.Over, why), (offers.Last.State, offers.Last.Why));
             }
 
-            long rev = _real.Authority.Revision;
+            // the ball comes to rest first, which is told: from then on nothing happens in the world but what is sent
+            long rev = -1;
+            double still = 0.0;
+            yield return Until(() =>
+            {
+                if (rev != _real.Authority.Revision) (rev, still) = (_real.Authority.Revision, Time.realtimeSinceStartupAsDouble);
+                return Time.realtimeSinceStartupAsDouble - still > 4.0;
+            }, "it never comes to rest");
             yield return Sends(Effect.Hat, -2f, 5f);
             Assert.AreEqual("cooldown", offers.No(Effect.Ducks));
             _link.Dismiss();
