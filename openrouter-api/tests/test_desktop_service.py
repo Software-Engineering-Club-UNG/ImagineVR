@@ -503,6 +503,7 @@ def test_what_is_chosen_is_kept_and_what_is_wrong_is_told_field_by_field(start, 
     assert app.post("settings", {"preset": "fast", "revision": 0}, 409)["problems"][0]["code"] == "changed_since"
     assert app.client.post("/control/settings", content=b"{no").json()["code"] == "not_json" and app.client.post("/control/settings", content=b" " * 70_000).status_code == 413
     assert app.get("spending") | {"since": 0} == {"since": 0, "session": {"requests": 0, "in": 0, "out": 0, "confirmed": 0, "calculated": 0, "estimated": 0, "unpriced": 0}, "last_turn": None,
+                                                  "notes": {"requests": 0, "in": 0, "out": 0, "confirmed": 0, "calculated": 0, "estimated": 0, "unpriced": 0},
                                                   "under_way": {"requests": 0, "at_most": 0, "unpriced": 0}, "unresolved_at_most": 0, "ceiling": 1.5, "left": 1.5}
     app.close()
     outside.routes.clear()

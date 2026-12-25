@@ -19,7 +19,7 @@ from contextlib import aclosing
 from datetime import datetime
 from pathlib import Path
 
-from . import budget, claude, config, llm, private, provider, retention, review, settings, spending
+from . import budget, claude, config, leave, llm, private, provider, retention, review, settings, spending
 
 log = logging.getLogger("imagine.notes")
 
@@ -170,7 +170,8 @@ def answered(text: str) -> list:
 def checked(made: dict, said: list) -> list[dict]:
     """At most five, each of which names only what is in the case. Every number is ours."""
     examples = {each: group for group in made["case"]["groups"] for each in group["examples"]}
-    by_id = {group["id"]: group for group in made["groups"]}
+    there = {group["id"] for group in made["case"]["groups"]}
+    by_id = {group["id"]: group for group in made["groups"] if group["id"] in there}        # not those for which there was no room
     of_example = {each: by_id[group["id"]] for each, group in examples.items()}
     notes = []
     for one in said:
@@ -309,13 +310,15 @@ async def _openrouter(text: str) -> tuple[str | None, str | None, str, float | N
         while request is not None:
             lines = []
             try:
-                with request:
-                    llm.options.set({"max_tokens": ANSWER_TOKENS, "temperature": 0.2})
-                    llm.on_usage.set(request.told)
-                    async with aclosing(llm.stream_lines(PROMPT, text, model)) as said:
-                        async for line in said:
-                            request.heard(line)
-                            lines.append(line)
+                async with leave.to_ask("notes") as asking:    # as everything that is paid for; nobody stands in the way of these
+                    with request:
+                        llm.options.set({"max_tokens": ANSWER_TOKENS, "temperature": 0.2})
+                        llm.on_usage.set(request.told)
+                        async with aclosing(llm.stream_lines(PROMPT, text, model)) as said:
+                            async for line in said:
+                                request.heard(line)
+                                asking.heard()
+                                lines.append(line)
                 answer = "\n".join(lines)
                 break
             except llm.LLMError as exc:

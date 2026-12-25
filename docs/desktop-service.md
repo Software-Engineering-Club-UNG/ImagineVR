@@ -370,8 +370,8 @@ After a session the service writes one page about what went wrong in it. It is f
 
 | | |
 |---|---|
-| `GET /control/notes?session_id=<16 hex>` | `{"session_id", "state": "none" or "making" or "made", ...the page's parts when made}` |
-| `POST /control/notes {"session_id"}` | makes them, or makes them again. Answers at once with `state: "making"`. Asks an AI only when the switch is on; else the groups, `why: "off"`. 404 `no_such`, 409 `busy` while notes are being made or a headset is playing that very session |
+| `GET /control/notes` `?session_id=<16 hex>` | `{"session_id", "state": "none" or "making" or "made", ...the page's parts when made}` |
+| `POST /control/notes` `{"session_id"}` | makes them, or makes them again. Answers at once with `state: "making"`. Asks an AI only when the switch is on; else the groups, `why: "off"`. 404 `no_such`, 409 `busy` while notes are being made or a headset is playing that very session |
 | `GET /control/reviews` | each session has `"notes": true` or `false` |
 
 When `made`: `shared/desktop-notes.json` has the whole shape, for the Mac's pages. `page` is the markdown that **Copy for an agent** copies. A note's `evidence` are ids of the timeline (`GET /control/review/events`), so a note leads to its place.

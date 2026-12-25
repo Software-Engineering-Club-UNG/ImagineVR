@@ -207,8 +207,8 @@ def test_nothing_is_written_by_a_review(tmp_path):
 def test_the_sessions_are_listed_newest_first(tmp_path):
     data = laid_out(tmp_path)
     assert review.sessions(data) == {"sessions": [
-        {"session_id": OTHER, "began_utc_ms": SAID["overview"]["began_utc_ms"] + 400000, "ms": 100, "sources": {"headset": 0, "host": 0, "service": 1}, "markers": 1},
-        {"session_id": SID, "began_utc_ms": SAID["overview"]["began_utc_ms"], "ms": 140000, "sources": {"headset": 1, "host": 1, "service": 1}, "markers": 3},
+        {"session_id": OTHER, "began_utc_ms": SAID["overview"]["began_utc_ms"] + 400000, "ms": 100, "sources": {"headset": 0, "host": 0, "service": 1}, "markers": 1, "notes": False},
+        {"session_id": SID, "began_utc_ms": SAID["overview"]["began_utc_ms"], "ms": 140000, "sources": {"headset": 1, "host": 1, "service": 1}, "markers": 3, "notes": False},
     ], "more": 0}
     assert review.sessions(tmp_path / "nothing") == {"sessions": [], "more": 0}
 
