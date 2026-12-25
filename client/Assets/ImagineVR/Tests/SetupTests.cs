@@ -21,7 +21,7 @@ namespace ImagineVR.Tests
         const string Test = "sk-or-test", Other = "sk-or-b-test";
 
         /// <summary>A Keychain that does as the test says, and notes what it was asked.</summary>
-        sealed class PlayedKeys : IKeyStore
+        public sealed class PlayedKeys : IKeyStore
         {
             public volatile string In;
             public KeyAnswer? Says;

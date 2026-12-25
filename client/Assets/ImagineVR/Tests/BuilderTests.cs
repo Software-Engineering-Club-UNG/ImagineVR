@@ -16,6 +16,7 @@ namespace ImagineVR.Tests
     public sealed class BuilderTests : OnHost
     {
         PlayedService _played;
+        SetupTests.PlayedKeys _keychain;
         Dictionary<string, object> _states;
         string _by, _state;
         bool _movable, _bundled;
@@ -29,7 +30,7 @@ namespace ImagineVR.Tests
             (_by, _state, _movable, _bundled, _no) = ("openrouter", "off", false, true, null);
             _opened.Clear();
             _copies.Clear();
-            _played = new PlayedService();
+            _played = new PlayedService { Keys = _keychain = new SetupTests.PlayedKeys() };
             _played.Answers["GET /control/settings"] = _ => (200, Settings());
             _played.Answers["POST /control/settings"] = request =>
             {
@@ -54,6 +55,7 @@ namespace ImagineVR.Tests
         [TearDown]
         public void Stop()
         {
+            _keychain.Answers.Set();
             Close();
             _played.Dispose();
         }
@@ -180,6 +182,30 @@ namespace ImagineVR.Tests
             yield return UntilRead("Claude builds now\\. This is for OpenRouter\\..*OpenRouter builds with");
             Whole("choices: ");
             Assert.IsEmpty(Posted);
+        }
+
+        /// <summary>The Keychain may ask somebody something and wait for the answer. That is about a key, and Claude has none.</summary>
+        [UnityTest]
+        public IEnumerator TheKeychainIsNothingThatClaudeWaitsFor()
+        {
+            _keychain.Answers.Reset();
+            yield return At(HostPage.Home, "claude", "listening");
+            yield return UntilRead("AI provider.*Ready to build");
+            Assert.AreEqual(KeyPlace.Reading, _host.Service.Key);
+            Screens.Go(HostPage.Settings);
+            yield return UntilRead("Claude\\. It is waiting for wishes");
+            StringAssert.DoesNotContain("Keychain", Read());
+        }
+
+        [UnityTest]
+        public IEnumerator FromSpeechItGoesOnToWhoBuildsAsLongAsThatIsNotSettled()
+        {
+            yield return At(HostPage.Speech, "claude", "waiting");
+            yield return Choose("Set up who builds");
+            Assert.AreEqual(HostPage.Builder, Screens.Page);
+            yield return Press(Key.Escape);
+            Becomes("listening");
+            yield return Until(() => !Screens.Order.Any(each => each.name == "Set up who builds"), "nothing is left to set up");
         }
 
         /// <summary>A page that opens on a button which changes who builds would do so for whoever presses Enter once too often.</summary>
