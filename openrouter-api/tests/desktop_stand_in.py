@@ -27,7 +27,7 @@ def library(how: str):
 
         def transcribe(self, samples, **_):
             said = "Ask not what your country can do for you." if len(samples) * 2 == known.stat().st_size and how != "deaf" else "put a red ball in front of me"
-            return iter([types.SimpleNamespace(text=" " + said, no_speech_prob=0.0)]), None
+            return iter([types.SimpleNamespace(text=" " + said, no_speech_prob=0.0, avg_logprob=-0.1)]), None
 
     module = types.ModuleType("faster_whisper")
     module.WhisperModel = WhisperModel

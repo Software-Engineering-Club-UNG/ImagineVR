@@ -156,6 +156,24 @@ namespace ImagineVR.Tests
             yield return Same("after it");
             Note("two answers of a character and a tree, on " + _link.Carrier.By);
 
+            // A confirmed draft stays addressed to the same person, even if that person has gone.
+            _link.ChecksWords = true;
+            _rig.DesktopLookAt(0f, 0f);
+            _play.Say(Voice.EncodeWav(new float[16000], 1, 16000));
+            yield return Until(() => _link.Draft != null, "the recording was not shown for confirmation");
+            HostedDraft draft = _link.Draft;
+            Assert.AreEqual("ann", draft.To);
+            Assert.IsTrue(Statement.TryParse("{\"op\":\"remove\",\"id\":\"ann\"}", out Statement gone));
+            _real.Authority.Play(gone, OwnWorld.Wish, 1);
+            yield return Until(() => !Creature.Listens(_follower.World, "ann"), "Ann is still visible in the headset");
+            int asked = toAnn.Count + toBuild.Count;
+            string finished = _link.Build(draft);
+            Assert.IsNotNull(finished, "approval was not sent");
+            yield return Until(() => ended.Any(one => one.Request == finished), "the approval never ended");
+            WishNotice unheard = ended.Single(one => one.Request == finished);
+            Assert.AreEqual(("failed", "nobody_there"), (unheard.State, unheard.Code));
+            Assert.AreEqual(asked, toAnn.Count + toBuild.Count, "the missing recipient does not send the words to a builder");
+
             // and what they ride there has guns
             int felt = 0;
             _follower.Happened += once => { if (once.Text("act") == "haptic" && once.Text("hand") == "r") felt++; };
