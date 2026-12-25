@@ -28,7 +28,7 @@ namespace ImagineVR
         float _besideTo;
         int _news = -1;
         bool _again = true, _waited;
-        float _opened;
+        float _opened, _was;
 
         /// <summary>It lacks what it is about, which may only be on its way: said by Lay.</summary>
         protected bool Waiting;
@@ -139,7 +139,7 @@ namespace ImagineVR
         }
 
         /// <summary>Why nothing was changed, as the service says it of that field.</summary>
-        protected static string Refused(ServiceAnswer answer, string field)
+        internal static string Refused(ServiceAnswer answer, string field)
         {
             Dictionary<string, object> why = answer.Said.Each("problems").FirstOrDefault(each => each.Text("field") == field) ?? answer.Said.Each("problems").FirstOrDefault();
             if (why.Text("code") == "changed_since") return "Something was changed elsewhere meanwhile. This is how it is now: choose again if you still want to.";
@@ -166,6 +166,8 @@ namespace ImagineVR
         /// <summary>Each frame that it is shown. True when it was laid out anew.</summary>
         public bool Look(float now)
         {
+            foreach (HostButton each in _made) if (each is HostList list && list.isActiveAndEnabled) list.Glide(Mathf.Clamp(now - _was, 0f, 0.1f), Host.Still);
+            _was = now;
             Move(now);
             if (!_again && Service.News == _news) return false;
             _again = Waiting = false;
@@ -253,6 +255,18 @@ namespace ImagineVR
             string bare = text.Trim().TrimStart('$').Trim();
             return Regex.IsMatch(bare, @"^(\d{1,8}(\.\d{1,6})?|\.\d{1,6}|\d{1,8},\d{1,2})$") && double.TryParse(bare.Replace(',', '.'), NumberStyles.AllowDecimalPoint, Plain, out amount);
         }
+
+        /// <summary>The clock of this place. (A test, and a picture, have another.)</summary>
+        public static Func<DateTimeOffset, DateTimeOffset> Here = at => at.ToLocalTime();
+
+        /// <summary>When a session was, as somebody remembers it.</summary>
+        public static string When(double? utcMs) => utcMs == null ? "Some time" : Here(DateTimeOffset.FromUnixTimeMilliseconds((long)utcMs.Value)).ToString("d MMM, HH:mm", Plain);
+        /// <summary>The name of a model without who makes it, where there is only its id.</summary>
+        public static string Tail(string id) => (id ?? "").Split('/').Last();
+        /// <summary>How long it was, to the minute.</summary>
+        public static string Lasted(double? ms) => ms == null ? "—" : ms < 60000.0 ? Math.Round(ms.Value / 1000.0).ToString("0", Plain) + " s" : Math.Round(ms.Value / 60000.0).ToString("0", Plain) + " min";
+        /// <summary>How far into it something was: minutes and seconds.</summary>
+        public static string Into(double ms) => Math.Floor(ms / 60000.0).ToString("0", Plain) + ":" + (Math.Floor(ms / 1000.0) % 60.0).ToString("00", Plain);
 
         public static string Megabytes(double bytes) => Math.Ceiling(bytes / 1e6).ToString("#,0", Plain) + " MB";
         public static string Count(double number) => number.ToString("#,0", Plain);

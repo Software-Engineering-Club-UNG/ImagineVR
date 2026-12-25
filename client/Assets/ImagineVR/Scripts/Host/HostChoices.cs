@@ -11,6 +11,16 @@ namespace ImagineVR
         const float Wide = 520f, Right = 584f, Low = 40f;
 
         /// <summary>What each model is for, as the service calls it and as it is called here.</summary>
+        /// <summary>That one builds nothing, and doesn't go with the model that does (docs/desktop-service.md, "Session notes").</summary>
+        public const string Notes = "notes";
+        /// <summary>What is chosen for that part of the work.</summary>
+        public static Dictionary<string, object> Of(Dictionary<string, object> choices, string role)
+        {
+            if (role != Notes) return choices.Under("models").Under(role);
+            Dictionary<string, object> notes = choices.Under("notes");
+            return notes == null ? null : new Dictionary<string, object> { ["id"] = notes.Text("model"), ["chosen"] = notes.Yes("chosen"), ["price"] = notes.Get("price") };
+        }
+
         public static readonly (string Role, string Name, string For)[] Roles =
         {
             ("builder", "Building", "building"), ("modelling", "Modelling", "modelling things"), ("detail", "Detail", "detail and games"), ("characters", "Characters", "what characters say")
@@ -20,7 +30,7 @@ namespace ImagineVR
         readonly Notice _state, _said;
         readonly TextMeshProUGUI _heading, _else;
         readonly HostButton[] _presets, _models;
-        readonly HostButton _instead, _others, _back;
+        readonly HostButton _instead, _others, _notes, _back;
         bool _open, _busy;
         Told.Kind _kind;
         string _words, _suggested;
@@ -35,6 +45,7 @@ namespace ImagineVR
             _instead = Button("Use another", Wide, () => Choose("models", new Dictionary<string, object> { ["builder"] = _suggested }));
             _others = Button("Other models", Wide, () => _open = !_open);
             _else = Text("Else", 14.5f, HostLook.Dim);
+            _notes = Button("Notes by", Wide - 172f, () => Host.Models(Notes));
             _back = Button("Back", 160f, Host.Back);
         }
 
@@ -130,6 +141,12 @@ namespace ImagineVR
                 _open ? null : "Nothing goes to other services: pictures and voices made by them are off.";
             right = Say(_else, more, Right, right, Wide, 0f);
             Put(_back, Pad, left);
+            if (Of(at, Notes) is Dictionary<string, object> notes)
+            {
+                bool lost = Wrong(at, "models." + Notes) != null;
+                _notes.Label.text = Terminal.Plain((lost ? "! " : "") + "Notes by " + HostWords.Cut(HostWords.Tail(notes.Text("id")), lost ? 16 : 18));
+                Put(_notes, Pad + 172f, left);
+            }
             return Mathf.Max(left + High, right);
         }
     }
@@ -151,7 +168,6 @@ namespace ImagineVR
         IReadOnlyList<HostModel> _all;
         readonly List<HostModel> _shown = new List<HostModel>();
         bool _sought, _busy;
-        float _was;
         Told.Kind _kind;
         string _told;
 
@@ -191,12 +207,12 @@ namespace ImagineVR
             _all = null;
             _sought = false;
             _told = null;
-            ((RectTransform)At).Find("Title").GetComponent<TextMeshProUGUI>().text = "A model for " + ChoicesSheet.Roles.First(each => each.Role == _role).For;
+            ((RectTransform)At).Find("Title").GetComponent<TextMeshProUGUI>().text = "A model for " + (_role == ChoicesSheet.Notes ? "the notes of a session" : ChoicesSheet.Roles.First(each => each.Role == _role).For);
             Service.ReadChoices();
             Service.ReadModels();
         }
 
-        Dictionary<string, object> Now => Service.Choices.Under("models").Under(_role);
+        Dictionary<string, object> Now => ChoicesSheet.Of(Service.Choices, _role);
 
         /// <summary>Nothing given: the one for building does this too.</summary>
         void Use(HostModel model)
@@ -257,12 +273,6 @@ namespace ImagineVR
             row.Side.color = can ? HostLook.Text : HostLook.Dim;
         }
 
-        protected override void Move(float now)
-        {
-            _list.Glide(Mathf.Clamp(now - _was, 0f, 0.1f), Host.Still);
-            _was = now;
-        }
-
         protected override float Lay(float y)
         {
             Seek();
@@ -296,7 +306,11 @@ namespace ImagineVR
             string wrong = up && (Marked == null || Marked.Id != Now.Text("id")) ? ChoicesSheet.Wrong(choices, "models." + _role) : null;
             side = _said.Put(_told != null ? _kind : Told.Kind.Setup, _told ?? (wrong != null ? HostWords.Cut(ChoicesSheet.Name(Now), 40) + ": " + wrong : null), any ? Aside : Pad, any ? side : y, any ? Wide : Main, 12f);
             if (!any) y = side;
-            else if (_role != "builder" && Now.Yes("chosen")) Put(_as, Aside, side);
+            else if (_role != "builder" && Now.Yes("chosen"))
+            {
+                _as.Label.text = _role == ChoicesSheet.Notes ? "The usual one" : "As for building";
+                Put(_as, Aside, side);
+            }
 
             Put(_back, Pad, y);
             if (up) Put(_fetch, Pad + 176f, y, !any);
@@ -435,6 +449,7 @@ namespace ImagineVR
             }
             string line = last == null ? "Nothing has been asked for yet." : "The last thing you asked for: " + Kinds(last) + ".";
             if ((way.Number("requests") ?? 0.0) > 0.0) line += " " + Requests(way.Number("requests")) + " under way, for " + HostWords.Dollars(way.Number("at_most") ?? 0.0) + " at most" + ((way.Number("unpriced") ?? 0.0) > 0.0 ? ", and some without a known price." : ".");
+            if ((spent.Under("notes").Number("requests") ?? 0.0) > 0.0) line += " For the notes of sessions: " + Kinds(spent.Under("notes")) + ", which is counted above.";
             y = Say(_last, up ? line : null, Pad, y + 4f, Main, 10f);
 
             double? limit = up ? spent.Number("ceiling") : null, left = spent.Number("left");

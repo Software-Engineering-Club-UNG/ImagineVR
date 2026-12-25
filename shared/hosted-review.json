@@ -3,7 +3,7 @@
   "One made-up session for a review (#310): a fast success (wish 1), a note with a key in it, a failed turn (2), a correction after an undo (3), a stopped generation (4), a break and the way back,",
   "a wish whose cost nobody wrote (5) and one line that is not there. Another wearer's session lies beside it. Read by openrouter-api/tests/test_review.py, and meant for Unity's screen.",
   "logs, feedback and research: the files, by folder trace/, feedback/ and research/. overview: what GET /control/review answers, counted by hand; how: how each was counted.",
-  "show: which items GET /control/review/events has for each `show`."
+  "show: which items GET /control/review/events has for each `show`. at: the page that is asked to be `at` an item: with which it `begins`, and which place that item has in it."
  ],
  "session": "5e551000000000a1",
  "other": "07e4000000000b02",
@@ -586,5 +586,13 @@
     "feedback-mark-wrong"
    ]
   }
- }
+ },
+ "at": [
+  {"why": "in the middle", "show": "", "at": "5e551000000000a1-aaaaaaaaaaaaaaaa-19", "begins": "5e551000000000a1-aaaaaaaaaaaaaaaa-17", "found": true, "place": 5},
+  {"why": "the first of all", "show": "", "at": "5e551000000000a1-cccccccccccccccc-1", "begins": "5e551000000000a1-cccccccccccccccc-1", "found": true, "place": 0},
+  {"why": "the last of all", "show": "", "at": "5e551000000000a1-aaaaaaaaaaaaaaaa-31", "begins": "5e551000000000a1-aaaaaaaaaaaaaaaa-28", "found": true, "place": 5},
+  {"why": "a marker", "show": "", "at": "feedback-mark-bug", "begins": "5e551000000000a1-cccccccccccccccc-32", "found": true, "place": 5},
+  {"why": "one that is not there", "show": "", "at": "5e551000000000a1-dddddddddddddddd-9", "begins": "5e551000000000a1-cccccccccccccccc-1", "found": false, "place": null},
+  {"why": "one that is there and is not among what is shown", "show": "slow", "at": "5e551000000000a1-cccccccccccccccc-13", "begins": "5e551000000000a1-aaaaaaaaaaaaaaaa-19", "found": false, "place": null}
+ ]
 }

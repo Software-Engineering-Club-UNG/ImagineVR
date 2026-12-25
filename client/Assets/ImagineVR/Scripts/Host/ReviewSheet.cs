@@ -8,8 +8,8 @@ using UnityEngine;
 
 namespace ImagineVR
 {
-    /// <summary>Honest, read-only session review and filtered event timeline (#310).</summary>
-    public sealed class ReviewSheet : HostSheet
+    /// <summary>What became of a session: its notes (ReviewNotes.cs), its figures, and what happened in it, line by line (#310, #324).</summary>
+    public sealed partial class ReviewSheet : HostSheet
     {
         static readonly (string Label, string Key)[] Filters =
         {
@@ -27,7 +27,13 @@ namespace ImagineVR
         readonly Stack<string> _afterHistory = new Stack<string>();
         string _selectedId, _currentAfter, _nextCursor, _error, _show = "";
         int _totalEvents, _visit, _inFlight;
-        bool _timelineMode, _researchOn, _notesOn;
+        bool _researchOn, _notesOn;
+        View _view;
+        string _place;                  // the item that was asked for, and whether it was there
+        bool _gone;
+        string[] _named = new string[0];        // what the note that led here goes by
+
+        enum View { Notes, Overview, Timeline }
 
         public ReviewSheet(HostScreens host) : base(host, HostPage.Review, "Session review")
         {
@@ -36,7 +42,7 @@ namespace ImagineVR
             _detail = HostLook.Write(At, "Review overview", 420f, Top + 28f, 684f, 344f, 14f, HostLook.Text);
             _detail.overflowMode = TextOverflowModes.Ellipsis;
 
-            _sessions = Made(HostList.Make(At, "Sessions", Pad, Top + 52f, 360f, 136f, 14.5f, PickSession));
+            _sessions = Made(HostList.Make(At, "Sessions", Pad, Top + 52f, 360f, 136f, 14.5f, PickSession, 152f));
             _sessions.Fill = FillSession;
             _sessions.Moved = PickSession;
 
@@ -44,8 +50,9 @@ namespace ImagineVR
             _events.Fill = FillEvent;
 
             _refresh = Button("Refresh", 174f, LoadSessions, 40f);
-            _viewOverview = Button("Overview", 174f, () => { _timelineMode = false; Again(); }, 40f);
-            _viewTimeline = Button("Timeline", 174f, () => { _timelineMode = true; LoadEvents(null, true); }, 40f);
+            _viewOverview = Button("Overview", 174f, () => { _view = View.Overview; Again(); }, 40f);
+            _viewTimeline = Button("Timeline", 174f, () => { _view = View.Timeline; LoadEvents(null, true); }, 40f);
+            MakeNotesView();
             _prevPage = Button("Prev page", 152f, PrevPage, 38f);
             _nextPage = Button("Next page", 152f, NextPage, 38f);
             _includeResearch = Button("Research words: Off", 360f, ToggleResearch, 38f);
@@ -58,7 +65,7 @@ namespace ImagineVR
                 _filterButtons[i] = Button(Filters[i].Label, 96f, () =>
                 {
                     _show = key;
-                    _timelineMode = true;
+                    _view = View.Timeline;
                     LoadEvents(null, true);
                 }, 36f);
             }
@@ -68,7 +75,7 @@ namespace ImagineVR
         {
             base.Opened();
             _researchOn = _notesOn = false;
-            _timelineMode = false;
+            _view = View.Notes;
             _show = "";
             _error = null;
             _overview = null;
@@ -76,6 +83,8 @@ namespace ImagineVR
             _afterHistory.Clear();
             _currentAfter = _nextCursor = null;
             _totalEvents = 0;
+            ForgetNotes();
+            Service.ReadChoices();          // (whether an AI is asked, and for how much)
             LoadSessions();
         }
 
@@ -83,18 +92,19 @@ namespace ImagineVR
         {
             _visit++;
             _inFlight = 0;
+            _asking = false;
         }
 
         void ToggleResearch()
         {
             _researchOn = !_researchOn;
-            if (_timelineMode && _selectedId != null) LoadEvents(_currentAfter, false);
+            if (_view == View.Timeline && _selectedId != null) LoadEvents(_currentAfter, false);
         }
 
         void ToggleNotes()
         {
             _notesOn = !_notesOn;
-            if (_timelineMode && _selectedId != null) LoadEvents(_currentAfter, false);
+            if (_view == View.Timeline && _selectedId != null) LoadEvents(_currentAfter, false);
         }
 
         void LoadSessions()
@@ -146,6 +156,8 @@ namespace ImagineVR
         {
             if (_selectedId == null || !Service.Runs) return;
             _overview = null;
+            ForgetNotes();
+            ReadNotes();
             _inFlight++;
             _error = null;
             int visit = _visit;
@@ -159,14 +171,17 @@ namespace ImagineVR
                 else _error = answer.Message;
                 Again();
             });
-            if (_timelineMode) LoadEvents(null, true);
+            if (_view == View.Timeline) LoadEvents(null, true);
         }
 
-        void LoadEvents(string after, bool resetHistory)
+        /// <summary>A page of it: what comes after an item, or, with `at`, the place of one.</summary>
+        void LoadEvents(string after, bool resetHistory, string at = null)
         {
             if (_selectedId == null || !Service.Runs) return;
             if (resetHistory) _afterHistory.Clear();
             _currentAfter = after;
+            (_place, _gone) = (at, false);
+            if (at == null && resetHistory) _named = new string[0];
             _inFlight++;
             _error = null;
             int visit = _visit;
@@ -180,9 +195,16 @@ namespace ImagineVR
                 _eventItems = answer.Said.Each("items").ToArray();
                 _totalEvents = (int)(answer.Said.Number("total") ?? _eventItems.Count);
                 _nextCursor = answer.Said.Text("next");
-                _events.Set(_eventItems.Count, 0);
+                int here = 0;
+                if (at != null)
+                {
+                    here = Array.FindIndex(_eventItems.ToArray(), each => each.Text("id") == at);
+                    _gone = here < 0;
+                    if (here > 0) _afterHistory.Push("");       // there may be more before it
+                }
+                _events.Set(_eventItems.Count, Math.Max(0, here));
                 Again();
-            });
+            }, at);
         }
 
         void NextPage()
@@ -202,14 +224,12 @@ namespace ImagineVR
         void FillSession(int index, HostList.Row row)
         {
             Dictionary<string, object> s = _sessionRows[index];
-            string id = s.Text("session_id") ?? "?";
             bool now = s.Yes("now");
             row.Mark.text = now ? "●" : "○";
             row.Mark.color = now ? HostLook.Green : HostLook.Dim;
-            row.Name.text = (id.Length > 8 ? id.Substring(0, 8) : id) + (now ? " (live)" : "");
-            string span = s.Number("ms") is double ms ? $"{Math.Round(ms / 1000.0):0} s" : "—";
+            row.Name.text = HostWords.When(s.Number("began_utc_ms"));
             double markers = s.Number("markers") ?? 0;
-            row.Side.text = markers > 0 ? $"{span} · {markers:0} note{(markers == 1 ? "" : "s")}" : span;
+            row.Side.text = now ? "going on" : HostWords.Lasted(s.Number("ms")) + (markers > 0 ? $" · {markers:0} mark{(markers == 1 ? "" : "s")}" : "");
         }
 
         void FillEvent(int index, HostList.Row row)
@@ -223,37 +243,45 @@ namespace ImagineVR
                     + (_notesOn && item.Text("note") is string note ? " · " + HostWords.Cut(note, 28) : "")
                 : $"{item.Text("role") ?? "?"} · {item.Text("event") ?? "?"}" + (item.Text("request") is string req ? " · " + req.Substring(0, Math.Min(6, req.Length)) : "");
             row.Name.text = Terminal.Plain(label);
-            row.Side.text = FormatRange(item.Get("ms"));
+            row.Name.color = Array.IndexOf(_named, item.Text("id")) >= 0 ? HostLook.Accent : HostLook.Text;
+            row.Side.text = Moment(item.Get("ms"));
         }
 
         protected override float Lay(float y)
         {
             _includeResearch.Label.text = "Research words: " + (_researchOn ? "On" : "Off");
             _includeNotes.Label.text = "Feedback notes: " + (_notesOn ? "On" : "Off");
-            string head = _error != null ? _error : _inFlight > 0 ? "Reading session files…" : _sessionRows.Count == 0 ? "No recorded sessions found on this Mac." : $"{_sessionRows.Count} session{(_sessionRows.Count == 1 ? "" : "s")} · read-only";
+            string head = _error != null ? _error : _inFlight > 0 ? "Reading session files…" : _sessionRows.Count == 0 ? "No sessions on this Mac yet." : $"{_sessionRows.Count} session{(_sessionRows.Count == 1 ? "" : "s")} · read-only";
             Say(_status, head, Pad, y, 360f, 0f);
             Put(_sessions, Pad, y + 52f);
 
-            Put(_viewOverview, Pad, y + 198f, width: 174f);
-            Put(_viewTimeline, Pad + 186f, y + 198f, width: 174f);
-            Put(_refresh, Pad, y + 244f, width: 174f);
-
-            Put(_includeResearch, Pad, y + 290f, width: 360f);
-            Put(_includeNotes, Pad, y + 336f, width: 360f);
+            foreach (var (button, name, view) in new[] { (_viewNotes, "Notes", View.Notes), (_viewOverview, "Overview", View.Overview), (_viewTimeline, "Timeline", View.Timeline) })
+                button.Label.text = _view == view ? Terminal.Tag(Terminal.Accent, name + " ·") : name;
+            Put(_viewNotes, Pad, y + 198f, width: 174f);
+            Put(_viewOverview, Pad + 186f, y + 198f, width: 174f);
+            Put(_viewTimeline, Pad, y + 244f, width: 174f);
+            Put(_refresh, Pad + 186f, y + 244f, width: 174f);
 
             _rightHead.gameObject.SetActive(true);
-            if (_timelineMode)
+            if (_view == View.Notes) LayNotes(y);
+            else HideNotes();
+            if (_view == View.Notes) _detail.gameObject.SetActive(false);
+            else if (_view == View.Timeline)
             {
+                Put(_includeResearch, Pad, y + 290f, width: 360f);
+                Put(_includeNotes, Pad, y + 336f, width: 360f);
                 _detail.gameObject.SetActive(false);
-                _rightHead.text = $"Timeline · {_totalEvents} item{(_totalEvents == 1 ? "" : "s")}" + (_show.Length > 0 ? $" · {_show}" : "");
+                _rightHead.text = _gone ? "That isn't in the timeline any more. This is how it begins." : $"Timeline · {_totalEvents} item{(_totalEvents == 1 ? "" : "s")}" + (_show.Length > 0 ? $" · {_show}" : "");
                 float fx = 420f;
                 for (int i = 0; i < _filterButtons.Length; i++)
                 {
                     _filterButtons[i].Label.text = Filters[i].Label;
-                    Put(_filterButtons[i], fx, y + 30f, Filters[i].Key == _show, 96f);
-                    fx += 104f;
+                    float wide = 56f + 10.8f * Filters[i].Label.Length;
+                    Put(_filterButtons[i], fx, y + 30f, Filters[i].Key == _show, wide);
+                    fx += wide + 8f;
                 }
                 Put(_events, 420f, y + 78f);
+                if (_place != null && !_gone) First = _events;
                 if (_afterHistory.Count > 0) Put(_prevPage, 786f, y + 344f);
                 if (_nextCursor != null) Put(_nextPage, 952f, y + 344f);
             }
@@ -264,8 +292,8 @@ namespace ImagineVR
                 _detail.text = PlainLines(FormatOverview(_overview));
             }
 
-            Put(_back, Pad, y + 382f);
-            return y + 424f;
+            Put(_back, Pad, y + Row);
+            return y + Row + 44f;
         }
 
         public static string FormatOverview(Dictionary<string, object> o)
@@ -290,6 +318,8 @@ namespace ImagineVR
             Dictionary<string, object> sv = o.Under("saves");
             Dictionary<string, object> br = o.Under("breaks");
             sb.Append($"Actions: {FmtOpt(act.Number("total"))} (refused {FmtCount(refu)}) · Corrections after undo: {FmtCount(o.Under("corrections").Under("after_undo"))}\n");
+            if (br.Number("never_came_back") is double never && never > 0.0) sb.Append("The headset went and did not come back.\n");
+            if (br.Number("app_left_ms") is double left) sb.Append("The headset was put away at " + HostWords.Into(left) + ".\n");
             sb.Append($"Saves: {FmtOpt(sv.Number("durable"))} durable, {FmtOpt(sv.Number("failed"))} failed, {FmtOpt(sv.Number("unknown"))} unknown · Breaks: {FmtOpt(br.Number("n"))} ({br.Number("recovered") ?? 0:0} recovered)\n");
 
             Dictionary<string, object> c = o.Under("costs");
@@ -322,6 +352,14 @@ namespace ImagineVR
             double n = m.Number("n") ?? 0, of = m.Number("of") ?? 0;
             if (n <= 0) return $"unavailable (0/{of:0})";
             return $"{FormatRange(m.Get("median_ms"))} ({n:0}/{of:0})";
+        }
+
+        /// <summary>When something was, by the clock of the session as the notes have it, and how unsure that is.</summary>
+        static string Moment(object raw)
+        {
+            if (!(raw is List<object> list) || list.Count < 2 || !(list[0] is double from) || !(list[1] is double to)) return "—";
+            string at = HostWords.Into(from) + "." + (Math.Floor(from) % 1000.0).ToString("000", CultureInfo.InvariantCulture);
+            return to - from < 0.5 ? at : at + " +" + Math.Round(to - from).ToString("0", CultureInfo.InvariantCulture) + " ms";
         }
 
         static string FormatRange(object raw)

@@ -141,6 +141,7 @@ namespace ImagineVR
                 y = Mathf.Max(Say(_sentence, at.Text("say"), Pad, y, Main - 184f, 0f), y + High) + 14f;
             }
             y = _said.Put(_kind, _words, Pad, y, Main);
+            if (state == "listening") y = Suggest(y);
 
             Put(_back, Pad, y + 4f);
             if (on) Put(_off, Pad + 328f, y + 4f);

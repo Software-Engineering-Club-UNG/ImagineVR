@@ -410,6 +410,9 @@ def test_a_session_that_is_over_is_reviewed_by_a_service_that_was_started_since(
     assert "words" not in plain and [each["text"] for each in asked["words"][wish]] == ["make it blue instead", "Now it is blue."]
     after = plain["items"][2]["id"]
     assert app.get(f"review/events?session={session}&request={wish}&after={after}")["items"] == plain["items"][3:]
+    for case in said["at"]:
+        page = app.get(f"review/events?session={session}&show={case['show']}&at={case['at']}")
+        assert (page["items"][0]["id"], page["found"]) == (case["begins"], case["found"]), case["why"]
     for asks, status, code in (("review?session=..%2Fhosted", 422, "bad_session"), (f"review?session={'0' * 16}", 404, "no_such"), (f"review/events?session={session}&show=all", 422, "bad_show"),
                                (f"review/events?session={session}&after=nothing", 422, "bad_after"), (f"review/events?session={session}&marker=mark-other", 404, "no_such"),
                                (f"review/events?session={session}&request=blue", 422, "bad_request")):

@@ -42,7 +42,8 @@ namespace ImagineVR
         /// <summary>Another is marked.</summary>
         public Action Moved;
 
-        public static HostList Make(Transform parent, string name, float x, float y, float width, float height, float size, Action chosen)
+        /// <param name="side">How much of a row is for what stands at its right.</param>
+        public static HostList Make(Transform parent, string name, float x, float y, float width, float height, float size, Action chosen, float side = 216f)
         {
             HostList list = Make<HostList>(parent, name, x, y, width, height, size, chosen, false, false);
             list.Label.gameObject.SetActive(false);
@@ -54,7 +55,7 @@ namespace ImagineVR
             {
                 var row = new Row { At = HostLook.Place(list._view, "Row", 0f, 0f, width - 4f, High) };
                 row.Back = HostLook.Block(row.At, "Back", 4f, 2f, width - 22f, High - 4f, Color.clear, 5f);
-                float top = (High - size * 1.32f) * 0.5f, side = 216f;
+                float top = (High - size * 1.32f) * 0.5f;
                 row.Mark = HostLook.Write(row.At, "Mark", 12f, top, 24f, size * 1.32f, size, HostLook.Accent);
                 row.Name = HostLook.Write(row.At, "Name", 36f, top, width - 36f - side - 30f, size * 1.32f, size, HostLook.Text);
                 row.Name.textWrappingMode = TextWrappingModes.NoWrap;
@@ -64,6 +65,18 @@ namespace ImagineVR
             }
             list._bar = HostLook.Block(list.transform, "Bar", width - 10f, 4f, 4f, 0f, HostLook.Dim, 2f);
             return list;
+        }
+
+        /// <summary>Another height, up to the one that it was made with.</summary>
+        public void Tall(float height)
+        {
+            if (height == _tall) return;
+            _tall = height;
+            var at = (RectTransform)transform;
+            at.sizeDelta = new Vector2(at.sizeDelta.x, height);
+            _view.sizeDelta = new Vector2(_view.sizeDelta.x, height - 4f);
+            _again = true;
+            See();
         }
 
         float End => Mathf.Max(0f, Count * High - (_tall - 4f));

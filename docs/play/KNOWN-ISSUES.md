@@ -25,6 +25,10 @@ Meeting one of these is no news, but how much it bothers you is.
 
 Tried with a scripted client that speaks as Claude does, never with a real Claude. Not known: how long the Claude app lets a tool wait, what it does with the long instructions (they come in parts), how good and how quick the building is.
 
+## Notes of a session
+
+Whether an AI finds the cause of something has never been tried with a real one, only with made-up answers. What the notes count, when and how often, comes from ImagineVR and not from the AI. The cause is a guess, and says so.
+
 ## Not in this beta
 
 - Somebody at the Mac can watch, and send fireflies, ducks and hats (#288). The toy car that they drive and you can pick up is not there yet (#289). They can't talk or write to you, or build.

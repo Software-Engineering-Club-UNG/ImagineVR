@@ -428,7 +428,7 @@ client/Assets/ImagineVR/Scripts/
              SpectatorCamera (read-only Through their eyes/Follow/Free flight/Tabletop camera with zero colliders/triggers/tags),
              Tray (what a friend at the Mac is about to send, and how it would look), Places (where it may be put, and why not),
              HostScreens (Home, settings, help), Readiness (what Home is told of the service),
-             HostSetup (who builds: the key; speech), HostClaude (who builds: Claude), HostChoices (quality, models, spending), HostingSheet, WatchSheet, ReviewSheet, FeedbackSheet, ExportSheet: each a HostSheet, made of what is in HostLook, HostField and HostList,
+             HostSetup (who builds: the key; speech), HostClaude (who builds: Claude), HostChoices (quality, models, spending), HostingSheet, WatchSheet, ReviewSheet (a session's figures and timeline), ReviewNotes (its notes), FeedbackSheet, ExportSheet: each a HostSheet, made of what is in HostLook, HostField and HostList,
              HostService (starts the service, watches it and ends it; what is asked of it is in .Key and .Asks), ServiceProcess and ServiceDoor (its process, and the way to ask it),
              MacKeychain (where the key is remembered),
              MacSystem (asks the Mac whether it wants less motion, and not to slow the host down)

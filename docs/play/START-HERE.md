@@ -85,6 +85,7 @@ Each lasts 15 seconds at most, two can be there at once, and there are five seco
 
 - In the headset: X, then **Mark feedback**, and choose a word for it. It marks the moment and does not disturb the game.
 - On the Mac: **Feedback** has room for a sentence, **Review** shows a session as it went, and **Export** makes one file of it. That file never holds sound, saves, keys or pairing codes. What you said and the notes you wrote are left out too, unless you switch them on there. It stays on the Mac until you send it to somebody.
+- **Review** begins with the **notes** of a session: at most five things that went wrong, the worst first. **In the timeline** shows where it was, and **Copy for an agent** copies all of them as one page, for whoever mends ImagineVR. An AI puts them into words only if you switch on **Notes by AI** (in **Settings**, or right there); what a session can cost at most is beside the switch. Without it you read what ImagineVR counted itself. What you said goes along only if **Research recording** was on in the headset, and then only a few words around what went wrong.
 
 ## 7. When something is wrong
 
