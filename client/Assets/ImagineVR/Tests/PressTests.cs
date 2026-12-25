@@ -193,6 +193,43 @@ namespace ImagineVR.Tests
             Assert.AreEqual(1, Count("pulled"));
         }
 
+        /// <summary>A wheel of fortune: one in ten wins. It is rolled once for each press, and never for a look.</summary>
+        [UnityTest]
+        public IEnumerator ChanceHasOneSayAndOnlyWhenItIsPressed()
+        {
+            yield return Built();
+            Play("{'op':'when','id':'opens','event':'press','target':'gate','if':'rand(0,1) < 0.1','do':[{'act':'add','var':'opened'}]}",
+                "{'op':'when','id':'rings','event':'press','target':'bell','do':[{'act':'add','var':'rung','if':'rand(0,1) < 0.1'}]}",
+                "{'op':'when','id':'pulls','event':'press','target':'lever','if':'coins >= 1 and rand(0,1) < 0.5','do':[{'act':'add','var':'pulled'}]}");
+            UnityEngine.Random.InitState(261);
+            foreach ((string id, string counter) in new[] { ("gate", "opened"), ("bell", "rung") })
+            {
+                yield return Aim(id);
+                for (int k = 0; k < 72; k++)
+                {
+                    Assert.AreEqual("Pull the trigger", Says, id + ": what chance will say isn't known before");
+                    yield return null;
+                }
+                Assert.AreEqual(0, Count(counter));
+                int dull = 0;
+                for (int k = 0; k < 2000; k++)
+                {
+                    if (_world.Press(_right.transform) != Rules.Press.Works) dull++;
+                    if (k % 40 == 39) yield return null;
+                }
+                Assert.AreEqual(0, dull, id + ": a press that wins nothing is a press");
+                Assert.AreEqual(200f, Count(counter), 65f, id + ": of 2000 one in ten");
+            }
+
+            // what isn't left to chance is said
+            yield return Aim("lever");
+            Assert.AreEqual("Locked", Says);
+            Assert.AreEqual(Rules.Press.Locked, _world.Press(_right.transform));
+            _world.Play.Set("coins", 1.0);
+            yield return Seconds(0.6f);
+            Assert.AreEqual("Pull the trigger", Says);
+        }
+
         [UnityTest]
         public IEnumerator WhatCanBeRiddenIsGotIntoWhenItsRuleDoesNotFire()
         {

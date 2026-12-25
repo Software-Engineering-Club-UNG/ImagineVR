@@ -278,6 +278,7 @@ namespace ImagineVR
             _hurt.Clear();
             _doors.Clear();
             _unready.Clear();
+            _unsure.Clear();
             _joints.Clear();
             _game.Clear();
             _vars.Clear();
@@ -301,7 +302,7 @@ namespace ImagineVR
             Scenery();
             Loose(true);
             Rest();
-            Presses();
+            Presses(true);
             Game();
             _puts.Clear();
             _changes.Clear();
@@ -369,7 +370,7 @@ namespace ImagineVR
             Loose(stand);
             Ride();
             Rest();
-            Presses();
+            Presses(_puts.Count > 0);
             Game();
             _puts.RemoveAll(put => put == null);
             _puts.AddRange(_changes);
@@ -581,18 +582,38 @@ namespace ImagineVR
             foreach (string id in new List<string>(_joints.Keys)) if (!joints.ContainsKey(id)) { _joints.Remove(id); Change("joint", "id", id, "holds", new List<object>()); }
         }
 
-        /// <summary>Which switches would not work now. The headset says so before one is pressed.</summary>
-        void Presses()
+        /// <summary>
+        /// Which switches would not work now. The headset says so before one is pressed. Another word for one is told when it has been so for a moment: a condition near its
+        /// limit (how far, how fast, the time) can change many times in a second, and each would be a commit. What a press comes to is asked when it is pressed.
+        /// </summary>
+        /// <param name="now">Something new is told anyway, and this with it.</param>
+        void Presses(bool now)
         {
             _world.Rules.Unready(_unreadyNow);
             Dictionary<string, object> changed = null;
-            foreach (var each in _unreadyNow) if (!_unready.TryGetValue(each.Key, out string was) || was != each.Value) (changed ??= new Dictionary<string, object>())[each.Key] = each.Value;
-            foreach (string id in _unready.Keys) if (!_unreadyNow.ContainsKey(id)) (changed ??= new Dictionary<string, object>())[id] = null;
+            void Say(string id, string code)
+            {
+                if ((_unready.TryGetValue(id, out string told) ? told : null) == code) { _unsure.Remove(id); return; }
+                if (!_unsure.TryGetValue(id, out var was) || was.Code != code) _unsure[id] = was = (code, Tick);
+                if (now || Tick - was.Since >= Sure) (changed ??= new Dictionary<string, object>())[id] = code;
+            }
+            _asked.Clear();
+            _asked.UnionWith(_unreadyNow.Keys);
+            _asked.UnionWith(_unready.Keys);
+            _asked.UnionWith(_unsure.Keys);
+            foreach (string id in _asked) Say(id, _unreadyNow.TryGetValue(id, out string code) ? code : null);
             if (changed == null) return;
+            foreach (var each in changed)
+            {
+                _unsure.Remove(each.Key);
+                if (each.Value is string code) _unready[each.Key] = code; else _unready.Remove(each.Key);
+            }
             Change("press", "rules", changed);
-            (_unready, _unreadyNow) = (_unreadyNow, _unready);
         }
-        Dictionary<string, string> _unready = new Dictionary<string, string>(), _unreadyNow = new Dictionary<string, string>();
+        const int Sure = 18;
+        readonly Dictionary<string, string> _unready = new Dictionary<string, string>(), _unreadyNow = new Dictionary<string, string>();
+        readonly Dictionary<string, (string Code, long Since)> _unsure = new Dictionary<string, (string, long)>();
+        readonly HashSet<string> _asked = new HashSet<string>();
 
         static string Words(object value) => MiniJson.Serialize(new Dictionary<string, object> { ["v"] = value });
 

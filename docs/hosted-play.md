@@ -313,7 +313,7 @@ A commit is everything that changed for good in one tick. W numbers them, S take
 | `gone` | `list` of `i` | |
 | `door` | `id`, `open`, `locked` | |
 | `joint` | `id`, `holds` | which links still hold, as `Joints.Holds` |
-| `press` | `rules` | which of the rules about a `press` would not fire now, and why: `{"gate":"locked","bell":null}`. `locked`: what it needs is not so; `soon`: it has just gone off, and its `cooldown` is not over; `used`: it has gone off as often as it may; `off`: a rule has switched it off, and it is as if it weren't there. Null: it would fire again, or is gone. Only what has changed. Of a rule that was told of nothing H says that it would fire. With this H says what a press would come to before anybody presses (#261); it never says what is missing |
+| `press` | `rules` | which of the rules about a `press` would not fire now, and why: `{"gate":"locked","bell":null}`. `locked`: what it needs is not so; `soon`: it has just gone off, and its `cooldown` is not over; `used`: it has gone off as often as it may; `off`: a rule has switched it off, and it is as if it weren't there. Null: it would fire again, or is gone. Only what has changed. Of a rule that was told of nothing H says that it would fire: a baseline without the line says that all would. What is left to chance (`rand`) is open until it is pressed, and counts as one that would fire. A change is told once it has been so for 18 ticks, or at once with something new that is built: a condition near its limit (`dist`, `speed`, `time`) can change many times a second. With this H says what a press would come to before anybody presses (#261); it never says what is missing |
 | `ground` | `edits` | as in a save |
 | `game` | what changed of `vars` (null: gone), `stage`, `elapsed`, `objective`, `goal`, `hp`, `max`, `down`, `checkpoint`, `feet`, `hour` | as in a save's `game`; `hour` is the sky's. What runs by itself (a counter with a `rate`, `elapsed`, `down`, `hour`) is told only when it is not where it would have got to: H counts too |
 | `ride` | `i` or null, `seat` | what the wearer is in or on, and where in it the rig is |
@@ -385,7 +385,7 @@ What a wearer does once. H sends it at once, shows its own hand doing it, and wa
 | `release` | `i`, `thrown`, `v`, `spin` | that hand holds it. `v` is cut to 30 m/s |
 | `use` | `i`, `on` | that hand holds it. `on: false` is the trigger let go |
 | `colour` | `i` | that hand holds a brush |
-| `press` | `i` | it is pointed at within 3.5 m and a rule is about it. One that is locked, not ready again or used up is `done` as well: it has been pressed. It gives a dull sound instead of a click, and a short pulse in that hand, and nothing else happens. What is used up and can be ridden is not pressed any more: that is for `board` |
+| `press` | `i` | it is pointed at within 3.5 m and a rule is about it. One that is locked, not ready again or used up is `done` as well: it has been pressed. It gives a dull sound instead of a click, and a short pulse in that hand, and nothing else happens. What can be ridden, and has no rule that would fire now, is not pressed: that is for `board` |
 | `door` | `id` | it is pointed at within 2 m |
 | `board` | `i` | it is within 3.5 m and can be ridden. `i` null: get off |
 | `undo`, `redo`, `reset` | no hand | |
