@@ -584,12 +584,13 @@ namespace ImagineVR.Tests
             using var mac = new OwnWorld();
             mac.HasLease = true;
             string[] good = Encoding.UTF8.GetString(MakeMinimalSnapshot(1, 5, "dusk")).Split('\n');
-            // it is on its way, but nobody says of what it is part
             byte[] odd = Encoding.UTF8.GetBytes(good[0].Replace("\"lines\":2", "\"lines\":4") + "\n" + good[1] + "\n" + good[2] + "\n" +
-                "{\"op\":\"state\",\"k\":\"now\",\"list\":[{\"i\":5,\"as\":\"mover\",\"asset\":\"rock\",\"at\":[0,0,3]}]}\n" +
-                "{\"op\":\"state\",\"k\":\"game\",\"vars\":{\"score\":7}}\n");
+                "{\"op\":\"state\",\"k\":\"doors\",\"open\":[\"broken\"],\"locked\":[]}\n{\"op\":\"state\",\"k\":\"game\",\"vars\":{\"score\":7}}\n");
             yield return PlayedService.Until(() => mac.Authority.Stands, "ground");
             Assert.IsTrue(mac.Authority.Load(odd, "odd", null));
+            // a door that there is no more to, as any of the many things to be put back may turn out to be; it is put there while the ground is made
+            var doors = (Dictionary<string, StructureDoor>)typeof(StructureSystem).GetField("doors", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(mac.World.Structures);
+            doors["broken"] = null;
             yield return PlayedService.Until(() => mac.NewGeneration > 1 && mac.Authority.Stands, "it never stood again");
             Assert.AreEqual(7.0, mac.World.Play.Number("score"), "and what could be put back is there");
         }
