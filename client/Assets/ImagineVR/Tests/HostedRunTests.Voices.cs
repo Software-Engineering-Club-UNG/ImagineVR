@@ -22,7 +22,18 @@ namespace ImagineVR.Tests
             Dictionary<string, object> fixture = Hosted.Shared("hosted-voice"), spoken = fixture.Under("event");
             var statement = new Dictionary<string, object>(spoken) { ["op"] = "speak" };
             statement.Remove("act");
+            var ask = _play.Lines.Asks;
+            string requested = null, address = null;
+            bool answered = false;
+            _play.Lines.Asks = (words, voice, done) => ask(words, voice, url =>
+            {
+                (requested, address, answered) = (words, url, true);
+                done(url);
+            });
             _real.Authority.Play(Statement.Wrap(statement), OwnWorld.Wish, 1);
+            yield return Until(() => answered, "the character's speech did not reach the voice service", 18.0);
+            Assert.AreEqual(fixture.Under("request").Text("text"), requested);
+            StringAssert.EndsWith(".wav", address, "the service did not offer the scripted WAV");
             float seconds = Statement.Wrap(fixture).Num("seconds");
             AudioSource heard = null;
             yield return Until(() =>

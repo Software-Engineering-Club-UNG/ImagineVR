@@ -793,8 +793,8 @@ namespace ImagineVR.Tests
             _mac.Cut();
             yield return Until(LinkState.Paused);
             yield return Until(LinkState.Playing);
-            yield return Until(() => told.Any(each => each.Request == always), "nothing is said of it");
-            WishNotice over = told.Single(each => each.Request == always);
+            yield return Until(() => told.Any(each => each.Request == always && each.Final), "no final notice for the lost draft");
+            WishNotice over = told.Single(each => each.Request == always && each.Final);
             Assert.AreEqual(("failed", "stale", HostedWishes.Stale, (bool?)false), (over.State, over.Code, over.Message, over.MayHaveCost));
             Assert.IsNull(_link.Draft);
             Assert.AreEqual(sent + 1, _mac.Wished.Count, "the Mac hears nothing of a no");
