@@ -13,7 +13,8 @@ namespace ImagineVR
             public readonly BuilderPosition Position;
             public int Attempt { get; internal set; } = 1;
             internal readonly Queue<Statement> Incoming = new Queue<Statement>();
-            internal bool Feeding, Ended, Usable, Continues;
+            internal bool Feeding, Ended, Usable, Continues, Restore;
+            internal Statement History;
             internal int Line, Landed;
             internal double Updated;
             internal Dictionary<string, object> Last;
@@ -23,11 +24,11 @@ namespace ImagineVR
 
         public readonly struct Applied
         {
-            public readonly bool Landed, Usable;
+            public readonly bool Landed, Usable, Restore;
             public readonly long Generation, Revision;
 
-            public Applied(bool landed, bool usable, long generation, long revision) =>
-                (Landed, Usable, Generation, Revision) = (landed, usable, generation, revision);
+            public Applied(bool landed, bool usable, long generation, long revision, bool restore = false) =>
+                (Landed, Usable, Generation, Revision, Restore) = (landed, usable, generation, revision, restore);
         }
 
         enum Stage { Waiting, Asking, Streaming, Restoring }
@@ -43,7 +44,7 @@ namespace ImagineVR
         /// <summary>Whether that character is still there to be spoken to.</summary>
         readonly Func<string, bool> _listens;
         Stage _stage;
-        bool _restoringAfterStop;
+        bool _restoringAfterEnd;
         bool _lease;
         double _now;
         long _g, _rev;
@@ -103,7 +104,7 @@ namespace ImagineVR
                     break;
                 case 409 when wish.Attempt == 1:
                     _stage = Stage.Restoring;
-                    _restoringAfterStop = false;
+                    _restoringAfterEnd = false;
                     _restore(wish);
                     break;
                 case 403:
@@ -145,6 +146,8 @@ namespace ImagineVR
             }
             Statement line = wish.Incoming.Dequeue();
             Applied result = _play(line);
+            wish.Restore |= result.Restore;
+            if (line.Op == "history") wish.History = line;
             _g = result.Generation;
             _rev = result.Revision;
             wish.Line++;
@@ -154,7 +157,8 @@ namespace ImagineVR
             if (line.Op == "done")
             {
                 Tell(wish, "done");
-                Next(wish);
+                if (wish.Restore) Continue(wish);
+                else Next(wish);
             }
             else if (changed || result.Landed && wish.Landed == 1 || line.Op is "say" or "think" or "note" or "error" or "transcript" or "prefs" or "saves")
                 Tell(wish);
@@ -169,7 +173,7 @@ namespace ImagineVR
                 return;
             }
             Wish wish = _wishes.Find(each => each.Request == request);
-            if (wish == null || (wish == Current && _stage == Stage.Restoring && _restoringAfterStop)) return;
+            if (wish == null || (wish == Current && _stage == Stage.Restoring && _restoringAfterEnd)) return;
             if (Current != wish || _stage == Stage.Waiting) { Complete(wish); Start(); return; }
             bool accepted = wish.Feeding;
             bool asking = _stage == Stage.Asking;
@@ -179,9 +183,7 @@ namespace ImagineVR
             if (accepted)
             {
                 Tell(wish, "stopped");
-                _stage = Stage.Restoring;
-                _restoringAfterStop = wish.Continues = true;
-                _restore(wish);
+                Continue(wish);
             }
             else
             {
@@ -190,10 +192,17 @@ namespace ImagineVR
             }
         }
 
+        void Continue(Wish wish)
+        {
+            _stage = Stage.Restoring;
+            _restoringAfterEnd = wish.Continues = true;
+            _restore(wish);
+        }
+
         public void Restored(Wish wish, bool success)
         {
             if (wish != Current || _stage != Stage.Restoring) return;
-            if (_restoringAfterStop) { Next(wish); return; }
+            if (_restoringAfterEnd) { Next(wish); return; }
             if (!success)
             {
                 Tell(wish, "failed", "lost_place");
@@ -214,6 +223,13 @@ namespace ImagineVR
         public void Again()
         {
             if (Current is Wish wish) Tell(wish);
+        }
+
+        /// <summary>A spoken history action keeps waiting requests for the world that comes next.</summary>
+        public void ReplacedForHistory()
+        {
+            _lease = false;
+            _g = _rev = 0;
         }
 
         public void Gone()

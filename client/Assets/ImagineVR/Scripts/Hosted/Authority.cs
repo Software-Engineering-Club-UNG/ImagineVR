@@ -50,7 +50,7 @@ namespace ImagineVR
         World _world;
         Ledger _ledger;
         Saves _history;
-        bool _landed, _replaced;
+        bool _landed, _replaced, _heldByLocks, _blockedClear;
         string _replacing;
         Vector3 _historyFeet;
         float _historyYaw;
@@ -180,7 +180,7 @@ namespace ImagineVR
             {
                 EndHistoryTurn();
                 _ready = null;
-                _private = _landed = false;
+                _private = _landed = _heldByLocks = _blockedClear = false;
                 _history.BeginTurn(null);
             }
             (_request, _line) = (request, line);
@@ -188,21 +188,26 @@ namespace ImagineVR
             string said = s.LogLine();
             SessionLog.Write("play", "op", s.Op, "statement", _private ? "(" + said.Length + " letters)" : said);
             bool landed = false;
-            if (s.Op == "ready") _ready = s;
-            else if (s.IsWorld && !Told(s.Op))
+            if (s.Op == "ready" && !_blockedClear) _ready = s;
+            else if (s.IsWorld && !Told(s.Op) && !_blockedClear)
             {
                 s.Line = line;
                 var left = new List<string>();
-                foreach (Statement each in _world.Locks.Within(s, left, out _))
+                foreach (Statement each in _world.Locks.Within(s, left, out _blockedClear))
                 {
                     _history.Mark();
                     landed |= Build(each);
                 }
                 _landed |= landed;
-                if (left.Count > 0) _world.Note("locked, and left as it was: " + string.Join(", ", left.ConvertAll(id => id.Replace('_', ' '))));
+                if (left.Count > 0)
+                {
+                    _heldByLocks = true;
+                    string names = string.Join(", ", left.ConvertAll(id => id.Replace('_', ' ')));
+                    _world.Note(_blockedClear ? "locked: " + names + ". Unlock it before asking for a new world." : "locked, and left as it was: " + names);
+                }
                 Look();
             }
-            return new WorldWishQueue.Applied(landed, _ready != null && _world.Outcomes.Wanting(_ready.StrList("needs")) == null, Generation, Revision);
+            return new WorldWishQueue.Applied(landed, _ready != null && _world.Outcomes.Wanting(_ready.StrList("needs")) == null, Generation, Revision, _heldByLocks);
         }
 
         /// <summary>What is the wearer's to hear, or the service's to see to.</summary>
@@ -237,7 +242,15 @@ namespace ImagineVR
             _history.TurnEnded();
         }
 
-        string Replace(string what)
+        public void Retrace(Statement history, string request)
+        {
+            string what = history.Str("act") == "redo" ? "redo" : "undo";
+            string result = Replace(what, history, request);
+            if (result == "no_such") _world.Note(what == "undo" ? _history.NoUndo : _history.NoRedo);
+            if (result == "not_tracked") _world.Note("Tracking was lost. Look around and ask again.");
+        }
+
+        string Replace(string what, Statement history = null, string request = null)
         {
             if (!Wearer.Here) return "not_tracked";
             if (what == "undo" && !_history.CanUndo || what == "redo" && !_history.CanRedo) return "no_such";
@@ -247,6 +260,7 @@ namespace ImagineVR
                 _request = null;
             }
             _replacing = what == "reset" ? "reset" : "history";
+            _replaceRequest = request;
             _historyFeet = Wearer.Feet;
             _historyYaw = Wearer.transform.eulerAngles.y;
             _world.RebuildingHosted = true;
@@ -256,6 +270,7 @@ namespace ImagineVR
                 _history.ForgetUndo();
                 _replaced = true;
             }
+            else if (history != null) _history.Retrace(history);
             else if (what == "undo") _history.Undo();
             else _history.Redo();
             return "done";
@@ -263,9 +278,9 @@ namespace ImagineVR
 
         void Replaced()
         {
-            string why = _replacing, loadId = _loadId, loadRequest = _loadRequest;
+            string why = _replacing, loadId = _loadId, request = _replaceRequest;
             long loadedTick = _loadedTick;
-            _replacing = _loadId = _loadRequest = null;
+            _replacing = _loadId = _replaceRequest = null;
             _loadedTick = 0;
             _world.RebuildingHosted = false;
             if (!_replaced) return;
@@ -292,7 +307,7 @@ namespace ImagineVR
             if (why == "load") SeedLoadedBaseline();
             if (why == "history") Wearer.Goes(_historyFeet, _historyYaw);
             Wearer.Unposed();
-            _up.NewWorld(Generation, why, loadId, loadRequest);
+            _up.NewWorld(Generation, why, loadId, request);
         }
 
         /// <summary>Syncs the diff trackers to the freshly loaded world so revision 1 only reports subsequent changes.</summary>
@@ -312,7 +327,7 @@ namespace ImagineVR
             _events.Clear();
         }
 
-        public BuilderContext Context() => new BuilderContext(BuilderContext.State(_world, Wearer, _history), _world.Play.Header(), null, _ledger.Count > 0, _world.Outcomes.Header);
+        public BuilderContext Context() => new BuilderContext(BuilderContext.State(_world, Wearer, _history), _world.Play.Header(), _history.History(), _ledger.Count > 0, _world.Outcomes.Header);
 
         public BuilderPosition Position() => new BuilderPosition(BuilderContext.Where(_world, Wearer), Generation, Wearer.Ride, Wearer.Repositioned);
 

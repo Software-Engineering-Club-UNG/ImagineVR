@@ -174,6 +174,7 @@ namespace ImagineVR.Tests
             public Dictionary<string, object> Acted(Dictionary<string, object> said) => throw new NotSupportedException();
 
             public void Ends() { Ended++; }
+            public void Retrace(Statement history, string request) { }
             public string Gone;      // whom nobody can speak to any more
             public bool Listens(string id) => id != Gone;
             public BuilderContext Current = new BuilderContext(null, null, null, true);

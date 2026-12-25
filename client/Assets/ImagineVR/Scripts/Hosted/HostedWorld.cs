@@ -23,6 +23,7 @@ namespace ImagineVR
         WorldWishQueue.Applied Play(Statement s, string request, int line);
         /// <summary>Of the wish in hand nothing more comes.</summary>
         void Ends();
+        void Retrace(Statement history, string request);
         /// <summary>Whether that character is still there to be spoken to.</summary>
         bool Listens(string id);
         /// <summary>The place as statements, for a builder that has forgotten it.</summary>
@@ -355,7 +356,7 @@ namespace ImagineVR
             }
             if (_prepare != null && _world.Stands) Prepares();
             // one that was told `not_now` asks again when it has leave that is newer than that
-            _queue.Lease(HasLease && _lease.Last > _refused);
+            _queue.Lease(HasLease && _world.Stands && _lease.Last > _refused);
             _queue.Time(now / 1000);
             Listens(now);
             Offers.Tick();
@@ -535,7 +536,8 @@ namespace ImagineVR
         {
             Offers.Plays(false, "new_world");
             SetWatch(default);
-            _queue.Gone();
+            if (why == "history" && request != null) _queue.ReplacedForHistory();
+            else _queue.Gone();
             _lease.Over();
             _prepare = null;
             _kept.Clear();
@@ -545,11 +547,8 @@ namespace ImagineVR
             Session = Guid.NewGuid().ToString("N");
             RoomState = "recovering";
             _replacement = new Dictionary<string, object> { ["k"] = "world", ["g"] = generation, ["why"] = why };
-            if (why == "load")
-            {
-                _replacement["id"] = id;
-                _replacement["request"] = request;
-            }
+            if (why == "load") _replacement["id"] = id;
+            if (request != null) _replacement["request"] = request;
             if (_link != null) Say(_replacement);
         }
 
@@ -616,10 +615,20 @@ namespace ImagineVR
 
         void Played(Dictionary<string, object> played)
         {
-            if (played["over"] != null) _world.Ends();
-            if (!Connected) return;             // said again when somebody is there
-            if (_kept.Exists(commit => commit.Rev > _sent)) _held.Add(played);
-            else Say(played);
+            WorldWishQueue.Wish wish = _queue.Current;
+            bool endedHere = wish != null && played.Text("request") == wish.Request && played["over"] != null;
+            if (endedHere) _world.Ends();
+            if (Connected)
+            {
+                if (_kept.Exists(commit => commit.Rev > _sent)) _held.Add(played);
+                else Say(played);
+            }
+            if (endedHere && played.Text("over") == "done" && wish.History != null)
+            {
+                // Finish the wish in the old generation before replaying the history. New wishes wait for that world.
+                _queue.Lease(false);
+                _world.Retrace(wish.History, wish.Request);
+            }
         }
 
         void WishArrived(Dictionary<string, object> said)
