@@ -32,7 +32,7 @@ from typing import NamedTuple
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from . import LANGUAGE_VERSION, account, claude, config, llm, main as server, notes, offered, private, provider, settings, spending, stt, weights
+from . import LANGUAGE_VERSION, account, claude, config, llm, main as server, notes, offered, private, provider, settings, spending, stt, tts, weights
 from .doors import Listener, Problem, listen
 from .host import Host
 from .hosted_turn import HostedTurns
@@ -431,6 +431,8 @@ class Service:
             if self.host.broken:
                 raise RuntimeError("hosting ended")
             self.notes.follow(self.host.hosting.room.trace)
+            if self.host.hosting.room.state == "active":
+                tts.warm()
         await self.notes.close()
         claude.desk.close()
         await asyncio.gather(self.host.stop(), self.local.shut())

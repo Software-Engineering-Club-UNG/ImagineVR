@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
@@ -70,6 +71,29 @@ namespace ImagineVR.Tests
             Commit("c", "made", "list", new List<object> { ann.Row() });
             yield return Frames(3);
             Assert.AreEqual("says to ann", Goes(), "she has a name still");
+        }
+
+        /// <summary>Nobody asked for it, so nobody is told to say it again, and what they have folded away stays so.</summary>
+        [UnityTest]
+        public IEnumerator TheStoryGoesOnByItselfAndMakesLittleOfItWhenItDoesNot()
+        {
+            int stopped = 0;
+            _play.Stops = () => stopped++;
+            yield return Enters(Place, Guide);
+            yield return Frames(3);
+            _play.Terminal.SetCollapsed(true);
+            _play.Hears(new WishNotice { Request = First, State = "asking", World = true });
+            yield return Frames(2);
+            StringAssert.Contains("The story goes on", Status());
+            yield return Press(Key.Escape);
+            Assert.AreEqual(1, stopped);
+            _play.Hears(new WishNotice { Request = First, State = "failed", Code = "broke_off", Message = "It broke off. Say it again.", MayHaveCost = true, World = true });
+            Assert.IsTrue(_play.Terminal.Collapsed);
+            Assert.AreEqual(TerminalState.Ready, _play.Terminal.State);
+            _play.Terminal.SetCollapsed(false);
+            yield return Reads("The story pauses here.");
+            StringAssert.DoesNotContain("again", Printed());
+            StringAssert.DoesNotContain("cost", Printed());
         }
 
         [UnityTest]

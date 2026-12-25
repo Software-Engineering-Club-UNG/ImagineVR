@@ -251,14 +251,21 @@ class Builds:
 
     def wish(self, request: str) -> None:
         if self._of(request) is None:
-            self.turns.append(Turn(request))
+            self.turns.insert(next((i for i, turn in enumerate(self.turns) if self._waits(turn)), len(self.turns)), Turn(request))
             self._next()
 
+    @staticmethod
+    def _waits(turn: Turn) -> bool:
+        """A story of which nobody has been told yet: whatever the wearer asks for goes first."""
+        return turn.event is not None and turn.state == "waits"
+
     def story(self, request: str, event: str) -> None:
-        self.turns.append(Turn(request, event))
-        self._next()
+        if len(self.turns) < 8 and all(turn.event is None for turn in self.turns):
+            self.turns.append(Turn(request, event))
+            self._next()
 
     def stop(self, request: str) -> None:
+        self.turns = [turn for turn in self.turns if not self._waits(turn)]
         turn = self._of(request)
         if turn is None:
             return
@@ -287,6 +294,10 @@ class Builds:
         turn = next(turn for turn in self.turns if turn.state == "asked")
         if status == 200:
             turn.state = "begun"
+        elif turn.event is not None:
+            self.lease = self.lease and code != "not_now"
+            self.turns.remove(turn)
+            self._next()
         elif status == 409 and turn.attempt == 1:
             turn.state, turn.attempt = "restoring", 2
             self.does.append({"restore": turn.request})
@@ -344,7 +355,7 @@ class Builds:
 
     def passes(self, seconds: float) -> None:
         self._quiet += seconds
-        if self.turns and self._quiet >= 10:
+        if self.turns and not self._waits(self.turns[0]) and self._quiet >= 10:
             self._says(self.turns[0])
 
     def again(self) -> None:

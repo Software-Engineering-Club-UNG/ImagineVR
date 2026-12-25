@@ -194,7 +194,7 @@ namespace ImagineVR
         }
 
         /// <summary>The switch says by a cross and by a word whether it is on, as those of the settings do.</summary>
-        public static string Switch(bool on) => (on ? "[x] " : "[ ] ") + "Notes by AI" + Terminal.Tag(on ? Terminal.Green : Terminal.Dim, on ? "  on" : "  off");
+        public static string Switch(bool on, string what = "Notes by AI") => (on ? "[x] " : "[ ] ") + what + Terminal.Tag(on ? Terminal.Green : Terminal.Dim, on ? "  on" : "  off");
 
         int _letters;
         string Fits(string text) => text == null ? null : HostWords.Cut(text, _letters);

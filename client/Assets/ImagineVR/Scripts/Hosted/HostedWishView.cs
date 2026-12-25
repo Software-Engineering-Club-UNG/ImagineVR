@@ -14,6 +14,8 @@ namespace ImagineVR
             public readonly string Request;
             public string State, Code, Message, CostNote;
             public bool Final;
+            /// <summary>The world's story, which goes on by itself: nobody can say it again, and nobody has to do anything about it.</summary>
+            public bool World;
             public bool? MayHaveCost;
             public readonly List<Dictionary<string, object>> Lines = new List<Dictionary<string, object>>();
 
@@ -45,6 +47,7 @@ namespace ImagineVR
                     else _order.Enqueue(oldest);
                 }
             }
+            entry.World |= notice.World;
             if (notice.Line != null)
             {
                 entry.Lines.Add(notice.Line);
@@ -60,7 +63,7 @@ namespace ImagineVR
             if (notice.Final)
             {
                 entry.MayHaveCost = notice.MayHaveCost;
-                if (notice.Code == "stale") entry.CostNote = null;       // one sentence says it all
+                if (notice.Code == "stale" || entry.World) entry.CostNote = null;       // one sentence says it all
                 else if (notice.State == "not_sent") entry.CostNote = "Nothing was sent or billed.";
                 else if (notice.State == "unknown") entry.CostNote = "I don't know what became of that. It may have cost something. Say it again if you still want it.";
                 else if (notice.State is "failed" or "stopped")
@@ -80,6 +83,9 @@ namespace ImagineVR
         public static string StatusLabel(Entry entry)
         {
             if (entry == null) return "";
+            if (entry.World)
+                return !entry.Final ? "The story goes on…" : entry.State == "done" ? "" : entry.State == "stopped" ? "The story stops here." :
+                    entry.Code == "spending_limit" ? "The story stops here: the spending limit on the Mac is reached." : "The story pauses here.";
             switch (entry.State)
             {
                 case "heard": return "Waiting for its turn…";

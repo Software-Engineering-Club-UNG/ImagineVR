@@ -245,6 +245,22 @@ def test_what_is_chosen_is_there_after_a_restart(tmp_path):
     assert settings.change({"preset": "balanced"}).revision == 1 and json.loads((tmp_path / settings.FILE).read_text())["revision"] == 1, "and it can be put right"
 
 
+def test_character_voices_are_on_until_they_are_switched_off(tmp_path):
+    """Those of the Mac cost nothing, so the app begins with them. A server without the app has no such switch."""
+    settings.change({"preset": "fast"})
+    assert config.MAC_VOICES is False
+    settings.keep_in(tmp_path)
+    assert config.MAC_VOICES is True and settings.described()["voices"] is True
+    with pytest.raises(settings.Refused):
+        settings.change({"voices": "loud"})
+    settings.change({"voices": False})
+    assert config.MAC_VOICES is False and settings.described()["voices"] is False
+    settings.keep_in(tmp_path)
+    assert config.MAC_VOICES is False
+    settings.change({"voices": None})
+    assert config.MAC_VOICES is True
+
+
 def test_settings_that_cannot_be_kept_are_used_and_that_is_said(tmp_path):
     settings.keep_in(tmp_path / "nowhere")
     assert settings.change({"preset": "fast"}).preset == "fast"

@@ -39,6 +39,7 @@ namespace ImagineVR.Tests
                     actions.Clear();
                     var wish = step.Under("wish");
                     if (wish != null) queue.Arrives(wish.Text("request"), wish.Text("to"));
+                    if (step.Text("event") is string story) queue.Happens(story, "the bell rang");
                     if (step.Get("lease") is bool lease) queue.Lease(lease);
                     if (step.Number("answer") is double answer) queue.Answer(requested, (int)answer, step.Text("code"));
                     if (step.Under("line") is var line && line != null)

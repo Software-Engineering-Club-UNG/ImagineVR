@@ -708,6 +708,12 @@ namespace ImagineVR
                 return;
             }
             _open.Remove(entry.Request, out object line);
+            if (entry.World)
+            {
+                if (entry.State != "done") Terminal.Note(HostedWishView.StatusLabel(entry));       // and no more: they asked for nothing
+                Now();
+                return;
+            }
             if (entry.State == "stopped" && entry.Code is "check" or "unsure")
             {
                 _drafted[entry.Request] = line;

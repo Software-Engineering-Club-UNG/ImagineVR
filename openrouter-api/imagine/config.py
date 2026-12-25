@@ -38,7 +38,7 @@ STT_BEAM = max(1, min(8, int(_env("IMAGINE_STT_BEAM", "5") or 5)))
 
 # Spoken replies, narration and the voices of characters. "off" (default); "openrouter" speaks through the
 # same key as everything else; "elevenlabs" needs ELEVENLABS_API_KEY; "local" runs Kokoro on this machine's CPU
-# when kokoro-onnx and its model files are installed; "on" is the one of those that is available.
+# when kokoro-onnx and its model files are installed; "on" is the one of those that is available. "mac" is macOS's own voices.
 TTS_MODE = _env("IMAGINE_TTS", "off").lower()
 TTS = TTS_MODE == "on"      # kept for callers from before there was a choice of voice
 ELEVENLABS_API_KEY = _env("ELEVENLABS_API_KEY")
@@ -165,3 +165,5 @@ STT_MODEL_PATH = stt_model_path()
 
 # Who builds (#325): set from the settings. While it is Claude, no model, no picture and no paid voice is asked for.
 BY_CLAUDE = False
+# "Character voices" in the Mac app: whether the Mac's own voices speak where no other does. Set from the settings too, and off without the app.
+MAC_VOICES = False

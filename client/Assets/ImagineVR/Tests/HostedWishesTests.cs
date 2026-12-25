@@ -158,6 +158,24 @@ namespace ImagineVR.Tests
             Assert.IsEmpty(wishes.Orders, "the Mac needs no word of a no");
         }
 
+        /// <summary>A line of the Mac's was lost, and the headset has asked after it, when the answer to its recording comes at last: that one has no lines with it.</summary>
+        [Test]
+        public void TheAnswerToARecordingIsNotTakenForAllThatWasMissing()
+        {
+            HostedWishes wishes = InAWorld();
+            Assert.IsTrue(wishes.Add("a", new byte[] { 1 }, "audio/wav", check: "unsure"));
+            HostedWishes.Upload upload = wishes.Next(1000);
+            Dictionary<string, object> over = Hosted.Said("request", "a", "by", "wearer", "state", "stopped", "code", "unsure", "told", 1, "asked", 0);
+            wishes.Turn("a", Hosted.Said("request", "a", "by", "wearer", "state", "transcribing", "told", 1));
+            Assert.AreEqual(("ask", 1), (wishes.Orders.Dequeue().Text("k"), wishes.Orders.Count + 1));
+            wishes.Answer(upload, 200, over);
+            Assert.IsEmpty(wishes.Notices, "it is over, and nobody has seen the words");
+            Assert.IsEmpty(wishes.Orders, "it has asked already");
+            wishes.Told("a", 1, Hosted.Said("op", "transcript", "text", "fifteen trees"));
+            wishes.Turn("a", over);
+            Assert.AreEqual(("fifteen trees", true), (wishes.Draft?.Text, wishes.Draft?.Unsure));
+        }
+
         [Test]
         public void RestartOfTheSameHostEndsItsPreviousReceipts()
         {

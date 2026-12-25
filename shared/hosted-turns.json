@@ -301,6 +301,10 @@
       {"at": 0, "do": "turn", "request": "a", "event": true},
       {"at": 0, "do": "down", "request": "a", "status": 429, "want": {"to_h": [], "to_w": []}},
       {"at": 0, "do": "ask", "request": "a", "had": 0, "want": {"to_h": [{"state": "unknown"}]}}]},
+    {"why": "a story whose place the builder has forgotten is not heard of either", "steps": [
+      {"at": 0, "do": "turn", "request": "a", "event": true},
+      {"at": 0, "do": "down", "request": "a", "status": 409, "want": {"to_h": [], "to_w": []}},
+      {"at": 0, "do": "ask", "request": "a", "had": 0, "want": {"to_h": [{"state": "unknown"}]}}]},
     {"why": "nobody begins what was never said, nor says a wish is a story's", "steps": [
       {"at": 0, "do": "turn", "request": "a", "want": {"refused": "unknown"}},
       {"at": 0, "do": "wish", "request": "b", "text": "a boat"},
@@ -349,7 +353,7 @@
       {"at": 3, "do": "world_back", "want": {"to_w": [{"k": "stop", "request": "a"}, {"k": "wish", "request": "b", "to": "rosa"}]}}]}
   ],
   "world": {
-    "_comment": "What the Mac's app does. In: `wish` and `stop` as the service says them; `lease` on or off; `answer`, the status of /v1/turn and the code of a 403; `line`, one of the answer; `end`, the answer is closed; `play`, it is time for the next line; `told`, the builder knows the place again; `again`, its connection is back; `gone`, `room` names another participant than before, or none; `seconds`, so long nothing else happened. Out, in `does`: `ask` is POST /v1/turn (`attempt` is X-Request-Attempt), `restore` is /v1/session/restore with X-Request-Id, and `played`, of which only what is written is compared.",
+    "_comment": "What the Mac's app does. In: `wish` and `stop` as the service says them; `event`, the world's story wants to go on, under that request; `lease` on or off; `answer`, the status of /v1/turn and the code of a 403; `line`, one of the answer; `end`, the answer is closed; `play`, it is time for the next line; `told`, the builder knows the place again; `again`, its connection is back; `gone`, `room` names another participant than before, or none; `seconds`, so long nothing else happened. Out, in `does`: `ask` is POST /v1/turn (`attempt` is X-Request-Attempt), `restore` is /v1/session/restore with X-Request-Id, and `played`, of which only what is written is compared.",
     "cases": [
       {"why": "it asks when it holds a lease, plays line by line, and says how far it is", "steps": [
         {"wish": {"request": "a", "to": null}, "does": []},
@@ -397,7 +401,17 @@
         {"wish": {"request": "c", "to": null}, "does": [{"ask": "c", "attempt": 1}]}]},
       {"why": "its connection was away: it is told again what it has already, and says how far it is", "steps": [
         {"wish": {"request": "a", "to": null}}, {"lease": true, "does": [{"ask": "a"}]}, {"answer": 200}, {"line": {"op": "sky"}}, {"play": true},
-        {"again": true, "does": [{"played": "a", "line": 1, "landed": 1}]}, {"wish": {"request": "a", "to": null}, "does": []}, {"wish": {"request": "b", "to": null}, "does": []}]}
+        {"again": true, "does": [{"played": "a", "line": 1, "landed": 1}]}, {"wish": {"request": "a", "to": null}, "does": []}, {"wish": {"request": "b", "to": null}, "does": []}]},
+      {"why": "a story goes on after all that the wearer asks for, also what they ask while it waits, and there is one at a time", "steps": [
+        {"wish": {"request": "a", "to": null}}, {"lease": true, "does": [{"ask": "a"}]}, {"answer": 200}, {"event": "s", "does": []}, {"event": "t", "does": []}, {"wish": {"request": "b", "to": null}, "does": []},
+        {"line": {"op": "done", "outcome": "answered"}}, {"end": true}, {"play": true, "does": [{"played": "a", "over": "done"}, {"ask": "b"}]},
+        {"answer": 200}, {"line": {"op": "done", "outcome": "answered"}}, {"end": true}, {"play": true, "does": [{"played": "b", "over": "done"}, {"ask": "s", "attempt": 1}]},
+        {"answer": 200}, {"event": "u", "does": []}, {"line": {"op": "done", "outcome": "answered"}}, {"end": true}, {"play": true, "does": [{"played": "s", "over": "done"}]}]},
+      {"why": "a story that is not taken is let go without a word, and the builder is told of no place for it", "steps": [
+        {"lease": true}, {"event": "s", "does": [{"ask": "s"}]}, {"answer": 409, "does": []}, {"event": "t", "does": [{"ask": "t"}]}, {"answer": 429, "does": []},
+        {"event": "u", "does": [{"ask": "u"}]}, {"wish": {"request": "a", "to": null}, "does": []}, {"answer": 403, "code": "unknown", "does": [{"ask": "a", "attempt": 1}]}]},
+      {"why": "stop: the story that waits doesn't begin either", "steps": [
+        {"wish": {"request": "a", "to": null}}, {"lease": true, "does": [{"ask": "a"}]}, {"answer": 200}, {"event": "s"}, {"stop": {"request": "a"}, "does": [{"played": "a", "over": "stopped"}, {"restore": "a"}]}, {"told": true, "does": []}]}
     ]
   },
   "headset": {

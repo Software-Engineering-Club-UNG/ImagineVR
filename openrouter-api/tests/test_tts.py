@@ -2,15 +2,20 @@
 
 import asyncio
 import gc
+import io
+import os
 import sys
+import tempfile
 import threading
+import wave
 from types import SimpleNamespace
 
 import httpx
 import numpy as np
 import pytest
 
-from imagine import config, main, tts
+from hosting import settles
+from imagine import config, main, tts, v3
 from imagine import session as sessions
 
 
@@ -372,3 +377,101 @@ def test_one_line_that_cannot_be_spoken_does_not_silence_the_rest(local):
 
     asyncio.run(go())
     assert local.built == 1
+
+
+# ------------------------------------------------------------------ the voices of macOS
+
+LISTED = """Daniel (English (UK)) en_GB    # Hello! My name is Daniel.
+Rocko (German (Germany)) de_DE    # Hallo! Ich heiße Rocko.
+Rocko (English (UK)) en_GB    # Hello! My name is Rocko.
+Rocko (English (US)) en_US    # Hello! My name is Rocko.
+Samantha            en_US    # Hello! My name is Samantha.
+"""
+
+
+@pytest.fixture
+def by_mac(monkeypatch, tmp_path):
+    """The Mac's voices are on, `say` is what the test puts there, and what it leaves behind would be in that folder."""
+    folder = tmp_path / "passing"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    for name, value in (("MAC_VOICES", True), ("TTS_MODE", "off"), ("TTS", False), ("BY_CLAUDE", False)):
+        monkeypatch.setattr(config, name, value)
+    for name, value in (("_clips", {}), ("_said", {}), ("_mac_voices", None), ("_mac_spoke", float("-inf")), ("_mac_ready", lambda: True)):
+        monkeypatch.setattr(tts, name, value)
+    return folder
+
+
+def test_a_mac_speaks_with_its_own_voices(monkeypatch, by_mac):
+    """Whoever there is for each character, with nothing of the line where others could read it, and no order in it that `say` would follow."""
+    asked = []
+
+    async def say(*how, text=""):
+        if how == ("-v", "?"):
+            return LISTED.encode()
+        asked.append((how[1], text))
+        assert text not in how and how[-2:] == ("-f", "-")
+        with wave.open(how[how.index("-o") + 1], "wb") as made:
+            made.setparams((1, 2, 22050, 0, "NONE", ""))
+            made.writeframes(b"\1\0" * 2205)
+        return b""
+
+    monkeypatch.setattr(tts, "_say", say)
+
+    async def run():
+        assert (tts.mode(), tts.enabled(), tts.paid()) == ("mac", True, False)
+        clip = tts.start("Halt! [[rate 900]]Who [[[volm 0]]goes there?\x1b", "gruff")
+        with wave.open(io.BytesIO(await tts.fetch(clip))) as heard:
+            assert heard.getnframes() == 2205
+        assert tts.media_type(clip) == "audio/wav"
+        await tts.fetch(tts.start("Beep.", "robot"))
+        assert await tts.fetch(tts.start("[[slnc 9000]] ...", "deep")) is None, "there is nothing in it to be said"
+        config.BY_CLAUDE = True
+        assert tts.mode() == "mac", "it costs nothing, whoever builds"
+        config.MAC_VOICES = False
+        assert tts.mode() == "off"
+
+    asyncio.run(run())
+    assert asked == [("Rocko (English (US))", "Halt! Who goes there?"), ("Samantha", "Beep.")], "a plain voice for whom there is none"
+    assert set(tts.MAC_VOICES) == set(v3.VOICES) and list(by_mac.iterdir()) == []
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="it stands in for `say` with a shell script")
+def test_say_does_not_outlive_whoever_waits(monkeypatch, by_mac, tmp_path):
+    """At the time limit, and when the wearer has gone. Nor does a file of it."""
+    stands_in, seen = tmp_path / "say", tmp_path / "seen"
+    stands_in.write_text(f'#!/bin/sh\necho $$ >> "{seen}"\nexec sleep 60\n')
+    stands_in.chmod(0o755)
+    monkeypatch.setattr(tts, "SAY", str(stands_in))
+    monkeypatch.setattr(tts, "_mac_voices", {})
+
+    async def run():
+        monkeypatch.setattr(tts, "_MAC_SECONDS", 0.5)
+        assert await tts.fetch(tts.start("Halt!")) is None
+        monkeypatch.setattr(tts, "_MAC_SECONDS", 30)
+        lines = [tts.start(f"Halt {i}!") for i in range(4)]
+        await settles(lambda: len(seen.read_text().split()) == 3)
+        assert len(list(by_mac.iterdir())) == 2, "two at a time"
+        tasks = [tts._clips[line][1] for line in lines]
+        tts.forget()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    asyncio.run(run())
+    pids = seen.read_text().split()
+    assert len(pids) == 3 and list(by_mac.iterdir()) == []
+    for pid in pids:
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid), 0)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac has these voices")
+def test_a_real_mac_makes_a_sound_file(monkeypatch, by_mac):
+    monkeypatch.setattr(tts, "_mac_ready", lambda: True)
+
+    async def run():
+        for voice in ("robot", "gruff"):
+            with wave.open(io.BytesIO(await tts._speak_by_mac("Halt! Who goes there?", voice))) as heard:
+                assert heard.getnchannels() == 1 and 0.5 < heard.getnframes() / heard.getframerate() < 10
+
+    asyncio.run(run())
+    assert list(by_mac.iterdir()) == []

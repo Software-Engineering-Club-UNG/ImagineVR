@@ -430,10 +430,20 @@ def test_a_story_that_calls_back(tmp_path, monkeypatch):
         await it.lost()
         it.site.builds.story(B, "and then the tower")
         await it.site.works()
+        assert [turn.request for turn in it.site.builds.turns] == [A], "one is enough"
         await call.ends(BALL, DONE)
         await it.player.back()
         await settles(lambda: it.wishes._all[A].over)
         assert it.wishes._all[A].by == "world" and it.wishes._all[A].state == "done"
+        it.site.builds.story(B, "and then the tower")
+        await it.site.works()
         await settles(lambda: it.site.answers[-1] == (B, 429, None), "it is told as fast as it can be")
         assert it.paid == 1 and B not in it.wishes._all
+
+        # Claude builds, and isn't waiting for anything: it is let go, and nobody is told of it
+        monkeypatch.setattr(config, "BY_CLAUDE", True)
+        it.site.builds.story(C, "and the wall")
+        await it.site.works()
+        await settles(lambda: it.site.answers[-1] == (C, 403, "unknown"))
+        assert C not in it.wishes._all and not it.site.builds.turns
     built(tmp_path, monkeypatch, test)

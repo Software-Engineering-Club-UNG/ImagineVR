@@ -24,7 +24,7 @@ namespace ImagineVR
             public string Checked, Refused, Preset = "balanced";
             public string Later;        // how building is once it has been given a key
             public string By = "openrouter", Claude = "off";
-            public bool Movable, NotesOn;
+            public bool Movable, NotesOn, VoicesOn = true;
             public string Notes = "\"state\":\"none\"";
             public string List = "\"state\":\"fresh\",\"fetched\":\"2026-12-24T09:30:00+00:00\",\"count\":400", Models = Many();
             public string Spent = "\"session\":{\"requests\":0,\"confirmed\":0,\"calculated\":0,\"estimated\":0,\"unpriced\":0},\"last_turn\":null,\"under_way\":{\"requests\":0,\"at_most\":0,\"unpriced\":0},\"unresolved_at_most\":0,\"ceiling\":null,\"left\":null";
@@ -53,7 +53,7 @@ namespace ImagineVR
                     case "speech": case "/control/speech/download": case "/control/speech/cancel": case "/control/speech/check": return "{" + Speech + ",\"download\":{\"from\":\"huggingface.co\",\"licence\":\"MIT\",\"size\":147769510," + Download + "}}";
                     case "/control/key": Building = Later ?? "\"key\":\"set\",\"state\":\"unknown\",\"why\":\"not_asked\",\"message\":\"Nothing has been asked of the AI yet.\""; return "{" + Building + "}";
                     case "/control/key/check": return "{" + Checked + ",\"generation\":{" + Building + "}}";
-                    case "/control/settings": return "{\"revision\":1,\"by\":\"" + By + "\",\"preset\":\"" + Preset + "\",\"notes\":{\"on\":" + (NotesOn ? "true" : "false") + ",\"model\":\"anthropic/claude-haiku-5.5\",\"chosen\":false,\"price\":{\"in\":0.1,\"out\":0.5},\"at_most\":" + (By == "claude" ? "null" : "0.0012") + "},\"ceiling\":" + Ceiling + ",\"models\":{\"builder\":" + Builder + ",\"modelling\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") +
+                    case "/control/settings": return "{\"revision\":1,\"by\":\"" + By + "\",\"preset\":\"" + Preset + "\",\"voices\":" + (VoicesOn ? "true" : "false") + ",\"notes\":{\"on\":" + (NotesOn ? "true" : "false") + ",\"model\":\"anthropic/claude-haiku-5.5\",\"chosen\":false,\"price\":{\"in\":0.1,\"out\":0.5},\"at_most\":" + (By == "claude" ? "null" : "0.0012") + "},\"ceiling\":" + Ceiling + ",\"models\":{\"builder\":" + Builder + ",\"modelling\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") +
                         ",\"detail\":" + Detail + ",\"characters\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") + "},\"problems\":[" + Wrong + "]" + Problems;
                     case "/control/claude": return "{\"by\":\"" + By + "\",\"on\":" + (Claude == "off" ? "false" : "true") + ",\"state\":\"" + Claude + "\",\"line\":\"claude mcp add\",\"bundle\":\"/Applications/ImagineVR.app/Contents/Resources/ImagineVR.mcpb\",\"move_first\":" + (Movable ? "true" : "false") +
                         ",\"say\":\"Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop.\"}";
@@ -77,6 +77,7 @@ namespace ImagineVR
             {
                 if (post && path == "/control/settings") (Preset, By) = (MiniJson.ParseObject(body).Text("preset") ?? Preset, MiniJson.ParseObject(body).Text("by") ?? By);
                 if (post && path == "/control/settings" && MiniJson.ParseObject(body).ContainsKey("notes")) NotesOn = MiniJson.ParseObject(body).Yes("notes");
+                if (post && path == "/control/settings" && MiniJson.ParseObject(body).ContainsKey("voices")) VoicesOn = MiniJson.ParseObject(body).Yes("voices");
                 if (post && path == "/control/claude") Claude = MiniJson.ParseObject(body).Yes("on") ? "waiting" : "off";
                 if (post && path == "/control/settings" && Refused != null) then(new ServiceAnswer(422, MiniJson.ParseObject("{\"code\":\"refused\",\"message\":\"Nothing was changed.\",\"problems\":[" + Refused + "]}")));
                 else then(Answer(Of(path.Split('?')[0])));

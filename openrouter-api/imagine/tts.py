@@ -4,13 +4,15 @@ A statement that is spoken gets an audio URL straight away; the speech is synthe
 background and the headset's request for that URL waits for it. World statements are never
 delayed by speech.
 
-Three ways to speak, chosen by IMAGINE_TTS (see config.py):
+Four ways to speak, chosen by IMAGINE_TTS (see config.py):
   openrouter   OpenRouter's speech API, with the key everything else uses. Each of the language's
                voices ("gruff", "child", "narrator"...) is a provider voice plus a line of direction.
   elevenlabs   ElevenLabs directly, as before the third version. Needs ELEVENLABS_API_KEY.
   local        Kokoro on this machine's own processor, when `kokoro-onnx` and its model files are
                installed. Nothing leaves the machine and nothing is paid per line. It is loaded once,
                and makes no more lines at a time than IMAGINE_TTS_LOCAL_WORKERS says.
+  mac          The voices that come with macOS, by its own `say`. Free, with no key, and nothing leaves the Mac. The Mac app uses
+               them as long as "Character voices" is on (settings.py), also while Claude is the builder.
 """
 
 from __future__ import annotations
@@ -19,11 +21,15 @@ import asyncio
 import io
 import json
 import logging
+import os
+import re
+import tempfile
 import threading
 import time
 import uuid
 import wave
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Callable
 
 import httpx
@@ -59,6 +65,34 @@ LOCAL_VOICES = {
     "young": "am_puck", "child": "af_nicole", "robot": "am_echo", "monster": "am_onyx", "whisper": "af_sky", "villain": "bm_daniel",
     "hero": "am_michael", "cheerful": "af_nova",
 }
+# The same as voices of macOS: whichever of these is there first, how many words a minute (None: as it comes), and how high it is played.
+# Those that have been in it for longest (Ralph, Junior, Zarvox, Whisper) only know their own pace, and get slower by being played lower.
+MAC_VOICES = {
+    "narrator": (("Daniel",), 165, 1.0),
+    "warm": (("Moira", "Samantha"), None, 1.0),
+    "bright": (("Karen", "Samantha"), 190, 1.04),
+    "deep": (("Daniel", "Reed"), 170, 0.86),
+    "gruff": (("Rocko", "Ralph"), 165, 0.95),
+    "old": (("Grandpa", "Grandma"), 150, 1.0),
+    "young": (("Eddy", "Tessa"), 195, 1.05),
+    "child": (("Junior", "Superstar"), None, 1.08),
+    "robot": (("Zarvox", "Trinoids", "Fred"), None, 1.0),
+    "monster": (("Ralph", "Rocko"), None, 0.74),
+    "whisper": (("Whisper",), None, 1.0),
+    "villain": (("Reed", "Daniel"), 135, 0.92),
+    "hero": (("Rishi", "Reed"), 180, 0.97),
+    "cheerful": (("Shelley", "Flo", "Samantha"), 200, 1.05),
+}
+MAC_PLAIN = ("Samantha", "Daniel", "Alex", "Fred")          # for whom none of theirs is there
+SAY = "/usr/bin/say"
+_MAC_SECONDS = 20.0         # for one line. Its process is ended with it
+_MAC_AT_ONCE = 2
+_MAC_RATE = 22050
+_MAC_COOLS = 10 * 60.0      # so long after a line the next one may be slow again
+_mac_voices: dict[str, str] | None = None       # what is installed for English: the short name -> what `say` calls it
+_mac_lane: tuple[asyncio.AbstractEventLoop, asyncio.Semaphore] | None = None
+_mac_spoke = float("-inf")
+_warming: set[asyncio.Task] = set()
 _kokoro = None
 _kokoro_failed = False
 _kokoro_lock = threading.Lock()
@@ -66,7 +100,7 @@ _lane: ThreadPoolExecutor | None = None
 
 
 class _NoLocalSpeech(RuntimeError):
-    """The local model did not load. Why has been logged, once, by the one who tried."""
+    """The local model did not load, and why has been logged, once, by the one who tried. Or there is nothing in the line that can be said."""
 
 
 def _local_ready() -> bool:
@@ -81,6 +115,10 @@ def _local_ready() -> bool:
     return True
 
 
+def _mac_ready() -> bool:
+    return os.access(SAY, os.X_OK)
+
+
 def _mode() -> str:
     wanted = config.TTS_MODE
     if wanted == "elevenlabs":
@@ -89,6 +127,8 @@ def _mode() -> str:
         return "openrouter" if config.OPENROUTER_API_KEY else "off"
     if wanted == "local":
         return "local" if _local_ready() else "off"
+    if wanted == "mac":
+        return "mac" if _mac_ready() else "off"
     if wanted == "on" or config.TTS:
         # whichever there is: the key that was asked for by name first, as before
         return "elevenlabs" if config.ELEVENLABS_API_KEY else "local" if _local_ready() else "openrouter" if config.OPENROUTER_API_KEY else "off"
@@ -96,11 +136,11 @@ def _mode() -> str:
 
 
 def mode() -> str:
-    """While Claude builds, a voice that costs money is not used: the one of this computer if there is one."""
+    """While Claude builds, a voice that costs money is not used: the one of this computer if there is one. The Mac app's own are for when there is no other."""
     found = _mode()
     if config.BY_CLAUDE and found in ("openrouter", "elevenlabs"):
-        return "local" if _local_ready() else "off"
-    return found
+        found = "local" if _local_ready() else "off"
+    return "mac" if found == "off" and config.MAC_VOICES and _mac_ready() else found
 
 
 def enabled() -> bool:
@@ -210,12 +250,121 @@ def _speak_locally(text: str, voice: str | None) -> bytes:
     return out.getvalue()
 
 
+# ---------------------------------------------------------------------------- the voices of this Mac
+
+def _sayable(text: str) -> str:
+    """An AI wrote it, and `say` takes [[...]] in it for orders. Those are left out, and whatever else could be taken for one."""
+    text = re.sub(r"\[\[.*?\]\]", " ", re.sub(r"[\x00-\x1f\x7f]", " ", text))
+    text = " ".join(re.sub(r"\[{2,}|\]{2,}", " ", text).split())
+    return text if any(letter.isalnum() for letter in text) else ""
+
+
+async def _say(*how: str, text: str = "") -> bytes:
+    """What `say` writes to its output. The words go in by its input, where nobody who lists the processes sees them. It does not outlive whoever waits for it."""
+    about = {name: os.environ[name] for name in ("HOME", "USER", "TMPDIR") if name in os.environ}
+    process = await asyncio.create_subprocess_exec(SAY, *how, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                                                   env={**about, "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"})
+    try:
+        async with asyncio.timeout(_MAC_SECONDS):
+            out, _ = await process.communicate(text.encode())
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    if process.returncode:
+        raise RuntimeError(f"say ended with {process.returncode}")
+    return out
+
+
+def _installed(listed: str) -> dict[str, str]:
+    """Of a line like `Rocko (English (US)) en_US    # Hello!` the short name and the whole one, English only: that of the US before that of the UK before any other."""
+    found: dict[str, tuple[int, str]] = {}
+    for line in listed.splitlines():
+        if (said := re.match(r"(.+?)\s+(en[_-]\w+)\s+#", line)) is None:
+            continue
+        name, short = said[1], said[1].split(" (")[0]
+        rank = {"US": 0, "GB": 1}.get(said[2][3:], 2)
+        if short not in found or rank < found[short][0]:
+            found[short] = rank, name
+    return {short: name for short, (_, name) in found.items()}
+
+
+async def _by_mac(voice: str | None) -> tuple[list[str], float]:
+    """How `say` is told to speak as that one, by what is installed here, and how high it is played."""
+    global _mac_voices
+    if _mac_voices is None:
+        _mac_voices = _installed((await _say("-v", "?")).decode("utf-8", "replace"))
+    names, pace, height = MAC_VOICES.get(voice or "narrator") or MAC_VOICES["narrator"]
+    name = next((_mac_voices[each] for each in (*names, *MAC_PLAIN) if each in _mac_voices), None)      # None: the one that the Mac is set to
+    return [*(("-v", name) if name else ()), *(("-r", str(pace)) if pace else ())], height
+
+
+def _mac_slots() -> asyncio.Semaphore:
+    global _mac_lane
+    loop = asyncio.get_running_loop()
+    if _mac_lane is None or _mac_lane[0] is not loop:
+        _mac_lane = loop, asyncio.Semaphore(_MAC_AT_ONCE)
+    return _mac_lane[1]
+
+
+def _played(path: Path, height: float) -> bytes:
+    """What `say` wrote as a plain sound file: it leaves gaps in the head of its own that not everybody reads past."""
+    with wave.open(str(path), "rb") as made:
+        about, frames = made.getparams(), made.readframes(made.getnframes())
+    if not frames:
+        raise RuntimeError("say made no sound")
+    out = io.BytesIO()
+    with wave.open(out, "wb") as clip:
+        clip.setparams(about._replace(framerate=int(about.framerate * height)))
+        clip.writeframes(frames)
+    return out.getvalue()
+
+
+async def _speak_by_mac(text: str, voice: str | None) -> bytes:
+    global _mac_spoke
+    text = _sayable(text)
+    if not text:
+        raise _NoLocalSpeech("nothing in that line can be said")
+    async with _mac_slots():
+        how, height = await _by_mac(voice)
+        with tempfile.TemporaryDirectory(prefix="imaginevr-voice-") as folder:
+            path = Path(folder) / "line.wav"
+            await _say(*how, "-o", str(path), "--file-format=WAVE", f"--data-format=LEI16@{_MAC_RATE}", "-f", "-", text=text)
+            _mac_spoke = time.monotonic()
+            return _played(path, height)
+
+
+def warm() -> None:
+    """
+    The first line of all takes a Mac some seconds, and later ones about one. So a word that nobody hears is made of each kind of voice
+    it has, one after the other. To be said as often as one likes while somebody is here to listen.
+    """
+    global _mac_spoke
+    if mode() != "mac" or time.monotonic() - _mac_spoke < _MAC_COOLS:
+        return
+    _mac_spoke = time.monotonic()
+
+    async def speaks() -> None:
+        for voice in ("narrator", "gruff", "child"):
+            try:
+                await _speak_by_mac("Hello.", voice)
+            except Exception as exc:  # noqa: BLE001 - nobody waits for it
+                log.warning("the voices of this Mac are not ready: %s", private.failure(exc))
+                return
+
+    task = asyncio.create_task(speaks())
+    _warming.add(task)
+    task.add_done_callback(_warming.discard)
+
+
 async def _synthesise(text: str, voice: str | None, how: str) -> bytes:
     """`how` is what `mode()` said when the clip was asked for, and named: it may say otherwise by now."""
     if how == "openrouter":
         return await _openrouter(text, voice)
     if how == "local":
         return await asyncio.get_running_loop().run_in_executor(_local_lane(), _speak_locally, text, voice)
+    if how == "mac":
+        return await _speak_by_mac(text, voice)
     return await _elevenlabs(text, voice)
 
 
@@ -237,7 +386,7 @@ def start(text: str, voice: str | None = None, admit: Callable[[], bool] | None 
     else:
         if admit is not None and not admit():
             return None
-        clip_id = uuid.uuid4().hex + (".wav" if how == "local" else ".mp3")
+        clip_id = uuid.uuid4().hex + (".wav" if how in ("local", "mac") else ".mp3")
         task = asyncio.create_task(_synthesise(text, voice, how))
         task.add_done_callback(_over)
         _said[line] = clip_id

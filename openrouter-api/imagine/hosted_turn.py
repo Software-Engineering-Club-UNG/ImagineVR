@@ -12,7 +12,7 @@ import json
 import logging
 import re
 
-from . import config, gen, leave, main, private, tts, workshop
+from . import claude, config, gen, leave, main, private, tts, workshop
 from .turn import Caps
 from .wishes import WORDS
 
@@ -159,6 +159,9 @@ class HostedTurns:
         said = await self._said(receive)
         event = said.get("event")
         if not _ID.fullmatch(request) or not (isinstance(event, str) or said.get("wish") is True):
+            await _say(send, 403, "unknown")
+            return
+        if isinstance(event, str) and config.BY_CLAUDE and not claude.desk.listening:       # nobody asked for it, so nobody is told that Claude isn't there
             await _say(send, 403, "unknown")
             return
         going = _Going(self._host, request)
