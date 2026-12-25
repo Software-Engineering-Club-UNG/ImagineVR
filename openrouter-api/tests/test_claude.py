@@ -613,3 +613,89 @@ def test_an_object_goes_through_the_program_too(mac, home):  # noqa: F811
             assert (await call("build", job=job["job"], lines=[json.loads(BALL)], done=True))["done"]
             assert any(line.get("id") == "ball" for line in await turn.over())
     asyncio.run(plays())
+
+
+# ---- a call that is let go, and lines as one string
+
+def test_lines_in_one_string_are_read_one_after_another():
+    two = f"{BALL}, {TREE}"
+    spread = "\n".join(json.dumps(json.loads(each), indent=1) for each in (BALL, TREE))
+    for text in (f"[{two}]", f"{BALL} {TREE}", spread, f"[\n{spread.replace(chr(10) + '{', ',' + chr(10) + '{')}\n]"):
+        statements, not_read = claude_desk.read_lines([text])
+        assert [stmt["id"] for _, stmt in statements] == ["ball", "tree"] and not not_read, (text, not_read)
+    statements, not_read = claude_desk.read_lines([f"{BALL}\nand then\nmore words\nof no use\n{TREE}"])
+    assert [stmt["id"] for _, stmt in statements] == ["ball", "tree"] and [(each["line"], each["part"]) for each in not_read] == [(1, 2)], not_read
+    statements, not_read = claude_desk.read_lines(['{"op": "spawn",\n "id" "x",\n "asset": "a",\n "at": [0,0,0]}'])
+    assert not statements and len(not_read) == 1, not_read
+
+
+def test_lines_may_be_one_string_alone(mac, home):  # noqa: F811
+    async def plays():
+        raw = Raw(mac)
+        turn, job = await taken(mac, raw)
+        said = await raw.ask("build", {"job": job, "lines": f"[{BALL}, {TREE}]", "done": True})
+        assert [each["became"] for each in said["lines"]] == ["done", "done"], said
+        await turn.over()
+    asyncio.run(plays())
+
+
+def test_a_wait_that_is_hung_up_on_takes_nothing(mac):
+    async def plays():
+        raw = Raw(mac)
+
+        def lets_go():
+            with pytest.raises(httpx.ReadTimeout):
+                httpx.post(f"http://127.0.0.1:{raw.file['port']}/claude/next", json={"who": raw.who, "wait_seconds": 30},
+                           headers={"X-Claude-Pass": raw.file["pass"]}, timeout=1.0, trust_env=False)
+        await asyncio.to_thread(lets_go)
+        turn = Asked(mac, "a ball", who="hung")
+        await asyncio.sleep(1.0)
+        assert mac.get("claude")["state"] != "building", "taken for nobody"
+        job = await raw.ask("next", {"wait_seconds": 30})
+        assert job["player_said"] == "a ball" and "open" not in job, job
+        await raw.ask("build", {"job": job["job"], "lines": [BALL], "done": True})
+        assert (await turn.over())[-1]["outcome"] == "world_changed"
+    asyncio.run(plays())
+
+
+def test_what_is_waited_for_is_let_go_when_the_line_is(mac):
+    async def plays():
+        async def receive():
+            await asyncio.sleep(0.1)
+            return {"type": "http.disconnect"}
+
+        waited = asyncio.ensure_future(asyncio.sleep(30))
+        began = time.monotonic()
+        with pytest.raises(claude_desk.Refused):
+            await claude_desk._while_there(waited, receive)
+        assert waited.cancelled() and time.monotonic() - began < 5
+    asyncio.run(plays())
+
+
+def test_the_job_is_given_again_to_the_one_that_has_it(mac):
+    async def plays():
+        raw = Raw(mac)
+        turn, job = await taken(mac, raw)
+        again = await raw.ask("next", {"wait_seconds": 30})
+        assert again["job"] == job and again["player_said"] == "a ball" and "open" not in again, again
+        await raw.ask("build", {"job": job, "lines": [BALL]})
+        still = await raw.ask("next", {"wait_seconds": 30})
+        assert still["job"] == job and still["open"] and still["player_said"] == "a ball" and "give_up" in still["do"], still
+        await raw.ask("build", {"job": job, "lines": [TREE], "done": True})
+        await turn.over()
+    asyncio.run(plays())
+
+
+def test_a_newer_wait_ends_the_older_one(mac):
+    async def plays():
+        raw = Raw(mac)
+        older = asyncio.create_task(raw.ask("next", {"wait_seconds": 30}))
+        await listening(mac)
+        newer = asyncio.create_task(raw.ask("next", {"wait_seconds": 30}))
+        assert (await asyncio.wait_for(older, 5))["job"] is None and not newer.done()
+        turn = Asked(mac, "a ball", who="newer")
+        job = (await newer)["job"]
+        assert job
+        await raw.ask("build", {"job": job, "lines": [BALL], "done": True})
+        await turn.over()
+    asyncio.run(plays())

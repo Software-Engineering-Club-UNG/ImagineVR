@@ -81,6 +81,7 @@ class Job:
         self.became: list[dict] = []
         self.numbers: dict[int, dict] = {}      # id(statement) -> which line of the piece it was, and which of that line if it had several
         self.warned = False
+        self.begun = False                      # something has been handed in for it, or it has been given up
 
     def saw(self, raw: dict, played: list[dict], waits: set[str], remark: str | None) -> None:
         """What became of one of its lines."""
@@ -116,7 +117,7 @@ class Desk:
         self.since = clock()
         self._seen: dict[str, float] = {}       # everybody who beats, and when last
         self._holder, self._waited = "", float("-inf")          # and the one that was told to build: it asked for a job
-        self._waiting = 0
+        self._waiting = self._asked = 0
         self.job: Job | None = None
         self._ended: OrderedDict[str, str] = OrderedDict()
         self._look = None
@@ -330,28 +331,41 @@ class Desk:
     def _over(self, job_id) -> dict:
         return {"over": self._ended.get(job_id, "no_such_job")}
 
+    def _said(self, job: Job) -> dict:
+        said = {"job": job.id, "kind": job.kind, "to": job.to, "world": job.world}
+        said["what_happened" if job.kind == "event" else "player_said"] = job.words
+        if job.begun:
+            said |= {"open": True, "do": "This job is still open. Go on with `build`, and say `done` with the last piece, or end it with `give_up`."}
+        return {key: value for key, value in said.items() if value is not None}
+
     async def next_job(self, who: str, wait: float) -> dict:
         wait = max(0.0, min(wait, MOST_WAIT))
         self._takes(who)
         until = self._clock() + wait
         self._waiting += 1
+        self._asked += 1
+        asked, hung_up = self._asked, False
         try:
             while True:
                 if not self.on or self._holder != who:
                     raise Refused(409, "switched_off", "Claude is switched off in ImagineVR.")
+                if asked != self._asked:            # it has asked again since: that one is answered
+                    return {"job": None}
                 self._seen[who] = self._clock()
                 job = self.job
-                if job is not None and not job.taken:
+                if job is not None:                 # also one that it took and may never have heard of
                     job.taken = True
-                    said = {"job": job.id, "kind": job.kind, "to": job.to, "world": job.world}
-                    said["what_happened" if job.kind == "event" else "player_said"] = job.words
-                    return {key: value for key, value in said.items() if value is not None}
+                    return self._said(job)
                 if self._clock() >= until:
                     return {"job": None}
                 await asyncio.sleep(TICK)
+        except asyncio.CancelledError:
+            hung_up = True
+            raise
         finally:
             self._waiting -= 1
-            self._waited = self._clock()
+            if not hung_up:
+                self._waited = self._clock()
 
     async def build(self, job_id: str, lines: list[str], done: bool) -> dict:
         job = self.job
@@ -360,6 +374,7 @@ class Desk:
         if job.busy is not None or not job.pieces.empty():
             raise Refused(409, "still_looking", "The last piece is still being played. Wait for its answer.")
         statements, not_read = read_lines(lines)
+        job.begun = True
         looked = Looked()
         looked.answer = None
         job.pieces.put_nowait(("lines", (statements, looked, done)))
@@ -383,6 +398,7 @@ class Desk:
         if job is None or job.id != job_id or not job.taken:
             return self._over(job_id)
         sentence = " ".join(str(sentence).split())[:200] or "Claude couldn't build that."
+        job.begun = True
         job.pieces.put_nowait(("gave_up", sentence))
         return {"over": "done"}
 
@@ -414,6 +430,7 @@ class Desk:
             return {"how_to_build": parts[number - 1], "version": version, "part": number, "parts": len(parts)}
         if what == "build":
             lines = said.get("lines")
+            lines = [lines] if isinstance(lines, str) else lines
             if not isinstance(lines, list) or len(lines) > MOST_LINES or not all(isinstance(line, (str, dict)) for line in lines):
                 raise Refused(422, "not_understood", f"`lines` is a list of at most {MOST_LINES} lines.")
             self._has(who)
@@ -449,7 +466,7 @@ class Desk:
                 said = None
             if not isinstance(said, dict):
                 raise Refused(400, "not_json", "That is not what was expected.")
-            status, answer = 200, await self.ask(scope["path"].removeprefix("/claude/"), said)
+            status, answer = 200, await _while_there(self.ask(scope["path"].removeprefix("/claude/"), said), receive)
         except Refused as refused:
             status, answer = refused.status, refused.told
         except Exception as exc:  # noqa: BLE001 - it is told, and the service goes on
@@ -460,10 +477,59 @@ class Desk:
         await send({"type": "http.response.body", "body": data})
 
 
+async def _while_there(answering, receive):
+    """What it comes to, unless whoever asked hangs up first: then nobody is waited for, and nothing is taken for them."""
+    answering, gone = asyncio.ensure_future(answering), asyncio.ensure_future(_hung_up(receive))
+    try:
+        await asyncio.wait((answering, gone), return_when=asyncio.FIRST_COMPLETED)
+        if not answering.done():
+            answering.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await answering
+            raise Refused(499, "hung_up", "Nobody is waiting for this any more.")
+        return answering.result()
+    finally:
+        answering.cancel()
+        gone.cancel()
+
+
+async def _hung_up(receive) -> None:
+    while (await receive())["type"] != "http.disconnect":
+        pass
+
+
+def _in_turn(text: str) -> list[dict | None]:
+    """
+    One object after another from the front, as json reads them, over whatever commas, brackets and space lie between. None stands
+    for what could not be read there, and there is no second None until something has been.
+    """
+    read: list[dict | None] = []
+    decoder, at = json.JSONDecoder(), 0
+    while at < len(text):
+        if text[at] in " \t\r\n,[];":
+            at += 1
+            continue
+        stmt, end = None, None
+        if text[at] == "{":
+            try:
+                end = decoder.raw_decode(text, at)[1]
+                stmt = parse_line(text[at:end])
+            except (ValueError, RecursionError):
+                pass
+        if end is None:         # not as it stands: the rest of this line, with what parse_line puts right
+            end = text.find("\n", at)
+            end = len(text) if end < 0 else end
+            stmt = parse_line(text[at:end].rstrip(" ,]")) if text[at] == "{" else None
+        if stmt is not None or not read or read[-1] is not None:
+            read.append(stmt)
+        at = end
+    return read
+
+
 def read_lines(lines: list) -> tuple[list[tuple[dict, dict]], list[dict]]:
     """
     The statements in what was handed in, each with where it was, and what is said of what is none. A line may be a statement as it
-    stands or written out, or several written out one under the other, with or without a fence of code around them.
+    stands or written out, or several in one string, as a list or one after another, with or without a fence of code around them.
     """
     statements, not_read = [], []
     for number, line in enumerate(lines, 1):
@@ -473,14 +539,17 @@ def read_lines(lines: list) -> tuple[list[tuple[dict, dict]], list[dict]]:
         if not whole:
             continue
         one = parse_line(whole)
-        written = [whole] if one is not None else [each for each in whole.splitlines() if each.strip().rstrip(",") not in ("", "[", "]")]
-        for part, text in enumerate(written, 1):
+        written = [one] if one is not None else _in_turn(whole)
+        told: set[str] = set()      # of one string, each thing that is wrong is said once
+        for part, stmt in enumerate(written, 1):
             where = {"line": number, **({"part": part} if len(written) > 1 else {})}
-            if (stmt := parse_line(text)) is None or len(statements) >= MOST_LINES:
-                not_read.append({**where, "became": "not_built", "why": "not a statement: one object of JSON with an `op`, on one line" if stmt is None
-                                 else f"more than {MOST_LINES} statements at once: hand it in in pieces"})
-            else:
+            if stmt is not None and len(statements) < MOST_LINES:
                 statements.append((where, stmt))
+                continue
+            why = "not a statement: one object of JSON with an `op`" if stmt is None else f"more than {MOST_LINES} statements at once: hand it in in pieces"
+            if why not in told:
+                told.add(why)
+                not_read.append({**where, "became": "not_built", "why": why})
     return statements, not_read
 
 

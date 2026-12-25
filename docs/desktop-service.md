@@ -269,7 +269,8 @@ The words of a wish come to Claude as `"player_said"`, apart from anything that 
 What keeps a long answer whole and a careless one useful:
 
 - `how_to_build` is longer than the 50,000 characters after which Claude Code puts a tool's answer into a file (code.claude.com/docs/en/mcp). It comes in parts that are each under that (`part`, and the answer says how many there are), and its entry in `tools/list` says `anthropic/maxResultSizeChars` besides.
-- `lines` of `build` may be statements written out, statements as objects, or several written out in one string, with or without a fence of code around them. The answer says of each by `line`, its number in the list, and by `part` when one string held several.
+- `lines` of `build` may be statements written out, statements as objects, or several in one string (a list, side by side or one under another), with or without a fence of code around them; `lines` may be one such string alone. The answer says of each by `line`, its number in the list, and by `part` when one string held several. What cannot be read of one string is said once.
+- A call that is given up (Esc, a client that lets it go) ends the wait: nothing is taken for it, and lines already handed in stay. `next_job` asked again by the one that has the seat, while its job is still open, gives the same job; once something has been built for it, with `"open": true` and what to do. A newer `next_job` ends an older one that still waits.
 
 ### A wish that Claude builds
 
