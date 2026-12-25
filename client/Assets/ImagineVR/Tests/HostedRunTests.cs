@@ -568,6 +568,8 @@ namespace ImagineVR.Tests
             // both are in one scene, where the headset's would stand in the way of the Mac's
             foreach (ImagineVR.World world in UnityEngine.Object.FindObjectsByType<ImagineVR.World>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 if (_real == null || world != _real.World) foreach (Collider c in world.GetComponentsInChildren<Collider>(true)) c.enabled = false;
+            // (but for the toy car, which only a hand finds, and only here)
+            if (_follower.Rover != null) _follower.Rover.Prop.GetComponent<Collider>().enabled = true;
         }
 
         IEnumerator Same(string when)

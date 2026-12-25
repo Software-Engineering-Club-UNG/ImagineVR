@@ -87,7 +87,7 @@ The worlds are kept on the headset. The Mac sends its world over by itself, at m
 Nobody can watch unless you allow it, each time anew. X, then **Watching & privacy**, then **Watch on Mac: Off** turns it on. You see a small note in the corner for as long as it is on, and **Return to Host only** ends it at once.
 On the Mac, **Live view** opens **Through their eyes**, which follows where the wearer looks and shows their hands and what they hold. The other views show a small figure for the wearer. Choose **Follow** to see them from behind, **Free flight** to go anywhere, or **Tabletop** to look down on the world, where a pin shows where they are. In Follow, scroll to set the distance; there is nothing to drag. In Free flight and Tabletop, drag to turn or hold Shift while dragging to move. **Pause** holds the framing, **R** reframes, and **C** hides the controls. **Hide** puts the picture away while play continues. Labelled game counters update next to the picture. In a game with a goal, its words stand under the picture and a mark in it, so that you can call out the way.
 
-**Your friend can join in**, if you allow that too. In the headset, under **Watching & privacy**, turn on **Help from Mac**, **Mischief from Mac**, **Rover from Mac**, or all of them. Then the cards beside the live view work:
+**Your friend can join in**, if you allow that too. In the headset, under **Watching & privacy**, turn on **Help from Mac**, **Mischief from Mac**, **Rover (toy car)**, or all of them. Then the cards beside the live view work:
 
 | Card | Allowed by | What you see in the headset |
 |---|---|---|
@@ -99,17 +99,17 @@ On the Mac, **Live view** opens **Through their eyes**, which follows where the 
 At the Mac: choose a card, or press **1** to **4**. Point into the picture, in any view: it shows how it would look, and why not where it can't be. Click to send it, **Esc** to let it be. With the keyboard, the arrows aim and **Enter** sends. For another hat, press the card again.
 Fireflies, ducks and hats last 15 seconds at most, two can be there at once, and there are five seconds between them. In the headset a note says what came from the Mac, and tells you when **B** can send it away. None of it costs money, changes the score, gets in your way or is saved.
 
-**The rover** stays until somebody ends it. At the Mac, click clear ground to set it down, at least a step and a half from the player. The picture is then the one from behind the car, and **Rover** is a view of its own beside the others.
+**The rover** stays until somebody ends it. At the Mac, click clear ground to set it down, at least a step and a half from the player. The picture is then the one from behind the car, and **Car** is a view of its own beside the others.
 
 | Key at the Mac | What the car does |
 |---|---|
-| **W A S D** or the arrows | Drives. It climbs a kerb, drives off a roof and comes down on its wheels |
+| **W A S D** or the arrows | Drives. It climbs a kerb, and stops at a wall and before a drop |
 | A click on the ground | Goes there by itself, round what is in the way |
 | **F** | Waves its flag |
 | **H** | Honks, twice in five seconds at most |
 | **Esc**, or the card | Calls it back |
 
-In the headset, take it with the grip like anything else: look at the driver, put it on a roof, throw it. While you hold it your friend can only race the motor. It pushes nothing, and nothing in the world notices it. **B** doesn't send it away: turning **Rover from Mac** off does, also out of your hand.
+In the headset, take it with the grip like anything else: look at the driver, throw it, or put it on a roof, where your friend is stuck until you take it down. While you hold it your friend can only race the motor. It pushes nothing, and nothing in the world notices it. **B** doesn't send it away: turning **Rover (toy car)** off does, also out of your hand.
 
 ## 6. Tell us how it went
 

@@ -76,7 +76,7 @@ namespace ImagineVR
         /// <summary>Body, its dark side, stripe, flag.</summary>
         static readonly string[][] Paints =
         {
-            new[] { "#FF4B3E", "#C93127", "#FFF4DC", "#2FD3C6" }, new[] { "#22B8E0", "#1688AC", "#FFF4DC", "#FF6B4A" }, new[] { "#8BD63F", "#5FA324", "#FFF9E3", "#FF5FA2" }
+            new[] { "#FF4B3E", "#C93127", "#FFF4DC", "#2FD3C6" }, new[] { "#22B8E0", "#1688AC", "#FFF4DC", "#FF6B4A" }, new[] { "#A25BFF", "#7638C9", "#FFF4DC", "#FFC83D" }
         };
 
         World _world;
@@ -129,19 +129,19 @@ namespace ImagineVR
             _props.SetFloat(AppearId, 1f);
             _body = new GameObject("Body").transform;
             _body.SetParent(transform, false);
-            Part("Car", _body, Car(paint).Build("Rover"));
-            _head = Part("Driver", _body, Driver().Build("Rover's driver"));
+            Part("Car", _body, Small(Car(paint), "Rover"));
+            _head = Part("Driver", _body, Small(Driver(), "Rover's driver"));
             _head.localPosition = V(0f, 0.125f, -0.022f);
-            _mast = Part("Mast", _body, Mast().Build("Rover's mast"));
+            _mast = Part("Mast", _body, Small(Mast(), "Rover's mast"));
             _mast.localPosition = V(-0.045f, 0.075f, -0.1f);
-            _flag = Flag(paint[3]).Build("Rover's flag");
+            _flag = Small(Flag(paint[3]), "Rover's flag");
             _flag.MarkDynamic();
             (_cloth, _verts) = (_flag.vertices, _flag.vertices);
             Bounds cloth = _flag.bounds;
             cloth.Expand(0.05f);
             _flag.bounds = cloth;
             Part("Flag", _mast, _flag);
-            Mesh wheel = Tyre(paint[2]).Build("Rover's wheel");
+            Mesh wheel = Small(Tyre(paint[2]), "Rover's wheel");
             for (int i = 0; i < 4; i++)
             {
                 _wheels[i] = Part("Wheel " + i, transform, wheel);
@@ -177,9 +177,23 @@ namespace ImagineVR
             return part.transform;
         }
 
+        /// <summary>It is built ten times as big as it is and then made small: the builder leaves out triangles that measure a millimetre, or knows not which way they face.</summary>
+        const float Times = 10f;
+        static MeshBuilder Large() => new MeshBuilder().Push(Vector3.zero, Vector3.zero, Vector3.one * Times);
+
+        static Mesh Small(MeshBuilder mb, string name)
+        {
+            Mesh mesh = mb.Build(name);
+            Vector3[] all = mesh.vertices;
+            for (int i = 0; i < all.Length; i++) all[i] /= Times;
+            mesh.vertices = all;
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         static MeshBuilder Car(string[] paint)
         {
-            var mb = new MeshBuilder();
+            MeshBuilder mb = Large();
             mb.Shade(0.03f);
             // the tub, the long nose, and the tail behind the seat
             mb.Col("#3B3F4C").BevelBox(V(0f, 0.036f, 0f), V(0.092f, 0.022f, 0.215f), 0.006f);
@@ -232,7 +246,7 @@ namespace ImagineVR
         /// <summary>The head of a duckling with a helmet and goggles, about its neck.</summary>
         static MeshBuilder Driver()
         {
-            var mb = new MeshBuilder();
+            MeshBuilder mb = Large();
             mb.Shade(0.03f).Col("#FFD84A").Sphere(V(0f, 0.022f, 0.002f), V(0.029f, 0.0275f, 0.0285f), 2);
             mb.Col("#FF9330").Push(V(0f, 0.0145f, 0.0325f), V(8f, 0f, 0f)).BevelBox(Vector3.zero, V(0.021f, 0.0058f, 0.022f), 0.0022f, 0.9f, 0.9f).Pop();
             mb.Col("#E87C1C").Push(V(0f, 0.0088f, 0.0295f), V(14f, 0f, 0f)).BevelBox(Vector3.zero, V(0.017f, 0.0042f, 0.015f), 0.0018f).Pop();
@@ -252,18 +266,18 @@ namespace ImagineVR
 
         static MeshBuilder Mast()
         {
-            var mb = new MeshBuilder();
+            MeshBuilder mb = Large();
             mb.Col("#2C2F39").Cyl(V(0f, 0.006f, 0f), 0.0065f, 0.005f, 0.012f, 7).Rod(V(0f, 0.012f, 0f), V(0f, 0.218f, 0f), 0.0021f, 0.0014f, 5);
             mb.Col("#FFF4DC").Sphere(V(0f, 0.221f, 0f), 0.0055f, 1);
             return mb;
         }
 
         const int Folds = 6;
-        const float Long = 0.092f, High = 0.056f, Top = 0.214f;
+        const float Long = 0.125f, High = 0.072f, Top = 0.214f;
         /// <summary>A pennant that points backwards from the top of the mast.</summary>
         static MeshBuilder Flag(string colour)
         {
-            var mb = new MeshBuilder();
+            MeshBuilder mb = Large();
             for (int i = 0; i < Folds; i++)
             {
                 float a = i / (float)Folds, b = (i + 1) / (float)Folds;
@@ -277,7 +291,7 @@ namespace ImagineVR
         /// <summary>One wheel, whose outside is at the right.</summary>
         static MeshBuilder Tyre(string rim)
         {
-            var mb = new MeshBuilder();
+            MeshBuilder mb = Large();
             mb.Push(Vector3.zero, V(0f, 0f, -90f));
             mb.Shade(0.05f).Col("#2A2C35").Cyl(V(0f, -0.0155f, 0f), Wheel * 0.92f, Wheel, 0.007f, 14).Cyl(V(0f, -0.0085f, 0f), Wheel, Wheel, 0.017f, 14).Cyl(V(0f, 0.0085f, 0f), Wheel, Wheel * 0.9f, 0.007f, 14);
             // the tread, so that it is seen to turn

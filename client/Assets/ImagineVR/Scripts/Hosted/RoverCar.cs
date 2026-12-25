@@ -25,6 +25,7 @@ namespace ImagineVR
 
         readonly World _world;
         readonly Proxy _wearer;
+        readonly RoverGround _ground;
         readonly float[] _honked = { float.NegativeInfinity, float.NegativeInfinity };
         Vector3 _wasAt, _velocity, _spin, _safe, _hold;
         Quaternion _wasTurn, _holdTurn;
@@ -59,6 +60,8 @@ namespace ImagineVR
         {
             (_world, _wearer, Is) = (world, wearer, call);
             _yaw = call.Yaw;
+            _ground = new RoverGround(world);
+            _ground.Look(call.At);
             Stands(call.At, _yaw, out Vector3 at, out Quaternion turn);
             Put(at, turn);
             (_safe, _safeYaw) = (At, _yaw);
@@ -69,6 +72,7 @@ namespace ImagineVR
         public void Release()
         {
             LetGo();
+            _ground.Dispose();
             if (Looks != null) UnityEngine.Object.Destroy(Looks.gameObject);
         }
 
@@ -172,6 +176,7 @@ namespace ImagineVR
         {
             _age += dt;
             (_wasAt, _wasTurn) = (At, Turn);
+            _ground.Look(At);
             if (_hand != null)
             {
                 // the world may have put something else into that hand, or lost sight of it
@@ -382,7 +387,9 @@ namespace ImagineVR
         /// <summary>Whether something is in its way that it can't climb.</summary>
         bool Strikes(Vector3 at, Quaternion turn)
         {
-            int n = Physics.OverlapBoxNonAlloc(at + Vector3.up * (Up + 0.07f), new Vector3(0.085f, 0.06f, 0.125f), Near, turn, ~0, QueryTriggerInteraction.Ignore);
+            Vector3 middle = at + Vector3.up * (Up + 0.07f), half = new Vector3(0.085f, 0.06f, 0.125f);
+            if (_ground.There.OverlapBox(middle, half, Near, turn, ~0, QueryTriggerInteraction.Ignore) > 0) return true;
+            int n = Physics.OverlapBoxNonAlloc(middle, half, Near, turn, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++) if (Counts(Near[i], false)) return true;
             return false;
         }
@@ -390,7 +397,7 @@ namespace ImagineVR
         /// <summary>The wearer's hands are for picking it up, and it drives on nothing that is alive, carried or on its way.</summary>
         bool Counts(Collider c, bool under)
         {
-            if (c.transform.IsChildOf(_wearer.transform)) return false;
+            if (c.transform.IsChildOf(_wearer.transform) || RoverGround.Knows(c)) return false;
             if (!under) return true;
             Rigidbody body = c.attachedRigidbody;
             if (body == null) return true;
@@ -406,7 +413,9 @@ namespace ImagineVR
         {
             float best = float.NaN, sure = Reckoned(at, Up);
             if (sure <= at.y + Up && sure >= at.y - Down) best = sure;
-            int n = Physics.RaycastNonAlloc(at + Vector3.up * Up, Vector3.down, Hits, Up + Down, ~0, QueryTriggerInteraction.Ignore);
+            int n = _ground.There.Raycast(at + Vector3.up * Up, Vector3.down, Hits, Up + Down, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++) if (Hits[i].normal.y >= 0.5f && Hits[i].distance > 0f && (float.IsNaN(best) || Hits[i].point.y > best)) best = Hits[i].point.y;
+            n = Physics.RaycastNonAlloc(at + Vector3.up * Up, Vector3.down, Hits, Up + Down, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {
                 RaycastHit hit = Hits[i];
@@ -455,6 +464,7 @@ namespace ImagineVR
         {
             (free, normal) = (far, Vector3.up);
             bool strikes = false;
+            if (_ground.There.SphereCast(from, Round, way, out RaycastHit first, far, ~0, QueryTriggerInteraction.Ignore) && first.distance > 0f) (strikes, free, normal) = (true, first.distance, first.normal);
             int n = Physics.SphereCastNonAlloc(from, Round, way, Hits, far, ~0, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {

@@ -48,7 +48,7 @@ namespace ImagineVR
             _view.gameObject.SetActive(false);
 
             _eyes = Button("Through their eyes", 296f, () => Views(SpectatorCamera.ViewMode.Eyes), 36f);
-            _behind = Button("Rover", 82f, () => Views(SpectatorCamera.ViewMode.Rover), 36f);
+            _behind = Button("Car", 96f, () => Views(SpectatorCamera.ViewMode.Rover), 36f);
             _follow = Button("Follow", 136f, () => Views(SpectatorCamera.ViewMode.Follow), 36f);
             _free = Button("Free flight", 168f, () => Views(SpectatorCamera.ViewMode.Free), 36f);
             _tabletop = Button("Tabletop", 144f, () => Views(SpectatorCamera.ViewMode.Tabletop), 36f);
@@ -514,8 +514,9 @@ namespace ImagineVR
             float sy = 82f;
             SpectatorCamera.ViewMode? mode = cam?.Mode;
             bool driven = Car != null;
-            Put(_eyes, sx, sy, mode == SpectatorCamera.ViewMode.Eyes, width: driven ? 208f : 296f);
-            if (driven) Put(_behind, sx + 214f, sy, mode == SpectatorCamera.ViewMode.Rover);
+            _eyes.Label.text = driven ? "Their eyes" : "Through their eyes";
+            Put(_eyes, sx, sy, mode == SpectatorCamera.ViewMode.Eyes, width: driven ? 192f : 296f);
+            if (driven) Put(_behind, sx + 200f, sy, mode == SpectatorCamera.ViewMode.Rover);
             Put(_follow, sx, sy += row, mode == SpectatorCamera.ViewMode.Follow, width: 144f);
             Put(_tabletop, sx + 152f, sy, mode == SpectatorCamera.ViewMode.Tabletop);
             Put(_free, sx, sy += row, mode == SpectatorCamera.ViewMode.Free);

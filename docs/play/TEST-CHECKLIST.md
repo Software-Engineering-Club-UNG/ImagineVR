@@ -99,7 +99,7 @@ Stack three things. Hit something with something. Open a door with your hand and
 | 25d | Allow **Mischief from Mac**. They send a **Duck parade**, then a **Silly hat** on something that moves | You notice it without being startled, also when the ducks quack behind you. You can tell by ear where they are. The hat sits well and stays on. Did you laugh? |
 | 25e | Press **B** while something is there. Take the thing with the hat in your hand | All of it is gone at once. The hat is off as soon as you hold the thing |
 | 25f | Turn **Mischief** off while the ducks walk | They are gone at once, and the watcher reads why |
-| 25g | Allow **Rover from Mac**. They drive round your feet, wave the flag and honk. Pick it up, look at it, set it down on a roof, throw it | You find it by ear and by eye. It sits well in the hand. It is on its wheels again wherever it comes down. Did you both laugh? |
+| 25g | Allow **Rover (toy car)**. They drive round your feet, wave the flag and honk. Pick it up, look at it, set it down on a roof, throw it | You find it by ear and by eye. It sits well in the hand. It is on its wheels again wherever it comes down. Did you both laugh? |
 | 25h | Turn **Rover** off while you hold it | It is gone at once, and that hand takes the next thing |
 | 26 | End it while they are looking | The picture is gone at once |
 
