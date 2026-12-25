@@ -249,6 +249,11 @@ namespace ImagineVR.Tests
             _host.Service.ReadChoices();
             yield return UntilRead("What it costs isn't known");
             Whole(page + ": ");
+            if (page == HostPage.Builder) yield break;
+            _played.Now(() => _choices["by"] = "claude");
+            _host.Service.ReadChoices();
+            yield return UntilRead("No bill: it uses your Claude\\splan");
+            Whole(page + " with Claude: ");
         }
 
         /// <summary>From the fourth session on they are below what can be seen, and the mark goes with the keys.</summary>

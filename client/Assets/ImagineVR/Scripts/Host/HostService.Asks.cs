@@ -220,7 +220,7 @@ namespace ImagineVR
         /// <summary>Whether an AI is asked for notes after each session, or null as long as that isn't known.</summary>
         public bool? NotesByAi => Choices.Under("notes") is Dictionary<string, object> notes ? notes.Yes("on") : (bool?)null;
         /// <summary>What that may cost, which is beside every place where it is switched on.</summary>
-        public string NotesCost => ByClaude ? "Your Claude is asked. No bill." : Choices.Under("notes").Number("at_most") is double most ? "At most " + HostWords.Dollars(most) + " for each session." : "What it costs isn't known.";
+        public string NotesCost => ByClaude ? "No bill: it uses your Claude plan." : Choices.Under("notes").Number("at_most") is double most ? "At most " + HostWords.Dollars(most) + " for each session." : "What it costs isn't known.";
         public void SwitchNotes(Action<ServiceAnswer> then) => Choose(new Dictionary<string, object> { ["notes"] = NotesByAi != true }, then);
 
         public void PreviewExport(string sessionId, bool includeResearch, bool includeNotes, Action<ServiceAnswer> then)
