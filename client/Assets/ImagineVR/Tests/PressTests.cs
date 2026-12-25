@@ -192,5 +192,26 @@ namespace ImagineVR.Tests
             yield return Pulls();
             Assert.AreEqual(1, Count("pulled"));
         }
+
+        /// <summary>How it looks to whoever stands there: left in $CHECK_OUT/press, to be looked at. The words are over the switch, are seen whole, and cover nothing of it.</summary>
+        [UnityTest]
+        public IEnumerator TheWordsStandOverTheSwitch()
+        {
+            Play("{'op':'sky','preset':'morning','t':0.1}");
+            yield return Built();
+            foreach (string id in new[] { "gate", "bell", "lever" })
+            {
+                Vector3 at = Middle(id), eyes = new Vector3(at.x + 0.3f, 1.65f, at.z - 1.9f);
+                _rig.transform.position = new Vector3(eyes.x, 0f, eyes.z);
+                yield return Aim(id);
+                _rig.Head.position = eyes;
+                yield return null;
+                Callout label = UnityEngine.Object.FindObjectsByType<Callout>(FindObjectsSortMode.None).Single();
+                Bounds words = label.GetComponentInChildren<TextMeshPro>().GetComponent<Renderer>().bounds, thing = Hittable.All.Single(each => each.Group == id).GetComponent<Collider>().bounds;
+                Assert.Greater(words.min.y, thing.max.y, "it is over the " + id);
+                Assert.Less(words.max.y - thing.max.y, 0.35f, "and beside it");
+                PlayAlongTests.Photo(id, _world, eyes, at + Vector3.up * 0.2f, 70f, folder: "press");
+            }
+        }
     }
 }
