@@ -12,6 +12,8 @@
 #   scripts/check.sh app                  the Mac app with its service in it, as somebody opens it, tried out: client/Builds/mac
 #   scripts/check.sh hosted               the headset's end of the line finds the real service on this computer's network, pairs with it, plays
 #                                         and comes back, and once more by the spare. By hand: macOS may ask whether the service may be found there
+#                                         A long evening of it, before a build is given to anybody: IMAGINE_PLAY_SECONDS=1800 CHECK_TIMEOUT=2700
+#                                         scripts/check.sh play HostedRunTests.ALongEveningLeavesNothingBehind. What piles up is in long-evening.ndjson
 #   scripts/check.sh apk [beta]           the headset build. Slow and large: only to put it on a headset.
 #                                         `beta` is an app of its own, which leaves the one that is installed alone
 #   scripts/check.sh pair                  what `app` and `apk beta` have made, checked and put together: client/Builds/pairs
