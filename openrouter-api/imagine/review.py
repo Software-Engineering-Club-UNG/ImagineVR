@@ -372,7 +372,9 @@ def _is_error(e: dict) -> bool:
     kind, said = e["event"], e["details"]
     return (kind == "turn_over" and said.get("outcome") == "failed" or kind == "transcribed" and said.get("outcome") == "not_heard"
             or kind in ("acted", "confirmed") and said.get("code") not in (None, "done") or kind == "saved" and said.get("what") == "failed"
-            or kind == "link" and said.get("what") == "closed" and said.get("code") is None or kind == "room" and said.get("state") == "suspended" or kind == "dropped")
+            or kind == "link" and said.get("what") == "closed" and said.get("code") is None
+            or kind == "room" and said.get("state") == "suspended" and said.get("why") != "not_ready"       # a lifted headset is play
+            or kind == "effect" and said.get("code") is not None or kind == "dropped")
 
 
 def _slow(s: _Session) -> set[str]:

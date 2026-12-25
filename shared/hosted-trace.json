@@ -1057,28 +1057,57 @@
       [100, "effect", {"code": "stale_grant"}],
       [300, "effect", {"code": "stale_grant", "times": 2}]
     ]},
-    {"why": "the budget: the newest of what trouble brings out, a line that says it is sparing now, and from then on the last 5 s, once a minute and at the end", "in": [
+    {"why": "one trouble takes a third at most, and trouble within its 15 s is the same one", "in": [
       ["many", 0, 400, "applied", {"changes": 1, "bytes": 1}],
       ["keep", 500],
       ["many", 1000, 300, "applied", {"changes": 1, "bytes": 1}],
-      ["many", 20000, 100, "applied", {"changes": 1, "bytes": 1}],
-      ["keep", 21000],
-      ["many", 30000, 3, "applied", {"changes": 1, "bytes": 1}],
-      ["keep", 31000],
-      ["many", 80000, 30, "applied", {"changes": 1, "bytes": 1}],
-      ["keep", 80100],
-      ["many", 91000, 30, "applied", {"changes": 1, "bytes": 1}],
-      ["keep", 91100],
-      ["many", 100000, 2, "applied", {"changes": 1, "bytes": 1}],
-      ["keep", 100010],
-      ["close", 101000]
+      ["keep", 10000],
+      ["many", 11000, 5, "applied", {"changes": 1, "bytes": 1}],
+      ["close", 12000]
     ], "out": [
+      ["many", 250, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 1000, 50, "applied", {"changes": 1, "bytes": 1}]
+    ]},
+    {"why": "the budget: when it is spent a line says that the writer is sparing now, and from then on the last 5 s, once a minute and at the end", "in": [
       ["many", 0, 400, "applied", {"changes": 1, "bytes": 1}],
-      ["many", 1000, 200, "applied", {"changes": 1, "bytes": 1}],
-      [1200, "sparing", {"lines": 600}],
-      ["many", 80010, 20, "applied", {"changes": 1, "bytes": 1}],
-      ["many", 91012, 18, "applied", {"changes": 1, "bytes": 1}],
-      ["many", 100000, 2, "applied", {"changes": 1, "bytes": 1}]
+      ["keep", 500],
+      ["many", 1000, 300, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 100000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 100500],
+      ["many", 101000, 200, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 200000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 200500],
+      ["many", 201000, 50, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 300000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 300500],
+      ["many", 330000, 30, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 330100],
+      ["many", 400000, 30, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 400100],
+      ["many", 401000, 30, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 401100],
+      ["many", 402000, 2, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 402010],
+      ["close", 403000]
+    ], "out": [
+      ["many", 250, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 1000, 50, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 100000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 101000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 200000, 100, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 201000, 50, "applied", {"changes": 1, "bytes": 1}],
+      [300500, "sparing", {"lines": 600}],
+      ["many", 300050, 50, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 400010, 20, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 401012, 18, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 402000, 2, "applied", {"changes": 1, "bytes": 1}]
+    ]},
+    {"why": "a headset that is taken off is not trouble", "in": [
+      [0, "applied", {"changes": 1, "bytes": 1}],
+      [1000, "room", {"state": "suspended", "why": "not_ready"}],
+      ["close", 2000]
+    ], "out": [
+      [1000, "room", {"why": "not_ready"}]
     ]}
   ]
 }

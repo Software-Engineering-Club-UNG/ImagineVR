@@ -250,7 +250,7 @@ Nothing of this is a judgement. An undo, a stop or leaving early is counted as w
 | `show` | |
 |---|---|
 | nothing | all there is |
-| `errors` | a wish that `failed` or was `not_heard`; an action that was not `done`; a save that `failed`; a link that broke without a `bye`; a room that was `suspended`; lines that were `dropped` |
+| `errors` | a wish that `failed` or was `not_heard`; an action that was not `done`; a save that `failed`; a link that broke without a `bye`; a room that was `suspended`, but not for a headset that was lifted (`not_ready`); an effect that the Mac's world should not have asked for; lines that were `dropped` |
 | `slow` | the line with which something long ended: an action confirmed after over 250 ms; a first word over 5 s after a provider was asked; a first thing shown over 10 s, or usable over 30 s, after the asking; a turn of over 30 s; a save that took over 2 s; a second in which a process was 100 ms late, something waited 250 ms, or 8 pictures or more were slow |
 | `feedback` | the markers alone |
 | `world` | `committed`, `applied`, `first_placed`, `first_shown`, `usable` |

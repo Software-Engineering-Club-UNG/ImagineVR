@@ -990,12 +990,12 @@ A line is written only if it helps to say what broke, for whom, how badly, or wh
 | `acted` or `confirmed` with a `code` but `done` | `first_token` over 5 s after its `dispatched` |
 | `saved` `failed` | `first_shown` over 10 s, or `usable` over 30 s, after `asked` |
 | `link` `closed` without a `code` | `confirmed` over 250 ms after its `input`; none for 5 s |
-| `room` `suspended` | a save over 2 s, or one that has not ended after 10 s |
+| `room` `suspended`, but not for `not_ready` | a save over 2 s, or one that has not ended after 10 s |
 | `effect` with a `code`; `dropped` | `sample` with `late_ms` 100, `waited_ms` 250 or `slow_frames` 8, or more |
 
 At trouble, and at a mark, what is held of the last 60 s is written, the oldest first and before the line that was the trouble, and for 15 s from then nothing is held. S also tells the other two, `{"k":"keep"}` (at most once in 5 s), and they do the same from when they hear it: S hears of refused actions and lost lines, and of the marks that are made at the Mac.
 
-**The budget.** Trouble every minute would bring everything out again, so each writer has, for each game, 600 held lines that trouble brings out in full: those from before it and those of its 15 s. When a trouble would take more than is left, the newest that fit are written; when they are spent, or too many are asked for at once, a `sparing` line is written (its `monotonic_ms` is that moment) and the writer is sparing for the rest of the game:
+**The budget.** Trouble every minute would bring everything out again, so each writer has, for each game, 600 held lines that trouble brings out in full: those from before it and those of its 15 s. One trouble takes a third at most: the newest 150 from before it, and 200 with those after it; what comes beyond that is held as if there had been none, and a trouble line of a held kind is then written once in 10 s for each event, `do` and `code`. Trouble that comes while the 15 s still run is the same trouble: the 15 s begin again, the 200 do not. When a trouble would take more than is left of the 600, the newest that fit are written; when they are spent, or too many are asked for at once, a `sparing` line is written (its `monotonic_ms` is that moment) and the writer is sparing for the rest of the game:
 
 - trouble brings out what is held of the 5 s before it, the newest 20 at most, and nothing after it (the rest stays held);
 - that is written at once if the last time something was brought out is a minute old or more; else it is put by, the newest 20, and written when the writer is closed, so that the first trouble and the last are both told;

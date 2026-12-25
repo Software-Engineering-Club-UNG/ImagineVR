@@ -22,6 +22,7 @@ UNANSWERED_MS, UNENDED_MS = 5_000.0, 10_000.0
 CLOCK_MS, CLOCK_STALE_MS, CLOCK_MOVED = 60_000.0, 10_000.0, 20
 MOST_HELD, MOST_HELD_BYTES = 600, 500_000       # in memory
 BUDGET = 600                # held lines that a game's trouble brings out in full; after that it is sparing
+ONE_BEFORE, ONE_TROUBLE = 150, 200          # of them, what one trouble takes from before it, and in all
 SPARE_BEFORE_MS, SPARE_LINES, SPARE_EVERY_MS = 5_000.0, 20, 60_000.0
 MOST_OPEN = 256
 
@@ -57,7 +58,7 @@ def bad(event: str, details: dict) -> bool:
             or event == "transcribed" and details.get("outcome") == "not_heard"
             or event == "saved" and details.get("what") == "failed"
             or event == "link" and details.get("what") == "closed" and details.get("code") is None
-            or event == "room" and details.get("state") == "suspended"
+            or event == "room" and details.get("state") == "suspended" and details.get("why") != "not_ready"      # a lifted headset is play
             or event == "sample" and (over("late_ms", SLOW_LATE_MS) or over("waited_ms", SLOW_WAITED_MS) or over("slow_frames", SLOW_FRAMES)))
 
 
@@ -71,6 +72,7 @@ class Keeper:
         self._bytes = 0
         self._until = None                      # until then nothing is held
         self._left = BUDGET
+        self._one = 0                           # what the trouble that is being told may still take
         self._spared: float | None = None       # sparing, and when something was last brought out
         self._stash: deque[dict] = deque(maxlen=SPARE_LINES)        # of trouble since, to be told at the end
         self._own_at: dict[tuple, float] = {}   # sparing: when the line of such a trouble was last written
@@ -157,13 +159,19 @@ class Keeper:
     def _trouble(self, ms: float) -> None:
         self.troubled = True
         if self._spared is None:
+            if self._until is None or ms > self._until:        # else it is the same trouble going on
+                self._one, most = ONE_TROUBLE, ONE_BEFORE
+            else:
+                most = self._one
             found = self._takes_out(ms - BEFORE_MS)
+            found = found[max(0, len(found) - min(most, self._one)):]
             if len(found) <= self._left:
-                self._left -= len(found)
                 self._until = max(self._until or 0.0, ms + AFTER_MS)
             else:
                 self._now_sparing(ms, found[-1])
-                found, self._left = found[len(found) - self._left:], 0
+                found = found[len(found) - self._left:]
+            self._left -= len(found)
+            self._one -= len(found)
             for line in found:
                 self._write(line)
             return
@@ -182,8 +190,8 @@ class Keeper:
             self._stash.extend(found)
 
     def _own(self, line: dict, ms: float) -> None:
-        """The line of a trouble, of a kind that is else held. Sparing, one of a kind in ten seconds."""
-        if self._spared is not None:
+        """The line of a trouble, of a kind that is else held. Sparing, or when this trouble has had its share, one of a kind in ten seconds."""
+        if self._spared is not None or not self._one:
             kind = (line["event"], line["details"].get("do"), line["details"].get("code"))
             if ms - self._own_at.get(kind, -SAME_MS) < SAME_MS:
                 self._stash.append(line)
@@ -197,11 +205,13 @@ class Keeper:
             self._own(line, ms)
             return
         if self._until is not None and ms <= self._until:
-            if self._left:
+            if not self._left:
+                self._now_sparing(ms, line)
+            elif self._one:
                 self._left -= 1
+                self._one -= 1
                 self._write(line)
                 return
-            self._now_sparing(ms, line)
         size = len(json.dumps(line, separators=(",", ":")))
         self._held.append((line, size))
         self._bytes += size
