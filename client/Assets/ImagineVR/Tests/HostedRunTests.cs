@@ -602,6 +602,16 @@ namespace ImagineVR.Tests
             ImagineVR.World shown = _follower.World;
             Note("a place of " + mac.Objects.Groups.Count + " groups, the same in both, at revision " + _real.Authority.Revision);
 
+            // somebody tries their microphone (#186), and it says nothing: that goes all the way through the Mac's world, and leaves nothing there
+            var tried = new List<WishNotice>();
+            _link.Tried += tried.Add;
+            string test = _link.Try(Voice.EncodeWav(new float[3 * 16000], 1, 16000));
+            yield return Until(() => tried.Any(each => each.Request == test && each.Final), "the Mac never said what it heard", 30.0);
+            Note("tried the microphone: " + tried.Last().State + ", " + tried.Last().Code);
+            CollectionAssert.Contains(new[] { "speech_not_ready", "not_heard", "check" }, tried.Last().Code);       // (as this Mac has the files for speech or hasn't)
+            Assert.AreEqual(false, tried.Last().MayHaveCost);
+            yield return Same("after somebody tried their microphone");
+
             Prop ball = mac.Props.All.Single(p => p.GroupId == "ball");
             _wearer.Rig = new Vector3(ball.transform.position.x, 0f, ball.transform.position.z);
             _wearer.Right.At = ball.transform.position - _wearer.Rig + Vector3.up * 0.06f;
