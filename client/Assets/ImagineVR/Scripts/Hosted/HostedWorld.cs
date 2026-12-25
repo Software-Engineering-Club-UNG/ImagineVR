@@ -157,6 +157,7 @@ namespace ImagineVR
         sealed class Answer
         {
             public WorldWishQueue.Wish Wish;
+            public int Turn;
             public readonly CancellationTokenSource Cut = new CancellationTokenSource();
             public readonly ConcurrentQueue<Statement> Lines = new ConcurrentQueue<Statement>();
             public volatile int Status;
@@ -185,6 +186,7 @@ namespace ImagineVR
         Link _link;                     // null: there is none
         Dictionary<string, object> _prepare;
         Answer _answer;
+        int _turn;
         long _e, _moves, _refused, _posed;
         long _has, _sent;               // the last commit that the service is known to have, and the last that was said on this connection
         double _renewed = double.NegativeInfinity;
@@ -637,10 +639,10 @@ namespace ImagineVR
 
         void Ask(WorldWishQueue.Wish wish)
         {
-            var answer = _answer = new Answer { Wish = wish, Heard = _clock() };
+            var answer = _answer = new Answer { Wish = wish, Heard = _clock(), Turn = ++_turn };
             HttpRequestMessage request = Asks("/v1/turn", wish, Session, new StringContent("{\"wish\":true}", Encoding.UTF8, "application/json"));
             request.Headers.Add("X-Request-Attempt", wish.Attempt.ToString());
-            _world.Context().Write(request.Headers.Add, _world.Position().For(wish.Position), 0, Session);
+            _world.Context().Write(request.Headers.Add, _world.Position().For(wish.Position), answer.Turn, Session);
             Task.Run(() => Reads(answer, request));
         }
 
@@ -672,10 +674,15 @@ namespace ImagineVR
                     using (cut.Register(response.Dispose))          // a read that waits hears of nothing else
                     using (var reader = new StreamReader(await response.Content.ReadAsStreamAsync().ConfigureAwait(false), Encoding.UTF8))
                     {
+                        int number = 0;
                         while (await reader.ReadLineAsync().ConfigureAwait(false) is string line)
                         {
                             answer.Fresh = true;        // an empty one says only that the service is still there
-                            if (Statement.TryParse(line, out Statement s)) answer.Lines.Enqueue(s);
+                            if (Statement.TryParse(line, out Statement s))
+                            {
+                                (s.Turn, s.Line) = (answer.Turn, ++number);
+                                answer.Lines.Enqueue(s);
+                            }
                             while (answer.Lines.Count >= MostLines) await Task.Delay(10, cut).ConfigureAwait(false);
                         }
                     }
@@ -719,6 +726,12 @@ namespace ImagineVR
         {
             string session = Guid.NewGuid().ToString("N");
             HttpRequestMessage request = Asks("/v1/session/restore", wish, session, new StringContent(_world.Statements(), Encoding.UTF8, "application/x-ndjson"));
+            if (wish.Continues)
+            {
+                request.Headers.Add("X-Continues-Session", Session);
+                string outcomes = _world.Context().Outcomes(_turn + 1, Session);
+                if (!string.IsNullOrEmpty(outcomes)) request.Headers.Add("X-Outcomes", outcomes);
+            }
             Task.Run(async () =>
             {
                 bool done = false;
@@ -734,7 +747,8 @@ namespace ImagineVR
                 catch (Exception) { /* the builder doesn't know the place */ }
                 _came.Enqueue(() =>
                 {
-                    if (done && _queue.Current == wish) Session = session;
+                    if (_queue.Current == wish && (done || wish.Continues))
+                        Session = session;   // after a failed continuation the old builder still remembers too much
                     _queue.Restored(wish, done);
                 });
             });

@@ -26,8 +26,10 @@ namespace ImagineVR
             Set("X-Play-State", play);
             Set("X-History", _history);
             Set("X-Session-Expected", _built ? "yes" : null);
-            Set("X-Outcomes", _outcomes?.Invoke(turn, session, MostSaid - state.Length - play.Length - reserved));
+            Set("X-Outcomes", Outcomes(turn, session, MostSaid - state.Length - play.Length - reserved));
         }
+
+        public string Outcomes(int turn, string session, int most = MostSaid) => _outcomes?.Invoke(turn, session, most);
 
         static string Ascii(string text, int most)
         {

@@ -185,7 +185,7 @@ namespace ImagineVR
             }
             (_request, _line) = (request, line);
             _private |= s.Flag("private");
-            string said = MiniJson.Serialize(s.Fields);
+            string said = s.LogLine();
             SessionLog.Write("play", "op", s.Op, "statement", _private ? "(" + said.Length + " letters)" : said);
             bool landed = false;
             if (s.Op == "ready") _ready = s;
@@ -312,7 +312,7 @@ namespace ImagineVR
             _events.Clear();
         }
 
-        public BuilderContext Context() => new BuilderContext(BuilderContext.State(_world, Wearer, _history), _world.Play.Header(), null, _ledger.Count > 0);
+        public BuilderContext Context() => new BuilderContext(BuilderContext.State(_world, Wearer, _history), _world.Play.Header(), null, _ledger.Count > 0, _world.Outcomes.Header);
 
         public BuilderPosition Position() => new BuilderPosition(BuilderContext.Where(_world, Wearer), Generation, Wearer.Ride, Wearer.Repositioned);
 

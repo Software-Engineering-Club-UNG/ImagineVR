@@ -13,7 +13,7 @@ namespace ImagineVR
             public readonly BuilderPosition Position;
             public int Attempt { get; internal set; } = 1;
             internal readonly Queue<Statement> Incoming = new Queue<Statement>();
-            internal bool Feeding, Ended, Usable;
+            internal bool Feeding, Ended, Usable, Continues;
             internal int Line, Landed;
             internal double Updated;
             internal Dictionary<string, object> Last;
@@ -180,7 +180,7 @@ namespace ImagineVR
             {
                 Tell(wish, "stopped");
                 _stage = Stage.Restoring;
-                _restoringAfterStop = true;
+                _restoringAfterStop = wish.Continues = true;
                 _restore(wish);
             }
             else

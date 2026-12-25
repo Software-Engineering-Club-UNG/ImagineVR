@@ -44,6 +44,15 @@ namespace ImagineVR
         public bool IsStream => StreamOps.Contains(Op);
         public bool IsWorld => WorldOps.Contains(Op);
 
+        /// <summary>The statement as printed in a log, without the wearer’s position.</summary>
+        public string LogLine(string original = null)
+        {
+            if (!Has("frame")) return original ?? MiniJson.Serialize(Fields);
+            var publicFields = new Dictionary<string, object>(Fields);
+            publicFields.Remove("frame");
+            return MiniJson.Serialize(publicFields);
+        }
+
         public static bool TryParse(string line, out Statement statement)
         {
             statement = null;
