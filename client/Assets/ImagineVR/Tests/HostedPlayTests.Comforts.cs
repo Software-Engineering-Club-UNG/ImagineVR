@@ -49,17 +49,18 @@ namespace ImagineVR.Tests
         public IEnumerator WhatIsBuiltForThemIsHeardFeltAndCountedAndTheTerminalGetsOutOfTheWay()
         {
             FeltRig rig = Feels();
-            _play.Types = (_, _) => First;
             foreach (AudioSource left in Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None)) left.Stop();      // (of the test before)
-            yield return Enters("{'op':'sky','preset':'day','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'post','asset':'street_lamp','at':[3,0,6]}");
+            _place = new[] { "{'op':'sky','preset':'day','t':0.1}", "{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'post','asset':'street_lamp','at':[3,0,6]}" };
+            yield return EntersNothing(new[] { "{'op':'spawn','id':'tree','asset':'oak_tree','at':[0,0,6]}", "{'op':'remove','id':'post'}" });
+            _play.Types = (_, _) => First;
             yield return Frames(3);
             Assert.IsEmpty(rig.Felt, "a world that is put up whole is put up in silence");
             Assert.IsFalse(Plays("blip"));
             StringAssert.StartsWith("try \"", _play.Voice.HintText(), "there is an idea of what to ask for");
 
-            _play.Type("a lamp");
-            Arrives(Puts(First, "op", "spawn", "id", "lamp", "asset", "street_lamp", "at", new List<object> { 0, 0, 4 }));
-            yield return Until(() => _play.Follower.World.Objects.Get("lamp") != null, "it was not built");
+            _play.Type("an oak where the lamp is");
+            Comes();
+            yield return Until(() => _play.Follower.World.Objects.Get("tree") != null, "it was not built");
             Assert.IsTrue(Plays("blip"));
             CollectionAssert.Contains(rig.Felt, (true, 0.15f));
             _play.Hears(Is(First, "done"));
@@ -69,7 +70,8 @@ namespace ImagineVR.Tests
             _play.Terminal.SetCollapsed(false);
             yield return Press(Key.I);
             yield return Reads("the last build:");
-            yield return Reads("street lamp");
+            yield return Reads("built oak tree");
+            yield return Reads("removed street lamp");
 
             for (int i = 0; i < 60; i++) _play.Terminal.Note("line " + i);
             yield return Press(Key.PageUp);

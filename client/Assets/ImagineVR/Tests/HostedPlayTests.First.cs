@@ -18,20 +18,26 @@ namespace ImagineVR.Tests
         static string FirstNote => Path.Combine(ImagineApp.Data, "first-build.json");
         List<Queue<HostedCommit>> _wishes;
         int _asked;
+        string[] _place = new string[0];        // what stands there before the first wish
 
         [SetUp]
-        public void KnowsNothing() { File.Delete(FirstNote); }
+        public void KnowsNothing() { File.Delete(FirstNote); _place = new string[0]; }
 
         [TearDown]
         public void KnowsNothingAgain() { File.Delete(FirstNote); }
 
-        /// <summary>A place with nothing in it, and what the Mac will tell of each of these wishes when its time comes.</summary>
+        /// <summary>A place with nothing in it but `_place`, and what the Mac will tell of each of these wishes when its time comes.</summary>
         IEnumerator EntersNothing(params string[][] wishes)
         {
             HostedSnapshot all;
             _wishes = new List<Queue<HostedCommit>>();
             using (var mac = new OwnWorld())
             {
+                foreach (string line in _place)
+                {
+                    mac.Play(line);
+                    yield return PlayedService.Until(() => { mac.World.Shows(); return mac.Authority.Stands && !mac.World.Terrain.Settling; }, "all of the place is there");
+                }
                 all = new HostedSnapshot { Id = "0", G = 1, Rev = _rev = mac.Authority.Revision, Tick = mac.Authority.Tick, Lines = mac.Authority.Snapshot() };
                 foreach (string[] wish in wishes)
                 {
@@ -64,11 +70,17 @@ namespace ImagineVR.Tests
             yield return Frames(2);
             if (state == "done" && _wishes.Count > 0)
             {
-                foreach (HostedCommit each in _wishes[0]) { _rev = Math.Max(_rev, each.Rev); _play.Follower.Commit(each); }
-                _wishes.RemoveAt(0);
+                Comes();
             }
             _play.Hears(Is(request, state, code, false));
             yield return Frames(3);
+        }
+
+        /// <summary>All that the Mac tells of the next wish.</summary>
+        void Comes()
+        {
+            foreach (HostedCommit each in _wishes[0]) { _rev = Math.Max(_rev, each.Rev); _play.Follower.Commit(each); }
+            _wishes.RemoveAt(0);
         }
 
         IEnumerator Shows(FirstBuild.Step step, string what)
