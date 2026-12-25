@@ -36,6 +36,7 @@ from .research import Grant, Research
 from .room import WORLD, Clock, Refused, Room, bye
 from .spare import Spare
 from .traces import Traces
+from .watch import Watch
 from .wire import Fault, Heard, Line
 from .wishes import ENDS, WORDS, WORKSHOP, Wishes, Words
 
@@ -227,6 +228,7 @@ class Hosting:
         self.instance = instance
         self.traces = Traces(data, instance, about.build, self.clock.now)
         self.research = Research(data, self.clock.now)
+        self.watch = Watch()
         self.markers = MarkerStore(data, self.clock.now)
         self._counts: Counter = Counter()       # since the last sample
         self._late, self._looked, self._sampled = 0.0, self.clock.awake(), self.clock.now()
@@ -294,6 +296,8 @@ class Hosting:
             self._put_down.clear()
         if self.research.follow(self.room.trace, self.room.e, self.room.state in ("connected", "recovering", "active")):
             self._tell_research()
+        if self.watch.follow(self.room.trace, self.room.e, self.room.g, self.room.state in ("connected", "recovering", "active")):
+            self._tell_watch()
         conn = self.room.conn
         if conn is None:
             return
@@ -757,6 +761,20 @@ class Hosting:
                 self._tell_research()
         elif kind == "research_delete":
             self.delete_research(end)
+        elif kind == "watch":
+            if any(type(said.get(flag)) is not bool for flag in ("watch", "help", "mischief")):
+                raise Fault("not_understood")
+            room.look()
+            self.flush()
+            if end is room.conn:
+                if room.state in ("connected", "recovering", "active"):
+                    self.watch.set(room.trace, room.e, room.g, watch=said["watch"], help_=said["help"], mischief=said["mischief"])
+                self._tell_watch()
+
+    def _tell_watch(self) -> None:
+        for end in (self.room.conn, self.world):
+            if end is not None:
+                end.line.say({"k": "watch_state", **self.watch.state}, self.room.e)
 
     def _research_grant(self) -> Grant | None:
         return self.research.grant(self.room.trace, self.room.e) if self.room.state == "active" else None

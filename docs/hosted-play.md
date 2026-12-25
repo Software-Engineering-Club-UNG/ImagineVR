@@ -200,7 +200,8 @@ Text messages are one JSON object in UTF-8 with `k`, its kind. Two kinds, `pose`
 | `safe` | S→H, S→W | ordered | `id`, `code`, `message`, `g`, `rev` |
 | `load` | S→W | ordered | `id`, `bytes`, `sha256`, `request` |
 | `cannot` | W→S | ordered | `id`, `code` |
-| `watch` and what it is answered with | H→S→W | ordered | later: #286 #306 |
+| `watch` | H→S | ordered | `watch`, `help`, `mischief` booleans set by the current wearer only (`watch: false` clears all three) |
+| `watch_state` | S→H, S→W | ordered | `watch`, `help`, `mischief`, `version`, `g` for the current seat |
 | `research` | H→S | ordered | `enabled` boolean, an explicit choice by the current wearer |
 | `research_state` | S→H, S→W | ordered | `enabled`, `version` for the current seat |
 | `research_delete` | H→S | ordered | no fields. Deletes service research for the current seat only |
@@ -978,6 +979,12 @@ Beside the session log that there is, each of the three writes a trace of its ow
 ### Research consent (#306)
 
 Research starts off on every seat. The wearer can turn it on from the lobby or during play. The Mac reads the service's `research` state from `/control/room` and can delete the service's records for the current seat. A wearer waits for `research_state` before treating an enrollment as accepted. Older peers can ignore these optional message kinds and continue playing. This choice only controls research recording. Watching, feedback and diagnostic transfer each require their own permission.
+
+## Watching and play along (#286 #287 #315)
+
+Every fresh session starts in Host only (`watch: false, help: false, mischief: false, version: 0`). Only the paired headset connection (`H`) may send `watch` while `connected`, `recovering`, or `active`. Setting `watch: false` clears `help` and `mischief` in one action. Help and Mischief may be revoked separately while leaving Watch on. The Mac's `/control/*` door has no route that grants or changes these permissions; `GET /control/room` reports the read-only `watch` object (`watch`, `help`, `mischief`, `version`, `g`).
+
+Any revocation, disconnect, identity change, world replacement (`world`), or session end immediately clears `watch`, `help`, and `mischief`, bumps `version`, drops queued spectator actions/frames, and broadcasts `watch_state` to both `H` and `W`. When `watch` is `true`, the Mac may render its own local copy of the world using a dedicated spectator camera with no collider, trigger, audio listener, player slot, or simulation writes — never a headset video feed, private terminal text, microphone audio, saves, or credentials. A hidden desktop view controls app UI only and does not make a computer controlled by another person a trusted environment.
 
 `version` begins at zero for a new seat and increases on a grant or revocation. Suspension, a new connection epoch or loss of the seat revokes consent. A world replacement or resync on the same epoch keeps the grant, with recording paused while the room is inactive. The service assigns each turn its grant when it accepts the wish or starts a story turn. On revocation it clears old queued records, and an old turn cannot add research under a newer grant. A file that already contains approved records remains available for deletion or retention. The service scopes deletion to the trace of the seat when it receives the command. It does not take a filename, another seat's trace or a destination from the requester.
 
