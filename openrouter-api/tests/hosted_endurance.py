@@ -8,7 +8,13 @@ Exercises a real loopback Hosting service + simulated Quest wearer + simulated M
 - idempotent feedback marker submission (#308)
 - redacted diagnostic ZIP export + manifest verification + cleanup (#309)
 - full Hosting restart over the same data directory
-- memory/resource growth checks (tracemalloc + queue depths)
+- while it waits, four times a second: a commit and a motion from the world, which the headset takes; once a round a grab and a let-go
+- memory: what Python holds (tracemalloc, garbage collected first) is read after every round, and the run fails if in its second half
+  it grew by more than MOST_GROWTH a round (not judged in under JUDGED rounds)
+
+What it does not exercise: no wish and no build (no builder, no model, no speech), so nothing of a turn, its costs or research; no
+world is fetched or brought back by the headset; nothing goes by the spare carrier unless IMAGINE_TEST_SPARE is set; no real app,
+no Unity, no Wi-Fi. The memory is that of this one process, both made-up peers included, not what the system says the service takes.
 
 Run a full 30-minute endurance pass with:
     PYTHONPATH=openrouter-api:openrouter-api/tests python3 openrouter-api/tests/hosted_endurance.py --duration-seconds 1800
@@ -18,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import gc
 import hashlib
 import json
 import sys
@@ -38,7 +45,18 @@ from headset import Wearer  # noqa: E402
 from hosting import Mac  # noqa: E402
 from imagine import exporter, hosted  # noqa: E402
 from imagine.room import Clock  # noqa: E402
-from macworld import World  # noqa: E402
+from macworld import World, motion  # noqa: E402
+
+MOST_GROWTH = 50_000        # bytes a round: 1.5 MB in half an hour of rounds a minute long
+JUDGED = 8                  # so many rounds, before anything is said of growth
+HAND = {"hand": "r", "at": [0, 1, 0, 0, 0, 0, 1]}
+_leaked: list[bytes] = []   # `inject="leak"`
+
+
+def _memory() -> int:
+    gc.collect()
+    return tracemalloc.get_traced_memory()[0]
+
 
 
 async def _drain(peer) -> list[dict]:
@@ -63,7 +81,34 @@ async def _drain(peer) -> list[dict]:
                     peer.passes = said["pass"]
                 if hasattr(peer, "_n"):
                     peer._n = 0
+        if said.get("k") == "commit" and hasattr(peer, "replica"):
+            peer.replica.comes(said)
+        if said.get("k") in ("room", "lease") and hasattr(peer, "has"):      # as `App.hears` does: what S has is not kept
+            peer.has = said["rev"]
+            peer.world.commits = [one for one in peer.world.commits if one["rev"] > peer.has]
         seen.append(said)
+
+
+async def _plays(app, wearer: Wearer) -> None:
+    """What goes on all the time: something counts in the world, and something moves."""
+    app.world.goal()
+    await app.say(app.world.commits[-1])
+    await app.move((1007, [0, 1, 0], [0, 0, 0, 1], [0, 0, 0], 0))
+    await wearer.beat()
+    await wearer.pose()
+
+
+async def _takes(app, wearer: Wearer) -> str:
+    """A grab and a let-go, by way of the world."""
+    codes = []
+    for do, more in (("grab", {}), ("release", {"v": [0, 0, 0]})):
+        await wearer.act(do, i=1007, **HAND, **more)
+        outcome = app.world.act(await app.hears("act"))
+        codes.append(outcome["code"])
+        await app.send_commits()
+        await app.say(outcome)
+        await wearer.hears("outcome")
+    return " ".join(codes)
 
 
 async def _wait_room(peer, state: str) -> dict:
@@ -73,7 +118,8 @@ async def _wait_room(peer, state: str) -> dict:
 
 
 async def _reset_and_enter(mac: Mac, app, wearer: Wearer, g: int) -> None:
-    app.world.g, app.world.rev = g, 0
+    app.world.g, app.world.rev, app.has = g, 0, 0
+    app.world.commits.clear()           # of the world that was
     await app.say({"k": "world", "g": g, "why": "reset"})
     mac.hosting.flush()
     await _wait_room(wearer, "recovering")
@@ -83,6 +129,7 @@ async def _reset_and_enter(mac: Mac, app, wearer: Wearer, g: int) -> None:
 
 async def _reconnect(mac: Mac, app, wearer: Wearer, creds: dict[str, str]) -> Wearer:
     wearer.line.transport.abort()
+    mac.ends.remove(wearer.line)        # `Mac` keeps every line to shut it at the end, and each keeps its TLS buffer alive
     await _wait_room(app, "suspended")
     await asyncio.sleep(0.1)
     knocks = await mac.knocks()
@@ -111,6 +158,9 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
         "cycle_samples": [],
         "memory_after_warmup_bytes": 0,
         "memory_end_bytes": 0,
+        "memory_growth_per_round_bytes": None,
+        "commits": 0,
+        "actions": 0,
     }
 
     mac = await Mac(data_dir, pairs=True, clock=Clock()).open()
@@ -194,13 +244,13 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
         summary["feedback_markers"] = len(mac.hosting.markers.list(trace_id))
         assert app.world.rev == rev_before_fb
 
-        summary["memory_after_warmup_bytes"] = tracemalloc.get_traced_memory()[0]
+        summary["memory_after_warmup_bytes"] = _memory()
         last_soak = monotonic()
         next_gen = 4
         while True:
             summary["cycles"] += 1
-            await wearer.beat()
-            await wearer.pose()
+            await _plays(app, wearer)
+            summary["commits"] += 1
             await app.renew()
             mac.hosting.look()
             await _drain(wearer)
@@ -209,6 +259,17 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
             if cycle_every > 0 and duration_seconds > 0 and now - last_soak >= cycle_every:
                 last_soak = now
                 summary["soak_rounds"] += 1
+                # The headset has all that the world has said, and can take something and let it go.
+                for _ in range(500):
+                    if wearer.replica.rev == app.world.rev:
+                        break
+                    await _drain(wearer)
+                if wearer.replica.rev != app.world.rev or wearer.replica.game.get("vars", {}).get("score") != app.world.score:
+                    summary["divergences"].append({"step": f"soak_replica_{summary['soak_rounds']}", "headset": wearer.replica.rev, "world": app.world.rev})
+                if (took := await _takes(app, wearer)) != "done done":
+                    summary["divergences"].append({"step": f"soak_take_{summary['soak_rounds']}", "got": took})
+                summary["actions"] += 2
+                wearer.acts.clear()
                 await wearer.say("watch", watch=True, help=True, mischief=False)
                 ws = await wearer.hears("watch_state")
                 v_cur = ws["version"]
@@ -252,9 +313,14 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
                 if len(mac.hosting.markers.list(trace_id)) != 1:
                     summary["divergences"].append({"step": f"soak_feedback_{summary['soak_rounds']}", "got": len(mac.hosting.markers.list(trace_id))})
 
+                # What the peers only keep to be looked at would grow for as long as the run goes.
+                app.told.clear()
+                wearer.replica.applied.clear()
+                if inject == "leak":
+                    _leaked.append(bytes(4 * MOST_GROWTH))
                 summary["cycle_samples"].append({
                     "elapsed_s": round(monotonic() - start, 1),
-                    "memory_bytes": tracemalloc.get_traced_memory()[0],
+                    "memory_bytes": _memory(),
                     "generations": summary["generations"],
                     "reconnects": summary["reconnects"],
                 })
@@ -263,7 +329,13 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
                 break
             await asyncio.sleep(min(0.25, max(0.05, duration_seconds - (monotonic() - start))))
 
-        summary["memory_end_bytes"] = tracemalloc.get_traced_memory()[0]
+        summary["memory_end_bytes"] = _memory()
+        if len(samples := summary["cycle_samples"]) >= JUDGED:
+            half = samples[len(samples) // 2:]
+            grew = (half[-1]["memory_bytes"] - half[0]["memory_bytes"]) // (len(half) - 1)
+            summary["memory_growth_per_round_bytes"] = grew
+            if grew > MOST_GROWTH:
+                summary["divergences"].append({"step": "memory_growth", "bytes_a_round": grew, "most": MOST_GROWTH})
         made = exporter.export(data_dir, trace_id, include_research=False, include_notes=False)
         zip_path = Path(made["path"])
         with zipfile.ZipFile(zip_path, "r") as zf:
@@ -288,6 +360,7 @@ async def _run_cycle(data_dir: Path, *, duration_seconds: float, cycle_every: fl
         mac2.hosting.traces.close()
 
     tracemalloc.stop()
+    _leaked.clear()
     summary["elapsed_seconds"] = round(monotonic() - start, 3)
     summary["qualified_30min"] = duration_seconds >= 1800 and not summary["divergences"]
     return summary
@@ -302,7 +375,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--duration-seconds", type=float, default=1800.0)
     parser.add_argument("--cycle-every", type=float, default=60.0)
-    parser.add_argument("--inject", choices=("duplicate_reward", "missing_checkpoint"), default=None)
+    parser.add_argument("--inject", choices=("duplicate_reward", "missing_checkpoint", "leak"), default=None)
     args = parser.parse_args()
     result = run(duration_seconds=args.duration_seconds, cycle_every=args.cycle_every, inject=args.inject)
     print(json.dumps(result, indent=2))
