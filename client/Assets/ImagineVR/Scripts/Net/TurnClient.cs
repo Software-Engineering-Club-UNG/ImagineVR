@@ -91,9 +91,9 @@ namespace ImagineVR
         /// deleted ones fetched back (saves-v2); what stands can be changed by exact amounts (edits-v1).
         /// It keeps with a place the colours and finishes it is built in (style-v1): that is for the server's writers, and changes nothing here.
         /// And it keeps what the user prefers in every place (prefs-v1), and says when what they want to do can be done, as soon as all it
-        /// takes stands (ready-v1).
+        /// takes stands (ready-v1). It shows where the thing is that an objective is about (goal-v1).
         /// </summary>
-        public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,ready-v1,locks-v1,gen-v1" : "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,ready-v1,locks-v1";
+        public static string Capabilities => Pictures.Supported ? "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,ready-v1,locks-v1,gen-v1,goal-v1" : "structures-v1,structures-v2,play-v1,saves-v2,edits-v1,style-v1,prefs-v1,ready-v1,locks-v1,goal-v1";
 
         /// <summary>A turn failed in a way the last check may not know of: the server is worth asking about again.</summary>
         public bool Doubt;

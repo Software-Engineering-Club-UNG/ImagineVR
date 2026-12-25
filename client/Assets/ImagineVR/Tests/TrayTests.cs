@@ -275,6 +275,58 @@ namespace ImagineVR.Tests
             CollectionAssert.IsEmpty(_service.Calls("/v1/"), "nobody was asked anything for it");
         }
 
+        /// <summary>What they are after stands under the picture, with the way to it in the picture: from there somebody can call out where to go (#262).</summary>
+        [UnityTest, Timeout(300000)]
+        public IEnumerator WhoWatchesSeesWhereTheirGoalIs()
+        {
+            TextMeshProUGUI Words(string name) => _host.GetComponentsInChildren<TextMeshProUGUI>().SingleOrDefault(each => each.name == name);
+            yield return Opens(Yard);
+            Assert.IsNull(Words("Their goal"), "they are after nothing");
+            _world.Authority.Play(Statement.Wrap(MiniJson.ParseObject("{\"op\":\"hud\",\"objective\":\"Pull the lever\",\"at\":\"lever\"}")).WithOp("hud"), OwnWorld.Wish, 100);
+            yield return Until_(() => Words("Their goal") != null && Words("Goal words") != null, "it is there");
+            Assert.IsTrue(_world.World.Play.Goal.Find(out Bounds lever));
+            Vector3 eyes = _world.World.Player.Eyes;
+            int off = Mathf.RoundToInt(Vector3.Distance(lever.ClosestPoint(eyes), eyes));
+            foreach (SpectatorCamera.ViewMode mode in new[] { SpectatorCamera.ViewMode.Eyes, SpectatorCamera.ViewMode.Follow, SpectatorCamera.ViewMode.Free, SpectatorCamera.ViewMode.Tabletop })
+            {
+                _world.Spectator.SetMode(mode);
+                yield return Passes(1.2f);
+                Assert.AreEqual("Their goal: Pull the lever · " + off + " m", Words("Their goal").text, "from them, and not from the camera");
+                Assert.AreEqual(off + " m", Words("Goal words").text);
+                Rect mark = On(_host.Camera, (RectTransform)Words("Goal words").transform.parent);
+                Vector2 thing = OnScreen(lever.center);
+                Assert.AreEqual(thing.x, mark.center.x, 6f, mode + ": it is over the lever");
+                Assert.Greater(mark.yMin, OnScreen(new Vector3(lever.center.x, lever.max.y, lever.center.z)).y - 2f, mode + ": and covers nothing of it");
+                Assert.IsNull(Words("Way to the goal"));
+                Whole("goal, " + mode + ": ");
+                Photo("goal-" + mode.ToString().ToLowerInvariant());
+            }
+
+            _world.Spectator.SetMode(SpectatorCamera.ViewMode.Eyes);
+            foreach ((float yaw, float points) in new[] { (-100f, 0f), (100f, 180f) })
+            {
+                _wearer.Turn = Quaternion.Euler(8f, yaw, 0f);
+                yield return Passes(1.5f);
+                Assert.IsNull(Words("Goal words"));
+                TextMeshProUGUI arrow = Words("Way to the goal");
+                Assert.AreEqual(0f, Mathf.DeltaAngle(points, arrow.rectTransform.localEulerAngles.z), 15f, "the way they have to turn");
+                Rect picture = On(_host.Camera, View);
+                Vector2 at = On(_host.Camera, arrow.rectTransform).center;
+                Assert.IsTrue(picture.Contains(at));
+                Assert.Less(points == 0f ? picture.xMax - at.x : at.x - picture.xMin, 40f, "at that edge of the picture");
+                Photo("goal-aside-" + yaw);
+            }
+            yield return Press(Key.C);
+            yield return Passes(0.2f);
+            Assert.IsNull(Words("Their goal"), "a clean view is clean");
+            Assert.IsNull(Words("Way to the goal"));
+            yield return Press(Key.C);
+            yield return Passes(0.2f);
+            Assert.IsNotNull(Words("Their goal"));
+            Allows(false, false, false);
+            yield return Until_(() => Words("Their goal") == null && Words("Way to the goal") == null, "nobody may watch: nothing is told of it");
+        }
+
         /// <summary>Asks for one, and it is on show.</summary>
         IEnumerator Sends(string kind, Vector3 at)
         {

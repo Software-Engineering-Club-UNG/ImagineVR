@@ -11,7 +11,7 @@ namespace ImagineVR
     public sealed class GoalMark : MonoBehaviour
     {
         // the part of the view, in degrees from its middle, in which the goal counts as seen: the arrow is at the edge of that
-        internal const float Side = 30f, Up = 21f;
+        const float Side = 30f, Up = 21f;
         // seen a little further out once it is seen, and a little further in once it is not; and a short look aside brings no arrow
         const float Slack = 0.08f, Aside = 0.4f;
         // near enough to need no mark, and gone from there again, in metres to its nearest side
@@ -20,7 +20,7 @@ namespace ImagineVR
         const float Farthest = 20f, Nearest = 0.7f, Reach = 2f, Size = 0.021f, ArrowSize = 0.034f;
         // bright when it is new, and then quiet
         const float New = 5f, Bright = 1f, Quiet = 0.6f;
-        const string Colour = "#FFD98A";      // as the words of the objective are on the Hud
+        internal const string Colour = "#FFD98A";      // as the words of the objective are on the Hud
 
         Rig _rig;
         Func<bool> _may;
@@ -37,8 +37,9 @@ namespace ImagineVR
         public string Shown => _mark != null && _mark.Up ? _mark.Says : null;
         /// <summary>Which way the arrow points, in degrees round from the right, or null when there is none.</summary>
         public float? Points => _arrow != null && _arrow.Up ? _arrow.At.localEulerAngles.z : (float?)null;
-        internal Transform Mark => _mark?.At;
-        internal Transform Arrow => _arrow?.At;
+        /// <summary>For checks.</summary>
+        public Transform Mark => _mark?.At;
+        public Transform Arrow => _arrow?.At;
 
         void LateUpdate()
         {
@@ -57,17 +58,17 @@ namespace ImagineVR
                 if (world != _world || world.Play.Mark != _name)
                 {
                     (_world, _name, _since, _says, _lost, _there, _depth) = (world, world.Play.Mark, now, 0f, now - Aside, false, Farthest);
-                    _sees = Edge(head, Over(at, eyes), 1f, out _, out _);
+                    _sees = Seen(head, Over(at, eyes), 1f);
                 }
                 _there = off < (_there ? Away : There);
                 up = !_there;
                 if (up)
                 {
                     Vector3 over = Over(at, eyes);
-                    seen = Edge(head, over, _sees ? 1f + Slack : 1f - Slack, out Vector3 way, out float turned);
+                    seen = Seen(head, over, _sees ? 1f + Slack : 1f - Slack);
                     if (seen != _sees) (_sees, _lost, _since) = (seen, now, now);
                     if (seen) Stands(at, eyes, over, off, now);
-                    else if (now - _lost >= Aside) Leads(head, way, turned);
+                    else if (now - _lost >= Aside) Leads(head, over);
                 }
             }
             Fade(_mark, up && seen, now);
@@ -83,39 +84,45 @@ namespace ImagineVR
             return middle;
         }
 
-        /// <summary>
-        /// Whether that place is in view. If not, `way` is the direction in the head's own space of that edge of the view behind which it is, and `turned` which way an
-        /// arrow there points. To the side it goes by the way they would turn round, and not over their head.
-        /// </summary>
-        bool Edge(Transform head, Vector3 place, float part, out Vector3 way, out float turned)
+        /// <summary>The view without its tilt to the side.</summary>
+        static Quaternion Level(Transform head, out Vector3 side, out Vector3 ahead)
         {
-            // the view without its tilt to the side
-            Vector3 side = Vector3.ProjectOnPlane(head.right, Vector3.up);
+            side = Vector3.ProjectOnPlane(head.right, Vector3.up);
             side = side.sqrMagnitude > 1e-4f ? side.normalized : head.right;
-            Vector3 ahead = Vector3.ProjectOnPlane(head.forward, side).normalized;
-            Quaternion level = Quaternion.LookRotation(ahead, Vector3.Cross(ahead, side));
-            Vector3 to = place - head.position, seen = Quaternion.Inverse(level) * to;
-            (way, turned) = (Vector3.forward, 0f);
-            if (seen.z > 0f && Round(Mathf.Atan2(seen.x, seen.z) * Mathf.Rad2Deg, Mathf.Atan2(seen.y, seen.z) * Mathf.Rad2Deg) <= part) return true;
-
-            Vector3 flat = Vector3.Cross(side, Vector3.up);
-            float x = Mathf.Atan2(Vector3.Dot(to, side), Vector3.Dot(to, flat)) * Mathf.Rad2Deg;
-            float y = Mathf.Atan2(to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg - Mathf.Asin(Mathf.Clamp(ahead.y, -1f, 1f)) * Mathf.Rad2Deg;
-            // straight behind them it stays on the side where it was
-            if (Mathf.Abs(x) < 160f) _right = x >= 0f;
-            else x = _right ? Mathf.Abs(x) : -Mathf.Abs(x);
-            float round = Mathf.Max(Round(x, y), 0.01f);
-            (x, y) = (x / round, y / round);
-            way = Quaternion.Inverse(head.rotation) * (level * (Quaternion.Euler(-y, x, 0f) * Vector3.forward));
-            turned = Mathf.Atan2(y, x) * Mathf.Rad2Deg;
-            return false;
+            ahead = Vector3.ProjectOnPlane(head.forward, side).normalized;
+            return Quaternion.LookRotation(ahead, Vector3.Cross(ahead, side));
         }
 
-        static float Round(float x, float y) => Mathf.Sqrt(x * x / (Side * Side) + y * y / (Up * Up));
+        static bool Seen(Transform head, Vector3 place, float part)
+        {
+            Vector3 seen = Quaternion.Inverse(Level(head, out _, out _)) * (place - head.position);
+            return seen.z > 0f && Round(Mathf.Atan2(seen.x, seen.z) * Mathf.Rad2Deg, Mathf.Atan2(seen.y, seen.z) * Mathf.Rad2Deg, Side, Up) <= part;
+        }
+
+        /// <summary>
+        /// Which way an arrow points to a place out of view, in degrees round from the right. It goes by the way they would turn round, and not over their head. `way`: the
+        /// direction, in the head's own space, of that edge of a view so many degrees wide and high from its middle. `right`: on which side it was last, and is now.
+        /// </summary>
+        internal static float Turn(Transform head, Vector3 place, float wide, float high, ref bool right, out Vector3 way)
+        {
+            Quaternion level = Level(head, out Vector3 side, out Vector3 ahead);
+            Vector3 to = place - head.position;
+            float x = Mathf.Atan2(Vector3.Dot(to, side), Vector3.Dot(to, Vector3.Cross(side, Vector3.up))) * Mathf.Rad2Deg;
+            float y = Mathf.Atan2(to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg - Mathf.Asin(Mathf.Clamp(ahead.y, -1f, 1f)) * Mathf.Rad2Deg;
+            // straight behind them it stays on the side where it was
+            if (Mathf.Abs(x) < 160f) right = x >= 0f;
+            else x = right ? Mathf.Abs(x) : -Mathf.Abs(x);
+            float round = Mathf.Max(Round(x, y, wide, high), 0.01f);
+            (x, y) = (x / round, y / round);
+            way = Quaternion.Inverse(head.rotation) * (level * (Quaternion.Euler(-y, x, 0f) * Vector3.forward));
+            return Mathf.Atan2(y, x) * Mathf.Rad2Deg;
+        }
+
+        static float Round(float x, float y, float wide, float high) => Mathf.Sqrt(x * x / (wide * wide) + y * y / (high * high));
 
         void Stands(Bounds at, Vector3 eyes, Vector3 over, float off, float now)
         {
-            _mark ??= new Sign("Goal", transform, _world.Font);
+            if (_mark == null || _mark.Lost) _mark = new Sign("Goal", transform, _world.Font);
             Vector3 to = over - eyes;
             float length = Mathf.Max(to.magnitude, 0.01f), clear = length;
             to /= length;
@@ -136,9 +143,10 @@ namespace ImagineVR
 
         public static string Metres(float off) => (off < 100f ? Mathf.Max(1, Mathf.RoundToInt(off)) : Mathf.RoundToInt(off / 10f) * 10) + " m";
 
-        void Leads(Transform head, Vector3 way, float turned)
+        void Leads(Transform head, Vector3 over)
         {
-            _arrow ??= new Sign("Way to the goal", transform, _world.Font, "\u25B6");
+            float turned = Turn(head, over, Side, Up, ref _right, out Vector3 way);
+            if (_arrow == null || _arrow.Lost) _arrow = new Sign("Way to the goal", transform, _world.Font, "\u25B6");
             Transform arrow = _arrow.At;
             if (arrow.parent != head) arrow.SetParent(head, false);
             float clear = Mathf.Clamp(Clear(head.position, head.rotation * way, Reach), Nearest * 0.7f, Reach);
@@ -163,6 +171,8 @@ namespace ImagineVR
         {
             readonly TextMeshPro _words, _rim;
             public Transform At => _words.transform;
+            /// <summary>What it hung from is gone, and it with that.</summary>
+            public bool Lost => _words == null;
             public bool Up => _words != null && _words.gameObject.activeSelf;
             public string Says => _words.text;
             public float Alpha { get; private set; }

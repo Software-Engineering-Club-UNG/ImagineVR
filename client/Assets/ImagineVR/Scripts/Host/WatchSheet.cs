@@ -18,7 +18,8 @@ namespace ImagineVR
         readonly TextMeshProUGUI _status, _legend, _score;
         readonly HostButton _eyes, _follow, _free, _tabletop, _return, _pause, _clean, _hide, _back;
         readonly TextMeshProUGUI _title, _said, _tip;
-        readonly Box _under, _cross;
+        readonly Box _under, _cross, _overGoal;
+        readonly TextMeshProUGUI _goal, _mark, _arrow;
         readonly Card[] _cards;
         Tray _tray;
         bool _cleanView, _hidden, _dragging, _byKeys;
@@ -64,6 +65,15 @@ namespace ImagineVR
             _under = HostLook.Block(At, "Tip", 0f, 0f, 100f, 28f, HostLook.Of("#0B0D12", 0.92f), 5f);
             _tip = HostLook.Write(_under.transform, "Tip words", 10f, 5f, 100f, 20f, 14f, HostLook.Bright);
             _tip.textWrappingMode = TextWrappingModes.NoWrap;
+            // what they are after: in words under the picture, and in it where that is
+            _goal = Text("Their goal", 15f, Pal.Hex(GoalMark.Colour));
+            _goal.textWrappingMode = TextWrappingModes.NoWrap;
+            _goal.overflowMode = TextOverflowModes.Ellipsis;
+            _overGoal = HostLook.Block(At, "Goal", 0f, 0f, 80f, 24f, HostLook.Of("#0B0D12", 0.72f), 5f);
+            _mark = HostLook.Write(_overGoal.transform, "Goal words", 0f, 3f, 80f, 20f, 14f, Pal.Hex(GoalMark.Colour), "", TextAlignmentOptions.Top);
+            _mark.textWrappingMode = TextWrappingModes.NoWrap;
+            _arrow = HostLook.Write(At, "Way to the goal", 0f, 0f, 28f, 28f, 22f, Pal.Hex(GoalMark.Colour), "\u25B6", TextAlignmentOptions.Center);
+            _arrow.rectTransform.pivot = new Vector2(0.5f, 0.5f);
         }
 
         public override void Opened()
@@ -107,6 +117,7 @@ namespace ImagineVR
             if (showing != wasShowing || !shown.Equals(_told)) Again();
             _told = shown;
             ReadScore(now, showing && !_cleanView);
+            Goals(showing && !_cleanView);
             Aims(now, showing);
         }
 
@@ -126,6 +137,44 @@ namespace ImagineVR
             _score.text = Terminal.Plain(text);
             _score.gameObject.SetActive(text.Length > 0);
         }
+
+        /// <summary>What they are after, and where that is: so somebody here can tell them the way (#262). The metres are from them, and not from who looks.</summary>
+        void Goals(bool visible)
+        {
+            World world = visible ? ActiveWorld.World : null;
+            string words = world != null ? Terminal.Plain(world.Play.Objective) : "";
+            _goal.gameObject.SetActive(words.Length > 0);
+            Bounds at = default;
+            Camera cam = words.Length > 0 && world.Play.Goal.Find(out at) ? ActiveWorld.Spectator?.Camera : null;
+            string off = cam != null ? GoalMark.Metres(Vector3.Distance(at.ClosestPoint(world.Player.Eyes), world.Player.Eyes)) : null;
+            words = "Their goal: " + words + (off != null ? " · " + off : "");
+            if (_goal.gameObject.activeSelf && _goal.text != words) _goal.text = words;
+
+            Vector3 over = cam != null ? GoalMark.Over(at, cam.transform.position) : default, seen = cam != null ? cam.WorldToViewportPoint(over) : default;
+            bool inside = cam != null && seen.z > 0f && seen.x > 0.02f && seen.x < 0.98f && seen.y > 0.04f && seen.y < 0.94f;
+            _overGoal.gameObject.SetActive(inside);
+            _arrow.gameObject.SetActive(cam != null && !inside);
+            if (cam == null) return;
+            RectTransform view = _view.rectTransform;
+            Vector2 corner = view.anchoredPosition, size = view.sizeDelta;
+            if (inside)
+            {
+                if (_mark.text != off) _mark.text = off;
+                float wide = Mathf.Ceil(_mark.GetPreferredValues(off).x) + 16f;
+                HostLook.Move(_mark.rectTransform, 0f, 3f, wide, 20f);
+                HostLook.Move(_overGoal.rectTransform, Mathf.Clamp(corner.x + seen.x * size.x - wide * 0.5f, corner.x + 2f, corner.x + size.x - wide - 2f), -corner.y + (1f - seen.y) * size.y - 24f, wide, 24f);
+                return;
+            }
+            float high = cam.fieldOfView * 0.5f, side = Mathf.Atan(Mathf.Tan(high * Mathf.Deg2Rad) * cam.aspect) * Mathf.Rad2Deg;
+            float turned = GoalMark.Turn(cam.transform, over, side, high, ref _goalRight, out _);
+            // from the middle of the picture that way, to where its edge is
+            var way = new Vector2(Mathf.Cos(turned * Mathf.Deg2Rad), Mathf.Sin(turned * Mathf.Deg2Rad));
+            Vector2 half = size * 0.5f - Vector2.one * 22f;
+            float far = Mathf.Min(half.x / Mathf.Max(Mathf.Abs(way.x), 1e-4f), half.y / Mathf.Max(Mathf.Abs(way.y), 1e-4f));
+            _arrow.rectTransform.anchoredPosition = corner + new Vector2(size.x * 0.5f + way.x * far, -size.y * 0.5f + way.y * far);
+            _arrow.rectTransform.localRotation = Quaternion.Euler(0f, 0f, turned);
+        }
+        bool _goalRight = true;
 
         /// <summary>Dragging over the picture turns it, with shift or the other button it moves, and two fingers or the wheel come nearer.</summary>
         void Handles(Mouse mouse)
@@ -350,7 +399,7 @@ namespace ImagineVR
                 _cleanView = false;
                 _view.gameObject.SetActive(false);
                 _view.texture = null;
-                foreach (TextMeshProUGUI each in new[] { _legend, _title, _said }) each.gameObject.SetActive(false);
+                foreach (TextMeshProUGUI each in new[] { _legend, _title, _said, _goal }) each.gameObject.SetActive(false);
                 y = Say(_status, "Host only — watching is turned off on the headset. Permission can only be granted from VR.", Pad, y, Main, 14f);
                 Put(_back, Pad, y);
                 return y + 40f;
@@ -413,7 +462,8 @@ namespace ImagineVR
             Put(_clean, sx, 462f);
             _clean.Label.text = "Clean";
             Put(_back, sx + 152f, 462f, width: 144f);
-            return 504f;
+            HostLook.Move(_goal.rectTransform, Pad, 507f, 748f, 20f);
+            return 508f;
         }
     }
 }

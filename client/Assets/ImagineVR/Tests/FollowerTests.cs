@@ -328,6 +328,39 @@ namespace ImagineVR.Tests
             Assert.AreEqual("Works Works Used Works", Says(_two.Headset.World));
         }
 
+        /// <summary>What an objective is about is told by its name. Where that is the headset sees by itself, in the world that it shows, and no message is spent on it (#262).</summary>
+        [UnityTest]
+        public IEnumerator TheHeadsetLooksForTheGoalInItsOwnWorld([Values(0, 2)] int loses)
+        {
+            _two = new Followed(loses);
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            OwnWorld mac = _two.Mac;
+            World headset() => _two.Headset.World;
+            yield return Plays("{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'ball','asset':'ball','at':[0,0.2,6],'physics':true}", "{'op':'zone','id':'cup','at':[0,0.1,20],'radius':1}",
+                "{'op':'hud','objective':'Bring the ball','at':'ball'}");
+            yield return Until(() => headset().Play.Mark == "ball" && headset().Play.Goal.Find(out _), "it knows what it is about");
+            Prop there = mac.World.Props.All.Single();
+            int before = mac.Commits.Count;
+            there.Body.AddForce(new Vector3(0f, 1f, 4f), ForceMode.VelocityChange);
+            yield return Until(() => there.transform.position.z > 8f, "it rolls");
+            Assert.IsTrue(headset().Play.Goal.Find(out Bounds at));
+            Assert.Less(Vector3.Distance(at.center, headset().Props.All.Single().transform.position), 0.05f, "it is where the headset shows the ball");
+            CollectionAssert.IsEmpty(mac.Changes("game", before), "nothing is told of where it is");
+
+            mac.Play("{'op':'hud','objective':'Now the cup','at':'cup'}");
+            yield return Until(() => headset().Play.Mark == "cup" && headset().Play.Goal.Find(out _) && headset().Play.Goal.Zone, "another objective, another mark");
+            yield return Until(() => _two.InStep, "in step");
+            var all = new HostedSnapshot { Id = "0", G = 1, Rev = mac.Authority.Revision, Tick = mac.Authority.Tick, Lines = mac.Authority.Snapshot() };
+            bool? stands = null;
+            _two.Headset.Whole(all, good => stands = good);
+            yield return Until(() => stands != null, "it stands");
+            Assert.AreEqual(("Now the cup", "cup"), (headset().Play.Objective, headset().Play.Mark), "one that comes later knows it");
+            mac.Play("{'op':'hud','objective':'Well done'}");
+            yield return Until(() => headset().Play.Objective == "Well done", "these are about nothing");
+            Assert.IsNull(headset().Play.Mark);
+        }
+
         [UnityTest]
         public IEnumerator NothingFallsThinksOrIsDecidedInTheHeadset()
         {
