@@ -120,12 +120,14 @@ namespace ImagineVR.Tests
             string save = Saved(), statements = mac.Authority.Statements(), chance = JsonUtility.ToJson(UnityEngine.Random.state);
             foreach (Effect each in OneOfEach(mac.World, ball.Number)) along.Show(each);
             Assert.AreEqual(4, along.Count);
-            for (int i = 0; i < 31; i++) along.Tick(0.4f);
+            Sight[] looks = Enumerable.Range(0, 4).Select(i => along.LooksOf(along.At(i).Id)).ToArray();
+            for (int i = 0; i < 124; i++) along.Tick(0.1f);
+            Assert.Greater(looks.Sum(each => each.Said), 3, "the ducks and the hat are heard");
             Assert.AreEqual(3, along.Count, "the light was for 12 s");
             Assert.AreEqual(chance, JsonUtility.ToJson(UnityEngine.Random.state), "what happens by chance in the world would happen otherwise");
             yield return Later(mac, 0.5f);
             Transform root = mac.World.transform.Find("Play along");
-            CollectionAssert.IsSubsetOf(root.GetComponentsInChildren<Component>(true).Select(each => each.GetType()).Distinct(), new[] { typeof(Transform), typeof(MeshFilter), typeof(MeshRenderer) });
+            CollectionAssert.IsSubsetOf(root.GetComponentsInChildren<Component>(true).Select(each => each.GetType()).Distinct(), new[] { typeof(Transform), typeof(AudioSource), typeof(MeshFilter), typeof(MeshRenderer) });
             Assert.AreEqual(colliders, Object.FindObjectsByType<Collider>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length);
             Assert.AreEqual((rev, kept), (mac.Authority.Revision, mac.Commits.Count), "it is nothing that has happened");
             Assert.AreEqual(save, Saved(), "it is in the save");
@@ -238,6 +240,112 @@ namespace ImagineVR.Tests
                 Photo("sits-" + Wear[j], _world, hat.Rim + aside, hat.Rim, 60f, 500, 400);
             }
             CollectionAssert.IsEmpty(wrong);
+            along.Dispose();
+        }
+
+        /// <summary>The loudest twentieth of a second of a clip, as an even level.</summary>
+        static float Level(AudioClip clip, float volume)
+        {
+            var data = new float[clip.samples * clip.channels];
+            clip.GetData(data, 0);
+            int wide = Mathf.Min(data.Length, clip.frequency * clip.channels / 20);
+            float sum = 0f, most = 0f;
+            for (int i = 0; i < data.Length; i++)
+            {
+                sum += data[i] * data[i];
+                if (i >= wide) sum -= data[i - wide] * data[i - wide];
+                most = Mathf.Max(most, sum);
+            }
+            return Mathf.Sqrt(most / wide) * volume;
+        }
+
+        [Test]
+        public void WhatIsHeardOfThemIsSofterThanAFootstepAndStartlesNobody()
+        {
+            Soundscape.PrepareNow();
+            // what somebody hears of his own feet, as Soundscape.UserStep plays it, on the softest ground there is
+            float[] steps = Enumerable.Range(0, Clatter.Treads).Select(i => Level(Soundscape.Clip(Clatter.TreadAt + i), 0.45f)).ToArray();
+            Debug.Log("HEARD steps " + string.Join(" ", steps.Select((x, i) => (Tread)i + " " + x.ToString("0.0000"))));
+            float step = steps.Min();
+            foreach ((string name, float volume) in new[] { ("quack", 0.105f), ("peep", 0.4f), ("plop", 0.14f) })
+            {
+                AudioClip clip = Sfx.Get(name);
+                var data = new float[clip.samples];
+                clip.GetData(data, 0);
+                float peak = data.Max(Mathf.Abs), first = data.Take(clip.frequency / 200).Max(Mathf.Abs), end = data.Skip(clip.samples - clip.frequency / 500).Max(Mathf.Abs), level = Level(clip, volume);
+                Debug.Log("HEARD " + name + " peak " + (peak * volume).ToString("0.000") + ", level " + level.ToString("0.0000") + " beside a step's " + step.ToString("0.0000") + ", starts at " + (first / peak).ToString("0.00"));
+                if (Environment.GetEnvironmentVariable("CHECK_OUT") is string at)
+                {
+                    Directory.CreateDirectory(Path.Combine(at, "play-along"));
+                    File.WriteAllLines(Path.Combine(at, "play-along", name + ".txt"), data.Select(x => (x * volume).ToString("0.00000", System.Globalization.CultureInfo.InvariantCulture)));
+                }
+                Assert.Less(level, step * 0.8f, name);
+                Assert.Less(first, peak * 0.4f, name + " begins with a knock");
+                Assert.Less(end, peak * 0.1f, name + " is cut off");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator TheyAreHeardWhileTheyAreThereAndNeverMoreThanAFew()
+        {
+            yield return Build(Field.Append("{'op':'spawn','id':'cow','asset':'cow','at':[0,0,6]}"));
+            Group herd = _world.Objects.Get("cow");
+            int cow = herd != null && herd.Items.Count > 0 ? herd.Items[0].Number : Creature.All.First(c => c.GroupId == "cow").Number;
+            var along = new PlayAlong(_world);
+            Effect Parade(uint seed) => Sends(Effect.Ducks, seed, 15000, 0, new Vector3(-2.2f, 0f, 3f), new Vector3(2.2f, 0f, 3f));
+            int Voices() => _world.transform.Find("Play along").GetComponentsInChildren<AudioSource>().Length;
+
+            // the same for the same seed, by the mother, the others and the last one
+            var other = new PlayAlong(_world);
+            (Effect one, Effect two) = (Parade(7), Parade(7));
+            along.Show(one);
+            other.Show(two);
+            List<Sight.Cue> cues = along.LooksOf(one.Id).Cues;
+            CollectionAssert.AreEqual(cues, other.LooksOf(two.Id).Cues);
+            other.Dispose();
+            Debug.Log("HEARD cues " + string.Join(" ", cues.Select(c => FormattableString.Invariant($"{c.Name},{c.At:0.00},{c.Volume},{c.Pitch:0.00}"))));
+            Assert.IsTrue(cues.Any(c => c.Who == 0 && c.At < 1f) && cues.Any(c => c.Who > 0 && c.Who < Ducks.Many - 1) && cues.Count(c => c.Who == Ducks.Many - 1) >= 4);
+            Assert.IsTrue(cues.All(c => c.At < 15f && c.Volume <= (c.Name == "quack" ? 0.105f : 0.4f)), "louder than what the other test has measured");
+
+            Effect hat = Sends(Effect.Hat, 9, 15000, cow);
+            along.Show(hat);
+            (Sight ducks, Sight wears) = (along.LooksOf(one.Id), along.LooksOf(hat.Id));
+            int most = 0;
+            for (float t = 0f; t < 7f; t += 1f / 72f)
+            {
+                along.Tick(1f / 72f);
+                yield return null;
+                most = Mathf.Max(most, ducks.Speaking + wears.Speaking);
+            }
+            Assert.AreEqual(1, wears.Said, "a hat lands once");
+            Assert.Greater(ducks.Said, 2);
+            Assert.That(most, Is.InRange(1, 3));
+            Assert.AreEqual(3, Voices());
+
+            // sent away in the middle of a word
+            along.Clear();
+            Effect again = Parade(8);
+            along.Show(again);
+            ducks = along.LooksOf(again.Id);
+            for (int i = 0; i < 200 && ducks.Speaking == 0; i++) { along.Tick(1f / 72f); yield return null; }
+            Assert.AreEqual(1, ducks.Speaking);
+            along.Clear();
+            Assert.AreEqual(0, Voices(), "it is sent away and still speaks");
+            int said = ducks.Said;
+            for (int i = 0; i < 72; i++) { along.Tick(1f / 72f); yield return null; Assert.AreEqual(0, Voices()); }
+            Assert.AreEqual(said, ducks.Said);
+
+            // a world that is silent, and somebody who comes when most of it is over
+            _world.Quiet = true;
+            Effect still = Parade(7);
+            along.Show(still);
+            for (int i = 0; i < 100; i++) along.Tick(1f / 72f);
+            Assert.AreEqual(0, along.LooksOf(still.Id).Said, "the world's own sounds are off");
+            _world.Quiet = false;
+            along.Clear();
+            Effect late = Parade(7);
+            along.Show(late, 13.9f);
+            Assert.AreEqual(0, along.LooksOf(late.Id).Said, "all that was missed is said at once");
             along.Dispose();
         }
 

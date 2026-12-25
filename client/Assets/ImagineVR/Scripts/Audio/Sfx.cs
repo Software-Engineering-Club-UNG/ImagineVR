@@ -118,6 +118,26 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>A buzz through a bill: the overtones near two pitches are the loud ones.</summary>
+        static void Nasal(float[] buf, float length, float f0, float f1, float attack, float volume)
+        {
+            int n = Mathf.Min((int)(length * Rate), buf.Length);
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                float u = i / (float)n, f = Mathf.Lerp(f0, f1, u * u), x = 0f;
+                phase += 2.0 * Math.PI * f / Rate;
+                float open = Mathf.Lerp(1250f, 950f, u);
+                for (int k = 1; k <= 14; k++)
+                {
+                    float a = (k * f - open) / 380f, b = (k * f - 2300f) / 450f;
+                    x += (float)Math.Sin(phase * k + k * 0.6f) * (0.1f + 0.5f * Mathf.Exp(-a * a) + 0.2f * Mathf.Exp(-b * b));
+                }
+                float env = Mathf.SmoothStep(0f, 1f, i / (float)Rate / attack) * Mathf.SmoothStep(0f, 1f, (1f - u) / 0.45f);
+                buf[i] += x * env * volume;
+            }
+        }
+
         /// <summary>A tone that swells and dies away with a wobble in its pitch, as a throat makes.</summary>
         static void Voice(float[] buf, float start, float length, float f0, float f1, float volume, float wobbleHz, float wobble, float attack)
         {
@@ -183,6 +203,12 @@ namespace ImagineVR
                     b = Buffer(0.35f); Tone(b, 0, 0.16f, 220, 200, 0.2f, 3); Tone(b, 0.17f, 0.18f, 165, 150, 0.2f, 3); return b;
                 case "pop":
                     b = Buffer(0.14f); Noise(b, 0, 0.09f, 0.6f, 5, 0.5f, 7); Tone(b, 0, 0.1f, 600, 120, 0.35f, 5, 0.001f); return b;
+                case "quack":     // a duck some way off: a voice through the nose, which swells rather than strikes
+                    b = Buffer(0.24f); Nasal(b, 0.2f, 250f, 195f, 0.03f, 0.3f); return b;
+                case "peep":      // a duckling: a small whistle up and down again
+                    b = Buffer(0.12f); Tone(b, 0, 0.06f, 2300, 3000, 0.1f, 1f, 0.02f); Tone(b, 0.045f, 0.07f, 2950, 2350, 0.1f, 1.5f, 0.02f); return b;
+                case "plop":      // something soft that lands on a head
+                    b = Buffer(0.16f); Tone(b, 0, 0.14f, 210, 390, 0.3f, 4, 0.014f); Tone(b, 0, 0.08f, 420, 700, 0.06f, 5, 0.014f); return b;
                 case "thud":
                     b = Buffer(0.22f); Tone(b, 0, 0.2f, 130, 55, 0.5f, 5, 0.002f); Noise(b, 0, 0.05f, 0.25f, 6, 0.15f, 11); return b;
                 case "tap":       // light things colliding

@@ -46,7 +46,11 @@ namespace ImagineVR
             (_shape, _facing, _verts, _normals) = (_mesh.vertices, _mesh.normals, _mesh.vertices, _mesh.normals);
             _sways = new Vector2[_shape.Length];
             _looks = Part("Hat", _mesh, world.Objects.LitMaterial);
+            Speaks(1);
+            Cues.Add(new Cue { At = Falls, Name = "plop", Volume = 0.14f, Pitch = Mathf.Lerp(0.9f, 1.15f, Chance(of.Seed, 5)) });
         }
+
+        protected override bool Where(int who, out Vector3 at) { at = Rim; return On; }
 
         /// <summary>Whether there is a hat to be seen: not while the thing is not there, or in a hand.</summary>
         public bool On => _looks.enabled;
@@ -115,6 +119,7 @@ namespace ImagineVR
             thing.Moves(_props);
             _props.SetColor(TintId, Color.white);
             _looks.SetPropertyBlock(_props);
+            Says(_world, t);
         }
 
         // ------------------------------------------------------------------ the thing that wears it

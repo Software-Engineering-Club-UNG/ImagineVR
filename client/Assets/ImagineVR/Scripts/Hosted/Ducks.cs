@@ -53,12 +53,48 @@ namespace ImagineVR
                     Phase = Chance(_seed, 20 + i) * Mathf.PI * 2f, Shadow = Shadows.Cast(looks.transform, mesh.bounds)
                 };
             }
+            Speaks(2);
+            Talk(of.Seconds);
+        }
+
+        /// <summary>Metres in a second: so fast that the last of them is over at the other end when the time is.</summary>
+        float Pace(float length) => (_long + _ducks[Many - 1].Behind) / Mathf.Max(length - Hop * 2f, 0.5f);
+
+        /// <summary>
+        /// The mother as she comes and when she is halfway, the ducklings now and then, and a hurried row from the last one when it sees that they have gone. All of it is
+        /// soft: it may be behind somebody.
+        /// </summary>
+        void Talk(float length)
+        {
+            float pace = Pace(length), low = Mathf.Lerp(0.92f, 1.08f, Chance(_seed, 5));
+            void Say(float at, int who, string name, float volume, float pitch) => Cues.Add(new Cue { At = at, Who = who, Name = name, Volume = volume, Pitch = pitch });
+            Say(Hop * 1.2f, 0, "quack", 0.085f, low);
+            float half = _long * 0.5f / pace + Hop * 0.5f;
+            Say(half, 0, "quack", 0.105f, low * 1.04f);
+            Say(half + 0.34f, 0, "quack", 0.09f, low * 0.96f);
+            float alone = (_long * Stops + _ducks[Many - 1].Behind) / pace + Hop * 0.5f + Looks * 0.88f;
+            for (int k = 0; k < 6; k++) Say(alone + k * 0.21f, Many - 1, "peep", 0.4f, 1.12f + 0.05f * (k % 2) + 0.02f * k);
+            for (int k = 0; ; k++)
+            {
+                float at = 1.4f + (k + Chance(_seed, 40 + k) * 0.7f) * 1.5f;
+                if (at > length - 1.2f) break;
+                if (at > alone - 0.4f && at < alone + 1.6f) continue;     // (then it is the last one's turn)
+                Say(at, 1 + (int)(Chance(_seed, 60 + k) * (Many - 2)), "peep", 0.28f, Mathf.Lerp(0.92f, 1.1f, Chance(_seed, 80 + k)));
+            }
+        }
+
+        /// <summary>How far along the last one stops, as a share of the way.</summary>
+        float Stops => Mathf.Lerp(0.3f, 0.45f, Chance(_seed, 3));
+
+        protected override bool Where(int who, out Vector3 at)
+        {
+            at = _ducks[who].At.position + Vector3.up * (who == 0 ? 0.25f : 0.12f);
+            return _ducks[who].Looks.enabled;
         }
 
         public override void Show(float t, float length)
         {
-            // so fast that the last of them is over at the other end when the time is
-            float all = _long + _ducks[Many - 1].Behind, pace = all / Mathf.Max(length - Hop * 2f, 0.5f);
+            float pace = Pace(length);
             for (int i = 0; i < Many; i++)
             {
                 Duck d = _ducks[i];
@@ -88,12 +124,13 @@ namespace ImagineVR
                 _props.SetVector(FlexId, new Vector4(t * 34f, flap, 0f, 0f));
                 d.Looks.SetPropertyBlock(_props);
             }
+            Says(_world, t);
         }
 
         /// <summary>How far the last one has got, which would have come as far as `gone` with the others.</summary>
         float Dawdles(float gone, float pace, ref float speed, ref float look, ref float flap)
         {
-            float stops = _long * Mathf.Lerp(0.3f, 0.45f, Chance(_seed, 3)), t = (gone - stops) / pace;
+            float stops = _long * Stops, t = (gone - stops) / pace;
             if (t <= 0f) return gone;
             if (t < Looks)
             {

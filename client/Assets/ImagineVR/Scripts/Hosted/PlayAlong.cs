@@ -60,7 +60,7 @@ namespace ImagineVR
         }
     }
 
-    /// <summary>How one of them looks. It has no body, makes no sound and is known to nothing else in the world.</summary>
+    /// <summary>How one of them looks, and the little that is heard of it. It has no body and is known to nothing else in the world.</summary>
     public abstract class Sight
     {
         protected readonly GameObject Root;
@@ -78,6 +78,79 @@ namespace ImagineVR
 
         /// <summary>As it is `t` seconds after it began, of `length`.</summary>
         public abstract void Show(float t, float length);
+
+        // ------------------------------------------------------------------ what is heard of it
+
+        /// <summary>One small sound: when, of which part of it, and how.</summary>
+        public struct Cue
+        {
+            public float At, Volume, Pitch;
+            public int Who;
+            public string Name;
+        }
+
+        /// <summary>How long after its moment a sound is still made: whoever comes later has missed it.</summary>
+        const float Late = 0.2f;
+        /// <summary>All that it will say, by the seed, so that it is the same wherever it is heard.</summary>
+        public readonly List<Cue> Cues = new List<Cue>();
+        /// <summary>How many of them have been heard.</summary>
+        public int Said { get; private set; }
+        /// <summary>How many are to be heard just now.</summary>
+        public int Speaking { get { int n = 0; foreach (Voice each in _voices) if (each.Until > _before) n++; return n; } }
+
+        /// <summary>One sound at a time, and by the effect's own clock when it is done: isPlaying says anything where there is nothing to hear it with.</summary>
+        sealed class Voice
+        {
+            public AudioSource Is;
+            public float Until;
+        }
+
+        readonly List<Voice> _voices = new List<Voice>();
+        float _before = -1f;
+
+        /// <param name="most">How many sounds of it there are at once. One more than that is left out.</param>
+        protected void Speaks(int most)
+        {
+            for (int i = 0; i < most; i++)
+            {
+                var voice = new GameObject("Voice " + i);
+                voice.transform.SetParent(Root.transform, false);
+                AudioSource src = voice.AddComponent<AudioSource>();
+                src.playOnAwake = false;
+                src.spatialBlend = 1f;
+                src.rolloffMode = AudioRolloffMode.Linear;
+                src.minDistance = 1f;
+                src.maxDistance = 18f;
+                src.dopplerLevel = 0f;
+                _voices.Add(new Voice { Is = src });
+            }
+        }
+
+        /// <summary>
+        /// What is due by now. It is heard and that is all: Sfx.Play would tell the world of it, and then the creatures would turn their heads and it would be something
+        /// that has happened.
+        /// </summary>
+        protected void Says(World world, float t)
+        {
+            foreach (Cue cue in Cues)
+            {
+                if (cue.At > t || cue.At <= _before || t - cue.At > Late || world.Quiet || world.Aside) continue;
+                Voice free = _voices.Find(each => each.Until <= t);
+                AudioClip clip = Sfx.Get(cue.Name);
+                if (free == null || clip == null || !Where(cue.Who, out Vector3 at)) continue;
+                free.Is.transform.position = at;
+                free.Is.clip = clip;
+                free.Is.volume = cue.Volume;
+                free.Is.pitch = cue.Pitch;
+                free.Is.Play();
+                free.Until = t + clip.length / cue.Pitch;
+                Said++;
+            }
+            _before = t;
+        }
+
+        /// <summary>Where that part of it is, if it is there.</summary>
+        protected virtual bool Where(int who, out Vector3 at) { at = default; return false; }
 
         protected T Own<T>(T made) where T : Object { _own.Add(made); return made; }
 
