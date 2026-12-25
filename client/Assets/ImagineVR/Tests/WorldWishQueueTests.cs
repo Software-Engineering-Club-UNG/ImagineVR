@@ -90,6 +90,29 @@ namespace ImagineVR.Tests
         }
 
         [Test]
+        public void AFilteredAnswerRestoresBeforeTheNextWishIsSent()
+        {
+            var sent = new List<string>();
+            WorldWishQueue.Wish restored = null;
+            var queue = new WorldWishQueue(wish => sent.Add(wish.Request), _ => { }, wish => restored = wish,
+                _ => { }, line => new WorldWishQueue.Applied(false, false, 1, 0, restore: line.Op == "clear"));
+            queue.Lease(true);
+            queue.Arrives("a", null);
+            queue.Arrives("b", null);
+            WorldWishQueue.Wish first = queue.Current;
+            queue.Answer(first, 200);
+            Assert.IsTrue(queue.Line(first, Statement.Make("clear")));
+            Assert.IsTrue(queue.Line(first, Statement.Make("done")));
+            queue.Play();
+            Assert.IsNull(restored, "the current stream is still finishing");
+            queue.Play();
+            Assert.AreSame(first, restored);
+            CollectionAssert.AreEqual(new[] { "a" }, sent);
+            queue.Restored(restored, true);
+            CollectionAssert.AreEqual(new[] { "a", "b" }, sent);
+        }
+
+        [Test]
         public void WhatWasSaidToSomeoneWhoHasGoneIsNotToldToAnybodyElse()
         {
             var told = new List<Dictionary<string, object>>();

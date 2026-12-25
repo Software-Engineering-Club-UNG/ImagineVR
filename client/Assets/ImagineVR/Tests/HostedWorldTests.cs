@@ -157,7 +157,7 @@ namespace ImagineVR.Tests
             {
                 Played.Add(request + " " + line + " " + s.Op);
                 Numbers.Add((s.Turn, s.Line));
-                bool lands = s.Op != "done" && s.Op != "say";
+                bool lands = s.Op != "done" && s.Op != "say" && s.Op != "history";
                 if (lands) Changes();
                 return new WorldWishQueue.Applied(lands, false, Generation, Revision);
             }
@@ -174,7 +174,8 @@ namespace ImagineVR.Tests
             public Dictionary<string, object> Acted(Dictionary<string, object> said) => throw new NotSupportedException();
 
             public void Ends() { Ended++; }
-            public void Retrace(Statement history, string request) { }
+            public Action<Statement, string> ReplayHistory;
+            public void Retrace(Statement history, string request) => ReplayHistory?.Invoke(history, request);
             public string Gone;      // whom nobody can speak to any more
             public bool Listens(string id) => id != Gone;
             public BuilderContext Current = new BuilderContext(null, null, null, true);
@@ -324,6 +325,41 @@ namespace ImagineVR.Tests
             string before = _world.Session;
             _world.NewWorld(++_stand.Generation, "load", "loaded", First);
             Assert.AreNotEqual(before, _world.Session);
+        }
+
+        [Test]
+        public void AWaitingWishSurvivesTheWorldMadeBySpokenHistory()
+        {
+            _service.Turn = call => call.Request == First ? (200, "{\"op\":\"history\",\"act\":\"undo\"}\n{\"op\":\"done\"}\n") : (200, Service.Built);
+            string retraced = null;
+            _stand.ReplayHistory = (line, request) =>
+            {
+                Assert.AreEqual("undo", line.Str("act"));
+                retraced = request;
+                _stand.Stands = false;
+            };
+            _leases = false;
+            Enters();
+            _service.Says("k", "wish", "request", First, "to", null);
+            _service.Says("k", "wish", "request", Second, "to", null);
+            Goes(200);
+            _leases = true;
+            Until(() => retraced != null, "the history action");
+            Assert.AreEqual(First, retraced);
+            Goes(500);
+            Assert.AreEqual(1, _service.Calls("/v1/turn").Count, "the next wish waits for replay");
+            _world.NewWorld(++_stand.Generation, "history", request: retraced);
+            Until(() => _service.Said("world").Count > 0, "the replacement");
+            Dictionary<string, object> done = _service.Said("played").Single(each => each.Text("over") == "done");
+            Dictionary<string, object> changed = _service.Said("world").Single();
+            Assert.AreEqual(First, changed.Text("request"));
+            Assert.Less(done.Number("n"), changed.Number("n"));
+            _stand.Stands = true;
+            Room(3, "active");
+            Until(() => _service.Calls("/v1/turn").Count == 2, "the waiting wish");
+            List<Service.Call> calls = _service.Calls("/v1/turn");
+            Assert.AreEqual(Second, calls[1].Request);
+            Assert.AreNotEqual(calls[0].Session, calls[1].Session);
         }
 
         [Test]
