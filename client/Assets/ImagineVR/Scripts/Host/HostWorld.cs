@@ -18,6 +18,13 @@ namespace ImagineVR
         public Authority Authority { get; private set; }
         public SpectatorCamera Spectator { get; private set; }
         public WatchGrant Watch => _up != null ? _up.Watch : default;
+        /// <summary>What a friend here has sent the wearer to see, what of it is on show in this world, and where more of it may go (#288).</summary>
+        public Offers Offers => _up?.Offers;
+        public PlayAlong Along { get; private set; }
+        public Places Places { get; private set; }
+        const float Looks = 0.25f;
+        Hat.Finder _finder;
+        float _look;
         /// <summary>It is known to the service, which lets nobody in before.</summary>
         public bool Connected => _up.Connected;
         public string RoomState => _up.RoomState;
@@ -43,6 +50,12 @@ namespace ImagineVR
             _up = _speaks(Authority);
             _up.WatchChanged += OnWatchChanged;
             Authority.Speaks(_up);
+            Along = new PlayAlong(World);
+            Places = new Places(World, Authority.Wearer);
+            _finder = new Hat.Finder(World);
+            PlayAlong along = Along;
+            _up.Offers.Began += effect => along.Show(effect);
+            _up.Offers.Ended += (id, _) => along.Over(id);
             _up.Start();
             _whose = null;
         }
@@ -69,6 +82,7 @@ namespace ImagineVR
         void Leave()
         {
             DropSpectator();
+            Along.Dispose();
             if (_up != null)
             {
                 _up.WatchChanged -= OnWatchChanged;
@@ -90,8 +104,22 @@ namespace ImagineVR
                 Begin();
             }
             else _whose = whose;
+            PlaysAlong(PlayAlong.Passed);
             if (Spectator != null && (!Watch.Watch || RoomState != "active"))
                 Spectator.SetVisible(false);
+        }
+
+        /// <summary>What is on show goes on, and what can't any more is ended here: only this world knows that its thing was taken, or that something stands in its way.</summary>
+        void PlaysAlong(float dt)
+        {
+            Along.Tick(dt);
+            if (Along.Count == 0 || (_look -= dt) > 0f) return;
+            _look = Looks;
+            for (int i = Along.Count - 1; i >= 0; i--)
+            {
+                Effect effect = Along.At(i);
+                if (Places.Ends(effect, _finder) is string why) _up.Offers.End(effect.Id, why);
+            }
         }
 
         /// <summary>It is over at once, with all that it had changed of the engine.</summary>

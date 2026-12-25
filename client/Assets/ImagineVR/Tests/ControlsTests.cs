@@ -435,7 +435,7 @@ namespace ImagineVR.Tests
                     foreach (string line in File.ReadAllLines(file))
                     {
                         if (line.TrimStart().StartsWith("//") || line.Contains("SessionLog.Write(")) continue;
-                        foreach (Match said in Regex.Matches(line, "\"((?:[^\"\\\\]|\\\\.)*)\""))
+                        foreach (Match said in Regex.Matches(line.Replace("\\n", " "), "\"((?:[^\"\\\\]|\\\\.)*)\""))
                             if (said.Groups[1].Value.Contains(" ") && name.IsMatch(said.Groups[1].Value)) found.Add(Path.GetFileName(file) + ": " + said.Value);
                     }
                 }

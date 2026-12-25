@@ -185,6 +185,21 @@ namespace ImagineVR
             return false;
         }
 
+        /// <summary>What stood and lay about a place when it was looked at, to ask again and again whether there is room between it.</summary>
+        public sealed class Obstacles
+        {
+            readonly List<Block> _there;
+            internal Obstacles(World world, Vector3 middle, float reach) { _there = world.Objects.Around(middle, reach, null); }
+
+            /// <summary>Does nothing come nearer than that to a place on the floor, between these two heights over it?</summary>
+            public bool Clear(Vector3 floor, float wide, float low, float high)
+            {
+                var at = new Vector2(floor.x, floor.z);
+                foreach (Block b in _there) if (b.High > floor.y + low && b.Low < floor.y + high && b.Off(at) < wide) return false;
+                return true;
+            }
+        }
+
         /// <summary>What stands within reach of a place: all that is of a size to be walked round, but for the thing of this id. Not what flies, what lies flat, or who walks about.</summary>
         List<Block> Around(Vector3 middle, float reach, string except)
         {

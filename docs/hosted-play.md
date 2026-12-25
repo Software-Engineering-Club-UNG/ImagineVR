@@ -1053,7 +1053,7 @@ The service records bounded typed requests, recognized speech and user-facing `s
 
 ## Watching and play along (#286 #287 #315)
 
-Every fresh session starts in Host only (`watch: false, help: false, mischief: false, version: 0`). Only the paired headset connection (`H`) may send `watch` while `connected`, `recovering`, or `active`. Setting `watch: false` clears `help` and `mischief` in one action. Help and Mischief may be revoked separately while leaving Watch on. What they allow is under "Play along"; the headset shows a switch for either only once both apps can show what it allows. The Mac's `/control/*` door has no route that grants or changes these permissions; `GET /control/room` reports the read-only `watch` object (`watch`, `help`, `mischief`, `version`, `g`).
+Every fresh session starts in Host only (`watch: false, help: false, mischief: false, version: 0`). Only the paired headset connection (`H`) may send `watch` while `connected`, `recovering`, or `active`. Setting `watch: false` clears `help` and `mischief` in one action. Help and Mischief may be revoked separately while leaving Watch on. What they allow is under "Play along"; the headset shows a switch for each while watching is on. The Mac's `/control/*` door has no route that grants or changes these permissions; `GET /control/room` reports the read-only `watch` object (`watch`, `help`, `mischief`, `version`, `g`).
 
 Any revocation, disconnect, identity change, world replacement (`world`), or session end immediately clears `watch`, `help`, and `mischief`, bumps `version`, drops queued spectator actions/frames, and broadcasts `watch_state` to both `H` and `W`. When `watch` is `true`, the Mac may render its own local copy of the world using a dedicated spectator camera with no collider, trigger, audio listener, player slot, or simulation writes — never a headset video feed, private terminal text, microphone audio, saves, or credentials. A hidden desktop view controls app UI only and does not make a computer controlled by another person a trusted environment.
 
@@ -1065,7 +1065,7 @@ Follow, Free flight and Tabletop can show the wearer's head, body and tracked ha
 
 ## Play along (#288)
 
-The friend at the Mac sends the wearer something to see: a trail of fireflies (leave: `help`), a row of ducks or a silly hat (`mischief`). No model is asked, nothing costs anything, nothing is in a save, a commit, a rule or the score, and everything is over by itself.
+The friend at the Mac sends the wearer something to see (and, of the ducks and the hat, a little to hear, in the headset, by the same seed): a trail of fireflies (leave: `help`), a row of ducks or a silly hat (`mischief`). No model is asked, nothing costs anything, nothing is in a save, a commit, a rule or the score, and everything is over by itself.
 
 **Who decides what.** W knows the place: what is clear ground, where a safe way leads, what may wear a hat, that nothing is put on the wearer, on what they hold, on a control or a panel. It asks only for what is good by that. S holds the leave, the wait and the count. H shows what S says.
 

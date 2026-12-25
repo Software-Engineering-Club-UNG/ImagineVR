@@ -188,6 +188,8 @@ namespace ImagineVR
         public string RoomState { get; private set; } = "";
         public WatchGrant Watch { get; private set; }
         public event Action<WatchGrant> WatchChanged;
+        /// <summary>What the friend at this Mac has sent the wearer to see (#288).</summary>
+        public Offers Offers { get; }
         public string Participant { get; private set; }
         /// <summary>The service has answered the hello of this connection.</summary>
         public bool Connected { get; private set; }
@@ -218,6 +220,7 @@ namespace ImagineVR
             _day = day ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             _capabilities = capabilities ?? TurnClient.Capabilities;
             _trace = trace;
+            Offers = new Offers(_clock, said => { if (_link == null || !Connected) return false; Say(said); return true; });
             _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, PlayLine);
         }
 
@@ -289,6 +292,7 @@ namespace ImagineVR
             _link = null;
             Connected = false;
             RoomState = "";
+            Offers.Plays(false);
             SetWatch(default);
             _world.Unposed();
             _prepare = null;
@@ -344,6 +348,7 @@ namespace ImagineVR
             _queue.Lease(HasLease && _lease.Last > _refused);
             _queue.Time(now / 1000);
             Listens(now);
+            Offers.Tick();
             SaveTick(now);
             if (_world.Stands) _queue.Play();
         }
@@ -367,6 +372,9 @@ namespace ImagineVR
                     if (said.Number("e") != _e) break;
                     SetWatch(new WatchGrant(said.Yes("watch"), said.Yes("help"), said.Yes("mischief"),
                         (long)(said.Number("version") ?? 0), (long)(said.Number("g") ?? 0)));
+                    break;
+                case "effect": case "effect_no": case "effect_over":
+                    if (said.Number("e") == _e) Offers.Hears(said);
                     break;
                 case "lease":
                     if (said.Number("e") != _e) break;
@@ -412,6 +420,7 @@ namespace ImagineVR
         {
             if (Watch.Watch == grant.Watch && Watch.Help == grant.Help && Watch.Mischief == grant.Mischief && Watch.Version == grant.Version && Watch.Generation == grant.Generation) return;
             Watch = grant;
+            Offers.Allowed(grant);
             WatchChanged?.Invoke(grant);
         }
 
@@ -429,6 +438,7 @@ namespace ImagineVR
             if (e != _e)
             {
                 _prepare = null;
+                Offers.Plays(false);
                 _posed = 0;        // a restarted headset may resume the same seat with new pose numbers
             }
             _e = e;
@@ -439,6 +449,7 @@ namespace ImagineVR
             if (Participant != null && participant != Participant)
             {
                 SetWatch(default);
+                Offers.Forget();
                 _queue.Gone();
                 _posed = 0;
                 _placedRequests.Clear();
@@ -446,6 +457,7 @@ namespace ImagineVR
                 CheckpointParticipant();
             }
             Participant = participant;
+            Offers.Plays(state == "active");
             if (said.Text("trace") is string traceId) _trace?.Game(traceId);
         }
 
@@ -509,6 +521,7 @@ namespace ImagineVR
 
         public void NewWorld(long generation, string why, string id = null, string request = null)
         {
+            Offers.Plays(false, "new_world");
             SetWatch(default);
             _queue.Gone();
             _lease.Over();

@@ -90,7 +90,9 @@ namespace ImagineVR
             LookHold = new Control(null, "<Mouse>/rightButton"),
             Type = new Control(null, K + "enter"),
             StartOver = new Control(null, K + "f12"),
-            Recap = new Control(null, K + "i");
+            Recap = new Control(null, K + "i"),
+            Send = new Control(null, K + "enter"),       // (these two on the Mac's page, for what a friend sends)
+            LetBe = new Control(null, K + "escape");
 
         public static Control Grip(bool right) => right ? GripR : GripL;
         public static Control Trigger(bool right) => right ? TriggerR : TriggerL;
