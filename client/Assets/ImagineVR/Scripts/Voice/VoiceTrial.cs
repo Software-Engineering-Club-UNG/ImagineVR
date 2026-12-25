@@ -6,7 +6,6 @@ namespace ImagineVR
     /// Trying the microphone while playing alone (#186), where there is no panel to choose it from: help with nothing in the hands (HeldHelp says what they hold). The
     /// terminal shows how loud they are and says how it was, and the same button plays it back. To talk ends it, and what is said into it is no wish.
     /// </summary>
-    [DefaultExecutionOrder(-1)]     // before Voice: whether a press is a wish is settled when that sees it
     public sealed class VoiceTrial : MonoBehaviour
     {
         const float Keeps = 20f;        // seconds, for whoever wants to hear it
@@ -45,13 +44,13 @@ namespace ImagineVR
             else if (asks) _check.Play();
             else Ticks();
 
-            // push-to-talk waits, and has no part in the press that ends it
+            // push-to-talk waits. It begins with a press, and the one that ended the test is over when it looks again
             if (Goes)
             {
                 _hushed |= _voice.enabled;
                 _voice.enabled = false;
             }
-            else if (_hushed && !_rig.TalkPressed)
+            else if (_hushed)
             {
                 _hushed = false;
                 _voice.enabled = true;

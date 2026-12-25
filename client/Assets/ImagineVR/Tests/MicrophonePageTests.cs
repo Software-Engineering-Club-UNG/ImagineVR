@@ -291,7 +291,10 @@ namespace ImagineVR.Tests
             Seen("9-pause-menu");
             yield return Chooses("Try the microphone");
             Assert.AreEqual((true, false), (_ear.IsOpen, voice.enabled));
-            yield return Hears(3.5f, FakeEar.Speech());
+            yield return Hears(1f, FakeEar.Speech());
+            yield return Press(GamepadButton.South);        // talk, as in the world: no wish comes of it
+            Assert.IsTrue(_ear.IsOpen);
+            yield return Hears(2.5f, FakeEar.Speech());
             CollectionAssert.AreEqual(new[] { "Play it back", "Try again", "What did the Mac hear?", "Back" }, Rows);
             StringAssert.Contains("free", Detail);
             Seen("10-good-beside-a-mac");
