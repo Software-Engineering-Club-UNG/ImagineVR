@@ -118,7 +118,7 @@ def server(data: Path | None = None) -> MCPServer:
         return await door.ask("next", {"wait_seconds": wait_seconds}, seconds=min(max(wait_seconds, 0), 110) + 15)
 
     @mcp.tool()
-    async def build(job: str, lines: list[str | dict[str, Any]], done: bool = False) -> dict[str, Any]:
+    async def build(job: str, lines: list[str | dict[str, Any]] | str, done: bool = False) -> dict[str, Any]:
         """Lines of ImagineScript for a job, one statement of JSON in each. They appear as they are handed in. `done` on the last piece. Answers what became of each line."""
         return await door.ask("build", {"job": job, "lines": lines, "done": done}, seconds=90)
 
