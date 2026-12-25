@@ -1108,6 +1108,105 @@
       ["close", 2000]
     ], "out": [
       [1000, "room", {"why": "not_ready"}]
+    ]},
+    {"why": "trouble brings out the last minute, and nothing older", "in": [
+      [0, "applied", {"changes": 1, "bytes": 1}],
+      [4999, "applied", {"changes": 1, "bytes": 1}],
+      [5000, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 65000]
+    ], "out": [
+      [5000, "applied", {"changes": 1, "bytes": 1}]
+    ]},
+    {"why": "an answer is late when it takes more than 250 ms", "in": [
+      [0, "input", {"do": "grab"}, {"action": 1}],
+      [100, "confirmed", {"do": "grab", "code": "done"}, {"action": 1}],
+      [1000, "input", {"do": "grab"}, {"action": 2}],
+      [1250, "confirmed", {"do": "grab", "code": "done"}, {"action": 2}],
+      [100000, "input", {"do": "grab"}, {"action": 3}],
+      [100251, "confirmed", {"do": "grab", "code": "done"}, {"action": 3}]
+    ], "out": [
+      [0, "input", {"do": "grab"}],
+      [100, "confirmed", {"do": "grab", "code": "done"}],
+      [100000, "input", {"do": "grab"}],
+      [100251, "confirmed", {"do": "grab", "code": "done"}]
+    ]},
+    {"why": "a wish is slow when its first word takes over 5 s, when nothing is seen of it for 10 s, or when it cannot be used for 30 s", "in": [
+      [0, "asked", {}, {"request": "a"}],
+      [10, "dispatched", {"call": 1, "who": "director"}, {"request": "a"}],
+      [5010, "first_token", {"call": 1, "who": "director"}, {"request": "a"}],
+      [6000, "applied", {"changes": 1, "bytes": 1}],
+      [10000, "first_shown", {}, {"request": "a"}],
+      [30000, "usable", {}, {"request": "a"}],
+      [100000, "asked", {}, {"request": "b"}],
+      [100500, "applied", {"changes": 1, "bytes": 1}],
+      [101000, "dispatched", {"call": 1, "who": "director"}, {"request": "b"}],
+      [106001, "first_token", {"call": 1, "who": "director"}, {"request": "b"}],
+      [200000, "asked", {}, {"request": "c"}],
+      [200500, "applied", {"changes": 1, "bytes": 1}],
+      [210001, "first_shown", {}, {"request": "c"}],
+      [300000, "asked", {}, {"request": "d"}],
+      [300500, "applied", {"changes": 1, "bytes": 1}],
+      [305000, "first_shown", {}, {"request": "d"}],
+      [330001, "usable", {}, {"request": "d"}]
+    ], "out": [
+      [0, "asked", {}],
+      [10, "dispatched", {}],
+      [5010, "first_token", {}],
+      [10000, "first_shown", {}],
+      [30000, "usable", {}],
+      [100000, "asked", {}],
+      [101000, "dispatched", {}],
+      [100500, "applied", {}],
+      [106001, "first_token", {}],
+      [200000, "asked", {}],
+      [200500, "applied", {}],
+      [210001, "first_shown", {}],
+      [300000, "asked", {}],
+      [305000, "first_shown", {}],
+      [300500, "applied", {}],
+      [330001, "usable", {}]
+    ]},
+    {"why": "a trouble that has had its share: of its own lines one of a kind in 10 s, the others at the end", "in": [
+      ["many", 0, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 500],
+      ["many", 1000, 50, "applied", {"changes": 1, "bytes": 1}],
+      [2000, "sample", {"late_ms": 150}],
+      [3000, "sample", {"late_ms": 150}],
+      [12000, "sample", {"late_ms": 150}],
+      ["close", 13000]
+    ], "out": [
+      ["many", 0, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 1000, 50, "applied", {"changes": 1, "bytes": 1}],
+      [2000, "sample", {"late_ms": 150}],
+      [12000, "sample", {"late_ms": 150}],
+      [3000, "sample", {"late_ms": 150}],
+      [12000, "health", {"seconds": 3}]
+    ]},
+    {"why": "sparing, trouble brings out the last 5 s, and nothing older", "in": [
+      ["many", 0, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 500],
+      ["many", 1000, 50, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 100000, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 100500],
+      ["many", 101000, 50, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 200000, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 200500],
+      ["many", 201000, 50, "applied", {"changes": 1, "bytes": 1}],
+      [296000, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 300000],
+      [394999, "applied", {"changes": 1, "bytes": 1}],
+      [395000, "applied", {"changes": 1, "bytes": 1}],
+      ["keep", 400000],
+      ["close", 401000]
+    ], "out": [
+      ["many", 0, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 1000, 50, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 100000, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 101000, 50, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 200000, 150, "applied", {"changes": 1, "bytes": 1}],
+      ["many", 201000, 50, "applied", {"changes": 1, "bytes": 1}],
+      [300000, "sparing", {"lines": 600}],
+      [395000, "applied", {"changes": 1, "bytes": 1}]
     ]}
   ],
   "held": [

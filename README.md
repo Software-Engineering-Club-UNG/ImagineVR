@@ -412,6 +412,8 @@ word and the end. The two clocks are never compared, and nothing that was said i
 When a headset plays in the Mac's world, the headset, that world and the service each write a trace, `trace-*.ndjson`, with no words
 in it. `python3 scripts/hosted_trace.py FILE_OR_FOLDER...` joins those of one game into one timeline: how long each step
 took, how sure that is between two devices, and what nobody wrote down, which is `unknown` and never 0.
+A game that goes well is a few lines a minute; around trouble there is all of the minute before it. While a game runs, what a crash would
+lose is beside the trace in `held-*.ndjson`; the script takes in what a process left there that never closed it.
 
 ### Code map
 
@@ -429,7 +431,7 @@ client/Assets/ImagineVR/Scripts/
              MacSystem (asks the Mac whether it wants less motion, and not to slow the host down)
   Hosted/    the headset's end of the line to a Mac and the Mac's hosted authority (docs/hosted-play.md): MacLink, QuestLobby, KeyPad, HostedPlay, Nearby, Knock and Passkey,
              Carrier and SpareCarrier (TLS held to one certificate), Seat, HostedSaves (headset save shelf & return point), HostedWorld (+ Checkpoints), Authority (+ Actions, Load), Follower, Wire,
-             IReplica, HostedKeep, Trouble, HeadsetTrace (headset and host allowlisted traces)
+             IReplica, HostedKeep, Trouble, HeadsetTrace (headset and host allowlisted traces; TraceKeeper says which lines are worth writing, HeldFiles has what a crash would leave)
   Core/      MiniJson, Statement
   Net/       TurnClient (POST, streamed NDJSON reply), ImagineSettings
   Voice/     push-to-talk
