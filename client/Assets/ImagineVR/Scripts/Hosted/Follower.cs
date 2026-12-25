@@ -639,6 +639,10 @@ namespace ImagineVR
         internal void Takes(HostedAct act, Grabber hand, Prop prop)
         {
             _hands.Add((act, hand, prop.Number));
+            // that it was let go of just before is over: the Mac may answer both at once, and it would be taken out of the hand that has it again
+            int side = hand.Right ? 1 : 0;
+            _letGo[side] = 0;
+            _sendDrop[side] = false;
             hand.ShowHold(prop, true);
         }
 

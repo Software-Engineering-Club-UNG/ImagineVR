@@ -152,8 +152,9 @@ namespace ImagineVR
             string sid = _selectedId;
             Service.ReadReview(sid, answer =>
             {
-                if (_visit != visit || _selectedId != sid) return;
-                _inFlight = Math.Max(0, _inFlight - 1);
+                if (_visit != visit) return;
+                _inFlight = Math.Max(0, _inFlight - 1);     // (whatever it was about, it is not being read any more)
+                if (_selectedId != sid) { Again(); return; }
                 if (answer.Good) _overview = answer.Said;
                 else _error = answer.Message;
                 Again();
@@ -172,8 +173,9 @@ namespace ImagineVR
             string sid = _selectedId;
             Service.ReadReviewEvents(sid, _show, after, _researchOn, _notesOn, answer =>
             {
-                if (_visit != visit || _selectedId != sid) return;
-                _inFlight = Math.Max(0, _inFlight - 1);
+                if (_visit != visit) return;
+                _inFlight = Math.Max(0, _inFlight - 1);     // (whatever it was about, it is not being read any more)
+                if (_selectedId != sid) { Again(); return; }
                 if (!answer.Good) { _error = answer.Message; _eventItems = Array.Empty<Dictionary<string, object>>(); Again(); return; }
                 _eventItems = answer.Said.Each("items").ToArray();
                 _totalEvents = (int)(answer.Said.Number("total") ?? _eventItems.Count);
