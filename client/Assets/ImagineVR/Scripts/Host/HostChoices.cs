@@ -70,8 +70,11 @@ namespace ImagineVR
         protected override float Lay(float y)
         {
             Dictionary<string, object> at = Service.Choices, models = at.Under("models"), builder = models.Under("builder");
-            y = _state.Put(Told.Kind.Waiting, at == null ? NotUp : null, Pad, y, Wide);
-            Say(_heading, at == null ? null : "It builds with", Right, y, Wide, 0f);
+            bool claude = Service.ByClaude;
+            // (beside the title: with everything open there is no line to spare below it)
+            float below = _state.Put(Told.Kind.Waiting, at == null ? NotUp : claude ? "Claude builds now. This is for OpenRouter." : null, at == null ? Pad : Right, at == null ? y : 34f, Wide);
+            if (at == null) y = below;
+            Say(_heading, at == null ? null : claude ? "OpenRouter builds with" : "It builds with", Right, y, Wide, 0f);
             if (at == null)
             {
                 Waiting = true;
@@ -344,9 +347,11 @@ namespace ImagineVR
 
         public SpendingSheet(HostScreens host) : base(host, HostPage.Spending, "Spending")
         {
-            Beside(("Where these come from", "Most are what OpenRouter says that a request cost. Where it didn't say, it is worked out from its prices, and where a request broke off it is a guess. They are kept apart, and the bill is OpenRouter's."),
-                ("The limit", "It is ImagineVR's own, and counts what is shown here. A request that could go over it isn't sent, so it stops a little short. With it, no model is asked whose price isn't known."),
-                ("To be sure", "Only a limit that you set for the key at openrouter.ai holds for the key itself."));
+            (string, string) from = ("Where these come from", "Most are what OpenRouter says that a request cost. Where it didn't say, it is worked out from its prices, and where a request broke off it is a guess. They are kept apart, and the bill is OpenRouter's."),
+                limit = ("The limit", "It is ImagineVR's own, and counts what is shown here. A request that could go over it isn't sent, so it stops a little short. With it, no model is asked whose price isn't known."),
+                sure = ("To be sure", "Only a limit that you set for the key at openrouter.ai holds for the key itself.");
+            Beside(from, limit, sure);
+            Beside(("While Claude builds", "Nothing is spent on OpenRouter. The limits of your own Claude plan apply, and ImagineVR doesn't know them."), from, limit, sure);
             _state = new Notice(At, "State", 17f);
             _since = Text("Since", 15.5f, HostLook.Text);
             for (int i = 0; i < _what.Length; i++)
@@ -411,7 +416,9 @@ namespace ImagineVR
             Dictionary<string, object> spent = Service.Spent, all = spent.Under("session"), last = spent.Under("last_turn"), way = spent.Under("under_way");
             bool up = spent != null && Service.Choices != null;
             Waiting = !up;
-            y = _state.Put(Told.Kind.Waiting, up ? null : NotUp, Pad, y, Main);
+            ShowBeside(Service.ByClaude ? 1 : 0);
+            float below = _state.Put(Told.Kind.Waiting, !up ? NotUp : Service.ByClaude ? "Claude builds now, and spends nothing here." : null, up ? Pad + 170f : Pad, up ? 34f : y, up ? Main - 170f : Main);
+            if (!up) y = below;
             y = Say(_since, up ? (Service.Starts > 1 ? "Since the service was last started" : "Since ImagineVR was opened") + ", for " + Requests(all.Number("requests")) + ":" : null, Pad, y, Main, 8f);
             double more = spent.Number("unresolved_at_most") ?? 0.0, unpriced = all.Number("unpriced") ?? 0.0;
             var rows = new[]

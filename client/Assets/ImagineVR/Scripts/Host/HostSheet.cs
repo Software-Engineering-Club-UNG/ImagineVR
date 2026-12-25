@@ -23,6 +23,7 @@ namespace ImagineVR
         protected readonly Transform At;
         readonly Box _box;
         readonly List<HostButton> _made = new List<HostButton>();
+        readonly List<(RectTransform At, float To)> _sides = new List<(RectTransform, float)>();
         RectTransform _beside;
         float _besideTo;
         int _news = -1;
@@ -47,21 +48,29 @@ namespace ImagineVR
             At = host.Sheet(page, title, Width, out _box);
         }
 
-        /// <summary>What is known beside what is to be done: a word and what it means, one under the other.</summary>
+        /// <summary>What is known beside what is to be done: a word and what it means, one under the other. A page may have more than one of these, and shows the first (`ShowBeside`).</summary>
         protected void Beside(params (string Word, string Means)[] all)
         {
             float y = 28f;
-            _beside = HostLook.Place(At, "Aside", 0f, 0f, Width, 0f);
-            HostLook.Block(_beside, "Between", BesideAt - 26f, 28f, 1f, 10f, HostLook.Edge, 0f);
+            RectTransform side = HostLook.Place(At, "Aside", 0f, 0f, Width, 0f);
+            HostLook.Block(side, "Between", BesideAt - 26f, 28f, 1f, 10f, HostLook.Edge, 0f);
             foreach ((string word, string means) in all)
             {
-                HostLook.Write(_beside, "Word", BesideAt, y, BesideWide, 22f, Small, HostLook.Bright, word);
-                TextMeshProUGUI text = HostLook.Write(_beside, "Means", BesideAt, y + 22f, BesideWide, 0f, Small, HostLook.Dim, means);
+                HostLook.Write(side, "Word", BesideAt, y, BesideWide, 22f, Small, HostLook.Bright, word);
+                TextMeshProUGUI text = HostLook.Write(side, "Means", BesideAt, y + 22f, BesideWide, 0f, Small, HostLook.Dim, means);
                 float high = HostLook.Needs(text);
                 text.rectTransform.sizeDelta = new Vector2(BesideWide, high);
                 y += 22f + high + 16f;
             }
-            _besideTo = y;
+            _sides.Add((side, y));
+            side.gameObject.SetActive(_sides.Count == 1);
+            if (_sides.Count == 1) (_beside, _besideTo) = _sides[0];
+        }
+
+        protected void ShowBeside(int which)
+        {
+            for (int i = 0; i < _sides.Count; i++) _sides[i].At.gameObject.SetActive(i == which);
+            (_beside, _besideTo) = _sides[which];
         }
 
         protected void ShowBeside(bool visible)

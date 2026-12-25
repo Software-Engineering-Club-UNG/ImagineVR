@@ -603,6 +603,12 @@ S knows whose the world is by this. A new world of W's that it has not seen bein
 
 `shared/workshop-play.json` says how it is played through, and what comes of each thing done: the server plays it by the rules, and Unity by hands and physics.
 
+## Where the goal is
+
+`at` in `hud`, `stage` and the rule action `objective` names the thing or zone that the objective is about (`openrouter-api/README.md`, "Where the goal is"; `shared/goal-cases.json`). The builder is sent it only when both the headset (`caps`) and the Mac's app (`X-Client-Capabilities`) say `goal-v1`. In hosted play **the Mac's world** looks for what is named, as it looks after everything else, and sends the headset a place, or none; the headset draws the mark there, and the Mac's live view the same. When none: the words stay as they are.
+
+The message that carries the place, how often it goes, and what a headset that has just joined is told: **form: Unity lane**.
+
 ## Saves
 
 The headset has every save, and nobody else has one. The Mac has the world in memory for as long as the seat is taken: neither S nor W writes anything of it to the Mac's disk, not aside either. What goes between them is a snapshot as above, the same lines by the same door. #283, #284, #300.

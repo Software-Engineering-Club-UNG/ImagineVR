@@ -10,7 +10,7 @@ namespace ImagineVR
         /// Service: `starting` and `failed` before it has said that it listens, then its `state`. Speech: `speech.state`. Provider: `generation.state`.
         /// Headset: `hosting.state`. `absent` where this version has no such thing, and null as long as nothing has been heard of it.
         /// (Three are the app's own: a service that is `starting` with the code `again` fell over before, speech is `fetching` while its files come, and a
-        /// provider that is `unknown` with `reading` waits for the Keychain.)
+        /// provider that is `unknown` with `reading` waits for the Keychain. With `claude_connected` Claude is there, and waits for no wish.)
         /// </summary>
         public string State;
         /// <summary>The `code` or `why` that goes with it.</summary>
@@ -98,6 +98,9 @@ namespace ImagineVR
                                 case "no_key": return As(Kind.Setup, "Needs setup", "There is no key for it yet.");
                                 case "key_rejected": return As(Kind.Setup, "Needs setup", "The key was refused.");
                                 case "out_of_credit": return As(Kind.Setup, "Needs setup", "The account has no credit left.");
+                                case "claude_off": return As(Kind.Setup, "Switched off", "Claude is switched off.");
+                                case "claude_not_listening": return As(Kind.Setup, "Waiting for Claude", "No Claude is connected yet.");
+                                case "claude_connected": return As(Kind.Setup, "Tell Claude to build", "Claude is connected and not waiting for wishes.");
                                 case "model_unavailable": return As(Kind.Setup, "Needs setup", "The chosen model can't be used.");
                                 default: return As(Kind.Wrong, "Not working", "The last request got no answer.");
                             }

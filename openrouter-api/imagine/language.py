@@ -389,7 +389,10 @@ class WorldState:
             if "go" in stmt or stmt.get("first"):
                 self.went.add(stmt.get("go") or stmt["id"])
         elif op == "hud":
-            kept = _placed_by({k: v for k, v in {**self.globals.get("hud", {}), **stmt}.items() if k not in ("banner", "seconds")}, stmt, "board")
+            old = self.globals.get("hud", {})
+            if "objective" in stmt:     # another objective, and what the one before it was about is not marked for it
+                old = {k: v for k, v in old.items() if k != "at"}
+            kept = _placed_by({k: v for k, v in {**old, **stmt}.items() if k not in ("banner", "seconds")}, stmt, "board")
             if stmt.get("hide"):
                 self.globals.pop("hud", None)
             elif len(kept) > 1:
@@ -517,7 +520,7 @@ class Checker(v3.V3):
 
     def __init__(self, catalog: Catalog, world: WorldState, frame: list[float] | None = None, structures: bool = False,
                  wide: bool | None = None, play: bool = False, gen: bool = False, only: tuple[str, ...] | None = None, shelf: bool = False,
-                 exactly: bool = False):
+                 exactly: bool = False, goal: bool = False):
         self.catalog = catalog
         self.world = world
         world.catalog = catalog
@@ -528,6 +531,7 @@ class Checker(v3.V3):
         self.gen = gen and play                            # ...and can fetch what is generated for it by URL
         self.shelf = shelf and play                        # its saves can be renamed, and deleted ones fetched back
         self.exactly = exactly and play                    # it can change what stands by exact amounts (exact.py)
+        self.goal = goal and play                          # it marks what an objective is about (`goal-v1`)
         self.only = only                                   # when set, the only statements this turn may write
         self.problem: str | None = None
         self.remark: str | None = None    # what the user should know of a statement that is played, but not quite as it was asked for

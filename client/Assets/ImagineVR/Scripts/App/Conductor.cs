@@ -194,7 +194,7 @@ namespace ImagineVR
                 }
                 case "status":
                     if (Terminal.State == TerminalState.Listening) return;
-                    Terminal.SetState(s.Str("state") == "building" ? TerminalState.Building : TerminalState.Thinking);
+                    Terminal.SetState(s.Str("state") == "building" ? TerminalState.Building : TerminalState.Thinking, s.Str("state") == "waiting" ? "Waiting for Claude" : null);
                     return;
                 case "note":
                     Showing?.Invoke();

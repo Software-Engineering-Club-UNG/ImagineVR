@@ -77,6 +77,7 @@ class Now:
 
     def __init__(self, world=None, play_state: str = ""):
         self.old = statements(world) if world else {}
+        self.marked = world.globals.get("hud", {}).get("at") if world else None     # what the objective in view was about
         self.brought = set(world.brought) if world else set()
         self.values: dict[str, float | str] = {}
         self.stage = ""
@@ -106,6 +107,11 @@ def _number(text: str) -> float | None:
 def statements(world) -> dict[str, dict]:
     """The world's game, each statement under a name of its own."""
     return {**{"rule:" + key: rule for key, rule in world.rules.items()}, **world.extras}
+
+
+def _no_mark(owner: str, name: str) -> Fault:
+    """An objective is about something that is nowhere. The wearer is told nothing of it: no mark shows, and the words stay."""
+    return Fault(owner, "mark", name, f"its objective marks `{name}`, and nothing in the world is called that: no mark will show", "the goal has no mark")
 
 
 def bounds(counter: dict | None) -> tuple[float, float]:
@@ -177,6 +183,8 @@ class Game:
 
     def fresh(self, key: str) -> bool:
         """Was this written since the turn began?"""
+        if key == "hud:hud":
+            return self.world.globals.get("hud", {}).get("at") != self.now.marked
         stmt = self.world.rules.get(key[5:]) if key.startswith("rule:") else self.world.extras.get(key)
         return stmt is not None and self.now.old.get(key) is not stmt
 
@@ -268,12 +276,14 @@ class Game:
             given.add(first)
         for owner in self.does:
             found += all_of_it.slips(owner)
+        marked = [("stage:" + key, stage.get("at")) for key, stage in self.stages.items()] + [("hud:hud", self.world.globals.get("hud", {}).get("at"))]
+        found += [_no_mark(owner, name) for owner, name in marked if name and not all_of_it.somewhere(name)]
         return [fault for fault in list({fault.key: fault for fault in reversed(found)}.values())[::-1] if not self._taken_away(fault)]
 
     def _taken_away(self, fault: Fault) -> bool:
         """Was what is missing spoken of after the rule about it was written? Then it was there, and is gone because it was to go."""
         edits = self.world.edits
-        return fault.kind == "target" and edits.get(fault.name, 0) > edits.get(fault.owner.split(":", 1)[1], 0)
+        return fault.kind in ("target", "mark") and edits.get(fault.name, 0) > edits.get(fault.owner.split(":", 1)[1], 0)
 
 
 def _listed(road: dict, key: str, usual: tuple) -> Iterable[str]:
@@ -558,6 +568,8 @@ class Facts:
         runs = possible(settled, look)
         for action in game.does[owner]:
             act, target, who, to = action["act"], action.get("target"), action.get("who"), action.get("to")
+            if act == "objective" and action.get("at") and runs and not self.somewhere(action["at"]):
+                found.append(_no_mark(owner, action["at"]))
             if act not in _MATTERS and act != "modify":
                 continue
             if runs and "if" in action and not self.may(owner, action):
@@ -662,7 +674,7 @@ class Playable:
         What this turn wrote that can never happen. An old rule whose target the user has just had taken away is as they
         wanted it, and what was already wrong before has been said.
         """
-        if not self.watching or not self.world.rules and not any(key.startswith("stage:") for key in self.world.extras):
+        if not self.watching or not self.world.rules and not any(key.startswith("stage:") for key in self.world.extras) and not self.world.globals.get("hud", {}).get("at"):
             return []
         try:
             game = self._game()
@@ -691,8 +703,13 @@ class Playable:
         return out
 
     def ask(self) -> str:
-        """What the model is asked, once, of what is left. Nothing when there is nothing to ask."""
+        """
+        What the model is asked, once, of what is left. Nothing when there is nothing to ask: a goal without its mark is told with
+        the rest, but by itself it is not worth a request that somebody pays for and waits for.
+        """
         faults = self.faults()
+        if all(fault.kind == "mark" for fault in faults):
+            return ""
         for fault in faults:
             log.warning("this game cannot be played as written: %s", fault.logged())
         return ASK.format(faults="\n".join(f"- {fault}" for fault in faults[:MOST]), most=MOST) if faults else ""
@@ -702,13 +719,13 @@ class Playable:
         A `say` that must wait for the end of the turn, for what it announces cannot work as it stands. None when it can
         be said now. (What is missing may be the next line: at the end it is known.) `before` is one that waits already.
         """
-        if not self.watching or not before and not self.faults():
+        if not self.watching or not before and all(fault.kind == "mark" for fault in self.faults()):
             return None
         return {**stmt, "text": before["text"] + _fitting(stmt, SPOKEN - len(before["text"]))} if before else stmt
 
     def told(self, closing: dict | None) -> dict | None:
         """The last words of the turn. They may have been written by somebody who thought it would work: then they say what does not."""
-        faults = self.faults()
+        faults = [fault for fault in self.faults() if fault.kind != "mark"]     # a goal without its mark is no fault for the wearer
         if not faults:
             return closing
         for fault in faults:

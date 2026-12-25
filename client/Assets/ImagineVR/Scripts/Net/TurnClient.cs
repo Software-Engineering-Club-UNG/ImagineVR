@@ -182,11 +182,16 @@ namespace ImagineVR
             }
         }
 
+        /// <summary>No builder is waited for longer than that, whatever it says.</summary>
+        const float LongestTurn = 3600f;
+
         sealed class LineHandler : DownloadHandlerScript
         {
             readonly Turn _turn;
             readonly List<byte> _pending = new List<byte>(512);
             public float LastData;
+            /// <summary>How long whoever builds may take for all of it, in seconds: Claude thinks first, and says so with each `status` (#325). 0: nothing was said of it.</summary>
+            public float AtMost;
             public int Number, Lines;
 
             public LineHandler(Turn turn) : base(new byte[4096])
@@ -220,7 +225,11 @@ namespace ImagineVR
                 bool ok = Statement.TryParse(line, out Statement s);
                 if (ok && (s.Op == "transcript" && ImagineVR.Preferences.Spoken(s.Str("text")) || s.Op == "prefs" && s.Str("act") != "applied")) _turn.Private = true;
                 SessionLog.Write("recv", "turn", Number, "line", ok ? ImagineVR.Preferences.ForLog(_turn, s, line) : _turn.Private ? null : line, "understood", ok);
-                if (ok) { s.Turn = Number; s.Line = Lines; _turn.Push(s); }
+                if (!ok) return;
+                if (s.Op == "status" && s.Num("at_most") > 0f) AtMost = Mathf.Min(s.Num("at_most"), LongestTurn);
+                s.Turn = Number;
+                s.Line = Lines;
+                _turn.Push(s);
             }
         }
 
@@ -298,7 +307,7 @@ namespace ImagineVR
                 {
                     float now = Time.realtimeSinceStartup;
                     if (turn.Closed) break;
-                    if (now - handler.LastData > Settings.LineTimeout || now - started > Settings.TotalTimeout)
+                    if (now - handler.LastData > Settings.LineTimeout || now - started > (handler.AtMost > 0f ? handler.AtMost + Settings.AfterItsTime : Settings.TotalTimeout))
                     {
                         request.Abort();
                         _open.Remove(turn);

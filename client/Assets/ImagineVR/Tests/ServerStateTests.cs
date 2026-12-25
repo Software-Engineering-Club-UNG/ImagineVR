@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TMPro;
@@ -255,6 +256,27 @@ namespace ImagineVR.Tests
             Assert.AreEqual(0, _server.To("/v1/session/restore").Count, "and nothing had to be told again");
             Assert.AreEqual(builds, _app.World.Objects.Get("kept") != null);
         }
+
+        /// <summary>Claude thinks before it builds and may take ten minutes: the server says so with each `status`, and then that is the clock (#325).</summary>
+        [UnityTest]
+        public IEnumerator WhoeverSaysHowLongItMayTakeIsGivenThatLongAndNoLonger([Values(false, true)] bool says)
+        {
+            yield return null;
+            ImagineSettings settings = _app.Client.Settings;
+            (settings.TotalTimeout, settings.AfterItsTime) = (0.7f, 0.5f);
+            _app.Conductor.SubmitText("a castle");
+            yield return Until(() => Turns.Count == 1, "the castle to be asked for");
+            float asked = Time.realtimeSinceStartup;
+            Turns[0].Send("{\"op\":\"status\",\"state\":\"" + (says ? "waiting\",\"by\":\"claude\",\"at_most\":1.5" : "thinking\"") + "}\n");
+            yield return Until(() => _app.Terminal.State == TerminalState.Thinking, "that it is under way");
+            yield return Until(() => _app.Terminal.State == TerminalState.Problem || Time.realtimeSinceStartup - asked > 1.3f, "either");
+            Assert.AreEqual(says ? TerminalState.Thinking : TerminalState.Problem, _app.Terminal.State);
+            Assert.AreEqual(says, Shown().Contains("Waiting for Claude"), Shown());
+            yield return Until(() => _app.Terminal.State == TerminalState.Problem, "the end of the patience");
+            if (says) Assert.That(Time.realtimeSinceStartup - asked, Is.InRange(1.8f, 4f));
+        }
+
+        string Shown() => string.Join("\n", _app.Terminal.GetComponentsInChildren<TMP_Text>(true).Select(each => each.text));
 
         /// <summary>A turn that is still being answered when the check comes through is not cut off, nor forgotten.</summary>
         [UnityTest]

@@ -1,0 +1,73 @@
+{
+ "_comment": "Where the goal is (#262): openrouter-api/README.md. Each step: a statement as a headset is sent it, then `mark`, the name that the objective in view is about, and `shows`, what a mark is put on: 'thing', 'zone' or nothing. 'repairs': what a model wrote and what is played of it, to a headset with goal-v1.",
+ "capability": "goal-v1",
+ "cases": [
+  {"why": "A thing that stands is marked", "steps": [
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": null, "shows": null},
+   {"send": {"op": "hud", "objective": "Reach the lighthouse", "at": "lighthouse"}, "mark": "lighthouse", "shows": "thing"}
+  ]},
+  {"why": "A zone is marked", "steps": [
+   {"send": {"op": "zone", "id": "cup", "at": [0.0, 0.1, 30.0], "radius": 1.0, "shape": "sphere"}, "mark": null, "shows": null},
+   {"send": {"op": "hud", "objective": "Putt it home", "at": "cup"}, "mark": "cup", "shows": "zone"}
+  ]},
+  {"why": "What is built later in the same turn is marked when it is there", "steps": [
+   {"send": {"op": "hud", "objective": "Climb the tower", "at": "watchtower"}, "mark": "watchtower", "shows": null},
+   {"send": {"op": "spawn", "id": "watchtower", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": "watchtower", "shows": "thing"}
+  ]},
+  {"why": "Gone, the mark goes at once and the words stay; there again, it is there again", "steps": [
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": null, "shows": null},
+   {"send": {"op": "hud", "objective": "Reach the lighthouse", "at": "lighthouse"}, "mark": "lighthouse", "shows": "thing"},
+   {"send": {"op": "remove", "id": "lighthouse"}, "mark": "lighthouse", "shows": null},
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": "lighthouse", "shows": "thing"}
+  ]},
+  {"why": "A new stage takes the mark of the one before it away", "steps": [
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": null, "shows": null},
+   {"send": {"op": "stage", "id": "one", "goal": "Reach the lighthouse", "at": "lighthouse", "first": true}, "mark": "lighthouse", "shows": "thing"},
+   {"send": {"op": "stage", "id": "two", "goal": "Now find the key"}, "mark": "lighthouse", "shows": "thing"},
+   {"send": {"op": "stage", "go": "two"}, "mark": null, "shows": null}
+  ]},
+  {"why": "A stage marks its own", "steps": [
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": null, "shows": null},
+   {"send": {"op": "zone", "id": "cup", "at": [0.0, 0.1, 30.0], "radius": 1.0, "shape": "sphere"}, "mark": null, "shows": null},
+   {"send": {"op": "stage", "id": "one", "goal": "Reach the lighthouse", "at": "lighthouse", "first": true}, "mark": "lighthouse", "shows": "thing"},
+   {"send": {"op": "stage", "id": "two", "goal": "Putt it home", "at": "cup"}, "mark": "lighthouse", "shows": "thing"},
+   {"send": {"op": "stage", "go": "two"}, "mark": "cup", "shows": "zone"}
+  ]},
+  {"why": "A rule's `objective` marks what it names", "steps": [
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": null, "shows": null},
+   {"send": {"op": "stage", "id": "one", "first": true, "enter": [{"act": "objective", "delay": 0.0, "text": "Back to the lighthouse", "at": "lighthouse"}]}, "mark": "lighthouse", "shows": "thing"}
+  ]},
+  {"why": "Everything cleared, nothing is marked", "steps": [
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": null, "shows": null},
+   {"send": {"op": "hud", "objective": "Reach the lighthouse", "at": "lighthouse"}, "mark": "lighthouse", "shows": "thing"},
+   {"send": {"op": "clear", "everything": true}, "mark": null, "shows": null}
+  ]},
+  {"why": "The objective taken away takes its mark", "steps": [
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": null, "shows": null},
+   {"send": {"op": "hud", "objective": "Reach the lighthouse", "at": "lighthouse"}, "mark": "lighthouse", "shows": "thing"},
+   {"send": {"op": "hud", "hide": true}, "mark": null, "shows": null}
+  ]},
+  {"why": "Another objective without a mark has none", "steps": [
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": null, "shows": null},
+   {"send": {"op": "hud", "objective": "Reach the lighthouse", "at": "lighthouse"}, "mark": "lighthouse", "shows": "thing"},
+   {"send": {"op": "hud", "objective": "Find the hidden key"}, "mark": null, "shows": null}
+  ]},
+  {"why": "Words for a moment leave the mark where it is", "steps": [
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": null, "shows": null},
+   {"send": {"op": "hud", "objective": "Reach the lighthouse", "at": "lighthouse"}, "mark": "lighthouse", "shows": "thing"},
+   {"send": {"op": "hud", "banner": "Halfway"}, "mark": "lighthouse", "shows": "thing"}
+  ]},
+  {"why": "What is nowhere is not marked, and the words stay", "steps": [
+   {"send": {"op": "hud", "objective": "Reach the harbour", "at": "harbour"}, "mark": "harbour", "shows": null}
+  ]}
+ ],
+ "repairs": [
+  {"why": "A list gives its first", "written": {"op": "hud", "objective": "Go", "at": ["cup", "tee"]}, "played": {"op": "hud", "objective": "Go", "at": "cup"}, "remark": false},
+  {"why": "A position is no mark", "written": {"op": "hud", "objective": "Go", "at": [1.0, 0.0, 4.0]}, "played": {"op": "hud", "objective": "Go"}, "remark": true},
+  {"why": "A number is no mark", "written": {"op": "hud", "objective": "Go", "at": 7}, "played": {"op": "hud", "objective": "Go"}, "remark": true},
+  {"why": "Nobody is marked for themselves", "written": {"op": "hud", "objective": "Go", "at": "player"}, "played": {"op": "hud", "objective": "Go"}, "remark": true},
+  {"why": "Without words there is nothing to mark", "written": {"op": "hud", "banner": "Hi", "at": "cup"}, "played": {"op": "hud", "banner": "Hi"}, "remark": false},
+  {"why": "A stage without a goal has no mark", "written": {"op": "stage", "id": "one", "at": "cup", "next": "two"}, "played": {"op": "stage", "id": "one", "next": "two"}, "remark": false},
+  {"why": "A name is written as names are", "written": {"op": "hud", "objective": "Go", "at": "The Old Cup"}, "played": {"op": "hud", "objective": "Go", "at": "the_old_cup"}, "remark": false}
+ ]
+}

@@ -7,7 +7,7 @@ Build: ______  Date: ______  Wi-Fi or cable at the Mac: ______
 
 ## 0. First impressions (before you read anything)
 
-Open the Mac app and see how far you get on your own: what is it, where does the AI key go, how does one host, how does the headset get in? Write down each place where you stopped to think.
+Open the Mac app and see how far you get on your own: what is it, where is it said who builds, and where does a key go, how does one host, how does the headset get in? Write down each place where you stopped to think.
 
 ## A. Does it connect (10 minutes, costs nothing)
 

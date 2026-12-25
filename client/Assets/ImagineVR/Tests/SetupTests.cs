@@ -21,7 +21,7 @@ namespace ImagineVR.Tests
         const string Test = "sk-or-test", Other = "sk-or-b-test";
 
         /// <summary>A Keychain that does as the test says, and notes what it was asked.</summary>
-        sealed class PlayedKeys : IKeyStore
+        public sealed class PlayedKeys : IKeyStore
         {
             public volatile string In;
             public KeyAnswer? Says;
@@ -131,7 +131,7 @@ namespace ImagineVR.Tests
             yield return OpenAtHome();
             yield return UntilRead("AI provider.*Needs setup");
             yield return Choose("AI provider button");
-            Assert.AreEqual(HostPage.Key, Screens.Page);
+            Assert.AreEqual(HostPage.Builder, Screens.Page);
             foreach (string said in new[] { "The sound isn't sent anywhere", "OpenRouter and the maker of the model", "Setting it up is free", "There is no key yet" }) StringAssert.Contains(said, Read());
             Assert.AreSame(Field, Screens.Focus, "it can be pasted at once");
             string opened = null;
@@ -145,7 +145,7 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator AKeyIsMaskedHandedOverOnceAndShownNowhere([Values(false, true)] bool remember)
         {
-            yield return At(HostPage.Key);
+            yield return At(HostPage.Builder);
             yield return PasteKey("  " + Test + "\n");
             StringAssert.Contains("••••••••••", Read());
             Nowhere(Test);
@@ -174,7 +174,7 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator WhatIsNoKeyIsSaidAndTheOneThatIsThereStays()
         {
-            yield return At(HostPage.Key);
+            yield return At(HostPage.Builder);
             Screens.Select(Button("Use for this session"));
             yield return Frames(2);
             InputSystem.QueueTextEvent(_keys, ' ');
@@ -223,7 +223,7 @@ namespace ImagineVR.Tests
             foreach (var each in new[] { (KeyAnswer.Locked, "Keychain is locked"), (KeyAnswer.Refused, "didn't let ImagineVR in") })
             {
                 _keychain.Says = null;
-                yield return At(HostPage.Key);
+                yield return At(HostPage.Builder);
                 _keychain.Says = each.Item1;
                 yield return PasteKey(Test);
                 yield return Choose("Remember on this Mac");
@@ -233,7 +233,7 @@ namespace ImagineVR.Tests
                 Nowhere(Test);
 
                 // the next time it can't be read either, until somebody has unlocked it
-                yield return At(HostPage.Key);
+                yield return At(HostPage.Builder);
                 StringAssert.Contains(each.Item2, Read());
                 Assert.IsTrue(Screens.Order.Any(b => b.name == "Remember on this Mac"));
                 _keychain.Says = null;
@@ -244,7 +244,7 @@ namespace ImagineVR.Tests
                 _keychain.In = null;
             }
             _keychain.Says = KeyAnswer.Unavailable;
-            yield return At(HostPage.Key);
+            yield return At(HostPage.Builder);
             StringAssert.Contains("can't be used here. A key can't be remembered", Read());
             CollectionAssert.DoesNotContain(Screens.Order.Select(b => b.name), "Remember on this Mac");
             yield return PasteKey(Test);
@@ -257,7 +257,7 @@ namespace ImagineVR.Tests
         public IEnumerator AForgottenKeyIsOutOfUseFirstAndIsNotUsedAgainEvenIfItCouldNotBeRemoved()
         {
             _keychain.In = Test;
-            yield return At(HostPage.Key);
+            yield return At(HostPage.Builder);
             StringAssert.Contains("There is a key, and it is remembered on this Mac", Read());
             yield return Choose("Forget");
             StringAssert.Contains("OpenRouter doesn't show a key twice", Read());
@@ -288,7 +288,7 @@ namespace ImagineVR.Tests
 
             // and this time it goes
             Screens.Go(HostPage.Home);
-            Screens.Go(HostPage.Key);
+            Screens.Go(HostPage.Builder);
             yield return PasteKey(Test);
             yield return Choose("Remember on this Mac");
             yield return UntilRead("There is a key, and it is remembered");
@@ -304,7 +304,7 @@ namespace ImagineVR.Tests
         public IEnumerator CheckingSaysWhatTheServiceSaysAndWhoseBudgetItIs()
         {
             _keychain.In = Test;
-            yield return At(HostPage.Key);
+            yield return At(HostPage.Builder);
             void Answers(string result, string message, string budget) => _played.Answers["POST /control/key/check"] = _ =>
                 (200, "{\"result\":\"" + result + "\",\"message\":\"" + message + "\",\"budget\":" + budget + ",\"generation\":" + _played.Builds("set", result == "accepted" ? "unknown" : "not_ready", result == "accepted" ? "key_accepted" : result, message) + "}");
             var all = new[]
@@ -342,7 +342,7 @@ namespace ImagineVR.Tests
 
             // it falls over while it is asked: that is said, and it is not asked again
             _played.Answers["POST /control/key/check"] = _ => null;
-            Screens.Go(HostPage.Key);
+            Screens.Go(HostPage.Builder);
             yield return Choose("Check the key");
             yield return Until(() => Posted("/control/key/check") == pressed + 1, "it is asked");
             _played.Last.Ended = 1;
@@ -359,7 +359,7 @@ namespace ImagineVR.Tests
             _keychain.Answers.Reset();
             yield return OpenAtHome();
             yield return UntilRead("AI provider.*Checking.*Waiting for this Mac's Keychain");
-            Screens.Go(HostPage.Key);
+            Screens.Go(HostPage.Builder);
             yield return Frames(2);
             StringAssert.Contains("It may be asking you something", Read());
             yield return Press(Key.Escape);
@@ -375,7 +375,7 @@ namespace ImagineVR.Tests
         [UnityTest]
         public IEnumerator InALineTheKeysAreForWriting()
         {
-            yield return At(HostPage.Key);
+            yield return At(HostPage.Builder);
             HostField field = Field;
             yield return Type("ab");
             InputSystem.QueueTextEvent(_keys, ' ');     // a Space is a letter and a key at once
@@ -415,7 +415,7 @@ namespace ImagineVR.Tests
 
             // Esc takes away what was typed, and then goes back; Enter leads to what is to be done with it
             yield return Press(Key.Escape);
-            Assert.AreEqual(HostPage.Key, Screens.Page);
+            Assert.AreEqual(HostPage.Builder, Screens.Page);
             Assert.IsTrue(field.Empty);
             yield return Type("something");
             yield return Press(Key.Enter);
@@ -432,7 +432,7 @@ namespace ImagineVR.Tests
             yield return Press(Key.Escape);
             yield return Press(Key.Escape);
             Assert.AreEqual(HostPage.Home, Screens.Page);
-            Screens.Go(HostPage.Key);
+            Screens.Go(HostPage.Builder);
             Assert.IsTrue(Field.Empty);
             field = Field;
             yield return Frames(2);
@@ -440,7 +440,7 @@ namespace ImagineVR.Tests
             Assert.AreEqual("abc", field.Text);
             Screens.Go(HostPage.Home);
             Assert.IsTrue(field.Empty, "nothing waits there for the next one to come by");
-            Screens.Go(HostPage.Key);
+            Screens.Go(HostPage.Builder);
 
             // with the mouse alone
             _copied = Test;
@@ -572,23 +572,23 @@ namespace ImagineVR.Tests
             _played.Listens = false;
             Speech("missing", "no_weights", "Not here yet.");
             yield return OpenAtHome();
-            foreach (HostPage page in new[] { HostPage.Hosting, HostPage.Help, HostPage.Settings, HostPage.Key, HostPage.Speech, HostPage.Choices, HostPage.Models, HostPage.Spending })
+            foreach (HostPage page in new[] { HostPage.Hosting, HostPage.Help, HostPage.Settings, HostPage.Builder, HostPage.Speech, HostPage.Choices, HostPage.Models, HostPage.Spending })
             {
                 Screens.Go(page);
                 yield return Frames(2);
                 Assert.IsTrue(Screens.Focus.Marked, page.ToString());
-                if (page >= HostPage.Key) StringAssert.Contains("The service has to run first", Read());
+                if (page >= HostPage.Builder) StringAssert.Contains("The service has to run first", Read());
                 yield return Press(Key.Escape);
                 Assert.AreEqual(HostPage.Home, Screens.Page);
             }
             _played.Last.Said = _played.Listening(_played.Last);
             yield return UntilRead("Speech.*Needs setup.*AI provider.*Needs setup");
             Screens.Go(HostPage.Settings);
-            yield return UntilRead("AI key.*There is no key yet.*Speech.*Its files are not here yet");
-            Screens.Go(HostPage.Key);
+            yield return UntilRead("Who builds.*There is no key yet.*Speech.*Its files are not here yet");
+            Screens.Go(HostPage.Builder);
             Screens.Go(HostPage.Speech);
             yield return Press(Key.Escape);
-            Assert.AreEqual(HostPage.Key, Screens.Page, "back is where they came from");
+            Assert.AreEqual(HostPage.Builder, Screens.Page, "back is where they came from");
             yield return Press(Key.Escape);
             Assert.AreEqual(HostPage.Settings, Screens.Page);
         }
@@ -598,10 +598,10 @@ namespace ImagineVR.Tests
         {
             string message = "The AI account has no credit left, or its key has reached its limit. Add credit or raise the limit at openrouter.ai, then ask again. Nothing was charged for finding that out.";
             _keychain.In = Test;
-            _played.Answers["GET /control/settings"] = _ => (200, "{\"revision\":1,\"preset\":\"balanced\",\"ceiling\":null,\"models\":{\"builder\":{\"id\":\"some-maker/a-model-with-a-remarkably-long-name-2026-preview\",\"name\":null,\"price\":{\"in\":0.1,\"out\":12.5}}},\"problems\":[]}");
+            _played.Answers["GET /control/settings"] = _ => (200, "{\"revision\":1,\"by\":\"openrouter\",\"preset\":\"balanced\",\"ceiling\":null,\"models\":{\"builder\":{\"id\":\"some-maker/a-model-with-a-remarkably-long-name-2026-preview\",\"name\":null,\"price\":{\"in\":0.1,\"out\":12.5}}},\"problems\":[]}");
             _played.Answers["POST /control/key/check"] = _ => (200, "{\"result\":\"out_of_credit\",\"message\":\"" + message + "\",\"budget\":{\"limit\":1000,\"left\":0,\"resets\":\"monthly\"},\"generation\":" + _played.Builds("set", "not_ready", "out_of_credit", message) + "}");
             Speech("missing", "damaged", "The files for speech recognition on this computer are damaged or not all there. Download them again.");
-            yield return At(HostPage.Key);
+            yield return At(HostPage.Builder);
             yield return UntilRead("a-remarkably-long-name");
             yield return Choose("Check the key");
             yield return UntilRead("Nothing was charged");
@@ -623,7 +623,7 @@ namespace ImagineVR.Tests
             yield return Choose("Remember on this Mac");
             yield return UntilRead("kept nowhere");
             Whole("not kept: ");
-            yield return At(HostPage.Key);
+            yield return At(HostPage.Builder);
             Whole("locked: ");
             yield return PasteKey("short");
             yield return Choose("Use for this session");

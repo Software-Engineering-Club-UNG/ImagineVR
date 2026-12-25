@@ -338,7 +338,7 @@ namespace ImagineVR.Tests
             for (int i = 0; i < home.Length + 1; i++) yield return Press(Key.Tab);
             Assert.AreEqual("AI provider button", Screens.Focus.name);
             yield return Press(Key.Enter);
-            Assert.AreEqual(HostPage.Key, Screens.Page, "what is to be set up has a page");
+            Assert.AreEqual(HostPage.Builder, Screens.Page, "what is to be set up has a page");
             yield return Press(Key.Escape);
             Assert.AreEqual("AI provider button", Screens.Focus.name);
             Assert.IsEmpty(service.Mended);

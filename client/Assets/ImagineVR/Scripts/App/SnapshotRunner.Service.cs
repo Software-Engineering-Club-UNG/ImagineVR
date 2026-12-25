@@ -23,6 +23,8 @@ namespace ImagineVR
             public string Builder = Haiku, Detail = Haiku, Ceiling = "null", Wrong = "";
             public string Checked, Refused, Preset = "balanced";
             public string Later;        // how building is once it has been given a key
+            public string By = "openrouter", Claude = "off";
+            public bool Movable;
             public string List = "\"state\":\"fresh\",\"fetched\":\"2026-12-24T09:30:00+00:00\",\"count\":400", Models = Many();
             public string Spent = "\"session\":{\"requests\":0,\"confirmed\":0,\"calculated\":0,\"estimated\":0,\"unpriced\":0},\"last_turn\":null,\"under_way\":{\"requests\":0,\"at_most\":0,\"unpriced\":0},\"unresolved_at_most\":0,\"ceiling\":null,\"left\":null";
             public KeyAnswer Keychain = KeyAnswer.NotThere;
@@ -46,12 +48,14 @@ namespace ImagineVR
             {
                 switch (what)
                 {
-                    case "/control/status": return "{\"instance\":\"played\",\"state\":\"ready\",\"speech\":" + Of("speech") + ",\"generation\":{" + Building + "},\"room\":{\"state\":\"closed\"}}";
+                    case "/control/status": return "{\"instance\":\"played\",\"state\":\"ready\",\"speech\":" + Of("speech") + ",\"generation\":{" + (By == "claude" ? Built() : Building) + "},\"builder\":{\"by\":\"" + By + "\",\"state\":\"" + Claude + "\"},\"room\":{\"state\":\"closed\"}}";
                     case "speech": case "/control/speech/download": case "/control/speech/cancel": case "/control/speech/check": return "{" + Speech + ",\"download\":{\"from\":\"huggingface.co\",\"licence\":\"MIT\",\"size\":147769510," + Download + "}}";
                     case "/control/key": Building = Later ?? "\"key\":\"set\",\"state\":\"unknown\",\"why\":\"not_asked\",\"message\":\"Nothing has been asked of the AI yet.\""; return "{" + Building + "}";
                     case "/control/key/check": return "{" + Checked + ",\"generation\":{" + Building + "}}";
-                    case "/control/settings": return "{\"revision\":1,\"preset\":\"" + Preset + "\",\"ceiling\":" + Ceiling + ",\"models\":{\"builder\":" + Builder + ",\"modelling\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") +
+                    case "/control/settings": return "{\"revision\":1,\"by\":\"" + By + "\",\"preset\":\"" + Preset + "\",\"ceiling\":" + Ceiling + ",\"models\":{\"builder\":" + Builder + ",\"modelling\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") +
                         ",\"detail\":" + Detail + ",\"characters\":" + Builder.Replace("\"chosen\":true", "\"chosen\":false") + "},\"problems\":[" + Wrong + "]" + Problems;
+                    case "/control/claude": return "{\"by\":\"" + By + "\",\"on\":" + (Claude == "off" ? "false" : "true") + ",\"state\":\"" + Claude + "\",\"line\":\"claude mcp add\",\"bundle\":\"/Applications/ImagineVR.app/Contents/Resources/ImagineVR.mcpb\",\"move_first\":" + (Movable ? "true" : "false") +
+                        ",\"say\":\"Build for ImagineVR: use only ImagineVR's tools. Read how to build, then wait for wishes and build them one after another until I say stop.\"}";
                     case "/control/models": case "/control/models/refresh": return "{\"catalogue\":{" + List + "},\"models\":[" + Models + "]}";
                     case "/control/spending": return "{" + Spent + "}";
                     case "/control/room": return "{" + Room + "}";
@@ -69,10 +73,14 @@ namespace ImagineVR
 
             public void Ask(string path, bool post, string body, float seconds, Action<ServiceAnswer> then)
             {
-                if (post && path == "/control/settings") Preset = MiniJson.ParseObject(body).Text("preset") ?? Preset;
+                if (post && path == "/control/settings") (Preset, By) = (MiniJson.ParseObject(body).Text("preset") ?? Preset, MiniJson.ParseObject(body).Text("by") ?? By);
+                if (post && path == "/control/claude") Claude = MiniJson.ParseObject(body).Yes("on") ? "waiting" : "off";
                 if (post && path == "/control/settings" && Refused != null) then(new ServiceAnswer(422, MiniJson.ParseObject("{\"code\":\"refused\",\"message\":\"Nothing was changed.\",\"problems\":[" + Refused + "]}")));
                 else then(Answer(Of(path.Split('?')[0])));
             }
+
+            string Built() => "\"by\":\"claude\",\"key\":\"none\"," + (Claude == "listening" || Claude == "building" ? "\"state\":\"ready\",\"why\":null,\"message\":\"Claude is " + Claude + ".\"" :
+                "\"state\":\"not_ready\",\"why\":\"" + (Claude == "off" ? "claude_off\",\"message\":\"Claude is switched off.\"" : "claude_not_listening\",\"message\":\"" + (Claude == "waiting" ? "No Claude is connected yet." : "Claude is connected and not waiting for wishes.") + "\""));
 
             static ServiceAnswer Answer(string said) => said[0] == '[' ? new ServiceAnswer(200, null, MiniJson.Parse(said) as List<object>) : new ServiceAnswer(200, MiniJson.ParseObject(said));
 
@@ -132,6 +140,8 @@ namespace ImagineVR
             Keyed(p);
             p.Checked = "\"result\":\"" + result + "\",\"message\":\"" + message + "\",\"budget\":" + budget;
         };
+
+        static Action<PlayedOne> Claudes(string state) => p => (p.By, p.Claude) = ("claude", state);
 
         static Action<PlayedOne> Unheard(string speech, string download) => p => { p.Speech = speech; p.Download = download; };
         const string NoWeights = "\"state\":\"missing\",\"code\":\"no_weights\",\"message\":\"The files for speech recognition are not on this computer yet.\"";
@@ -196,18 +206,30 @@ namespace ImagineVR
             new Setup("home-first-start", HostPage.Home, p => p.Speech = NoWeights),
             new Setup("home-downloading", HostPage.Home, p => { Unheard(NoWeights, "\"state\":\"running\",\"done\":73000000,\"lacking\":0")(p); Keyed(p); }),
             new Setup("settings-hub", HostPage.Settings, p => { Keyed(p); p.Speech = NoWeights; }),
-            new Setup("key-none", HostPage.Key, p => { }),
-            new Setup("key-typed", HostPage.Key, p => { }, Types("sk-or-test")),
-            new Setup("key-session", HostPage.Key, p => p.Speech = NoWeights, Types("sk-or-test"), Presses("Use for this session")),
-            new Setup("key-accepted", HostPage.Key, Checking("accepted", "Key accepted, model selected.", "{\"limit\":20,\"left\":12.5,\"resets\":\"monthly\"}"), Presses("Check the key")),
-            new Setup("key-rejected", HostPage.Key, Checking("key_rejected", "The AI provider doesn't accept the key this server has. Put in another one.", "null"), Presses("Check the key")),
-            new Setup("key-found-wrong", HostPage.Key, p => { Keyed(p); p.Later = "\"key\":\"set\",\"state\":\"not_ready\",\"why\":\"key_rejected\",\"message\":\"The AI provider doesn't accept the key this server has. Put in another one.\""; }),
-            new Setup("key-no-credit", HostPage.Key, Checking("out_of_credit", "The AI account has no credit left, or its key has reached its limit. Add credit or raise the limit, then ask again.", "{\"limit\":5,\"left\":0,\"resets\":\"monthly\"}"), Presses("Check the key")),
-            new Setup("key-offline", HostPage.Key, Checking("no_network", "The AI can't be reached. Is this computer on the internet?", "null"), Presses("Check the key")),
-            new Setup("key-forget", HostPage.Key, Keyed, Presses("Forget")),
-            new Setup("key-replace", HostPage.Key, Keyed, Presses("Replace")),
-            new Setup("key-keychain-locked", HostPage.Key, p => p.Keychain = KeyAnswer.Locked, Types("sk-or-test"), Presses("Remember on this Mac")),
-            new Setup("key-keychain-none", HostPage.Key, p => p.Keychain = KeyAnswer.Unavailable),
+            new Setup("key-none", HostPage.Builder, p => { }),
+            new Setup("key-typed", HostPage.Builder, p => { }, Types("sk-or-test")),
+            new Setup("key-session", HostPage.Builder, p => p.Speech = NoWeights, Types("sk-or-test"), Presses("Use for this session")),
+            new Setup("key-accepted", HostPage.Builder, Checking("accepted", "Key accepted, model selected.", "{\"limit\":20,\"left\":12.5,\"resets\":\"monthly\"}"), Presses("Check the key")),
+            new Setup("key-rejected", HostPage.Builder, Checking("key_rejected", "The AI provider doesn't accept the key this server has. Put in another one.", "null"), Presses("Check the key")),
+            new Setup("key-found-wrong", HostPage.Builder, p => { Keyed(p); p.Later = "\"key\":\"set\",\"state\":\"not_ready\",\"why\":\"key_rejected\",\"message\":\"The AI provider doesn't accept the key this server has. Put in another one.\""; }),
+            new Setup("key-no-credit", HostPage.Builder, Checking("out_of_credit", "The AI account has no credit left, or its key has reached its limit. Add credit or raise the limit, then ask again.", "{\"limit\":5,\"left\":0,\"resets\":\"monthly\"}"), Presses("Check the key")),
+            new Setup("key-offline", HostPage.Builder, Checking("no_network", "The AI can't be reached. Is this computer on the internet?", "null"), Presses("Check the key")),
+            new Setup("key-forget", HostPage.Builder, Keyed, Presses("Forget")),
+            new Setup("key-replace", HostPage.Builder, Keyed, Presses("Replace")),
+            new Setup("key-keychain-locked", HostPage.Builder, p => p.Keychain = KeyAnswer.Locked, Types("sk-or-test"), Presses("Remember on this Mac")),
+            new Setup("key-keychain-none", HostPage.Builder, p => p.Keychain = KeyAnswer.Unavailable),
+            new Setup("claude-off", HostPage.Builder, p => { }, Presses("Claude")),
+            new Setup("claude-waiting", HostPage.Builder, Claudes("off"), Presses("Switch on")),
+            new Setup("claude-line-copied", HostPage.Builder, Claudes("waiting"), Presses("Copy the line for Claude Code")),
+            new Setup("claude-connected", HostPage.Builder, Claudes("connected")),
+            new Setup("claude-listening", HostPage.Builder, Claudes("listening")),
+            new Setup("claude-building", HostPage.Builder, Claudes("building")),
+            new Setup("claude-move-first", HostPage.Builder, p => { Claudes("off")(p); p.Movable = true; }),
+            new Setup("claude-home", HostPage.Home, Claudes("connected")),
+            new Setup("claude-home-ready", HostPage.Home, Claudes("listening")),
+            new Setup("claude-settings", HostPage.Settings, Claudes("listening")),
+            new Setup("claude-spending", HostPage.Spending, Claudes("listening")),
+            new Setup("claude-choices", HostPage.Choices, Claudes("listening")),
             new Setup("speech-missing", HostPage.Speech, p => p.Speech = NoWeights),
             new Setup("speech-downloading", HostPage.Speech, Unheard(NoWeights, "\"state\":\"running\",\"done\":73000000,\"lacking\":0")),
             new Setup("speech-broken-off", HostPage.Speech, Unheard(NoWeights, "\"state\":\"failed\",\"code\":\"source_down\",\"message\":\"The download of the speech recognition files broke off. Try again to go on from there.\",\"done\":90000000,\"lacking\":0")),
@@ -246,7 +268,7 @@ namespace ImagineVR
             HostWords.Today = () => new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
             foreach (Setup each in AllSetups)
             {
-                if (!all && !new[] { "key-typed", "speech-downloading", "choices-gone", "models-dearer", "spending-limit-near", "settings-hub", "hosting-code", "hosting-active", "review", "review-timeline", "feedback-markers", "export-made", "watch-host-only" }.Contains(each.Name)) continue;
+                if (!all && !new[] { "key-typed", "claude-line-copied", "speech-downloading", "choices-gone", "models-dearer", "spending-limit-near", "settings-hub", "hosting-code", "hosting-active", "review", "review-timeline", "feedback-markers", "export-made", "watch-host-only" }.Contains(each.Name)) continue;
                 var played = new PlayedOne();
                 each.Is(played);
                 HostApp.Made = played.Service;

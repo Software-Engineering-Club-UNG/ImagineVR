@@ -401,6 +401,8 @@
    "recovered": 1,
    "ended": 0,
    "open": 0,
+   "never_came_back": 0,
+   "app_left_ms": null,
    "why": {
     "closed": 1
    },

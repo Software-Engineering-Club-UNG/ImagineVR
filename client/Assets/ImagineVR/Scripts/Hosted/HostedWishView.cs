@@ -83,6 +83,7 @@ namespace ImagineVR
             {
                 case "heard": return "Waiting for its turn…";
                 case "transcribing": return "Transcribing on the Mac…";
+                case "waiting": return "Waiting for Claude…";
                 case "asking": return "Thinking…";
                 case "building": return "Building…";
                 case "done": return "Done.";
@@ -115,6 +116,12 @@ namespace ImagineVR
                 case "no_network":
                 case "too_often":
                     return "Say it again in a while.";
+                case "claude_off":
+                    return "Switch Claude on at the Mac, then ask again.";
+                case "claude_not_listening":
+                    return "On the Mac, tell Claude to build for ImagineVR, then ask again.";
+                case "claude_busy":
+                    return "Ask again when Claude has finished the last one.";
                 case "refused":
                     return "Ask for something else.";
                 case "full":
@@ -130,6 +137,9 @@ namespace ImagineVR
                 case "broke":
                 case "nobody_there":
                 case "lost_place":
+                case "claude_gone":
+                case "claude_slow":
+                case "claude_gave_up":
                     return "Say it again.";
                 default:
                     return "Something went wrong. Try again.";

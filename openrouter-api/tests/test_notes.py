@@ -374,27 +374,40 @@ def ended(tmp_path, *more) -> tuple[list, dict]:
     return [(note["weight"], note["title"]) for note in notes.plain(made)], made["case"]["figures"]["breaks"]
 
 
+def reviewed(tmp_path) -> tuple:
+    """What the Mac's Review page counts of the session that `ended` wrote."""
+    breaks = review.overview(tmp_path, PLAYED)["breaks"]
+    return breaks["n"], breaks["recovered"], breaks["never_came_back"], breaks["app_left_ms"]
+
+
 MENDED = ("hurts", "The line between the headset and the Mac was lost")
 GONE = "The headset went and did not come back: it was switched off, left, or lost the network"
 LOST = [(90_000, "service", "link", {"what": "closed", "code": None}), (90_010, "service", "room", {"state": "suspended", "why": "closed"}),
         (150_000, "service", "room", {"state": "ending", "why": "too_late"})]
 
 
+def test_a_goodbye_after_it_was_taken_off_is_no_break_either(tmp_path):
+    ended(tmp_path, *LOST[:2], (95_000, "service", "link", {"what": "closed", "code": "left"}))
+    assert reviewed(tmp_path) == (1, 1, 0, 90_010)
+
+
 def test_a_goodbye_is_no_trouble(tmp_path):
     said, breaks = ended(tmp_path, (90_000, "service", "link", {"what": "closed", "code": "left"}))
-    assert said == [MENDED] and "never_came_back" not in breaks
+    assert said == [MENDED] and "never_came_back" not in breaks and reviewed(tmp_path) == (1, 1, 0, None)
 
 
-@pytest.mark.parametrize("sign", [(89_000, "headset", "unclosed", {"code": "away"}), (80_000, "service", "room", {"state": "suspended", "why": "not_ready"})])
-def test_an_app_that_was_put_away_is_how_somebody_stopped(tmp_path, sign):
+@pytest.mark.parametrize("sign, since", [((89_000, "headset", "unclosed", {"code": "away"}), 90_010), ((80_000, "service", "room", {"state": "suspended", "why": "not_ready"}), 80_000)])
+def test_an_app_that_was_put_away_is_how_somebody_stopped(tmp_path, sign, since):
     said, breaks = ended(tmp_path, sign, *LOST)
     assert said == [MENDED]
     assert breaks["never_came_back"] == 1 and breaks["app_left_ms"] == 90_000
+    assert reviewed(tmp_path) == (1, 1, 0, since) and breaks["n"] == 1, "the end is no break, by either"
 
 
 def test_a_headset_that_just_went_is_odd_and_apart_from_the_breaks_that_were_mended(tmp_path):
     said, breaks = ended(tmp_path, *LOST)
     assert said == [MENDED, ("odd", GONE)] and breaks["never_came_back"] == 1 and "app_left_ms" not in breaks
+    assert reviewed(tmp_path) == (2, 1, 1, None) and breaks["n"] == 2
 
 
 @pytest.mark.parametrize("sign", [(91_000, "headset", "unclosed", {}), (120_000, "headset", "link", {"what": "closed", "code": "wrong_version"})])

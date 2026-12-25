@@ -9,7 +9,7 @@ using UnityEngine.UI;
 
 namespace ImagineVR
 {
-    public enum HostPage { Home, Hosting, Settings, Help, Key, Speech, Choices, Models, Spending, CloseHosting, Review, Feedback, Export, Watch }
+    public enum HostPage { Home, Hosting, Settings, Help, Builder, Speech, Choices, Models, Spending, CloseHosting, Review, Feedback, Export, Watch }
 
     /// <summary>
     /// The host's screens: Home, and those that lead from it. They are made once and shown one at a time, laid out by hand for a
@@ -41,6 +41,8 @@ namespace ImagineVR
         public HostService Service { get; }
         /// <summary>Opens a page in the browser, because somebody pressed for it. (A test puts another here.)</summary>
         public Action<string> Open = Application.OpenURL;
+        /// <summary>Puts something where it can be pasted from, because somebody pressed for it. (A test puts another here.)</summary>
+        public Action<string> Copy = text => GUIUtility.systemCopyBuffer = text;
         /// <summary>The active hosted world on the Mac, if any, for the consent-gated spectator view (#287).</summary>
         public Func<HostWorld> World;
 
@@ -54,7 +56,7 @@ namespace ImagineVR
         readonly Dictionary<HostPage, HostSheet> _sheets = new Dictionary<HostPage, HostSheet>();
         /// <summary>The pages that led here, and what had the focus there.</summary>
         readonly Stack<(HostPage Page, HostButton Focus)> _from = new Stack<(HostPage, HostButton)>();
-        HostButton _toKey, _toSpeech, _toChoices, _toSpending, _skip, _still, _typedInto;
+        HostButton _toBuilder, _toSpeech, _toChoices, _toSpending, _skip, _still, _typedInto;
         TextMeshProUGUI _kept, _keys;
         Action _confirmClose;
         bool _laid;
@@ -113,7 +115,7 @@ namespace ImagineVR
                 "If discovery is blocked, check ImagineVR under Privacy & Security > Local Network in System Settings. If the Mac's firewall blocks incoming connections, allow ImagineVR.");
             Choices();
             ClosePage();
-            _sheets[HostPage.Key] = new KeySheet(this);
+            _sheets[HostPage.Builder] = new BuilderSheet(this);
             _sheets[HostPage.Speech] = new SpeechSheet(this);
             _sheets[HostPage.Choices] = new ChoicesSheet(this);
             _sheets[HostPage.Models] = new ModelsSheet(this);
@@ -181,7 +183,7 @@ namespace ImagineVR
                 left += to.Explain(NotKnown) + 12f;
                 return to;
             }
-            _toKey = To("AI key", HostPage.Key);
+            _toBuilder = To("Who builds", HostPage.Builder);
             _toSpeech = To("Speech", HostPage.Speech);
             _toChoices = To("Quality and model", HostPage.Choices);
             _toSpending = To("Spending", HostPage.Spending);
@@ -191,7 +193,7 @@ namespace ImagineVR
             // room for the longer of the two things it may say
             y += Mathf.Max(_still.Explain(MacAsks), _still.Explain(OwnChoice)) + 12f;
             _kept = HostLook.Write(at, "Kept", Right, y, Wide, 40f, 14.5f, HostLook.Yellow);
-            _fixed[HostPage.Settings] = new[] { _toKey, _toSpeech, _toChoices, _toSpending, _skip, _still, Finish(sheet, Mathf.Max(left, y + 26f)) };
+            _fixed[HostPage.Settings] = new[] { _toBuilder, _toSpeech, _toChoices, _toSpending, _skip, _still, Finish(sheet, Mathf.Max(left, y + 26f)) };
             Mark();
         }
 
@@ -222,14 +224,28 @@ namespace ImagineVR
         {
             KeyPlace key = Service.Key;
             string first = NotKnown, speech = Service.Speech.Text("state"), fetching = Service.Speech.Under("download").Text("state");
-            _toKey.Note.text = !Service.Runs ? first : key == KeyPlace.None ? "There is no key yet." : key == KeyPlace.Reading ? "Waiting for the Keychain." :
-                key == KeyPlace.Keychain ? "There is one, and it is remembered on this Mac." : "There is one, until ImagineVR is closed.";
+            bool claude = Service.ByClaude;
+            _toBuilder.Note.text = !Service.Runs ? first : claude ? "Claude. " + ClaudeIs(Service.ClaudeIs) : "OpenRouter. " + (key == KeyPlace.None ? "There is no key yet." : key == KeyPlace.Reading ? "Waiting for the Keychain." :
+                key == KeyPlace.Keychain ? "The key is remembered on this Mac." : "There is a key, until ImagineVR is closed.");
             _toSpeech.Note.text = speech == null ? first : fetching == "running" || fetching == "checking" ? "Its files are being fetched." : speech == "ready" ? "Ready." : speech == "loading" ? "Getting ready." :
                 speech == "missing" ? "Its files are not here yet." : "It isn't working.";
             Dictionary<string, object> chosen = Service.Choices;
-            _toChoices.Note.text = chosen == null ? NotKnown : ChoicesSheet.Wrong(chosen, "models.builder") != null ? "! The model that builds can't be used." :
+            _toChoices.Note.text = chosen == null ? NotKnown : claude ? "For OpenRouter. Claude builds now." : ChoicesSheet.Wrong(chosen, "models.builder") != null ? "! The model that builds can't be used." :
                 Terminal.Plain(char.ToUpperInvariant(chosen.Text("preset")[0]) + chosen.Text("preset").Substring(1) + ", with " + HostWords.Cut(ChoicesSheet.Name(chosen.Under("models").Under("builder")), 34) + ".");
-            _toSpending.Note.text = chosen == null ? NotKnown : chosen.Number("ceiling") is double limit ? "The limit is " + HostWords.Dollars(limit) + "." : "There is no limit.";
+            _toSpending.Note.text = chosen == null ? NotKnown : claude ? "Nothing is spent on OpenRouter while Claude builds." : chosen.Number("ceiling") is double limit ? "The limit is " + HostWords.Dollars(limit) + "." : "There is no limit.";
+        }
+
+        static string ClaudeIs(string state)
+        {
+            switch (state)
+            {
+                case "off": return "It is switched off.";
+                case "waiting": return "It isn't connected.";
+                case "connected": return "It isn't waiting for wishes.";
+                case "listening": return "It is waiting for wishes.";
+                case "building": return "It is building.";
+                default: return "";
+            }
         }
 
         const string NotKnown = "Not known until the service runs.";
@@ -370,7 +386,7 @@ namespace ImagineVR
         /// <summary>What there is to set up has a page. The rest is tried again.</summary>
         void Press(Row row)
         {
-            if (row.Shown.Is == Told.Kind.Setup) Go(row.Part == Part.Speech ? HostPage.Speech : _readiness().Of(row.Part).Code == "model_unavailable" ? HostPage.Choices : HostPage.Key);
+            if (row.Shown.Is == Told.Kind.Setup) Go(row.Part == Part.Speech ? HostPage.Speech : _readiness().Of(row.Part).Code == "model_unavailable" ? HostPage.Choices : HostPage.Builder);
             else _readiness().Mend(row.Part);
         }
 

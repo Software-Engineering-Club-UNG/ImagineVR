@@ -346,8 +346,10 @@ namespace ImagineVR
                     return new Standing { State = speech.Text("state"), Code = code, Message = speech.Text("message"), Retry = code == "load_failed" || code == "not_heard" };
                 case Part.Provider:
                     Dictionary<string, object> building = Known.Under("generation");
-                    if (building != null && Key == KeyPlace.Reading) return new Standing { State = "unknown", Code = "reading" };
-                    return new Standing { State = building.Text("state"), Code = building.Text("why"), Message = building.Text("message") };
+                    bool claude = building.Text("by") == "claude";
+                    if (building != null && Key == KeyPlace.Reading && !claude) return new Standing { State = "unknown", Code = "reading" };
+                    string why = claude && building.Text("state") == "not_ready" && ClaudeIs == "connected" ? "claude_connected" : building.Text("why");
+                    return new Standing { State = building.Text("state"), Code = why, Message = building.Text("message") };
                 default: return new Standing { State = HostedRoom.Text("state") };
             }
         }

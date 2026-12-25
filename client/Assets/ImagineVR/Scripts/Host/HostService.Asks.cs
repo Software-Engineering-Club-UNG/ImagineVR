@@ -71,7 +71,7 @@ namespace ImagineVR
         void Down()
         {
             Key = KeyPlace.None;
-            Choices = Catalogue = Spent = null;
+            Choices = Catalogue = Spent = Claude = null;
             Models = null;
             News++;
         }
@@ -125,6 +125,33 @@ namespace ImagineVR
                 else ReadChoices();
                 Heard("", ServiceAnswer.Lost);
                 then(answer);
+            });
+        }
+
+        // ------------------------------------------------------------------ Claude, who may build in the place of OpenRouter (#325)
+
+        /// <summary>It is Claude who is chosen. Whether it is let in is another matter.</summary>
+        public bool ByClaude => Choices.Text("by") == "claude";
+        /// <summary>How it stands, as the last status had it, or null.</summary>
+        public string ClaudeIs => Known.Under("builder").Text("state");
+        /// <summary>The same with what it takes to let it in, as `/control/claude` has it, or null as long as nobody has asked.</summary>
+        public Dictionary<string, object> Claude { get; private set; }
+
+        public void ReadClaude() => OfClaude(null, null);
+        /// <summary>Opens its door, or shuts it at once, also halfway through a wish. Only because somebody pressed for it.</summary>
+        public void LetClaudeIn(bool on, Action<ServiceAnswer> then) => OfClaude(new Dictionary<string, object> { ["on"] = on }, then);
+
+        void OfClaude(Dictionary<string, object> said, Action<ServiceAnswer> then)
+        {
+            Ask("/control/claude", said != null, said, 10f, answer =>
+            {
+                if (answer.Good)
+                {
+                    bool news = Claude.Text("state") != answer.Said.Text("state") || Claude.Text("line") != answer.Said.Text("line");
+                    Claude = answer.Said;
+                    if (news) Heard("", ServiceAnswer.Lost);        // the other pages go by the status
+                }
+                then?.Invoke(answer);
             });
         }
 
