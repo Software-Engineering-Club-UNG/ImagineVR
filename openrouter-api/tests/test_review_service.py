@@ -82,7 +82,7 @@ def written(tmp_path) -> list[dict]:
 async def begun(mac, wearer, request: str, asks: int = 1) -> None:
     port, wishes = mac.hosting.headset_door.port, mac.hosting.wishes
     await wearer.wishes(port, request, "a boat")
-    wishes.begins(request, lambda: None)
+    wishes.begins(request, lambda *_: None)
     wishes.goes(request)
     for _ in range(asks):
         wishes.asks(request, mac.room.participant, "director")
