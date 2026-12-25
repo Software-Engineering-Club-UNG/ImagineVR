@@ -248,8 +248,11 @@ def _used(port: int, secret: str, app: Path | None) -> dict:
     """
     path = ""
     try:
-        for path, body in (("/control/feedback", None), ("/control/research/delete", b"{}"), ("/control/export/preview?session_id=" + "0" * 16, None)):
+        for path, body in (("/control/feedback", None), ("/control/reviews", None), ("/control/research/delete", b"{}"), ("/control/export/preview?session_id=" + "0" * 16, None)):
             _asked(port, secret, path, body)
+        room = _asked(port, secret, "/control/room", None)
+        if not isinstance(room.get("watch"), dict) or room["watch"].get("watch") is not False:
+            raise Failed("the fresh room did not report Host-only watch state")
         path = "/control/export"
         made = _asked(port, secret, path, json.dumps({"session_id": "0" * 16}).encode())
         path = "/control/export/delete"
