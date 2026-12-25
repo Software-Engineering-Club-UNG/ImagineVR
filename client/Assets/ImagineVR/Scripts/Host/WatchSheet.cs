@@ -431,7 +431,7 @@ namespace ImagineVR
             string no = No(world, _tray.Kind);
             bool good = choice.Good && no == null;
             string enter = _byKeys ? "Enter" : "Click";
-            _tip.text = !choice.Good ? Places.Words(choice.No) : no == "cooldown" ? "Wait " + Seconds(world.Offers.Wait) + "." : no != null ? RoverAsks.Words(no)
+            _tip.text = !choice.Good ? Places.Words(choice.No) : no == "cooldown" ? "Wait " + Seconds(world.Offers.Wait) + "." : no != null ? (_tray.Kind == Rover.Kind ? RoverAsks.Words(no) : Offers.Words(no))
                 : choice.Beacon ? "No safe way. " + enter + " to light it." : enter + (_tray.Kind == Rover.Kind ? " to set it down." : " to send.");
             _tip.color = good ? HostLook.Green : HostLook.Yellow;
             RectTransform view = _view.rectTransform;

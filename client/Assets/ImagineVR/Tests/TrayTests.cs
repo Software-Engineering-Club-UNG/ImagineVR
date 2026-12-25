@@ -112,6 +112,7 @@ namespace ImagineVR.Tests
         {
             _answers = Taken;
             _skipped = _leased = _pose = _version = _heard = _roversAsked = _roversEnded = 0;
+            _a = 0;
             _service = new HostedWorldTests.Service();
             _world = HostWorld.Of(null, authority => new HostedWorld(_service.Port, _service.Port, "token", authority, () => HostedClock.Now * 1000.0 + _skipped,
                 () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + _skipped, "none"));
