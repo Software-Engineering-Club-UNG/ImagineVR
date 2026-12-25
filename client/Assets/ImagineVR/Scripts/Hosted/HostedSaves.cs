@@ -46,7 +46,8 @@ namespace ImagineVR
 
         public sealed class Announced
         {
-            public string Id, Sha256;
+            /// <summary>`Snapshot` is what it is fetched by. `Id` is the save's: the same world may be fetched for another reason too.</summary>
+            public string Id, Snapshot, Sha256;
             public long G, Rev, Tick;
             public int Bytes;
             public bool Begun;
@@ -248,6 +249,7 @@ namespace ImagineVR
             var info = new Announced
             {
                 Id = id,
+                Snapshot = said.Text("snapshot"),
                 Sha256 = said.Text("sha256"),
                 G = (long)(said.Number("g") ?? 0),
                 Rev = (long)(said.Number("rev") ?? 0),

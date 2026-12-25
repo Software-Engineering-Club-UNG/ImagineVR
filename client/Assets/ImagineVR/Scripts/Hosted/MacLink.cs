@@ -900,7 +900,7 @@ namespace ImagineVR
             string sha256 = null;
             try
             {
-                data = await Task.Run(() => attempt.Carrier.Fetch("/v1/hosted/snapshot/" + what.Id, pass, what.Bytes)).ConfigureAwait(false);
+                data = await Task.Run(() => attempt.Carrier.Fetch("/v1/hosted/snapshot/" + what.Snapshot, pass, what.Bytes)).ConfigureAwait(false);
                 if (data != null) sha256 = Crypto.Hex(Crypto.Sha256(data));
             }
             catch (Exception e) { SessionLog.Write("hosted", "what", "save_not_fetched", "type", Kinds(e)); }

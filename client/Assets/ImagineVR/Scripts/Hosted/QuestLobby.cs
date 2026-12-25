@@ -17,7 +17,7 @@ namespace ImagineVR
         const float Width = 900f, Height = 720f;
         const float ScanSeconds = 25f;
 
-        enum Page { Home, Nearby, Known, Scan, Saves, Privacy, Feedback, Connecting }
+        enum Page { Home, Nearby, Known, Scan, Saves, Privacy, Feedback, Typing, Connecting }
 
         readonly List<(string Label, Action Do)> _options = new List<(string, Action)>(Rows);
         readonly TextMeshProUGUI[] _labels = new TextMeshProUGUI[Rows];
@@ -54,6 +54,9 @@ namespace ImagineVR
         string _pointFile, _olderFile;
         bool _hadSession, _feedbackFromMenu;
         Page _savesFrom, _privacyFrom;
+        KeyPad _letters;
+        string _typeNotice;
+        bool _pulled, _sent;       // the trigger has written a letter already; it went, and the fingers are still on the buttons
 
         void Awake()
         {
@@ -78,6 +81,7 @@ namespace ImagineVR
             for (int i = 0; i < Rows; i++)
                 _labels[i] = HostLook.Write(_panel, "Choice", 57f, 265f + i * 48f, 786f, 40f, 28f, HostLook.Bright);
             _foot = HostLook.Write(_panel, "Controls", 48f, 662f, 820f, 40f, 21f, HostLook.Dim);
+            _letters = new KeyPad(_panel);
             _play = HostedPlay.Of(transform, _rig);
             _link = MacLink.OfThisHeadset(_play.Follower);
             _play.Types = text => _link.Wish(text);
@@ -134,8 +138,12 @@ namespace ImagineVR
             if (_page == Page.Scan && !_paused && _focused) ReadScan();
             LinkState state = _link.State;
             World world = _play.Follower.World;
-            if (state != LinkState.Playing) _menu = _reset = _workshopDoneOpen = false;
-            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = _workshopDoneOpen = _looked = false; }
+            if (state != LinkState.Playing)
+            {
+                _menu = _reset = _workshopDoneOpen = false;
+                if (_page == Page.Typing) Go(Page.Connecting);      // what is written stays for when they are back
+            }
+            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = _workshopDoneOpen = _looked = false; if (_page == Page.Typing) Go(Page.Connecting); }
             // in the world the panel is only there when they want it
             _play.Workshop = _link.Workshop;
             _play.WatchLabel = _link.WatchLabel;
@@ -189,7 +197,9 @@ namespace ImagineVR
             if (!_focused || _paused) return;
             if (plays) return;
             if (_rig.FoldPressed) Place();
-            if (state == LinkState.WantsCode && _page == Page.Connecting) CodeInput();
+            _letters.Show(_page == Page.Typing);
+            if (_page == Page.Typing) Write();
+            else if (state == LinkState.WantsCode && _page == Page.Connecting) CodeInput();
             else Selection();
             Draw(state);
         }
@@ -207,7 +217,9 @@ namespace ImagineVR
             }
             _focus.gameObject.SetActive(_options.Count > 0);
             HostLook.Move(_focus.rectTransform, 40f, 258f + (_selected - _first) * 48f, 820f, 43f);
-            _foot.text = state == LinkState.WantsCode && _page == Page.Connecting
+            _foot.text = _page == Page.Typing
+                ? $"point and {Controls.Pull(true, true).ToLowerInvariant()}, or {Controls.StickR.Name(true)} and {Controls.Talk.Name(true)} · {Controls.Alt.Name(true)} back"
+                : state == LinkState.WantsCode && _page == Page.Connecting
                 ? $"{Controls.StickR.Name(true)} edit · {Controls.Talk.Name(true)} submit · {Controls.Alt.Name(true)} back"
                 : (_options.Count > Rows ? $"{_selected + 1} of {_options.Count} · " : "") + $"{Controls.StickR.Name(true)} select · {Controls.Talk.Name(true)} choose · {Controls.Alt.Name(true)} back · {Controls.Fold.Name(true)} recenter";
         }
@@ -281,6 +293,10 @@ namespace ImagineVR
                         if (_feedbackFromMenu) Go(Page.Connecting);
                     });
                     Option("Back", () => Go(Page.Connecting));
+                    break;
+                case Page.Typing:
+                    title = "Type a request";
+                    text = (_typeNotice ?? "It goes to the AI, as if you had said it.") + "\n" + _letters.Draft;
                     break;
                 case Page.Scan:
                     title = "Scan desktop QR";
@@ -371,6 +387,10 @@ namespace ImagineVR
                             {
                                 if (_link.Act("reset", null) != null) _menu = _reset = false;
                             });
+                            if (!_link.Workshop) Option("Try local workshop", () =>
+                            {
+                                if (_link.StartWorkshop() != null) _menu = _reset = false;
+                            });
                         }
                         else
                         {
@@ -378,13 +398,10 @@ namespace ImagineVR
                                 (_link.WatchLabel != null ? _link.WatchLabel + " · " : "") +
                                 (_link.ResearchEnabled ? "Research recording: ON · " : "") + SavedStatusText();
                             Option("Back to the world", () => _menu = false);
+                            Option("Type a request", () => { _typeNotice = null; Go(Page.Typing); });
                             Option("Mark feedback", () => { _feedbackFromMenu = true; _feedbackNotice = null; Go(Page.Feedback); });
                             Option("Watching & privacy", () => OpenPrivacy(Page.Connecting));
                             if (_link.WatchEnabled) Option("Return to Host only", _link.ReturnToHostOnly);
-                            if (!_link.Workshop) Option("Try local workshop", () =>
-                            {
-                                if (_link.StartWorkshop() != null) _menu = false;
-                            });
                             Option("Saves", () => OpenSaves(Page.Connecting));
                             Option("Start over…", () => { _reset = true; _selected = 0; });
                         }
@@ -497,6 +514,50 @@ namespace ImagineVR
             if (_rig.AltPressed) Leave();
         }
 
+        /// <summary>
+        /// Letters, and at the end the wish. The world hears none of it: the panel is before it until the fingers are off the buttons again, or what
+        /// they hold would go off with the last pull, and the microphone open with the last press.
+        /// </summary>
+        void Write()
+        {
+            float pull = _rig.Trigger(true);
+            bool pulls = pull > 0.55f && !_pulled;
+            _pulled = pull > (_pulled ? 0.3f : 0.55f);
+            if (_sent)
+            {
+                if (_pulled || _rig.TalkHeld) return;
+                _sent = _menu = false;
+                Go(Page.Connecting);
+                return;
+            }
+            if (_rig.AltPressed) { Go(Page.Connecting); return; }
+            _letters.Steer(_rig.Stick, Time.unscaledTime);
+            bool points = _letters.Point(PointsAt());
+            if (!_rig.TalkPressed && !(pulls && points)) return;
+            _rig.Haptic(true, 0.2f, 0.02f);
+            switch (_letters.Press())
+            {
+                case KeyPad.Act.Wrote: _typeNotice = null; break;
+                case KeyPad.Act.Send when _play.Type(_letters.Text.Trim()):
+                    _letters.Clear();
+                    _typeNotice = "Sent.";
+                    _sent = true;
+                    break;
+                case KeyPad.Act.Send: _typeNotice = "Not sent just now. It is still here."; break;
+            }
+        }
+
+        /// <summary>Where on the panel the right hand points, from the top left corner.</summary>
+        Vector2? PointsAt()
+        {
+            if (!_rig.XrActive) return null;
+            Transform hand = _rig.RightHand;
+            var ray = new Ray(hand.position, hand.rotation * _rig.AimOffset(true) * Vector3.forward);
+            if (!new Plane(_panel.forward, _panel.position).Raycast(ray, out float far) || far > 6f) return null;
+            Vector3 at = _panel.InverseTransformPoint(ray.GetPoint(far));
+            return new Vector2(at.x + Width / 2f, Height / 2f - at.y);
+        }
+
         void Selection()
         {
             Vector2 move = Stick();
@@ -547,7 +608,8 @@ namespace ImagineVR
             _page = page;
             _link.Nearby.Search(this, page == Page.Nearby && !_paused);
             _selected = _listPage = 0;
-            _leaving = _looked = false;
+            _leaving = _looked = _sent = false;
+            _pulled = true;      // a trigger that is held while the panel turns has to be let go of first
         }
 
         static bool SpatialAllowed()
