@@ -1,0 +1,27 @@
+# What is known to be missing or wrong
+
+Meeting one of these is no news, but how much it bothers you is.
+
+## Never tried
+
+- **Anything on a real Quest 3S**: whether the headset finds and reaches the Mac, the camera reading the code, the microphone, hands, sound, comfort and frame rate.
+- A Mac other than the one that made the app, and a new user account there. The app is signed for local use and not notarized.
+- A whole evening of play. The longest run was 30 minutes with a simulated headset, and little was built in it.
+- Building with a real AI model from the packed app. What is tried without one is every step around it.
+
+## Put off until there is a headset
+
+- A snap turn while holding something can throw it (#53). The hand that throws can knock what it threw.
+- Getting out of a looping roller coaster or a guided ride (#49); weapons and throttle of aircraft on one control (#50); sitting off centre in a cockpit (#51); height and place on rails after loading (#64).
+- Walking beneath a raised floor (#70).
+- Recording that is cut off when the headset is interrupted (#58).
+- What the panel says to do when the server cannot be reached while playing alone (#54): do not start over, it clears the world.
+- No choice of worlds with the controllers while playing alone (#86), no comfort menu (#88), no pointing at a thing and saying "this" (#82), no drawing of roads by hand (#87).
+- Frame rate has never been measured on a Quest 3S (#96, #97), nor memory after many worlds (#98). If it gets slower over an hour, say after how long.
+
+## Not in this beta
+
+- Somebody at the Mac can watch, and cannot take part yet (#288, #289).
+- One headset at a time. A Quest 3S and a Mac with Apple silicon only: no Windows, no other headset.
+- Typing works in a world of the Mac. Alone on the headset there is only the voice, and that needs a developer's server.
+- Capital letters on the headset's keyboard.

@@ -1,9 +1,13 @@
 # What to look at on the headset
 
 Nobody has done any of this yet on a Quest 3S. Write **good**, **bad** or **skipped** beside each, and for a bad one what you did last. Marking the moment in the headset (X, then **Mark feedback**) is worth more than a long note.
-Stop whenever you feel unwell: that is a result too. The way through is in [the guide](first-play.md).
+Stop whenever you feel unwell: that is a result too. How everything works is in [START-HERE.md](START-HERE.md), but do part 0 before you read it.
 
 Build: ______  Date: ______  Wi-Fi or cable at the Mac: ______
+
+## 0. First impressions (before you read anything)
+
+Open the Mac app and see how far you get on your own: what is it, where does the AI key go, how does one host, how does the headset get in? Write down each place where you stopped to think.
 
 ## A. Does it connect (10 minutes, costs nothing)
 
@@ -41,6 +45,14 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 18 | Get on a ride, drive, get off | You sit where you should, and stand on the ground after |
 | 19 | Minimise the app on the Mac, play for ten minutes | It goes on as before |
 
+### Ask for something of your own
+
+Not a lighthouse or a bowling alley: something that nobody will have thought of. Did it understand? Is what matters there, and can you do something with it? Was it fun? What would you have expected instead?
+
+### Things and hands
+
+Stack three things. Hit something with something. Open a door with your hand and go through it. Use a tool that it made for you. Write down what felt wrong, and what made you uneasy.
+
 ## D. Keep it (10 minutes)
 
 | | What to do | Good if |
@@ -58,14 +70,14 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 25 | Allow it, let somebody follow you, fly about and drag the view | You notice nothing, but for the note in the corner |
 | 26 | End it while they are looking | The picture is gone at once |
 
-## Known, and put off until now
+## F. Tell it (5 minutes)
 
-These need a headset to be done well, and wait for you. Meeting one is no news, but how much it bothers you is.
+| | What to do | Good if |
+|---|---|---|
+| 27 | Mark one moment that annoyed you and one that you liked, in the headset | The game goes on undisturbed |
+| 28 | **Review** on the Mac | Both marks are there, at the right moment |
+| 29 | **Export**, and look into the file before you give it to anyone | Somebody who was not there could tell what happened. None of your words are in it, unless you allowed that |
 
-- A snap turn while holding something can throw it (#53). The hand that throws can knock what it threw.
-- Getting out of a looping roller coaster or a guided ride (#49); weapons and throttle of aircraft on one control (#50); sitting off centre in a cockpit (#51); height and place on rails after loading (#64).
-- Walking beneath a raised floor (#70).
-- Recording that is cut off when the headset is interrupted (#58).
-- What the panel says to do when the server cannot be reached while playing alone (#54): do not start over, it clears the world.
-- No choice of worlds with the controllers while playing alone (#86), no comfort menu (#88), no pointing at a thing and saying "this" (#82), no drawing of roads by hand (#87).
-- Frame rate has never been measured on a Quest 3S (#96, #97), nor memory after many worlds (#98). If it gets slower over an hour, say after how long.
+## G. Just play (20 minutes)
+
+No list. Do what you feel like, and write down ideas, what was fun, what you did not understand, and what you tried that it was not made for.

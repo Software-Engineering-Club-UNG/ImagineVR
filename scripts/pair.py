@@ -6,7 +6,7 @@
     python3 scripts/pair.py --record server report.txt --passed 3215 --failed 0
 
 It comes out in client/Builds/pairs/<version>-<number>-<revision>, a folder of its own: the Mac app, its zip, the APK, pair.json,
-INSTALL.md and SHA256SUMS. client/Builds/pairs/latest.json names the last one that passed, and is changed at the very end, in one step.
+INSTALL.md, the papers of docs/play and SHA256SUMS. client/Builds/pairs/latest.json names the last one that passed, and is changed at the very end, in one step.
 Nothing is published, and nothing that is there is written over. It needs the weights for speech of this Mac, and fetches nothing.
 """
 
@@ -44,6 +44,7 @@ PERMISSIONS = ("android.permission.INTERNET", "android.permission.RECORD_AUDIO")
 ANDROID = 32                            # the least a headset needs, as ImagineEditor sets it
 TESTS = ("server", "scripts", "play")   # without each of these for this revision there is no pair
 HARDWARE = {"quest": "On a Quest 3S", "mac": "On a Mac, by hand", "both": "The headset with the Mac"}
+PAPERS = ("START-HERE.md", "TEST-CHECKLIST.md", "KNOWN-ISSUES.md", "RELEASE-NOTES.md")       # for whoever tries it, out of docs/play as they are in the revision
 EARLY = 120                             # seconds by which two clocks may differ
 
 
@@ -332,6 +333,8 @@ def notes(pair: dict) -> str:
     return "\n".join([
         f"# ImagineVR beta {pair['version']}", "",
         f"Revision `{pair['revision']}`, protocol {pair['protocol']}, catalog {pair['catalog']}, language {pair['language']}. Made {pair['at']}. Not published.", "",
+        "This is how to install it. Then go on with [START-HERE.md](START-HERE.md). [TEST-CHECKLIST.md](TEST-CHECKLIST.md) says what to look at, and",
+        "[KNOWN-ISSUES.md](KNOWN-ISSUES.md) what is missing.", "",
         "## Install on the Mac", "",
         f"Apple silicon, macOS {mac['minimum_macos']} or later. Unpack `{files['mac']}` (double-click) and open **{mac['name']}**.",
         "It is signed ad hoc and not notarized: it is meant for the Mac that made it. Do not turn off the protection of macOS to open it elsewhere.",
@@ -408,6 +411,8 @@ def pair(mac: Path, apk: Path, evidence: Path, place: Path) -> dict:
             if app.is_dir():
                 said("cp", "-cRp", app, staged / app.name)
             shutil.copy2(apk, staged / names["quest"])          # its date too, which tells a stale one
+            for each in PAPERS:
+                (staged / each).write_text(said("git", "show", f"{of['revision']}:docs/play/{each}", cwd=ROOT), encoding="utf-8")
             if (beside := apk.with_name(apk.name + ".sha256")).exists():
                 shutil.copy2(beside, staged / (names["quest"] + ".sha256"))
 
@@ -443,7 +448,7 @@ def pair(mac: Path, apk: Path, evidence: Path, place: Path) -> dict:
             made["sha256"] = {each: file_sum(staged / each) for each in [*names.values(), *(f"evidence/{one.name}" for one in files)]}
             (staged / "pair.json").write_text(json.dumps(made, indent=1) + "\n", encoding="utf-8")
             (staged / "INSTALL.md").write_text(notes(made), encoding="utf-8")
-            sums = made["sha256"] | {each: file_sum(staged / each) for each in ("pair.json", "INSTALL.md")}
+            sums = made["sha256"] | {each: file_sum(staged / each) for each in ("pair.json", "INSTALL.md", *PAPERS)}
             (staged / "SHA256SUMS").write_text("".join(f"{value}  {each}\n" for each, value in sums.items()), encoding="utf-8")
             if any(file_sum(staged / each) != value for each, value in sums.items()):
                 raise Failed("checksum mismatch: a file of the pair is not what was just written")

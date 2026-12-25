@@ -317,7 +317,7 @@ What comes out takes the last one's place only after it has been
 
 `scripts/check.sh pair` (`scripts/pair.py`) takes what `scripts/check.sh app` and `scripts/check.sh apk beta` have made and, if the two are of one
 source and all is well, puts them into a new folder `client/Builds/pairs/<version>-<number>-<revision>`: the Mac app, its zip, the APK, `pair.json`,
-`INSTALL.md` (how to install both, what was tried, what is not known, checksums), the evidence and `SHA256SUMS`. It builds nothing, starts no Unity
+`INSTALL.md` (how to install both, what was tried, what is not known, checksums), the papers for whoever tries it out of `docs/play`, the evidence and `SHA256SUMS`. It builds nothing, starts no Unity
 and publishes nothing. `client/Builds/pairs/latest.json` names the last pair that passed. It is replaced at the very end, in one step: whatever
 fails or is killed before that leaves it, and the folder that it names, as they were. A folder that is there is never written into. One that a killed
 run left under its name and `latest.json` does not name was never made the latest: remove it by hand.

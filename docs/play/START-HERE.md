@@ -1,7 +1,7 @@
 # Your first play, with a Mac and a Quest 3S
 
 The Mac listens, asks the AI and runs the world. The headset shows it, and is where you play. You need both on the same private Wi-Fi, and about ten minutes for the first time.
-How to install the two apps is in `INSTALL.md` beside them. Words in **bold** are what you will read on a button.
+How to install the two apps is in `INSTALL.md`, which comes with them. Words in **bold** are what you will read on a button.
 
 ## 1. The Mac, once
 
@@ -69,9 +69,7 @@ On the Mac, **Live view** then shows the world: **Follow** goes behind the playe
 | It does not hear you | On the Mac: **Settings**, **Speech**. Until then, X and **Type a request**. |
 | The world stands still | The connection is broken and being mended. Wait, and do not start over: that is not what it is for. |
 
-## What this beta does not do
+## Before you judge it
 
-- It has never been on a headset. Everything here was tried with simulated headsets, in Unity on a Mac, and with the real service. How it looks, feels, sounds and performs on a Quest 3S is what this beta is there to find out. [The checklist](headset-checklist.md) says what to look at.
-- One headset at a time, a Quest 3S, and a Mac with Apple silicon. No Windows.
-- Somebody at the Mac can watch, and cannot take part yet.
-- What has been put off until it can be tried on a headset is at the end of the checklist. You may well meet some of it.
+**It has never been on a headset.** Everything was tried with simulated headsets, in Unity on a Mac, and with the real service. How it looks, feels, sounds and performs on a Quest 3S is what this beta is there to find out.
+[TEST-CHECKLIST.md](TEST-CHECKLIST.md) is a way through it, and [KNOWN-ISSUES.md](KNOWN-ISSUES.md) says what is known to be missing or wrong.
