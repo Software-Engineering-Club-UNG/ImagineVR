@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -83,6 +84,44 @@ namespace ImagineVR.Tests
                 Vector2 placed = Map(world.Objects.Get(id).Items.Single().Position);
                 Assert.Less(Vector2.Distance(placed, expected), 0.25f, $"tree at {placed}, expected {expected} from {fixture.Text("pose")}");
             }
+        }
+
+        [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
+        [Timeout(300000)]
+        public IEnumerator TheWearerCanAskToUndoAndRedoWithoutABuilder([Values(false, true)] bool spare)
+        {
+            Dictionary<string, object> fixture = Hosted.Shared("hosted-context");
+            yield return Meets(spare, fixture.Each("world").Select(each => MiniJson.Serialize(each)).ToArray());
+            Dictionary<string, object> answer = fixture.Under("answer");
+            string id = answer.Text("id");
+            int asked = 0;
+            _provider.Auto = request =>
+            {
+                if (request.Path != "/chat/completions") { request.Answer(404, "{}"); return; }
+                int call = Interlocked.Increment(ref asked);
+                request.Answer(200, call == 1 ? Writes(MiniJson.Serialize(answer)) : Writes("{'op':'say','text':'The builder heard it.'}"));
+            };
+            var ended = new List<WishNotice>();
+            _link.WishChanged += notice => { if (notice.State is "done" or "stopped" or "failed") ended.Add(notice); };
+            IEnumerator Says(string words, int many)
+            {
+                Assert.IsTrue(_play.Type(words));
+                yield return Until(() => ended.Count >= many, "the wish did not end", 40.0);
+                Assert.AreEqual("done", ended.Last().State, ended.Last().Message);
+            }
+            bool BothHave(bool should) => (_real.World.Objects.Get(id) != null) == should && (_follower.World.Objects.Get(id) != null) == should;
+            yield return Says(fixture.Text("says"), 1);
+            yield return Until(() => BothHave(true), "the first build is missing");
+            Assert.AreEqual(1, Volatile.Read(ref asked));
+
+            long g = _real.Authority.Generation;
+            yield return Says("undo that", 2);
+            Assert.AreEqual(1, Volatile.Read(ref asked), "undo asked a builder");
+            yield return Until(() => _real.Authority.Generation == g + 1 && _link.State == LinkState.Playing && BothHave(false), "undo did not reach both worlds");
+            yield return Says("redo that", 3);
+            Assert.AreEqual(1, Volatile.Read(ref asked), "redo asked a builder");
+            yield return Until(() => _real.Authority.Generation == g + 2 && _link.State == LinkState.Playing && BothHave(true), "redo did not reach both worlds");
+            yield return Same("after redo");
         }
     }
 }

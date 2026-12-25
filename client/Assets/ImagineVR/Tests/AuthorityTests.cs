@@ -48,6 +48,20 @@ namespace ImagineVR.Tests
         }
 
         [UnityTest]
+        public IEnumerator ABlockedClearLeavesTheLockedWorldAndDropsTheRestOfThatAnswer()
+        {
+            yield return Build("{'op':'terrain','type':'flat'}", "{'op':'spawn','id':'old_tree','asset':'pine_tree','at':[0,0,8],'locked':true}");
+            _mac.Authority.Ends();
+            Assert.IsTrue(_mac.World.Locks.Held().Contains("old_tree"));
+            yield return Build("{'op':'clear'}", "{'op':'spawn','id':'new_tree','asset':'pine_tree','at':[0,0,15]}");
+            Assert.IsNotNull(_mac.World.Objects.Get("old_tree"));
+            Assert.IsNull(_mac.World.Objects.Get("new_tree"), "the answer after the clear was written for the world it would have made");
+            _mac.Authority.Ends();
+            yield return Build("{'op':'spawn','id':'next_tree','asset':'pine_tree','at':[0,0,15]}");
+            Assert.IsNotNull(_mac.World.Objects.Get("next_tree"), "a later wish can still build in this world");
+        }
+
+        [UnityTest]
         public IEnumerator ItTakes90StepsASecondWhateverTheFramesAreAndNoneWithoutLeave()
         {
             yield return Build("{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'ball','asset':'ball','at':[0,9,4],'physics':true}");

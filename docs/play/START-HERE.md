@@ -59,6 +59,8 @@ In a world it is under X, **Voice**, and there **What did the Mac hear?** shows 
 | B | Sends away what a friend at the Mac has sent, all of it at once. Otherwise it changes the colour of a brush that you hold. While the card with your words is there, it only puts that away, and on an armed ground ride it only fires the guns. |
 | X | The session's panel: typing, your voice, saves, watching, feedback, starting over, and leaving. |
 
+For “in front of me,” face the way you want the thing built when you speak. You can walk or turn while checking your words. Approving them still uses the place where you spoke.
+
 Point at a switch, and it says what to press, or "Not yet", "Locked" or "Used up". What a locked one needs is for you to find out. It clicks when it has worked; a dull knock means that nothing happened.
 
 ## 4. Saves, and coming back
