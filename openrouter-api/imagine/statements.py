@@ -15,6 +15,7 @@ in, and what the headset is sent for it comes out.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -37,6 +38,9 @@ log = logging.getLogger("imagine.turn")
 
 LAYS_OUT = frozenset(("terrain", "structure", "road", "clear"))
 STANDS = frozenset(("spawn", "scatter", "road", "structure"))
+# places where what is loose may well float or fall
+_NO_GROUND = re.compile(r"\b(?:space|orbit|void|float\w*|weightless|zero.g\w*|no (?:ground|floor|gravity)|without (?:ground|a floor|gravity)|under ?water|in the (?:air|sky)|fall(?:s|ing)?)\b", re.I)
+_GROUNDLESS_SKIES = frozenset(("deep_space", "underwater"))
 A_PLACE = 6         # new things written at once where something stands already: an addition this large is a place of its own
 
 
@@ -327,7 +331,20 @@ class Statements:
             out.append({"op": "status", "state": "building"})
         turn.changed = True
         turn.placed += 1
-        return out + [stmt]
+        return out + self._ground(op, stmt) + [stmt]
+
+    def _ground(self, op: str, stmt: dict) -> list[dict]:
+        """"A red ball" in the empty room: where nothing is under it, it would fall out of the world before they have seen it."""
+        world = self.session.world
+        if not (op in ("spawn", "scatter") and stmt.get("physics") and self.turn.kind == "user" and not self.turn.stood) or world.structure or "terrain" in world.globals:
+            return []
+        if world.globals.get("sky", {}).get("preset") in _GROUNDLESS_SKIES or _NO_GROUND.search(self.turn.text or ""):
+            return []
+        ground = self.checker.repair({"op": "terrain", "type": "flat", "material": "grass"}, False)
+        if ground is None:
+            return []
+        self.checker.commit(ground)
+        return [ground]
 
     def _has_modellers(self, who: str) -> bool:
         """Whether what this call makes can be made in detail by another."""

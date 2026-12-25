@@ -28,7 +28,7 @@ namespace ImagineVR.Tests
                 "{'op':'spawn','id':'red','asset':'cube','at':[0,1,6],'color':'#e02020','size':1.2}", "{'op':'spawn','id':'green','asset':'cube','at':[-2,1,6],'color':'#20c020','size':1.2}",
                 "{'op':'spawn','id':'yellow','asset':'cube','at':[2,1,6],'color':'#e8d020','size':1.2}", "{'op':'give','id':'cam','asset':'camera'}");
             Wears();
-            yield return Frames(3);
+            yield return Waits(1.2f);       // (the light comes into the dark room first)
             yield return Holds("cam");
             yield return Frames(3);
             _rig.RightHand.position = _rig.transform.TransformPoint(new Vector3(0.2f, 1.2f, 0.45f));

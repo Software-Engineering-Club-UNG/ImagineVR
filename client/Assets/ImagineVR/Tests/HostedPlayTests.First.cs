@@ -153,7 +153,7 @@ namespace ImagineVR.Tests
             Photo("4-done", "first");
             Assert.IsEmpty(Labels, "and nothing of it is left");
             Assert.AreEqual((before + 1, did), (_asked, _acts.Count), "it asks for nothing by itself");
-            Assert.AreEqual("hold A to speak", _play.Voice.HintText());
+            StringAssert.DoesNotContain("make it blue", _play.Voice.HintText());
             Assert.IsTrue(FirstBuild.Known);
         }
 

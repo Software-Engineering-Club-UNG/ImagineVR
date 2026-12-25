@@ -59,7 +59,7 @@ namespace ImagineVR.Tests
             yield return Shows(FirstBuild.Step.Say, "Nothing is lost. Press Enter and type \"a red ball\"");
             yield return Asks("{\"op\":\"say\",\"text\":\"Hello.\"}\n");
             yield return Shows(FirstBuild.Step.Say, "Nothing was built by that. Say what you want to see: \"a red ball\".");
-            yield return Asks("{\"op\":\"sky\",\"preset\":\"clear_noon\",\"t\":0.1}\n" + Ball);
+            yield return Asks("{\"op\":\"sky\",\"preset\":\"clear_noon\",\"t\":0.1}\n{\"op\":\"terrain\",\"type\":\"flat\",\"t\":0.1}\n" + Ball);
             yield return Shows(FirstBuild.Step.Take, "2 of 3 Pick it up Look at it and hold E for your right hand, or Q for your left. It drops when you let go. What can be used: E and click, or Q and Z. B skips this.");
 
             Key key = right ? Key.E : Key.Q;
@@ -84,7 +84,7 @@ namespace ImagineVR.Tests
         public IEnumerator ItIsLeftWithAButtonAndSeenAgainFromHelpAndNothingOfTheirsChanges()
         {
             var ear = (FakeEar)Ear.Here;
-            yield return Asks("{\"op\":\"sky\",\"preset\":\"clear_noon\",\"t\":0.1}\n" + Ball);
+            yield return Asks("{\"op\":\"sky\",\"preset\":\"clear_noon\",\"t\":0.1}\n{\"op\":\"terrain\",\"type\":\"flat\",\"t\":0.1}\n" + Ball);
             Assert.IsFalse(_app.First.On);
             yield return Waits(1f);
             string[] files = Files();
