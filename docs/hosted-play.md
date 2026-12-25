@@ -990,6 +990,12 @@ Every fresh session starts in Host only (`watch: false, help: false, mischief: f
 
 Any revocation, disconnect, identity change, world replacement (`world`), or session end immediately clears `watch`, `help`, and `mischief`, bumps `version`, drops queued spectator actions/frames, and broadcasts `watch_state` to both `H` and `W`. When `watch` is `true`, the Mac may render its own local copy of the world using a dedicated spectator camera with no collider, trigger, audio listener, player slot, or simulation writes — never a headset video feed, private terminal text, microphone audio, saves, or credentials. A hidden desktop view controls app UI only and does not make a computer controlled by another person a trusted environment.
 
+### Local spectator camera contract
+
+**Through their eyes** uses the existing authoritative wearer transforms. The camera looks from the tracked head with a wide field of view and a level horizon. Its local smoothing settles after a small shake or continuous turn. A change of `jump`, a move by the world, boarding or leaving a ride, and reacquiring tracking start from the new pose. During a pause the camera holds its framing. A lost head leaves the last framing, with the wearer figure hidden until tracking returns.
+
+Follow, Free flight and Tabletop can show the wearer's head, body and tracked hands. Through their eyes hides the head and body and shows the tracked hands in the same world frame as held props. Watching adds no field, message, render pass on the headset or provider request. The existing `pose` fixture in `shared/hosted-wire.json` is the wire reference for tracked parts, the ride frame and `jump`. World replacement still clears the grant before the Mac can show the new world.
+
 ## What stays as it is
 
 - **A headset with a developer's server**: `uvicorn imagine.main:app`, `imagine.json`, `X-App-Token`, all of `/v1/`. `main.py` learns nothing of rooms, and nothing here is needed for it.
