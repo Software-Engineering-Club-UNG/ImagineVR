@@ -42,6 +42,9 @@ namespace ImagineVR.Tests
                     _rig.transform.position = Vector3.MoveTowards(_rig.transform.position, approval, Mathf.Min(Time.unscaledDeltaTime * 3f, 0.08f));
                     return _rig.transform.position == approval;
                 }, "the wearer did not walk");
+                float snap = scene.Num("approval_turn");
+                _rig.transform.Rotate(Vector3.up, snap, Space.World);
+                yaw += snap;
                 yield return Here(approval);
                 Assert.IsNotNull(_link.Build(_link.Draft), "the draft could not be approved");
             }
