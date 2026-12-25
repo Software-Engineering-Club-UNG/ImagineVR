@@ -196,6 +196,22 @@ namespace ImagineVR
             return z.Placed;
         }
 
+        /// <summary>The space that a zone takes up, as a box that is not turned. False as for `Centre`.</summary>
+        public bool Extent(string id, out Bounds at)
+        {
+            at = default;
+            if (!Centre(id, out Vector3 middle)) return false;
+            Zone z = _zones[id];
+            Vector3 size = Vector3.one * (z.Radius * 2f);
+            if (!z.Sphere)
+            {
+                float cos = Mathf.Abs(Mathf.Cos(z.Yaw * Mathf.Deg2Rad)), sin = Mathf.Abs(Mathf.Sin(z.Yaw * Mathf.Deg2Rad));
+                size = new Vector3(z.Size.x * cos + z.Size.z * sin, z.Size.y, z.Size.x * sin + z.Size.z * cos);
+            }
+            at = new Bounds(middle, size);
+            return true;
+        }
+
         static void Mark(Zone z)
         {
             z.Marker.transform.position = z.Centre;

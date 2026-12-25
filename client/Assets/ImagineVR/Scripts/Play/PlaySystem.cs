@@ -21,7 +21,7 @@ namespace ImagineVR
 
         sealed class StageDef
         {
-            public string Id, Goal, Next, Fail;
+            public string Id, Goal, At, Next, Fail;
             public float Timeout;
             public Pose Frame;
             public List<Dictionary<string, object>> Enter;
@@ -62,6 +62,9 @@ namespace ImagineVR
         }
         string _gauge = "";
         public string Objective { get; private set; } = "";
+        /// <summary>The name of the thing or the zone that the objective is about, or null (#262). Where that is, `Goal` looks for.</summary>
+        public string Mark { get; private set; }
+        public Goal Goal { get; }
         public float PlayerHealth { get; private set; }
         public float PlayerMax { get; private set; }
         /// <summary>Where the fallen wake: where their feet go.</summary>
@@ -88,6 +91,7 @@ namespace ImagineVR
         {
             _world = world;
             _zones = new Zones(world, this);
+            Goal = new Goal(world, this);
         }
 
         // ------------------------------------------------------------------ counters
@@ -233,7 +237,7 @@ namespace ImagineVR
         void ApplyHud(Statement s)
         {
             if (s.Flag("hide")) { SetObjective(""); if (Hud != null) Hud.ShowOnly(null); }
-            if (s.Has("objective")) SetObjective(s.Str("objective"));
+            if (s.Has("objective")) SetObjective(s.Str("objective"), Named(s));
             if (s.Has("banner")) Banner(Expr.Fill(s.Str("banner"), this), s.Num("seconds", 2.5f), s.TryColor("color", out Color c) ? c : (Color?)null);
             if (s.Has("show") && Hud != null) Hud.ShowOnly(s.StrList("show"));
             Dictionary<string, object> board = s.Obj("board");
@@ -247,9 +251,14 @@ namespace ImagineVR
             }
         }
 
-        public void SetObjective(string text)
+        /// <summary>What an objective says that it is about. (A place that is written as numbers is no name.)</summary>
+        static string Named(Statement s) => s.Fields.TryGetValue("at", out object at) && at is string name && name.Length > 0 ? name : null;
+
+        /// <param name="mark">What it is about, if it says so: every objective has its own mark or none.</param>
+        public void SetObjective(string text, string mark = null)
         {
             Objective = text ?? "";
+            Mark = Objective.Length > 0 ? mark : null;
             _goal = false;
             if (Hud != null) Hud.Changed();
             if (Objective.Length > 0) SessionLog.Write("objective", "text", Objective);
@@ -282,7 +291,7 @@ namespace ImagineVR
             if (string.IsNullOrEmpty(id)) return;
             _stages[id] = new StageDef
             {
-                Id = id, Goal = s.Str("goal"), Next = s.Str("next"), Fail = s.Str("fail"), Timeout = s.Num("timeout", 0f),
+                Id = id, Goal = s.Str("goal"), At = Named(s), Next = s.Str("next"), Fail = s.Str("fail"), Timeout = s.Num("timeout", 0f),
                 Enter = s.ObjList("enter"), Frame = s.Frame(),
             };
             if (s.Flag("first") || Stage == null) GoStage(id);
@@ -300,7 +309,7 @@ namespace ImagineVR
             Stage = stage.Id;
             _stageStarted = Time.time;
             SessionLog.Write("stage", "id", stage.Id);
-            if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal); _goal = true; if (!_world.Restoring) Banner(stage.Goal, 3f, null); }
+            if (!string.IsNullOrEmpty(stage.Goal)) { SetObjective(stage.Goal, stage.At); _goal = true; if (!_world.Restoring) Banner(stage.Goal, 3f, null); }
             if (!_world.Restoring && stage.Enter != null && stage.Enter.Count > 0) _world.Rules.RunActions(stage.Enter, stage.Frame);
             _world.Rules.Fire("stage", new Rules.Subject { Asset = stage.Id, Group = stage.Id, Position = _world.Player.Eyes });
             _world.Rules.Changed();
@@ -810,6 +819,7 @@ namespace ImagineVR
             _zones.Clear();
             Stage = null;
             Objective = "";
+            Mark = null;
             _goal = false;
             PlayerMax = PlayerHealth = 0f;
             Checkpoint = Vector3.zero;

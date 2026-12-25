@@ -91,6 +91,8 @@ namespace ImagineVR
         /// It only shows another one, on the Mac (docs/hosted-play.md, Follower.cs). No rule fires here, nobody is hurt, nothing falls, thinks or travels: all of that is told.
         /// </summary>
         public bool Follows;
+        /// <summary>In such a world what the wearer rides is one of its things. (In any other it is the `Vehicle`'s own, and hangs from their rig.)</summary>
+        public Mover Ridden;
         internal bool RebuildingHosted;
         /// <summary>The seconds that went by in that other world since the frame before: its clocks run here as well.</summary>
         public float Passes;

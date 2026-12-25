@@ -328,6 +328,69 @@ namespace ImagineVR.Tests
             Assert.AreEqual("Works Works Used Works", Says(_two.Headset.World));
         }
 
+        /// <summary>What an objective is about is told by its name. Where that is the headset sees by itself, in the world that it shows, and no message is spent on it (#262).</summary>
+        [UnityTest]
+        public IEnumerator TheHeadsetLooksForTheGoalInItsOwnWorld([Values(0, 2)] int loses)
+        {
+            _two = new Followed(loses);
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            OwnWorld mac = _two.Mac;
+            World headset() => _two.Headset.World;
+            yield return Plays("{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'ball','asset':'ball','at':[0,0.2,6],'physics':true}", "{'op':'zone','id':'cup','at':[0,0.1,20],'radius':1}",
+                "{'op':'hud','objective':'Bring the ball','at':'ball'}");
+            yield return Until(() => headset().Play.Mark == "ball" && headset().Play.Goal.Find(out _), "it knows what it is about");
+            Prop there = mac.World.Props.All.Single();
+            int before = mac.Commits.Count;
+            there.Body.AddForce(new Vector3(0f, 1f, 4f), ForceMode.VelocityChange);
+            yield return Until(() => there.transform.position.z > 8f, "it rolls");
+            Assert.IsTrue(headset().Play.Goal.Find(out Bounds at));
+            Assert.Less(Vector3.Distance(at.center, headset().Props.All.Single().transform.position), 0.05f, "it is where the headset shows the ball");
+            CollectionAssert.IsEmpty(mac.Changes("game", before), "nothing is told of where it is");
+
+            mac.Play("{'op':'hud','objective':'Now the cup','at':'cup'}");
+            yield return Until(() => headset().Play.Mark == "cup" && headset().Play.Goal.Find(out _) && headset().Play.Goal.Zone, "another objective, another mark");
+            yield return Until(() => _two.InStep, "in step");
+            var all = new HostedSnapshot { Id = "0", G = 1, Rev = mac.Authority.Revision, Tick = mac.Authority.Tick, Lines = mac.Authority.Snapshot() };
+            bool? stands = null;
+            _two.Headset.Whole(all, good => stands = good);
+            yield return Until(() => stands != null, "it stands");
+            Assert.AreEqual(("Now the cup", "cup"), (headset().Play.Objective, headset().Play.Mark), "one that comes later knows it");
+            mac.Play("{'op':'hud','objective':'Well done'}");
+            yield return Until(() => headset().Play.Objective == "Well done", "these are about nothing");
+            Assert.IsNull(headset().Play.Mark);
+        }
+
+        /// <summary>They get into what the objective is about: from the frame in which they ride it there, it is marked no more. What was the car goes by the same number and is something else to look at.</summary>
+        [UnityTest]
+        public IEnumerator WhatTheyRideIsNotMarkedInTheHeadset()
+        {
+            _two = new Followed();
+            _two.Enters();
+            yield return Until(() => _two.InStep, "it is in");
+            OwnWorld mac = _two.Mac;
+            yield return Plays("{'op':'terrain','type':'flat','t':0.1}", "{'op':'spawn','id':'cart','asset':'golf_cart','at':[0,0,5]}", "{'op':'hud','objective':'Get into the cart','at':'cart'}");
+            Goal seen() => _two.Headset.World.Play.Goal;
+            yield return Until(() => seen().Find(out _), "it is marked");
+            Placement cart = mac.World.Objects.Get("cart").Items.Single();
+            Wearer wearer = Hosted.Wearing();
+            wearer.Left = wearer.Right;
+            Vector3 reach = cart.Position + Vector3.up * 0.65f - Vector3.forward * 2f;
+            wearer.Rig = new Vector3(reach.x, 0f, reach.z - 0.3f);
+            wearer.Right.At = reach - wearer.Rig;
+            mac.Authority.Posed(wearer, 1000);
+            Assert.AreEqual("done", mac.Authority.Acted(Hosted.Said("k", "act", "g", 1, "a", 1, "do", "board", "hand", "r", "in", 0, "jump", 0,
+                "i", cart.Number, "at", HostedState.Numbers(reach.x, reach.y, reach.z, 0, 0, 0, 1))).Text("code"));
+            int frames = 0;
+            yield return Until(() =>
+            {
+                bool rides = _two.Headset.Riding != null, marked = seen().Find(out _);
+                Assert.IsFalse(rides && marked, "marked in frame " + frames + " of the ride");
+                return rides && ++frames > 40;
+            }, "they ride");
+            Assert.IsFalse(mac.World.Play.Goal.Find(out _), "nor on the Mac");
+        }
+
         /// <summary>What was said of a press belongs to the world that it was said in. A baseline stands for all, and says nothing of what would fire.</summary>
         [UnityTest]
         public IEnumerator WhatWasSaidOfAPressIsNotKeptForAnotherWorld([Values("unlocked while they are away", "another world with a rule of that name")] string how)

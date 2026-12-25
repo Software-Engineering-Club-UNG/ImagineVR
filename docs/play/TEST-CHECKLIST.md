@@ -51,6 +51,7 @@ If this part fails, nothing after it can be tried. The panel says in words which
 | 16 | X, **Type a request**, write a short one and send it | The letters are easy to hit. It is built like one that was said |
 | 17 | Stop it halfway | What is there stays, and no more comes |
 | 17a | "A gate with a button that only works when I have three coins, and the coins". Press it without them, then with them | "Locked" and a dull knock, felt lightly in the hand. Then it clicks and opens. It never says what is missing |
+| 17b | "Hide a treasure chest far behind that hill, and tell me to get to it". Look away from it, turn round, walk there | An arrow at the edge, then a mark over it with the metres. Neither sways when you move your head, or bothers your eyes. It is gone when you are there |
 | 18 | Get on a ride, drive, get off | You sit where you should, and stand on the ground after |
 | 18a | Ask for a tank to drive, and get on. Point with your right hand, and press **B** a few times | The turret follows your hand, and a ring shows where it will hit: amber while it turns, green once it is there. Each press is one shot that you hear and feel once |
 | 18b | Ask for somebody with a name who knows something. Look at them from two steps off, hold A and ask. Then turn your back on them and ask for a tree | They answer, and nothing is built. The tree is built, and they say nothing |
@@ -89,6 +90,7 @@ Stack three things. Hit something with something. Open a door with your hand and
 | 24 | Before allowing it, look at **Live view** on the Mac | Nothing can be seen |
 | 25 | Allow it. Turn your head, raise something you are holding, and get onto a ride | **Through their eyes** shows your hands and the held item. It turns smoothly when you look around and cuts when you snap-turn or change rides |
 | 25a | Have the watcher switch to **Follow**, **Free flight**, and **Tabletop**. Try the keyboard and trackpad | The wearer figure and the world stay in the right places. You notice nothing in VR but the note in the corner |
+| 25aa | In a game with a goal, have the watcher call out which way you have to go, from the mark in their picture and the words under it | Their words fit what you see |
 | 25b | Look at the watcher's cards before you allow **Help** or **Mischief** | They say that it is off, and nothing can be sent |
 | 25c | Allow **Help from Mac**. They send **Fireflies** to somewhere behind a house or a tree | You see where to go, by day too, and the way can be walked. It does not dazzle |
 | 25d | Allow **Mischief from Mac**. They send a **Duck parade**, then a **Silly hat** on something that moves | You notice it without being startled, also when the ducks quack behind you. You can tell by ear where they are. The hat sits well and stays on. Did you laugh? |

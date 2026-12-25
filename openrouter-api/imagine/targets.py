@@ -122,6 +122,16 @@ def names(target: str, group: str, asset: str, meant: str | None) -> bool:
     return meant is not None and (meant == asset or meant == "planet" and asset in _BODIES) or target in asset
 
 
+def marks(target: str, group: str, asset: str, meant: str | None) -> bool:
+    """
+    `Rules.Marks`: is it what an objective marks by this name? That is narrower: the key taken, no mark goes over to the cellar's
+    key. Only what a rule makes without giving it a name goes by what it is.
+    """
+    if group == target or group.startswith((target + "_", target + ".")):
+        return True
+    return group.startswith("rule_spawn_") and (target == asset or meant is not None and (meant == asset or meant == "planet" and asset in _BODIES))
+
+
 def targets(name: str, things: dict[str, dict], catalog=None, made=()) -> list[str]:
     """That id and its "id.part" pieces; only when there are none, everything the name could be said of."""
     if not name:

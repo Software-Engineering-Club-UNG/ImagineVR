@@ -404,6 +404,8 @@ namespace ImagineVR
                 foreach (KeyValuePair<string, object> pair in fields) merged[pair.Key] = pair.Value;
                 // a place said without a frame was said from home, and not from where the one before it was
                 if (!fields.ContainsKey("frame") && (fields.ContainsKey("regions") || fields.ContainsKey("board"))) merged.Remove("frame");
+                // another objective has a mark of its own, or none
+                if (key == "hud" && fields.ContainsKey("objective") && !fields.ContainsKey("at")) merged.Remove("at");
                 fields = merged;
             }
             _entries[i] = new Entry { Key = key, Op = op, Fields = fields };

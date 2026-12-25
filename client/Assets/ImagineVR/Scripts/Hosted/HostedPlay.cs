@@ -113,6 +113,7 @@ namespace ImagineVR
             gameObject.AddComponent<PressHint>().Init(rig, right => _ride == null && HandReady(right));
             _photos = gameObject.AddComponent<Photos>();
             _photos.Init(rig, Terminal, () => Follower.World);
+            gameObject.AddComponent<GoalMark>().Init(rig, () => _plays);
             Play(false);
         }
 

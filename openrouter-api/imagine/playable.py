@@ -173,7 +173,7 @@ class Game:
         self.things = self._things()
         self.library = targets.library_of(world.catalog) if world.catalog is not None else None
         self._called: list[tuple[str, str, str]] | None = None      # id, asset and who brings it, of each thing: worked out when first asked
-        self._from: dict[str, set[str]] = {}
+        self._from: dict[tuple, set[str]] = {}
         self._trees: dict[str, tuple | None] = {}
         self.open = TALK if world.cast() else CLOSED
         self.alive = self.grown()
@@ -222,16 +222,16 @@ class Game:
                     out[f"{owner}/{action['asset']}"] = ({"asset": action["asset"]}, owner)
         return out
 
-    def from_whom(self, name: str) -> set[str]:
-        """Who puts something of this name in the world: "" for what is there already."""
-        if name not in self._from:
+    def from_whom(self, name: str, by=targets.names) -> set[str]:
+        """Who puts something of this name in the world: "" for what is there already. `by`: when a thing goes by a name."""
+        if (name, by) not in self._from:
             if self._called is None:
                 self._called = [(key.rsplit("/", 1)[-1], self.library.stands_as({"id": key, **thing}, self.world.made) if self.library else str(thing.get("asset")), owner)
                                 for key, (thing, owner) in self.things.items()]
             whole = name.split(".", 1)[0]       # a piece of something: `robot.head`
             meant = self.library.meant(whole, self.world.made) if self.library else None
-            self._from[name] = {owner for group, asset, owner in self._called if targets.names(whole, group, asset, meant)}
-        return self._from[name]
+            self._from[name, by] = {owner for group, asset, owner in self._called if by(whole, group, asset, meant)}
+        return self._from[name, by]
 
     def grown(self, given: Iterable[str] = ()) -> set[str]:
         """The rules that could run and the stages that could be reached, those `given` among them whether they could or not."""
@@ -277,7 +277,7 @@ class Game:
         for owner in self.does:
             found += all_of_it.slips(owner)
         marked = [("stage:" + key, stage.get("at")) for key, stage in self.stages.items()] + [("hud:hud", self.world.globals.get("hud", {}).get("at"))]
-        found += [_no_mark(owner, name) for owner, name in marked if name and not all_of_it.somewhere(name)]
+        found += [_no_mark(owner, name) for owner, name in marked if name and not all_of_it.marked(name)]
         return [fault for fault in list({fault.key: fault for fault in reversed(found)}.values())[::-1] if not self._taken_away(fault)]
 
     def _taken_away(self, fault: Fault) -> bool:
@@ -303,12 +303,16 @@ class Facts:
 
     # ---- who and what is there
 
-    def there(self, name: str | None) -> bool:
+    def there(self, name: str | None, by=targets.names) -> bool:
         """Could there be a thing of that name?"""
-        return not name or name == "any" or self.game.open != CLOSED or any(not owner or owner in self.alive for owner in self.game.from_whom(name))
+        return not name or name == "any" or self.game.open != CLOSED or any(not owner or owner in self.alive for owner in self.game.from_whom(name, by))
 
     def somewhere(self, name: str | None) -> bool:
         return name == "player" or name in self.game.zones or name in self.game.joints or self.there(name)
+
+    def marked(self, name: str) -> bool:
+        """Could there be something for a mark of that name to show?"""
+        return name in self.game.zones or self.there(name, targets.marks)
 
     def zone(self, name: str | None) -> bool:
         """Could anything ever be in that zone? One fixed to a thing is nowhere without it."""
@@ -568,7 +572,7 @@ class Facts:
         runs = possible(settled, look)
         for action in game.does[owner]:
             act, target, who, to = action["act"], action.get("target"), action.get("who"), action.get("to")
-            if act == "objective" and action.get("at") and runs and not self.somewhere(action["at"]):
+            if act == "objective" and action.get("at") and runs and not self.marked(action["at"]):
                 found.append(_no_mark(owner, action["at"]))
             if act not in _MATTERS and act != "modify":
                 continue

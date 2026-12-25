@@ -12,6 +12,7 @@ Meeting one of these is no news, but how much it bothers you is.
 - Building with a real AI model from the packed app. What is tried without one is every step around it.
 - **What a friend sends, before real eyes**: whether fireflies are bright enough by day, ducks and hats are the right size, the note in the corner can be read, and the quacks are neither too loud nor too soft. Nobody has heard them in a headset; the Mac app itself plays no sound.
 - **The words over a switch**: whether they are large enough and in the way of nothing, and whether the knock of a locked one can be told from the click.
+- **The mark over a goal**, and the arrow to it: whether they are large enough, quiet enough, and easy on the eyes when something stands in between.
 
 ## Put off until there is a headset
 
