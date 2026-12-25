@@ -57,6 +57,27 @@
    {"send": {"op": "hud", "objective": "Reach the lighthouse", "at": "lighthouse"}, "mark": "lighthouse", "shows": "thing"},
    {"send": {"op": "hud", "banner": "Halfway"}, "mark": "lighthouse", "shows": "thing"}
   ]},
+  {"why": "Gone, the mark does not go over to something of a like name or of the same kind", "steps": [
+   {"send": {"op": "spawn", "id": "key", "asset": "key", "at": [0.0, 0.0, 6.0]}, "mark": null, "shows": null},
+   {"send": {"op": "spawn", "id": "cellar_key", "asset": "key", "at": [4.0, 0.0, 6.0]}, "mark": null, "shows": null},
+   {"send": {"op": "hud", "objective": "Take the key", "at": "key"}, "mark": "key", "shows": "thing"},
+   {"send": {"op": "remove", "id": "key"}, "mark": "key", "shows": null}
+  ]},
+  {"why": "What has a name of its own is not marked by what it is", "steps": [
+   {"send": {"op": "spawn", "id": "lighthouse", "asset": "tower", "at": [0.0, 0.0, 20.0]}, "mark": null, "shows": null},
+   {"send": {"op": "hud", "objective": "Reach the tower", "at": "tower"}, "mark": "tower", "shows": null}
+  ]},
+  {"why": "Several that go by one name: one of them is marked as long as there is one", "steps": [
+   {"send": {"op": "spawn", "id": "coins_1", "asset": "coin", "at": [0.0, 0.0, 6.0]}, "mark": null, "shows": null},
+   {"send": {"op": "spawn", "id": "coins_2", "asset": "coin", "at": [4.0, 0.0, 9.0]}, "mark": null, "shows": null},
+   {"send": {"op": "hud", "objective": "Collect the coins", "at": "coins"}, "mark": "coins", "shows": "thing"},
+   {"send": {"op": "remove", "id": "coins_1"}, "mark": "coins", "shows": "thing"},
+   {"send": {"op": "remove", "id": "coins_2"}, "mark": "coins", "shows": null}
+  ]},
+  {"why": "What a rule makes without a name goes by what it is", "steps": [
+   {"send": {"op": "hud", "objective": "Stop the zombie", "at": "zombie"}, "mark": "zombie", "shows": null},
+   {"send": {"op": "when", "id": "comes", "event": "start", "target": "any", "do": [{"act": "spawn", "delay": 0.0, "asset": "zombie", "count": 1, "at": [0.0, 0.0, 12.0]}]}, "mark": "zombie", "shows": "thing"}
+  ]},
   {"why": "What is nowhere is not marked, and the words stay", "steps": [
    {"send": {"op": "hud", "objective": "Reach the harbour", "at": "harbour"}, "mark": "harbour", "shows": null}
   ]}

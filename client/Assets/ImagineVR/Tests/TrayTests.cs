@@ -316,6 +316,14 @@ namespace ImagineVR.Tests
                 Assert.Less(points == 0f ? picture.xMax - at.x : at.x - picture.xMin, 40f, "at that edge of the picture");
                 Photo("goal-aside-" + yaw);
             }
+            // words that are too long for the line end in dots, and the metres are still there
+            _world.Authority.Play(Statement.Wrap(MiniJson.ParseObject("{\"op\":\"hud\",\"objective\":\"Find the lever behind the old oak tree, pull it twice before the lamp goes out, and be back at the snowman in time for tea\",\"at\":\"lever\"}")).WithOp("hud"), OwnWorld.Wish, 101);
+            _wearer.Turn = Quaternion.Euler(8f, 0f, 0f);
+            yield return Passes(1.5f);
+            StringAssert.EndsWith(off + " m", Words("Their goal").GetParsedText().TrimEnd());
+            StringAssert.Contains("…", Words("Their goal").GetParsedText());
+            Whole("a long goal: ");
+            Photo("goal-long");
             yield return Press(Key.C);
             yield return Passes(0.2f);
             Assert.IsNull(Words("Their goal"), "a clean view is clean");

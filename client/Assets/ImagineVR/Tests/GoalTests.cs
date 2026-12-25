@@ -244,6 +244,44 @@ namespace ImagineVR.Tests
             StringAssert.DoesNotContain("\"at\"", ledger.Lines().Single(), "a save must not lead to the cup with the words of the key");
         }
 
+        /// <summary>What they ride goes along with their head: its windscreen isn't between them and the goal, or the mark would stand before their face while they look far away.</summary>
+        [UnityTest]
+        public IEnumerator WhatTheyRideDoesNotStandInTheWay([Values("sports_car", "prop_plane")] string asset)
+        {
+            yield return Built("{'op':'spawn','id':'tower','asset':'tower','at':[0,0,90]}", "{'op':'hud','objective':'Reach the tower','at':'tower'}", "{'op':'ride','asset':'" + asset + "'}");
+            yield return Seconds(1f);
+            Assert.IsTrue(_vehicle.Riding);
+            // from where the rider's eyes are, whichever way they look
+            Vector3 eyes = _rig.Head.position, to = Vector3.ProjectOnPlane(Goal.center - eyes, Vector3.up);
+            float yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+            foreach (float aside in new[] { 0f, -20f, 20f })
+            {
+                yield return Looks(yaw + aside, 0f, 1f, 0f, eyes);
+                Assert.IsNotNull(_shown.Shown);
+                Assert.Greater(Vector3.Distance(_shown.Mark.position, eyes), 15f, asset + ": it stands before their face");
+            }
+            yield return Looks(yaw - 90f, 0f, 1.2f, 0f, eyes);
+            Assert.IsNotNull(_shown.Points);
+            Assert.Greater(_shown.Arrow.localPosition.magnitude, 1.9f, asset);
+            if (asset == "sports_car") yield break;
+            yield return Looks(yaw, 0f, 1f, 0f, eyes);
+            PlayAlongTests.Photo("9-in-a-plane", _world, eyes, eyes + _rig.Head.forward, 84f, 1280, 1100, "goal");
+        }
+
+        /// <summary>One of several is taken: the next is marked in the same moment, and nothing blinks.</summary>
+        [UnityTest]
+        public IEnumerator OfSeveralTheNextIsMarkedAtOnce()
+        {
+            yield return Built("{'op':'spawn','id':'coins_1','asset':'coin','at':[0,1,8]}", "{'op':'spawn','id':'coins_2','asset':'coin','at':[3,1,12]}", "{'op':'hud','objective':'Collect the coins','at':'coins'}");
+            yield return Looks(0f, 0f, 0.6f);
+            Assert.AreEqual(0f, Way.x, 0.03f, "the nearest");
+            Play("{'op':'remove','id':'coins_1'}");
+            bool gone = false;
+            yield return Looks(0f, 0f, 0.4f, 0f, null, () => gone |= _shown.Shown == null);
+            Assert.IsFalse(gone);
+            Assert.Greater(Way.x, 0.15f, "and then the other");
+        }
+
         /// <summary>How it looks: left in $CHECK_OUT/goal, to be looked at.</summary>
         [UnityTest]
         public IEnumerator HowItLooks()
@@ -271,6 +309,21 @@ namespace ImagineVR.Tests
             Play("{'op':'sky','preset':'night','t':0.1}", "{'op':'hud','objective':'Reach the barrel','at':'barrel'}");
             yield return Looks(0f, 0f, 1f);
             Photo("8-night");
+            yield return Looks(100f, 0f, 1.2f);
+            Photo("4b-to-the-left");
+            yield return Looks(0f, -60f, 1.2f);
+            Photo("5b-they-look-up");
+            Play("{'op':'sky','preset':'clear_noon','t':0.1}");
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.GetComponent<Renderer>().sharedMaterial = _world.Objects.LitMaterial;
+            wall.transform.position = new Vector3(2f, 1.5f, 6f);
+            wall.transform.localScale = new Vector3(6f, 3f, 0.2f);
+            yield return Looks(0f, 0f, 1.5f);
+            Photo("1b-behind-a-wall");
+            Object.DestroyImmediate(wall);
+            Play("{'op':'spawn','id':'flag','asset':'flag','at':[3,0,62]}", "{'op':'hud','objective':'Reach the flag','at':'flag'}");
+            yield return Looks(0f, 0f, 1.5f);
+            Photo("1c-sixty-metres");
         }
     }
 }
