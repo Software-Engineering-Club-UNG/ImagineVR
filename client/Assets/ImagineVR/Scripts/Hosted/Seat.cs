@@ -72,6 +72,14 @@ namespace ImagineVR
         public bool Workshop { get; private set; }
         /// <summary>Summary from the last `bye` if the Mac sent save state (`safe`, `last`, `unsaved`).</summary>
         public (long? SafeG, long? SafeRev, long? LastG, long? LastRev, bool Unsaved)? LastEnd { get; private set; }
+        /// <summary>Research consent state confirmed by the Mac service (#306).</summary>
+        public bool ResearchEnabled { get; private set; }
+        public long ResearchVersion { get; private set; }
+        public bool? ResearchDeleted { get; private set; }
+        public string LastRequestId { get; private set; }
+        readonly HashSet<string> _shownRequests = new HashSet<string>();
+        readonly HashSet<string> _usableRequests = new HashSet<string>();
+
         /// <summary>What was announced for a save snapshot download.</summary>
         public HostedShelf.Announced ToFetchSave;
         /// <summary>Pending bring-world upload.</summary>
@@ -107,6 +115,12 @@ namespace ImagineVR
                 Wishes.Seat(participant, instance);
                 Workshop = false;
                 LastEnd = null;
+                ResearchEnabled = false;
+                ResearchVersion = 0;
+                ResearchDeleted = null;
+                LastRequestId = null;
+                _shownRequests.Clear();
+                _usableRequests.Clear();
                 _g = _rev = _shown = 0;
                 _acts.Clear();
                 _next = 1;
@@ -163,6 +177,7 @@ namespace ImagineVR
             _now = now;
             Note("link", null, "what", "closed", "code", code);
             Connected = false;
+            ResearchEnabled = false;
             Wishes.Lost();
             Saves.Lost();
             ToFetchSave = null;
@@ -187,7 +202,30 @@ namespace ImagineVR
 
         /// <summary>For the trace, with where the game is just now.</summary>
         public void Note(string what, long? action, params object[] details) => _trace?.Write(what, _heard.E, _g, _g > 0 ? _shown : (long?)null, action, details);
-        public void NoteRequest(string what, string requestId, params object[] details) => _trace?.WriteOf(requestId, what, _heard.E, _g, _g > 0 ? _shown : (long?)null, null, details);
+        public void NoteRequest(string what, string requestId, params object[] details)
+        {
+            if (what == "asked") LastRequestId = requestId;
+            _trace?.WriteOf(requestId, what, _heard.E, _g, _g > 0 ? _shown : (long?)null, null, details);
+        }
+
+        public void NoteFirstShown(string requestId, long g, long rev)
+        {
+            if (requestId == null || !_shownRequests.Add(requestId)) return;
+            _trace?.WriteOf(requestId, "first_shown", _heard.E, g, rev, null);
+        }
+
+        public void SetResearch(bool enabled)
+        {
+            if (!Connected) return;
+            Say(enabled ? "{\"k\":\"research\",\"enabled\":true}" : "{\"k\":\"research\",\"enabled\":false}");
+        }
+
+        public void DeleteResearch()
+        {
+            if (!Connected) return;
+            ResearchDeleted = null;
+            Say("{\"k\":\"research_delete\"}");
+        }
 
         // ------------------------------------------------------------------ what the wearer does
 
@@ -323,11 +361,26 @@ namespace ImagineVR
                 case "commit": Commits(said, bytes); break;
                 case "outcome": Came(said); break;
                 case "turn":
+                    string reqId = Wire.Word(said, "request");
                     if (said.Yes("workshop")) { Workshop = true; Saves.SetWorkshop(true); }
                     else if ((said.Number("landed") ?? 0) > 0) { Workshop = false; Saves.SetWorkshop(false); }
-                    Wishes.Turn(Wire.Word(said, "request"), said);
+                    Wishes.Turn(reqId, said);
                     break;
-                case "told": Wishes.Told(Wire.Word(said, "request"), Wire.Whole(said, "i", 1), said.Under("s")); break;
+                case "research_state":
+                    ResearchEnabled = said.Yes("enabled");
+                    ResearchVersion = (long)(said.Number("version") ?? 0);
+                    break;
+                case "research_deleted":
+                    ResearchDeleted = said.Yes("ok");
+                    if (ResearchDeleted == true) ResearchEnabled = false;
+                    break;
+                case "told":
+                    string toldReq = Wire.Word(said, "request");
+                    Dictionary<string, object> toldStmt = said.Under("s");
+                    if (toldStmt?.Text("op") == "ready" && _usableRequests.Add(toldReq))
+                        _trace?.WriteOf(toldReq, "usable", _heard.E, _g, _g > 0 ? _shown : (long?)null, null);
+                    Wishes.Told(toldReq, Wire.Whole(said, "i", 1), toldStmt);
+                    break;
                 case "snapshot": Announces(said); break;
                 case "saving": Saves.Saving(said); PumpSaves(); break;
                 case "safe": Saves.Safe(said); PumpSaves(); break;

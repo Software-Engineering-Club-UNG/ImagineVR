@@ -381,6 +381,91 @@ namespace ImagineVR
             return request;
         }
 
+        public bool ResearchEnabled { get { lock (_gate) return _seat.ResearchEnabled; } }
+        public long ResearchVersion { get { lock (_gate) return _seat.ResearchVersion; } }
+        public bool? ResearchDeleted { get { lock (_gate) return _seat.ResearchDeleted; } }
+        public string LastRequestId { get { lock (_gate) return _seat.LastRequestId; } }
+        public long ShownRevision { get { lock (_gate) return _seat.Has.Rev; } }
+
+        public void SetResearch(bool enabled)
+        {
+            lock (_gate) _seat.SetResearch(enabled);
+            _wake.Set();
+        }
+
+        public void DeleteResearch()
+        {
+            lock (_gate) _seat.DeleteResearch();
+            _wake.Set();
+        }
+
+        public void NoteFirstShown(string requestId, long g, long rev)
+        {
+            lock (_gate) _seat.NoteFirstShown(requestId, g, rev);
+        }
+
+        /// <summary>Submits a feedback marker (zero turns, zero world changes, idempotent by event_id) (#308).</summary>
+        public void SendFeedback(string category, int? rating, string note, Action<bool, string> done = null)
+        {
+            Attempt attempt;
+            string pass, requestId;
+            long rev;
+            lock (_gate)
+            {
+                attempt = _now;
+                pass = _seat.Pass;
+                requestId = _seat.LastRequestId;
+                rev = _seat.Has.Rev;
+            }
+            if (attempt?.Carrier == null || string.IsNullOrEmpty(pass)) { done?.Invoke(false, "Not connected to a Mac."); return; }
+            string eventId = Crypto.Hex(Crypto.Random(8));
+            var body = new Dictionary<string, object>
+            {
+                ["event_id"] = eventId, ["marker_id"] = eventId, ["category"] = category,
+                ["revision"] = (double)rev
+            };
+            if (rating.HasValue) body["rating"] = (double)rating.Value;
+            if (!string.IsNullOrWhiteSpace(note)) body["note"] = note.Trim();
+            if (requestId != null) body["request_id"] = requestId;
+            byte[] encoded = System.Text.Encoding.UTF8.GetBytes(MiniJson.Serialize(body));
+            Task.Run(async () =>
+            {
+                try
+                {
+                    var response = await attempt.Carrier.PostFeedback(pass, encoded).ConfigureAwait(false);
+                    bool ok = response.Status >= 200 && response.Status < 300;
+                    string msg = ok ? "Feedback recorded." : MiniJson.ParseObject(response.Body != null ? System.Text.Encoding.UTF8.GetString(response.Body) : "").Text("message") ?? "Could not record feedback.";
+                    _main.Enqueue(() => done?.Invoke(ok, msg));
+                }
+                catch (Exception) { _main.Enqueue(() => done?.Invoke(false, "Could not send feedback just now.")); }
+            });
+        }
+
+        /// <summary>Local-only Whisper dictation for feedback notes. Never persists audio and never calls a model (#308).</summary>
+        public void DictateFeedback(byte[] wav, Action<string, string> done)
+        {
+            Attempt attempt;
+            string pass;
+            lock (_gate) { attempt = _now; pass = _seat.Pass; }
+            if (attempt?.Carrier == null || string.IsNullOrEmpty(pass) || wav == null || wav.Length < 44)
+            {
+                done?.Invoke(null, "Local speech recognition is not available right now.");
+                return;
+            }
+            byte[] copy = (byte[])wav.Clone();
+            Task.Run(async () =>
+            {
+                try
+                {
+                    var response = await attempt.Carrier.TranscribeFeedback(pass, copy).ConfigureAwait(false);
+                    Dictionary<string, object> parsed = response.Body != null ? MiniJson.ParseObject(System.Text.Encoding.UTF8.GetString(response.Body)) : null;
+                    if (response.Status == 200) _main.Enqueue(() => done?.Invoke(parsed.Text("text") ?? "", null));
+                    else _main.Enqueue(() => done?.Invoke(null, parsed.Text("message") ?? "Speech recognition is not ready on the Mac."));
+                }
+                catch (Exception) { _main.Enqueue(() => done?.Invoke(null, "Could not reach speech recognition on the Mac.")); }
+            });
+        }
+
         public string StartWorkshop()
         {
             string request = Guid.NewGuid().ToString("N").Substring(0, 16);

@@ -179,9 +179,18 @@ namespace ImagineVR
         /// <summary>Whether the world may be stepped at this moment.</summary>
         public bool HasLease => !_disposed && RoomState == "active" && _lease.Holds(_clock());
 
+        readonly HeadsetTrace _trace;
+        readonly ClockBounds _clocks = new ClockBounds();
+        readonly Dictionary<long, long> _renewSent = new Dictionary<long, long>();
+        readonly HashSet<string> _placedRequests = new HashSet<string>();
+        string _instance;
+        double _sampledAt, _lastTick = double.NaN, _lateMs;
+        int _sampleFrames, _sampleSlow, _samplePoses, _sampleMotions, _sampleCommits, _sampleActs;
+        long _renewSeq;
+
         /// <param name="clock">Milliseconds, by a clock that goes on while the Mac sleeps if it has one.</param>
         /// <param name="day">Milliseconds, by the time of day.</param>
-        public HostedWorld(int servicePort, int worldPort, string token, IAuthority world, Func<double> clock = null, Func<double> day = null, string capabilities = null)
+        public HostedWorld(int servicePort, int worldPort, string token, IAuthority world, Func<double> clock = null, Func<double> day = null, string capabilities = null, HeadsetTrace trace = null)
         {
             if (string.IsNullOrEmpty(token)) throw new ArgumentException("missing service token", nameof(token));
             _service = "http://127.0.0.1:" + servicePort;
@@ -191,6 +200,7 @@ namespace ImagineVR
             _clock = clock ?? (() => HostedClock.Now * 1000);
             _day = day ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             _capabilities = capabilities ?? TurnClient.Capabilities;
+            _trace = trace;
             _queue = new WorldWishQueue(Ask, _ => Cuts(), Restore, Played, PlayLine);
         }
 
@@ -281,7 +291,34 @@ namespace ImagineVR
             if (RoomState == "active" && now - _renewed >= RenewMs)
             {
                 _renewed = now;
-                _link.Say(MiniJson.Serialize(new Dictionary<string, object> { ["k"] = "renew", ["e"] = _e, ["n"] = _lease.Renew(now), ["t"] = (long)now }));
+                long n = _lease.Renew(now);
+                long sent = (long)now;
+                _renewSent[n] = sent;
+                if (_renewSent.Count > 32) _renewSent.Remove(n - 32);
+                _renewSeq = n;
+                _link.Say(MiniJson.Serialize(new Dictionary<string, object> { ["k"] = "renew", ["e"] = _e, ["n"] = n, ["t"] = sent }));
+            }
+            if (_trace != null)
+            {
+                _sampleFrames++;
+                if (!double.IsNaN(_lastTick))
+                {
+                    double gap = now - _lastTick;
+                    if (gap > 16.7) _sampleSlow++;
+                    if (gap > 20.0) _lateMs = Math.Max(_lateMs, gap - 20.0);
+                }
+                _lastTick = now;
+                if (_sampledAt <= 0) _sampledAt = now;
+                if (now - _sampledAt >= 1000)
+                {
+                    _trace.Write("sample", _e, _world.Generation, _world.Revision, null,
+                        "frames", _sampleFrames, "slow_frames", _sampleSlow, "poses", _samplePoses, "motions", _sampleMotions,
+                        "commits", _sampleCommits, "acts", _sampleActs, "waiting", _kept.Count, "waited_ms", 0.0, "late_ms", Math.Round(_lateMs, 1));
+                    _trace.TellLost(_e);
+                    _sampleFrames = _sampleSlow = _samplePoses = _sampleMotions = _sampleCommits = _sampleActs = 0;
+                    _lateMs = 0;
+                    _sampledAt = now;
+                }
             }
             if (_prepare != null && _world.Stands) Prepares();
             // one that was told `not_now` asks again when it has leave that is newer than that
@@ -298,6 +335,7 @@ namespace ImagineVR
             {
                 case "hello":
                     Connected = true;
+                    _instance = said.Text("instance") ?? _instance;
                     // (nought: it has nothing of this world, and takes it from where it was said to be)
                     if (said.Number("g") == _world.Generation) _has = (long)(said.Number("rev") ?? 0);
                     _sent = _has;
@@ -308,7 +346,14 @@ namespace ImagineVR
                 case "room": Room(said); break;
                 case "lease":
                     if (said.Number("e") != _e) break;
-                    _lease.Came((long)(said.Number("n") ?? 0), said.Number("for_ms") ?? 0);
+                    long leaseN = (long)(said.Number("n") ?? 0);
+                    _lease.Came(leaseN, said.Number("for_ms") ?? 0);
+                    if (_trace != null && _instance != null && said.Number("at") is double atMs && _renewSent.TryGetValue(leaseN, out long sentMs))
+                    {
+                        double nowMs = _clock();
+                        if (_clocks.Beat(sentMs, (long)atMs, (long)nowMs, nowMs / 1000.0) is (double low, double high))
+                            _trace.Write("clock", _e, _world.Generation, null, null, "low_ms", low, "high_ms", high, "to", _instance);
+                    }
                     Has(said);
                     break;
                 case "prepare": _prepare = said; break;
@@ -316,7 +361,14 @@ namespace ImagineVR
                 case "safe": Safe(said); break;
                 case "load": LoadCheckpoint(said); break;
                 case "act":
-                    if (RoomState == "active" && said.Number("e") == _e) Say(_world.Acted(said));
+                    if (RoomState == "active" && said.Number("e") == _e)
+                    {
+                        Dictionary<string, object> outcome = _world.Acted(said);
+                        _sampleActs++;
+                        _trace?.Write("acted", _e, _world.Generation, outcome.Number("rev") is double rev ? (long)rev : (long?)null,
+                            said.Number("a") is double actN ? (long)actN : (long?)null, "do", said.Text("do"), "code", outcome.Text("code"));
+                        Say(outcome);
+                    }
                     break;
                 case "wish":
                     _wishWorkshop = said.Yes("workshop");
@@ -355,10 +407,12 @@ namespace ImagineVR
             {
                 _queue.Gone();
                 _posed = 0;
+                _placedRequests.Clear();
                 Session = Guid.NewGuid().ToString("N");
                 CheckpointParticipant();
             }
             Participant = participant;
+            if (said.Text("trace") is string traceId) _trace?.Game(traceId);
         }
 
         /// <summary>Only the newest counts, of this connection of the headset's and of this world.</summary>
@@ -371,6 +425,7 @@ namespace ImagineVR
             catch (WireFault) { return; }
             if (said.e != _e || said.g != _world.Generation || said.n <= _posed) return;
             _posed = said.n;
+            _samplePoses++;
             _world.Posed(wearer, said.t);
         }
 
@@ -391,6 +446,20 @@ namespace ImagineVR
         {
             _kept.Add((rev, commit));
             CheckpointChange(rev, commit);
+            if (_trace != null)
+            {
+                _sampleCommits++;
+                Dictionary<string, object> parsed = MiniJson.ParseObject(commit);
+                int changeCount = 0;
+                long? action = parsed?.Get("acts") is List<object> acts && acts.Count > 0 && acts[0] is double a ? (long)a : (long?)null;
+                foreach (Dictionary<string, object> change in parsed.Each("changes"))
+                {
+                    changeCount++;
+                    if (change.Text("c") == "put" && change.Get("by") is List<object> by && by.Count > 0 && by[0] is string req && _placedRequests.Add(req))
+                        _trace.WriteOf(req, "first_placed", _e, _world.Generation, rev, null);
+                }
+                _trace.Write("committed", _e, _world.Generation, rev, action, "changes", changeCount, "bytes", Encoding.UTF8.GetByteCount(commit));
+            }
             if (RoomState == "active") Send();
         }
 
@@ -400,6 +469,7 @@ namespace ImagineVR
             if (RoomState != "active") return;
             moves.E = _e;
             moves.N = ++_moves;
+            _sampleMotions++;
             _link.Newest(Wire.Motion(moves));
         }
 
@@ -603,6 +673,7 @@ namespace ImagineVR
             _over.Cancel();
             _link?.Socket.Abort();
             _http.Dispose();
+            _trace?.Dispose();
         }
     }
 }

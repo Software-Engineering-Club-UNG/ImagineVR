@@ -202,7 +202,7 @@ namespace ImagineVR.Tests
                 _made.Add(go);
                 HostApp host = go.AddComponent<HostApp>();
                 yield return null;
-                foreach (HostPage page in new[] { HostPage.Settings, HostPage.Help, HostPage.Hosting, HostPage.Key, HostPage.Speech, HostPage.Choices, HostPage.Models, HostPage.Spending, HostPage.Home }) { host.Screens.Go(page); yield return null; }
+                foreach (HostPage page in new[] { HostPage.Settings, HostPage.Help, HostPage.Hosting, HostPage.Key, HostPage.Speech, HostPage.Choices, HostPage.Models, HostPage.Spending, HostPage.Review, HostPage.Feedback, HostPage.Export, HostPage.Home }) { host.Screens.Go(page); yield return null; }
                 int[] now = Left();
                 if (i == 1) open = now;
                 if (i > 1) CollectionAssert.AreEqual(open, now, "open for the " + (i + 1) + "th time");

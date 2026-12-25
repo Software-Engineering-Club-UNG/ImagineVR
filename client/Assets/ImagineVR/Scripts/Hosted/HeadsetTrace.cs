@@ -19,7 +19,7 @@ namespace ImagineVR
         const long MostOfAll = 250000000, MostOfOne = 50000000;
 
         static readonly Regex Code = new Regex(@"\A[a-z0-9_]{1,24}\z", RegexOptions.CultureInvariant), Id = new Regex(@"\A[0-9a-f]{16}\z", RegexOptions.CultureInvariant);
-        static readonly Regex File = new Regex(@"\Atrace-([0-9a-f]{16})-headset-[0-9a-f]{16}\.ndjson\z", RegexOptions.CultureInvariant);
+        static readonly Regex File = new Regex(@"\Atrace-([0-9a-f]{16})-(?:headset|host)-[0-9a-f]{16}\.ndjson\z", RegexOptions.CultureInvariant);
 
         /// <summary>The headset's events, with their category and what each may say.</summary>
         public static readonly IReadOnlyDictionary<string, (string Category, string[] Details)> Events = new Dictionary<string, (string, string[])>
@@ -29,11 +29,23 @@ namespace ImagineVR
             ["asked"] = ("turn", new string[0]), ["first_shown"] = ("turn", new string[0]), ["usable"] = ("turn", new string[0]), ["saved"] = ("save", new[] { "what" }),
             ["sample"] = ("health", new[] { "frames", "slow_frames", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms" }), ["dropped"] = ("health", new[] { "count", "why" })
         };
+
+        /// <summary>The Mac world's (`host`) events, with their category and allowed detail fields (docs/hosted-play.md, "Traces").</summary>
+        public static readonly IReadOnlyDictionary<string, (string Category, string[] Details)> HostEvents = new Dictionary<string, (string, string[])>
+        {
+            ["clock"] = ("session", new[] { "low_ms", "high_ms", "to" }),
+            ["acted"] = ("action", new[] { "do", "code" }),
+            ["committed"] = ("action", new[] { "changes", "bytes" }),
+            ["first_placed"] = ("turn", new string[0]),
+            ["sample"] = ("health", new[] { "frames", "slow_frames", "poses", "motions", "commits", "acts", "waiting", "waited_ms", "late_ms" }),
+            ["dropped"] = ("health", new[] { "count", "why" })
+        };
         static readonly string[] Codes = { "what", "code", "do", "why" };       // `to` is an id, and the others are numbers
 
         sealed class Line { public string Trace, Event, Text, Why; public long Count; }
 
-        readonly string _folder, _build;
+        readonly string _folder, _build, _role;
+        readonly IReadOnlyDictionary<string, (string Category, string[] Details)> _events;
         readonly Func<double> _clock;
         readonly object _gate = new object();
         readonly Queue<Line> _queue = new Queue<Line>();
@@ -47,11 +59,13 @@ namespace ImagineVR
         public readonly string Process = Crypto.Hex(Crypto.Random(8));
 
         /// <summary>`clock`: the one whose time is said to the Mac.</summary>
-        public HeadsetTrace(string folder, string build, Func<double> clock)
+        public HeadsetTrace(string folder, string build, Func<double> clock, string role = "headset", IReadOnlyDictionary<string, (string Category, string[] Details)> events = null)
         {
             _folder = folder;
             _build = build;
             _clock = clock;
+            _role = role == "host" ? "host" : "headset";
+            _events = events ?? (_role == "host" ? HostEvents : Events);
         }
 
         /// <summary>From now on it is about this game. Before there is one there is nothing to be told.</summary>
@@ -67,7 +81,7 @@ namespace ImagineVR
             lock (_gate)
             {
                 if (_trace == null || _over) return;
-                if (!Events.TryGetValue(what, out var known)) { Loses("unknown_event", 1); return; }
+                if (!_events.TryGetValue(what, out var known)) { Loses("unknown_event", 1); return; }
                 var said = new Dictionary<string, object>();
                 for (int i = 0; i + 1 < details.Length; i += 2)
                 {
@@ -80,7 +94,7 @@ namespace ImagineVR
                 _numbers[_trace] = ++n;
                 var line = new Dictionary<string, object>
                 {
-                    ["schema_version"] = 1, ["build_id"] = _build, ["session_id"] = _trace, ["device_role"] = "headset", ["process_id"] = Process, ["sequence"] = n, ["event_id"] = _trace + "-" + Process + "-" + n,
+                    ["schema_version"] = 1, ["build_id"] = _build, ["session_id"] = _trace, ["device_role"] = _role, ["process_id"] = Process, ["sequence"] = n, ["event_id"] = _trace + "-" + Process + "-" + n,
                     ["timestamp_utc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture), ["monotonic_ms"] = Math.Round(_clock() * 1000.0, 1)
                 };
                 if (epoch > 0) line["epoch"] = epoch;
@@ -177,7 +191,7 @@ namespace ImagineVR
                         open = null;
                         Directory.CreateDirectory(_folder);
                         MakeRoom(line.Trace);
-                        open = new FileStream(Path.Combine(_folder, "trace-" + line.Trace + "-headset-" + Process + ".ndjson"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                        open = new FileStream(Path.Combine(_folder, "trace-" + line.Trace + "-" + _role + "-" + Process + ".ndjson"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
                         whose = line.Trace;
                     }
                     byte[] bytes = Encoding.UTF8.GetBytes(line.Text);

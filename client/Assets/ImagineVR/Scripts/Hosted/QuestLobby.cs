@@ -17,7 +17,7 @@ namespace ImagineVR
         const float Width = 900f, Height = 720f;
         const float ScanSeconds = 25f;
 
-        enum Page { Home, Nearby, Known, Scan, Saves, Connecting }
+        enum Page { Home, Nearby, Known, Scan, Saves, Feedback, Connecting }
 
         readonly List<(string Label, Action Do)> _options = new List<(string, Action)>(Rows);
         readonly TextMeshProUGUI[] _labels = new TextMeshProUGUI[Rows];
@@ -35,9 +35,16 @@ namespace ImagineVR
         bool _stickHeld, _placed, _placedInXr, _paused, _switching, _leaving, _focused = true, _menu;
         bool _reset, _wantWorkshop, _replayWorkshop, _workshopDoneOpen;
         bool _scanning, _askedPermission, _permissionPending, _startAfterPermission;
-        string _scanNotice, _saveNotice;
+        static readonly (string Id, string Label)[] FeedbackCategories =
+        {
+            ("bug", "Bug or broken"), ("performance", "Slow or stuttering"), ("incorrect_generation", "Wrong build"),
+            ("voice_recognition", "Misheard voice"), ("difficult_interaction", "Hard to interact"),
+            ("confusing_instructions", "Confusing text"), ("comfort", "Comfort"), ("idea", "Idea"),
+            ("liked", "Something I liked"), ("other", "Other")
+        };
+        string _scanNotice, _saveNotice, _feedbackNotice;
         double _scanEnds;
-        bool _hadSession;
+        bool _hadSession, _feedbackFromMenu;
         Page _savesFrom;
 
         void Awake()
@@ -71,6 +78,7 @@ namespace ImagineVR
             _play.Acts = _link.Act;
             _play.Saves = name => _link.SaveWorld(name);
             _play.WorkshopFinished += () => { _workshopDoneOpen = _menu = true; _selected = 0; };
+            _play.Follower.FirstShown += _link.NoteFirstShown;
             _link.WishChanged += _play.Hears;
             _link.SaveChanged += OnSaveChanged;
             ClearCode();
@@ -208,6 +216,21 @@ namespace ImagineVR
                     });
                     Option("Back", () => Go(_savesFrom));
                     break;
+                case Page.Feedback:
+                    title = "Mark a moment";
+                    text = _feedbackNotice ?? "Marks the current moment without changing the world or calling the AI.";
+                    List(FeedbackCategories, cat => cat.Label, cat =>
+                    {
+                        _feedbackNotice = "Sending marker…";
+                        _link.SendFeedback(cat.Id, null, null, (ok, msg) =>
+                        {
+                            _feedbackNotice = msg;
+                            if (_feedbackFromMenu) { _play.Terminal.Note(msg); _menu = false; }
+                        });
+                        if (_feedbackFromMenu) Go(Page.Connecting);
+                    });
+                    Option("Back", () => Go(Page.Connecting));
+                    break;
                 case Page.Scan:
                     title = "Scan desktop QR";
                     text = _scanNotice ?? (_scanning
@@ -254,6 +277,8 @@ namespace ImagineVR
                     Option("Enter world", _link.Enter);
                     Option("Try local workshop", () => { _wantWorkshop = true; _link.Enter(); });
                     if (_link.ListSoloSaves().Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
+                    Option(_link.ResearchEnabled ? "Research recording: On" : "Research recording: Off", () => _link.SetResearch(!_link.ResearchEnabled));
+                    if (_link.ResearchVersion > 0) Option("Delete session research", _link.DeleteResearch);
                     if (_link.Remembered == false) Option("Remember this Mac", _link.Remember);
                     break;
                 case LinkState.Entering:
@@ -296,14 +321,17 @@ namespace ImagineVR
                         }
                         else
                         {
-                            text = _link.Workshop ? "LOCAL WORKSHOP · Free practice · Not saved over your world\n" + SavedStatusText() : SavedStatusText();
+                            text = (_link.Workshop ? "LOCAL WORKSHOP · Free practice · Not saved over your world\n" : "") +
+                                (_link.ResearchEnabled ? "Research recording: ON · " : "") + SavedStatusText();
                             Option("Back to the world", () => _menu = false);
+                            Option("Mark feedback", () => { _feedbackFromMenu = true; _feedbackNotice = null; Go(Page.Feedback); });
                             if (!_link.Workshop) Option("Try local workshop", () =>
                             {
                                 if (_link.StartWorkshop() != null) _menu = false;
                             });
                             Option("Save world", SaveCurrent);
                             if (_link.ListSoloSaves().Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
+                            Option(_link.ResearchEnabled ? "Research recording: On" : "Research recording: Off", () => _link.SetResearch(!_link.ResearchEnabled));
                             Option("Start over…", () => { _reset = true; _selected = 0; });
                         }
                     }

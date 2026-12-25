@@ -257,6 +257,20 @@ namespace ImagineVR
             return ((int)status, whole ? into.Data.ToArray() : null);
         }
 
+        public async Task<(int Status, byte[] Body)> PostFeedback(string pass, byte[] body)
+        {
+            Whole into = null;
+            (long status, bool whole) = await Ask("POST", "/v1/hosted/feedback", () => into = new Whole(Wire.Longest), body, "application/json", 15, "X-Imagine-Pass", pass).ConfigureAwait(false);
+            return ((int)status, whole ? into.Data.ToArray() : null);
+        }
+
+        public async Task<(int Status, byte[] Body)> TranscribeFeedback(string pass, byte[] wav)
+        {
+            Whole into = null;
+            (long status, bool whole) = await Ask("POST", "/v1/hosted/feedback/transcribe", () => into = new Whole(Wire.Longest), wav, "audio/wav", 30, "X-Imagine-Pass", pass).ConfigureAwait(false);
+            return ((int)status, whole ? into.Data.ToArray() : null);
+        }
+
         /// <summary>The status, or 0 if none came, and whether everything did.</summary>
         Task<(long, bool)> Ask(string method, string path, Func<DownloadHandler> into, byte[] body, string type, int timeout, params string[] headers)
         {
