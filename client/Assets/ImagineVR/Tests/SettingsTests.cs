@@ -151,13 +151,19 @@ namespace ImagineVR.Tests
         public IEnumerator CharactersSpeakWithTheVoicesOfThisMacUntilThatIsSwitchedOff()
         {
             yield return At(HostPage.Settings);
-            yield return UntilRead(@"\[x\] Character voices  on.*free, and nothing leaves the Mac");
+            yield return UntilRead("Speech.*Character voices are on");
+            yield return Choose("Speech");
+            yield return UntilRead(@"That is free, and nothing is sent anywhere.*\[x\] Character voices  on");
+            Whole("the voices");
             yield return Choose("Character voices");
             yield return UntilRead(@"\[ \] Character voices  off");
             Assert.AreEqual("{\"voices\":false,\"revision\":3}", LastAsked);
             yield return Choose("Character voices");
             yield return UntilRead(@"\[x\] Character voices  on");
             Assert.AreEqual("{\"voices\":true,\"revision\":4}", LastAsked);
+            _choices["revision"] = 9.0;
+            yield return Choose("Character voices");
+            yield return UntilRead("Something was changed elsewhere meanwhile");
         }
 
         [UnityTest]

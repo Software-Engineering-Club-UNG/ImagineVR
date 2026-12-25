@@ -173,7 +173,8 @@ namespace ImagineVR.Tests
             Assert.IsEmpty(wishes.Orders, "it has asked already");
             wishes.Told("a", 1, Hosted.Said("op", "transcript", "text", "fifteen trees"));
             wishes.Turn("a", over);
-            Assert.AreEqual(("fifteen trees", true), (wishes.Draft?.Text, wishes.Draft?.Unsure));
+            Assert.AreEqual("fifteen trees", wishes.Draft?.Text);
+            Assert.IsTrue(wishes.Draft.Unsure);
         }
 
         [Test]
