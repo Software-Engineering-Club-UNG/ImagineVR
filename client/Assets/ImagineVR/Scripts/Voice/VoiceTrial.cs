@@ -38,7 +38,7 @@ namespace ImagineVR
             }
             else if (_rig.TalkPressed || !_rig.Tracked || asks && Goes)
             {
-                if (_rig.TalkPressed && Goes) _terminal.Note("That ended the test, and nothing was sent. Hold " + Controls.Talk.Name(_rig.XrActive) + " again to speak.");
+                if (_rig.TalkPressed && Goes) _terminal.Event("That ended the test, and nothing was sent. Hold " + Controls.Talk.Name(_rig.XrActive) + " again to speak.");
                 End(!Goes);
             }
             else if (asks) _check.Play();
@@ -87,10 +87,11 @@ namespace ImagineVR
             else End();
         }
 
+        /// <summary>In the bright lines, as a note is too faint to be read at a glance.</summary>
         void Tells()
         {
             (string big, string small) = _check.Words(_rig.XrActive);
-            _terminal.Note(big + ". " + small + (_check.Finds == SoundCheck.Found.Nothing ? "" : " " + Controls.AskHelp(_rig.XrActive) + (_check.Now == SoundCheck.Step.Has ? " to hear it." : " to try again.")));
+            _terminal.Event(big + ". " + small + (_check.Finds == SoundCheck.Found.Nothing ? "" : " " + Controls.AskHelp(_rig.XrActive) + (_check.Now == SoundCheck.Step.Has ? " to hear it." : " to try again.")));
         }
 
         void Quiets()
