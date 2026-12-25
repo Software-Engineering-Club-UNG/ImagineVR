@@ -72,6 +72,23 @@ def test_what_is_built_of_it_asks_once_with_those_words(tmp_path, monkeypatch):
     built(tmp_path, monkeypatch, test)
 
 
+@pytest.mark.parametrize("check, kept", [("always", 0), ("unsure", 1)])
+def test_what_is_only_shown_when_they_try_their_microphone_is_not_recorded(tmp_path, monkeypatch, check, kept):
+    """Also with research on, until they have it built (#186)."""
+    async def test(it):
+        wearer, port = it.player.wearer, it.mac.hosting.headset_door.port
+        await wearer.say("research", enabled=True)
+        assert (await wearer.hears("research_state"))["enabled"] is True
+        it.recogniser.sure = -0.8
+        await says(it, A, recording(), x_check=check)
+        assert (await wearer.wishes(port, B, "a red boat", x_checked=A))[0] == 200
+        path = it.mac.hosting.research.folder / ("research-" + wearer.admitted["trace"] + ".ndjson")
+        await settles(lambda: path.exists() and "a red boat" in path.read_text())
+        records = [json.loads(line) for line in path.read_text().splitlines()]
+        assert sum(each["event"] == "transcript" for each in records) == kept
+    built(tmp_path, monkeypatch, test)
+
+
 def test_the_headset_is_told_that_this_mac_can(tmp_path, monkeypatch):
     async def test(it):
         assert it.player.wearer.admitted["can"] == ["check-v1"]
