@@ -408,6 +408,13 @@ namespace ImagineVR.Tests
                 (_mac.Wished[1].Checked, _mac.Wished[1].Type, MiniJson.ParseObject(_mac.Wished[1].Body).Text("text")));
             _mac.Says("k", "turn", "request", _mac.Wished[1].Request, "state", "done", "told", 0, "asked", 1, "landed", 0);
 
+            // no is no, and the Mac hears nothing of it
+            yield return Says("and a blue hat");
+            for (float until = Time.unscaledTime + 0.6f; Time.unscaledTime < until;) yield return null;
+            yield return Press(GamepadButton.East);
+            yield return Frames(30);
+            Assert.AreEqual((false, 3, (HostedDraft)null), (card.gameObject.activeInHierarchy, _mac.Wished.Count, Link.Draft));
+
             // the line breaks before they say yes
             yield return Says("and a red boat");
             _mac.Cut();
@@ -416,11 +423,11 @@ namespace ImagineVR.Tests
             string Printed() => string.Join(" ", play.Terminal.GetComponentsInChildren<TextMeshPro>(true).Where(row => row.name.StartsWith("Row")).Reverse().Select(row => row.text));
             yield return Until(() => Printed().Contains("too much has happened since"), "nothing is said of it");
             Assert.IsFalse(card.gameObject.activeInHierarchy);
-            Assert.AreEqual(3, _mac.Wished.Count);
+            Assert.AreEqual(4, _mac.Wished.Count);
 
             Object.DestroyImmediate(_app);
             foreach (string file in Directory.GetFiles(_data, "*", SearchOption.AllDirectories))
-                foreach (string never in new[] { "fifteen", "red boat" }) StringAssert.DoesNotContain(never, File.ReadAllText(file), file);
+                foreach (string never in new[] { "fifteen", "blue hat", "red boat" }) StringAssert.DoesNotContain(never, File.ReadAllText(file), file);
         }
 
         [UnityTest]

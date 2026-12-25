@@ -124,8 +124,10 @@ namespace ImagineVR.Tests
             _draft = null;
             yield return Frames(2);
             Heard("put fifteen trees by the door");
+            yield return Frames(1);
+            Assert.IsTrue(Asked);
             yield return Pull();
-            Assert.IsEmpty(_did);
+            Assert.IsEmpty(_did, "nobody has read it yet");
             yield return Waits(0.5f);
             Assert.IsTrue(Asked);
 
