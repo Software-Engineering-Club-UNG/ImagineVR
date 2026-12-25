@@ -78,6 +78,26 @@ namespace ImagineVR.Tests
         static string Reads(TextMeshPro text) => Bold.Match(text.text ?? "").Groups[1].Value;
         TextMeshPro Board => _root.transform.Find("Board_wall").GetComponentInChildren<TextMeshPro>();
 
+        /// <summary>A board is read from where the user stood when they asked for it, whichever way they looked: its writing is towards them, the right way round, and before its panel.</summary>
+        [UnityTest]
+        public IEnumerator ABoardIsReadFromWhereTheUserStood([Values(0f, 90f, 200f)] float yaw)
+        {
+            Line("{\"op\":\"var\",\"name\":\"score_frame\",\"value\":1,\"label\":\"Frame\"}");
+            Line("{\"op\":\"var\",\"name\":\"pins_left\",\"value\":10}");
+            Line("{\"op\":\"hud\",\"frame\":[2,3," + yaw + "],\"board\":{\"id\":\"wall\",\"at\":[0,2,10],\"title\":\"LANE 7\",\"show\":[\"score_frame\",\"pins_left\"]}}");
+            yield return null;
+            yield return null;
+            Vector3 eye = new Vector3(2f, 1.7f, 3f), way = Board.transform.position - eye;
+            Assert.AreEqual(10f, new Vector2(way.x, way.z).magnitude, 0.1f, "ten metres in front of them");
+            Assert.Greater(Vector3.Dot(way.normalized, Board.transform.forward), 0.95f, "they see its back");
+            Transform panel = Board.transform.parent.GetComponentInChildren<MeshFilter>().transform == Board.transform ? Board.transform.parent.Find("Quad") : Board.transform.parent.GetComponentInChildren<MeshFilter>().transform;
+            Assert.Less(Vector3.Dot(Board.transform.position - panel.position, way.normalized), 0f, "the panel is before the writing");
+            StringAssert.Contains("LANE 7", Board.text);
+            StringAssert.Contains("FRAME  <b>1</b>", Board.text);
+            StringAssert.DoesNotContain("SCORE", Board.text, "its own name, and not the one that the rules have for it");
+            StringAssert.Contains("PINS LEFT  <b>10</b>", Board.text);
+        }
+
         /// <summary>Each thing the strip and the board have said in turn, over so much time gone by in steps of these sizes.</summary>
         IEnumerator Watch(List<string> strip, List<string> board, float seconds, params float[] steps)
         {

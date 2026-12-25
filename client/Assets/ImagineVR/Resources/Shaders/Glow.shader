@@ -95,6 +95,8 @@ Shader "ImagineVR/Glow"
                 o.positionCS = TransformWorldToHClip(ws);
                 o.uv = v.uv;
                 half strength = lerp(1.0, _ImNight, v.uv2.y);
+                // one that is held is so near that it would lie over all they see: it is faint within its own size of the eye, and whole from two and a half times that
+                strength *= lerp(0.12, 1.0, smoothstep(0.8, 2.5, distance(center, _WorldSpaceCameraPos) / max(radius, 0.001)));
                 half fog = ImFog(center, _WorldSpaceCameraPos);
                 o.color = half4(v.color.rgb * _Tint.rgb * strength * (1.0 - fog * 0.8) * (1.0 - 0.55 * _ImBright), 1.0);
                 return o;

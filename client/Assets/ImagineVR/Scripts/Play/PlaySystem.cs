@@ -120,6 +120,8 @@ namespace ImagineVR
             return v is double d ? d : 0.0;
         }
 
+        /// <summary>What a counter is called by whoever made it, or null.</summary>
+        public string LabelOf(string name) => _defs.TryGetValue(name, out VarDef d) && !string.IsNullOrEmpty(d.Label) ? d.Label : null;
         public bool Labelled(string name) => _defs.TryGetValue(name, out VarDef d) && !string.IsNullOrEmpty(d.Label);
 
         public void Set(string name, object value)

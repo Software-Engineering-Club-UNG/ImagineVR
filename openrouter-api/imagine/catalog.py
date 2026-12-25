@@ -193,7 +193,8 @@ class Catalog:
         out: list[str] = []
         for title, kind in (("Sky presets", "sky"), ("Terrain types", "terrain"), ("Ground materials", "material"),
                             ("Weather", "weather"), ("Ambience loops", "ambience")):
-            out.append(f"{title}: " + ",".join(self._entries[kind]))
+            wet = [e for e, entry in self._entries[kind].items() if entry.get("water")] if kind == "terrain" else []
+            out.append(f"{title}: " + ",".join(self._entries[kind]) + (f" (these have their water, never lay any: {', '.join(wet)})" if wet else ""))
         categories: dict[str, list[str]] = {}
         for e in self._entries["asset"].values():
             if e.get("primitive") or e.get("category") == "shapes":

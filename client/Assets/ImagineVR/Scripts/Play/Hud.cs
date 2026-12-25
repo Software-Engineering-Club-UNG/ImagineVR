@@ -201,7 +201,7 @@ namespace ImagineVR
             if (_boards.TryGetValue(id, out var old)) Unmake(old.root);
             var root = new GameObject("Board_" + id);
             root.transform.SetParent(World != null ? World.transform : transform, false);
-            root.transform.SetPositionAndRotation(at, facing * Quaternion.Euler(0f, 180f, 0f));     // its face towards where the user stood
+            root.transform.SetPositionAndRotation(at, facing);     // writing is read along its own forward, so that is the way the user looked
             float w = 1.6f * size, h = 0.9f * size;
             TextMeshPro text = Text(root.transform, 0.9f * size, TextAlignmentOptions.Center);
             text.rectTransform.sizeDelta = new Vector2(w, h);
@@ -534,7 +534,7 @@ namespace ImagineVR
                 {
                     object v = Play.Var(name);
                     string value = Play.ClockFace(name) ?? (v is double d ? (Mathf.Abs((float)d - Mathf.Round((float)d)) < 0.01f ? Mathf.RoundToInt((float)d).ToString() : d.ToString("0.0")) : v.ToString());
-                    lines.Append(Whole(name.Replace('_', ' ').ToUpperInvariant() + "  <b>" + value + "</b>")).Append('\n');
+                    lines.Append(Whole((Play.LabelOf(name) ?? name.Replace('_', ' ')).ToUpperInvariant() + "  <b>" + value + "</b>")).Append('\n');
                 }
                 board.text.text = lines.ToString().TrimEnd('\n');
             }
