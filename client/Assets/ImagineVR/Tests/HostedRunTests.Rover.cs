@@ -1,5 +1,7 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -25,6 +27,10 @@ namespace ImagineVR.Tests
             _rig.DesktopLookAt(turn.eulerAngles.y - _rig.transform.eulerAngles.y, Mathf.DeltaAngle(0f, turn.eulerAngles.x));
         }
 
+        /// <summary>What that hand would find, the nearest first: for whoever reads why it found nothing.</summary>
+        static string Before(Transform hand) => "from " + hand.position + " to " + hand.forward + " there is " + string.Join(", ", Physics.SphereCastAll(hand.position, 0.14f, hand.forward, 9f).OrderBy(hit => hit.distance).Take(5)
+            .Select(hit => hit.collider.name + " of " + hit.collider.transform.root.name + " after " + hit.distance.ToString("0.00")));
+
         [UnityTest, Explicit("started by hand: scripts/check.sh hosted")]
         [Timeout(300000)]
         public IEnumerator AToyCarIsDrivenFromTheMacAndPickedUpAndEachEndLeavesTheHandEmpty([Values(false, true)] bool spare)
@@ -32,6 +38,7 @@ namespace ImagineVR.Tests
             yield return Meets(spare, new[] { "{'op':'sky','preset':'morning','t':0.1}", "{'op':'terrain','type':'flat','material':'grass','t':0.1}", "{'op':'spawn','id':'man','asset':'snowman','at':[-2,0,5]}" });
             _link.Rover += _play.Drives;
             yield return Waits(1.0);
+            var acts = new List<HostedAct>();
             long rev = _real.Authority.Revision;
             RoverCar Car() => _real.Authority.Rover;
             RoverSeen Toy() => _follower.Rover;
@@ -55,13 +62,15 @@ namespace ImagineVR.Tests
                 PointsAt(Toy().Prop.transform.position + Vector3.up * 0.06f);
                 yield return Waits(0.4);
                 InputSystem.QueueStateEvent(_keys, new KeyboardState(Key.E));
-                yield return Until(() => _rig.RightGrabber.Held == Toy().Prop && Car().Held, "it is not in the hand in both");
+                yield return Waits(1.0);
+                if (_rig.RightGrabber.Held != Toy().Prop || !Car().Held) Assert.Fail("it is not in the hand in both: " + Before(_rig.RightGrabber.transform) + ". The car is at " + Toy().Prop.transform.position + " and " + Car().At + ", acts: " + string.Join(", ", acts.Select(each => each.Do + " " + (each.Code ?? "no answer"))));
                 _rig.DesktopLookAt(0f, 0f);
                 yield return Waits(0.4);
                 Assert.AreSame(Toy().Prop, _rig.RightGrabber.Held);
                 Assert.Less(Vector3.Distance(Toy().Prop.transform.position, Car().At), 0.03f, "it is in the same place in that hand");
             }
 
+            _play.Acts = (what, fields) => { HostedAct act = _link.Act(what, fields); if (act != null) acts.Add(act); return act; };
             yield return Comes();
             Car().Gas = 1f;
             Car().Steer = 0.4f;

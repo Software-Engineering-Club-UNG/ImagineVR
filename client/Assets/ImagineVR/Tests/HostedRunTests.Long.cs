@@ -38,6 +38,30 @@ namespace ImagineVR.Tests
             return lines.ToArray();
         }
 
+        /// <summary>The same in both, but for what never stands still: that is where it was a moment before.</summary>
+        IEnumerator Alike(string when)
+        {
+            string differ = "no world";
+            double until = Time.realtimeSinceStartupAsDouble + 15.0;
+            yield return Until(() =>
+            {
+                if (_follower.World != null)
+                    differ = string.Join("\n", Followed.Differ(_real.World, _follower.World, _real.Authority.Tick, _follower.Clock).Split('\n').Where(each => each.Length > 0 && !Passes(each)));
+                return differ == "" || Time.realtimeSinceStartupAsDouble > until;
+            }, "", 20.0);
+            if (differ != "") Assert.Fail(when + "\n" + differ);
+        }
+
+        static readonly System.Text.RegularExpressions.Regex Went = new System.Text.RegularExpressions.Regex(@"^(creature|mover) .*: at \((.*?)\) \| \((.*?)\)$");
+
+        static bool Passes(string line)
+        {
+            System.Text.RegularExpressions.Match m = Went.Match(line.Trim());
+            if (!m.Success) return false;
+            Vector3 At(int i) { float[] n = m.Groups[i].Value.Split(',').Select(each => float.Parse(each, System.Globalization.CultureInfo.InvariantCulture)).ToArray(); return new Vector3(n[0], n[1], n[2]); }
+            return Vector3.Distance(At(2), At(3)) < 2.5f;
+        }
+
         static readonly Type[] Kinds = { typeof(GameObject), typeof(Mesh), typeof(Material), typeof(Texture2D), typeof(RenderTexture), typeof(AudioClip) };
 
         [UnityTest, Explicit("started by hand: scripts/check.sh hosted, and with IMAGINE_PLAY_SECONDS=1800 before a build is given to anybody")]
@@ -91,10 +115,10 @@ namespace ImagineVR.Tests
             {
                 double began = Time.realtimeSinceStartupAsDouble;
                 yield return Wishes("a place to play in, number " + round, Place(round));
-                yield return Same("round " + round + ", built");
+                yield return Alike("round " + round + ", built");
                 yield return Wishes("a red one, and no snowman, number " + round, "{'op':'remove','id':'man" + round + "'}",
                     "{'op':'spawn','id':'apples" + round + "','asset':'apple','count':3,'at':[2,0,4],'physics':true}", "{'op':'update','id':'ball','color':'#ff3322'}");
-                yield return Same("round " + round + ", changed");
+                yield return Alike("round " + round + ", changed");
 
                 // one is stopped halfway
                 int before = ended.Count;
@@ -149,19 +173,19 @@ namespace ImagineVR.Tests
                 _reach.Stop();
                 yield return Until(() => _link.State != LinkState.Playing && _follower.Rover == null && _real.Authority.Rover == null && _real.Spectator == null, "nobody noticed");
                 yield return Until(LinkState.Playing, 30.0);
-                yield return Same("round " + round + ", after the line broke");
+                yield return Alike("round " + round + ", after the line broke");
                 if (round % 2 == 1)
                 {
                     saves.Clear();
                     yield return Anew(() => Assert.IsNotNull(_link.BringWorld("evening")), "it is not brought back");
                     yield return Until(() => saves.Contains("loaded"), "nobody said that it is there");
-                    yield return Same("round " + round + ", brought back");
+                    yield return Alike("round " + round + ", brought back");
                 }
                 bool? marked = null;
                 _link.SendFeedback("liked", null, null, (ok, _) => marked = ok);
                 yield return Until(() => marked != null, "no answer to a mark");
                 yield return Anew(() => Assert.IsNotNull(_link.Act("reset", null)), "no new world");
-                yield return Same("round " + round + ", emptied");
+                yield return Alike("round " + round + ", emptied");
                 yield return Waits(1.0);
 
                 GC.Collect();
