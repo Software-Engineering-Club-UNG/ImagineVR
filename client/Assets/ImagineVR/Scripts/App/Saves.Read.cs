@@ -136,7 +136,7 @@ namespace ImagineVR
         bool IsWhole(string path) =>
             File.Exists(path) && (_whole.TryGetValue(path, out KeyValuePair<long, DateTime> known) && known.Equals(Stamp(path)) || ReadFile(path).Sound);
 
-        internal static bool TryReadSave(string path, out List<Statement> statements, out bool hurt, out int omitted, out DateTime? saved)
+        public static bool TryReadSave(string path, out List<Statement> statements, out bool hurt, out int omitted, out DateTime? saved)
         {
             Reading reading = Read(path);
             statements = reading.Statements;

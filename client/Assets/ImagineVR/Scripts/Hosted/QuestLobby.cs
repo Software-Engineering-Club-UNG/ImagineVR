@@ -17,7 +17,7 @@ namespace ImagineVR
         const float Width = 900f, Height = 720f;
         const float ScanSeconds = 25f;
 
-        enum Page { Home, Nearby, Known, Scan, Saves, Feedback, Connecting }
+        enum Page { Home, Nearby, Known, Scan, Saves, Privacy, Feedback, Connecting }
 
         readonly List<(string Label, Action Do)> _options = new List<(string, Action)>(Rows);
         readonly TextMeshProUGUI[] _labels = new TextMeshProUGUI[Rows];
@@ -51,7 +51,7 @@ namespace ImagineVR
         ReturnPoint _point, _older;
         string _pointFile, _olderFile;
         bool _hadSession, _feedbackFromMenu;
-        Page _savesFrom;
+        Page _savesFrom, _privacyFrom;
 
         void Awake()
         {
@@ -231,18 +231,39 @@ namespace ImagineVR
                     Option("Back", () => Go(Page.Home));
                     break;
                 case Page.Saves:
-                    title = "Bring a saved world";
-                    text = _saves.Count == 0 ? "No saved worlds are on this headset yet." : "Choose a world to send to the Mac. Only the selected world is sent.";
+                    bool inWorld = _savesFrom == Page.Connecting && _link.State == LinkState.Playing;
+                    title = inWorld ? "Saves" : "Bring a saved world";
+                    if (inWorld)
+                    {
+                        text = SavedStatusText() + (_saves.Count > 0 ? "  Choose a save to bring here." : "");
+                        Option("Save current world", SaveCurrent);
+                    }
+                    else text = _saves.Count == 0 ? "No saved worlds are on this headset yet." : "Choose a world to send to the Mac. Only the selected world is sent.";
                     List(_saves, save => save.Name, save =>
                     {
                         if (_link.BringWorld(save.Name) != null)
                         {
                             Notice("Sending \"" + save.Name + "\" to the Mac…");
                             Go(_savesFrom);
-                            if (_savesFrom == Page.Connecting && _link.State == LinkState.Playing) _menu = false;
+                            if (inWorld) _menu = false;
                         }
                     });
                     Option("Back", () => Go(_savesFrom));
+                    break;
+                case Page.Privacy:
+                    title = "Watching & privacy";
+                    text = (_link.WatchLabel != null ? _link.WatchLabel + " · " : "")
+                        + "Watch shares the accepted world on the Mac (never mic audio, saves or keys). Research stores words on paired devices only.";
+                    Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
+                    if (_link.WatchEnabled)
+                    {
+                        Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled));
+                        Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled));
+                        Option("Return to Host only", _link.ReturnToHostOnly);
+                    }
+                    Option(_link.ResearchEnabled ? "Research recording: On" : "Research recording: Off", () => _link.SetResearch(!_link.ResearchEnabled));
+                    if (_link.ResearchVersion > 0) Option("Delete session research", _link.DeleteResearch);
+                    Option("Back", () => Go(_privacyFrom));
                     break;
                 case Page.Feedback:
                     title = "Mark a moment";
@@ -302,20 +323,13 @@ namespace ImagineVR
                     break;
                 case LinkState.Lobby:
                     title = "Connected to " + alias;
-                    if (text.Length == 0) text = "The Mac processes speech and runs the world. Watching shares the accepted world on the Mac — never mic audio, terminal text, saves or keys.";
                     if (_saveNotice != null) text = _saveNotice;
+                    else if (text.Length == 0) text = (_link.WatchLabel != null ? _link.WatchLabel + " · " : "") + "The Mac processes speech and runs the world. Watching is off until you turn it on.";
                     Option("Enter world", _link.Enter);
                     Option("Try local workshop", () => { _wantWorkshop = true; _link.Enter(); });
                     if (_saves.Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
-                    Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
-                    if (_link.WatchEnabled)
-                    {
-                        Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled));
-                        Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled));
-                        Option("Return to Host only", _link.ReturnToHostOnly);
-                    }
-                    Option(_link.ResearchEnabled ? "Research recording: On" : "Research recording: Off", () => _link.SetResearch(!_link.ResearchEnabled));
-                    if (_link.ResearchVersion > 0) Option("Delete session research", _link.DeleteResearch);
+                    Option("Watching & privacy", () => OpenPrivacy(Page.Connecting));
+                    if (_link.WatchEnabled) Option("Return to Host only", _link.ReturnToHostOnly);
                     if (_link.Remembered == false) Option("Remember this Mac", _link.Remember);
                     break;
                 case LinkState.Entering:
@@ -363,20 +377,13 @@ namespace ImagineVR
                                 (_link.ResearchEnabled ? "Research recording: ON · " : "") + SavedStatusText();
                             Option("Back to the world", () => _menu = false);
                             Option("Mark feedback", () => { _feedbackFromMenu = true; _feedbackNotice = null; Go(Page.Feedback); });
-                            Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
-                            if (_link.WatchEnabled)
-                            {
-                                Option(_link.HelpEnabled ? "Help from Mac: On" : "Help from Mac: Off", () => _link.SetWatch(true, !_link.HelpEnabled, _link.MischiefEnabled));
-                                Option(_link.MischiefEnabled ? "Mischief from Mac: On" : "Mischief from Mac: Off", () => _link.SetWatch(true, _link.HelpEnabled, !_link.MischiefEnabled));
-                                Option("Return to Host only", _link.ReturnToHostOnly);
-                            }
+                            Option("Watching & privacy", () => OpenPrivacy(Page.Connecting));
+                            if (_link.WatchEnabled) Option("Return to Host only", _link.ReturnToHostOnly);
                             if (!_link.Workshop) Option("Try local workshop", () =>
                             {
                                 if (_link.StartWorkshop() != null) _menu = false;
                             });
-                            Option("Save world", SaveCurrent);
-                            if (_saves.Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
-                            Option(_link.ResearchEnabled ? "Research recording: On" : "Research recording: Off", () => _link.SetResearch(!_link.ResearchEnabled));
+                            Option("Saves", () => OpenSaves(Page.Connecting));
                             Option("Start over…", () => { _reset = true; _selected = 0; });
                         }
                     }
@@ -431,6 +438,12 @@ namespace ImagineVR
         {
             _savesFrom = from;
             Go(Page.Saves);
+        }
+
+        void OpenPrivacy(Page from)
+        {
+            _privacyFrom = from;
+            Go(Page.Privacy);
         }
 
         void SaveCurrent()
@@ -489,7 +502,10 @@ namespace ImagineVR
                 _selected = _options.Count > 0 ? (_selected + (move.y > 0f ? -1 : 1) + _options.Count) % _options.Count : 0;      // round and round: the last, which leaves, is one step up
             if (_rig.AltPressed)
             {
-                if (_menu) _menu = false;
+                if (_page == Page.Saves) Go(_savesFrom);
+                else if (_page == Page.Privacy) Go(_privacyFrom);
+                else if (_page == Page.Feedback) Go(Page.Connecting);
+                else if (_menu) _menu = false;
                 else if (_page == Page.Connecting) Leave();
                 else Go(Page.Home);
             }

@@ -905,7 +905,7 @@ namespace ImagineVR
             return path;
         }
 
-        internal bool LoadFromPath(string path, string label)
+        public bool LoadFromPath(string path, string label)
         {
             if (Loading) return false;
             Flush();

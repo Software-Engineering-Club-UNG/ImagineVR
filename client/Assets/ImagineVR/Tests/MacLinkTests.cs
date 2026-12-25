@@ -51,6 +51,7 @@ namespace ImagineVR.Tests
         List<CarrierKind> _opened;
         List<Reach> _reaches;
         Func<Reach, Exception> _breaks;
+        SlowDisk _disk;
         Action<Reach> _after;           // something becomes known about a connection that stands already
 
         [SetUp]
@@ -62,6 +63,7 @@ namespace ImagineVR.Tests
             _wearer = Hosted.Wearing();
             _breaks = null;
             _after = null;
+            _disk = null;
             _mac = new StandInMac();
             Starts();
         }
@@ -98,7 +100,7 @@ namespace ImagineVR.Tests
                 if (by == CarrierKind.WebSocket && _breaks?.Invoke(reach) is Exception fails) return Task.FromException<ICarrier>(WebSocketCarrier.Why(reach, fails));
                 Task<ICarrier> opens = by == CarrierKind.WebSocket ? WebSocketCarrier.Open(reach) : SpareCarrier.Open(reach, main.Enqueue);
                 return _after == null ? opens : opens.ContinueWith(done => { _after(reach); return done.Result; });
-            });
+            }, _disk);
         }
 
         System.Collections.Concurrent.ConcurrentQueue<Action> _main;
@@ -463,6 +465,59 @@ namespace ImagineVR.Tests
             Assert.AreEqual(0, _mac.Said("applied"));
             _shown.Then(true);
             yield return Until(LinkState.Playing);
+        }
+
+        // ------------------------------------------------------------------ saves
+
+        /// <summary>A disk that is not done before the test says so.</summary>
+        sealed class SlowDisk : IHostedSaveDisk
+        {
+            public readonly System.Threading.ManualResetEventSlim Goes = new System.Threading.ManualResetEventSlim();
+            public volatile bool Writes;
+            public int Written;
+
+            public string Hash(string name) => null;
+            public string WriteSnapshot(string name, byte[] data, string sha256, bool isBack, bool begun)
+            {
+                Writes = true;
+                Goes.Wait(4000);
+                Written++;
+                return null;
+            }
+            public byte[] PackSnapshot(string name, long g, out string sha256) { sha256 = null; return null; }
+            public bool KeepPoint(ReturnPoint point) => true;
+            public ReturnPoint ReadPoint() => null;
+            public string PathOf(string name) => name;
+            public IReadOnlyList<(string Path, string Name)> ListNamed() => Array.Empty<(string, string)>();
+        }
+
+        [UnityTest]
+        public IEnumerator NoFrameWaitsForTheDiskWhileASaveIsWritten()
+        {
+            _disk = new SlowDisk();
+            Starts();
+            yield return Plays();
+            void Saving() => _mac.Says("k", "saving", "id", "5c1f00112233aabb", "g", 1, "rev", 41, "tick", 410, "snapshot", "08aa00112233aabb", "begun", false,
+                "bytes", _mac.World.Length, "sha256", Crypto.Hex(Crypto.Sha256(_mac.World)));
+            Saving();
+            yield return Until(() => _disk.Writes, "nothing was written");
+            double longest = 0.0;
+            for (int i = 0; i < 20; i++)
+            {
+                double began = Time.realtimeSinceStartupAsDouble;
+                Frame();
+                Assert.AreEqual((LinkState.Playing, true, false), (_link.State, _link.SavingNow, _link.LastSavedUtc.HasValue));
+                longest = Math.Max(longest, Time.realtimeSinceStartupAsDouble - began);
+                yield return null;
+            }
+            Assert.Less(longest, 0.5, "a frame stood still while the file was written");
+            Assert.AreEqual(0, _mac.Said("saved"), "it was called safe before it was");
+            Saving();       // as after a break: it is on its way to the disk already
+            for (int i = 0; i < 20; i++) { Frame(); yield return null; }
+            _disk.Goes.Set();
+            yield return Until(() => _mac.Said("saved") > 0 && _link.LastSavedUtc != null, "it was never said");
+            for (int i = 0; i < 20; i++) { Frame(); yield return null; }
+            Assert.AreEqual((1, 1), (_disk.Written, _mac.Said("saved")));
         }
 
         // ------------------------------------------------------------------ the spare
