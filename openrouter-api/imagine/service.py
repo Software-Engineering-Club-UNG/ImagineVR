@@ -32,7 +32,7 @@ from typing import NamedTuple
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from . import LANGUAGE_VERSION, account, claude, config, llm, main as server, offered, private, provider, settings, spending, stt, weights
+from . import LANGUAGE_VERSION, account, claude, config, llm, main as server, notes, offered, private, provider, settings, spending, stt, weights
 from .doors import Listener, Problem, listen
 from .host import Host
 from .hosted_turn import HostedTurns
@@ -418,6 +418,7 @@ class Service:
         self._turns = HostedTurns(server.app, self.host)       # before anybody can be told where a door is
         self.local = Door(listener, self.hello.secret, self._route)
         claude.desk.serve(self.folder.path, self.local.port, self.instance)
+        self.notes = notes.Maker(self.folder.path, lambda: self.host.hosting.room.trace)
         await self.local.open()
         _here_to_stay()
         say({"event": "listening", "contract": CONTRACT, "port": self.local.port, "world": world, "pid": os.getpid(), "instance": self.instance})
@@ -429,6 +430,8 @@ class Service:
                 raise RuntimeError("the app's listener ended")
             if self.host.broken:
                 raise RuntimeError("hosting ended")
+            self.notes.follow(self.host.hosting.room.trace)
+        await self.notes.close()
         claude.desk.close()
         await asyncio.gather(self.host.stop(), self.local.shut())
         if llm._client is not None:
@@ -682,6 +685,32 @@ async def read_reviews(request: Request):
 async def read_review(request: Request):
     host = _host(request)
     return await host.ask(host.review(request.query_params.get("session")))
+
+
+@control.get("/control/notes")
+async def read_notes(request: Request):
+    return _notes(lambda: _service(request).notes.told(_session(request.query_params.get("session_id"))))
+
+
+@control.post("/control/notes")
+async def make_notes(request: Request):
+    said = await _said(request)
+    return _notes(lambda: _service(request).notes.ask(_session(said.get("session_id"))))
+
+
+def _session(said) -> str:
+    if not isinstance(said, str) or not re.fullmatch(r"[0-9a-f]{16}", said):
+        raise Problem(422, "not_understood", "Which session is not said.")
+    return said
+
+
+def _notes(ask):
+    try:
+        return ask()
+    except LookupError:
+        raise Problem(404, "no_such", "There is nothing of that session.") from None
+    except notes.Refused as exc:
+        raise Problem(exc.status, exc.code, exc.message) from None
 
 
 @control.get("/control/review/events")

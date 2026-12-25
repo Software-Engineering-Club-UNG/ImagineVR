@@ -81,7 +81,7 @@ def test_with_nothing_chosen_it_is_what_the_environment_says(monkeypatch):
     for name, value in (("MODEL", "a/b"), ("CRAFT_MODEL", "c/d"), ("PASS_MODEL", "a/b"), ("NPC_MODEL", "a/b"), ("DEPTH", 1), ("CRAFTS", 3), ("EXAMPLES", 0), ("TURN_TOKENS", 77), ("TURN_COST", 0.5)):
         monkeypatch.setattr(config, name, value)
     at = settings.now()
-    assert dataclasses.astuple(dataclasses.replace(at, prices={})) == (0, "balanced", "a/b", "c/d", "a/b", "a/b", 1, 3, 0, 77, 0.5, 0.0, {}, "openrouter")
+    assert dataclasses.astuple(dataclasses.replace(at, prices={})) == (0, "balanced", "a/b", "c/d", "a/b", "a/b", 1, 3, 0, 77, 0.5, 0.0, {}, "openrouter", False, settings.now().notes_model)
     assert dict(at.prices) == budget.PRICES
     with pytest.raises(dataclasses.FrozenInstanceError):
         at.model = "x/y"
