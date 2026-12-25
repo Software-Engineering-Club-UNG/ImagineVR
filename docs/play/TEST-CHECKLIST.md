@@ -71,7 +71,7 @@ Stack three things. Hit something with something. Open a door with your hand and
 | 25a | Have the watcher switch to **Follow**, **Free flight**, and **Tabletop**. Try the keyboard and trackpad | The wearer figure and the world stay in the right places. You notice nothing in VR but the note in the corner |
 | 25b | Look at the watcher's cards before you allow **Help** or **Mischief** | They say that it is off, and nothing can be sent |
 | 25c | Allow **Help from Mac**. They send **Fireflies** to somewhere behind a house or a tree | You see where to go, by day too, and the way can be walked. It does not dazzle |
-| 25d | Allow **Mischief from Mac**. They send a **Duck parade**, then a **Silly hat** on something that moves | You notice it without being startled. The hat sits well and stays on. Did you laugh? |
+| 25d | Allow **Mischief from Mac**. They send a **Duck parade**, then a **Silly hat** on something that moves | You notice it without being startled, also when the ducks quack behind you. You can tell by ear where they are. The hat sits well and stays on. Did you laugh? |
 | 25e | Press **B** while something is there. Take the thing with the hat in your hand | All of it is gone at once. The hat is off as soon as you hold the thing |
 | 25f | Turn **Mischief** off while the ducks walk | They are gone at once, and the watcher reads why |
 | 26 | End it while they are looking | The picture is gone at once |

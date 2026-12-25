@@ -335,6 +335,15 @@ namespace ImagineVR.Tests
             for (int i = 0; i < 72; i++) { along.Tick(1f / 72f); yield return null; Assert.AreEqual(0, Voices()); }
             Assert.AreEqual(said, ducks.Said);
 
+            // all of them at once
+            Effect crowd = Parade(7);
+            along.Show(crowd);
+            ducks = along.LooksOf(crowd.Id);
+            for (int i = 0; i < 6; i++) ducks.Cues.Add(new Sight.Cue { At = 0.5f, Name = "quack", Volume = 0.05f, Pitch = 1f });
+            for (int i = 0; i < 40; i++) along.Tick(1f / 72f);
+            Assert.AreEqual(2, ducks.Speaking, "a heap of voices");
+            along.Clear();
+
             // a world that is silent, and somebody who comes when most of it is over
             _world.Quiet = true;
             Effect still = Parade(7);

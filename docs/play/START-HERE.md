@@ -59,7 +59,7 @@ On the Mac, **Live view** opens **Through their eyes**, which follows where the 
 | Card | Allowed by | What you see in the headset |
 |---|---|---|
 | **Fireflies** | Help | Lights that lead from near you to the place your friend chose, by a way that you can walk. If there is none, a light stands over the place |
-| **Duck parade** | Mischief | A duck and her ducklings cross the ground in front of you |
+| **Duck parade** | Mischief | A duck and her ducklings cross the ground in front of you. In the headset they can be heard, softly |
 | **Silly hat** | Mischief | A hat on something in the world, which stays on when that moves |
 
 At the Mac: choose a card, or press **1**, **2** or **3**. Point into the picture, in any view: it shows how it would look, and why not where it can't be. Click to send it, **Esc** to let it be. With the keyboard, the arrows aim and **Enter** sends. For another hat, press the card again.

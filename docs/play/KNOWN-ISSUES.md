@@ -8,7 +8,7 @@ Meeting one of these is no news, but how much it bothers you is.
 - A Mac other than the one that made the app, and a new user account there. The app is signed for local use and not notarized.
 - A whole evening of play. The longest run was 30 minutes with a simulated headset, and nothing was built in it.
 - Building with a real AI model from the packed app. What is tried without one is every step around it.
-- **What a friend sends, before real eyes**: whether fireflies are bright enough by day, ducks and hats are the right size, and the note in the corner can be read.
+- **What a friend sends, before real eyes**: whether fireflies are bright enough by day, ducks and hats are the right size, the note in the corner can be read, and the quacks are neither too loud nor too soft. Nobody has heard them in a headset; the Mac app itself plays no sound.
 
 ## Put off until there is a headset
 

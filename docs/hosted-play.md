@@ -1004,7 +1004,7 @@ Follow, Free flight and Tabletop can show the wearer's head, body and tracked ha
 
 ## Play along (#288)
 
-The friend at the Mac sends the wearer something to see: a trail of fireflies (leave: `help`), a row of ducks or a silly hat (`mischief`). No model is asked, nothing costs anything, nothing is in a save, a commit, a rule or the score, and everything is over by itself.
+The friend at the Mac sends the wearer something to see (and, of the ducks and the hat, a little to hear, in the headset, by the same seed): a trail of fireflies (leave: `help`), a row of ducks or a silly hat (`mischief`). No model is asked, nothing costs anything, nothing is in a save, a commit, a rule or the score, and everything is over by itself.
 
 **Who decides what.** W knows the place: what is clear ground, where a safe way leads, what may wear a hat, that nothing is put on the wearer, on what they hold, on a control or a panel. It asks only for what is good by that. S holds the leave, the wait and the count. H shows what S says.
 
