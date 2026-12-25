@@ -25,7 +25,8 @@ namespace ImagineVR
         {
             Beside(("Stays on this Mac", "What is said is turned into text here. The sound isn't sent anywhere."),
                 ("Goes to OpenRouter and the maker of the model", "That text, and what stands in the world. It is sent when you ask for something to be built, or talk to a character."),
-                ("What it costs", "You need a key of your own from openrouter.ai, and what you build is paid for with your credit there. Setting it up is free: nothing on these screens builds anything."));
+                ("What it costs", "You need a key of your own from openrouter.ai, and what you build is paid for with your credit there. Setting it up is free: nothing on these screens builds anything."),
+                ("Without a key", "If you use Claude on this Mac already, it can build for you instead."));
             MakeClaude();
             _state = new Notice(At, "State", 17f);
             _builds = Text("Builds with", 14.5f, HostLook.Dim);
@@ -198,7 +199,7 @@ namespace ImagineVR
                 Put(_replace, Pad + 328f, y, rejected);
                 Put(_forget, Pad + 328f + 162f, y);
                 y += High + 8f;
-                y = Say(_note, "Checking asks OpenRouter whether it takes the key. That is free.", Pad, y, Main, 14f);
+                y = Say(_note, _words == null ? "Checking asks OpenRouter whether it takes the key. That is free." : null, Pad, y, Main, 14f);
             }
             if (!_sure) y = _said.Put(wrong ? Told.Kind.Wrong : _kind, wrong ? Service.Building.Text("message") : _words, Pad, y, Main, 8f);
             y = _other.Put(Told.Kind.Waiting, _budget, Pad, y, Main);

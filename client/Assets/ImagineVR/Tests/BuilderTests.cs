@@ -119,7 +119,7 @@ namespace ImagineVR.Tests
             Assert.IsEmpty(Screens.Order.OfType<HostField>(), "there is no key to it");
 
             yield return Choose("Switch on");
-            yield return UntilRead("Waiting for Claude.*1\\. Give Claude the tools.*2\\. Then say this");
+            yield return UntilRead("1\\. Give Claude the tools.*2\\. Then say this.*Waiting for Claude");
             Assert.AreEqual("/control/claude {\"on\":true}", Posted.Last());
             Dictionary<string, object> at = _states.Under("waiting").Under("claude");
             Assert.AreSame(Button("Add to the Claude app"), Screens.Sheet(HostPage.Builder).First);
@@ -134,7 +134,7 @@ namespace ImagineVR.Tests
             CollectionAssert.AreEqual(new[] { at.Text("line"), at.Text("say") }, _copies, "as they are");
 
             Becomes("connected");
-            yield return UntilRead("isn't waiting for wishes yet\\. Tell it to build.*Say this to it");
+            yield return UntilRead("Say this to it.*isn't waiting for wishes yet\\. Tell it to build");
             Assert.IsFalse(Screens.Order.Any(each => each.name == "Add to the Claude app"), "it has them");
             Becomes("listening");
             yield return UntilRead("Ready\\. Claude is waiting for wishes.*Keep that chat with Claude open");

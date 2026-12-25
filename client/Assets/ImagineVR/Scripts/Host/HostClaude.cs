@@ -31,12 +31,12 @@ namespace ImagineVR
             _begin = Text("Begin", 15.5f, HostLook.Text);
             _sentence = Text("Sentence", 14.5f, HostLook.Bright);
             _on = Button("Switch on", 312f, () => Let(true));
-            _add = Button("Add to the Claude app", 312f, () =>
+            _add = Button("Add to the Claude app", 270f, () =>
             {
                 Host.Open(new Uri(Service.Claude.Text("bundle")).AbsoluteUri);
                 Gave("The Claude app asks you in a window of its own. If nothing opens, it isn't on this Mac.");
             });
-            _line = Button("Copy the line for Claude Code", 312f, () =>
+            _line = Button("Copy the line for Claude Code", 354f, () =>
             {
                 Host.Copy(Service.Claude.Text("line"));
                 Gave("Copied. Paste it into Terminal and press Return. A Claude Code that is open already has to be opened anew.");
@@ -95,13 +95,11 @@ namespace ImagineVR
         {
             string by = Service.Choices.Text("by");
             if (by == null) return y;
-            _openRouter.Label.text = (by == "claude" ? "( ) " : "(•) ") + "OpenRouter";
-            _claude.Label.text = (by == "claude" ? "(•) " : "( ) ") + "Claude";
-            float high = Mathf.Max(_openRouter.Explain("With a key of your own."), _claude.Explain("The one you use on this Mac."));
-            foreach (HostButton each in new[] { _openRouter, _claude }) ((RectTransform)each.transform).sizeDelta = new Vector2(312f, high);
+            _openRouter.Label.text = (by == "claude" ? "( ) " : "(•) ") + "OpenRouter, own key";
+            _claude.Label.text = (by == "claude" ? "(•) " : "( ) ") + "Claude, no key";
             Put(_openRouter, Pad, y);
             Put(_claude, Pad + 328f, y);
-            return y + high + 18f;
+            return y + High + 18f;
         }
 
         void HideClaude() { foreach (TextMeshProUGUI each in new[] { _tools, _begin, _sentence }) each.gameObject.SetActive(false); }
@@ -135,7 +133,7 @@ namespace ImagineVR
                 {
                     y = Say(_tools, "1. Give Claude the tools. Once is enough.", Pad, y, Main, 6f);
                     if (bundle) Put(_add, Pad, y, !_given);
-                    Put(_line, bundle ? Pad + 328f : Pad, y, !bundle && !_given);
+                    Put(_line, bundle ? Pad + 286f : Pad, y, !bundle && !_given);
                     y += High + 14f;
                 }
                 y = Say(_begin, (first ? "2. Then say" : "Say") + " this to it, in a new chat:", Pad, y, Main, 6f);
