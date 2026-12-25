@@ -19,7 +19,7 @@ namespace ImagineVR
     /// <summary>Storage backing for <see cref="HostedShelf"/>. Real devices use <see cref="HostedSaveDisk"/>; tests inject a deterministic map.</summary>
     public interface IHostedSaveDisk
     {
-        /// <summary>Returns the current content digest for that logical save name, or null if absent.</summary>
+        /// <summary>Returns the current content digest for that logical save name, null if absent, or "" if it cannot be read.</summary>
         string Hash(string name);
         /// <summary>Atomically writes a verified snapshot under `name`. Returns null on success, or `no_space` / `cannot_write` / `not_whole`.</summary>
         string WriteSnapshot(string name, byte[] data, string sha256, bool isBack, bool begun);
@@ -73,20 +73,31 @@ namespace ImagineVR
             public bool RetriedBad;
         }
 
+        /// <summary>One file on its way to its place: what is settled before it is written, and what came of it.</summary>
+        public sealed class Writing
+        {
+            internal Announced Info;
+            internal byte[] Data;
+            internal string Target, Agreed, Participant, Instance, Code;
+            internal bool Named, Moves;        // whether the wearer gave it that name; and whether one goes back to it from now on
+        }
+
         readonly IHostedSaveDisk _disk;
         readonly Func<DateTime> _utc;
+        /// <summary>Held by whoever writes a file, so that one is written after the other. Whoever has it asks for no other lock.</summary>
+        readonly object _files = new object();
         readonly Dictionary<string, Place> _places = new Dictionary<string, Place>();
         readonly HashSet<string> _asked = new HashSet<string>();
         readonly Dictionary<string, (Announced Info, int Times)> _coming = new Dictionary<string, (Announced, int)>();
         readonly Dictionary<string, Dictionary<string, object>> _written = new Dictionary<string, Dictionary<string, object>>();
-        readonly HashSet<string> _unanswered = new HashSet<string>();
+        readonly HashSet<string> _writing = new HashSet<string>(), _unanswered = new HashSet<string>();
         readonly List<Bringing> _brings = new List<Bringing>();
         readonly HashSet<string> _posted = new HashSet<string>();
 
         string _participant, _instance;
         long _g;
         bool _workshop;
-        ReturnPoint _point;
+        volatile ReturnPoint _point;
 
         public readonly Queue<Dictionary<string, object>> Orders = new Queue<Dictionary<string, object>>();
         public readonly Queue<Announced> FetchQueue = new Queue<Announced>();
@@ -94,10 +105,13 @@ namespace ImagineVR
         public readonly Queue<Upload> PostQueue = new Queue<Upload>();
         public event Action<string> Traced;
 
+        /// <summary>The newest there is on this headset, whichever game it is of.</summary>
         public ReturnPoint Point => _point;
+        /// <summary>That of the game with this Mac, also after it is over; null if nothing of it is safe. Only this may be called saved.</summary>
+        public ReturnPoint Here => _point is ReturnPoint point && _participant != null && point.Participant == _participant && point.Instance == _instance ? point : null;
         public string LastError { get; private set; }
-        public DateTime? LastSavedUtc => _point?.SavedUtc;
-        public bool HasPending => _asked.Count > 0 || _coming.Count > 0 || _unanswered.Count > 0 || _brings.Count > 0;
+        public DateTime? LastSavedUtc => Here?.SavedUtc;
+        public bool HasPending => _asked.Count > 0 || _coming.Count > 0 || _writing.Count > 0 || _unanswered.Count > 0 || _brings.Count > 0;
         public bool Workshop => _workshop;
 
         public HostedShelf(IHostedSaveDisk disk, Func<DateTime> utc = null)
@@ -139,6 +153,7 @@ namespace ImagineVR
             _places.Clear();
             _asked.Clear();
             _coming.Clear();
+            _writing.Clear();
             _written.Clear();
             _unanswered.Clear();
             _brings.Clear();
@@ -223,6 +238,7 @@ namespace ImagineVR
             string id = said.Text("id");
             if (id == null) return;
             _asked.Remove(id);
+            if (_writing.Contains(id)) return;       // the line broke meanwhile: it is said when it is in its place
             if (_written.TryGetValue(id, out Dictionary<string, object> already))
             {
                 _unanswered.Add(id);
@@ -243,9 +259,18 @@ namespace ImagineVR
             FetchQueue.Enqueue(info);
         }
 
+        /// <summary>All of it at once, for whoever has nobody waiting meanwhile.</summary>
         public void Fetched(string id, byte[] data, string sha256, string forcedDiskError = null)
         {
-            if (!_coming.TryGetValue(id, out var entry)) return;
+            if (!(Arrived(id, data, sha256, forcedDiskError) is Writing file)) return;
+            Write(file);
+            Written(file);
+        }
+
+        /// <summary>What came of fetching it. What it returns has to go through Write, which takes its time and needs nothing else of this, and then to Written.</summary>
+        public Writing Arrived(string id, byte[] data, string sha256, string forcedDiskError = null)
+        {
+            if (!_coming.TryGetValue(id, out var entry)) return null;
             _coming.Remove(id);
             Announced info = entry.Info;
             int times = entry.Times;
@@ -257,30 +282,50 @@ namespace ImagineVR
                 info.Tried = times;
                 _coming[id] = (info, times + 1);
                 FetchQueue.Enqueue(info);
-                return;
+                return null;
             }
             bool named = _places.TryGetValue(id, out Place place);
-            string target = named ? place.Name : Back;
             string code = !whole ? "not_whole"
                 : !named && (info.G != _g || _workshop) ? "old_world"
                 : forcedDiskError is "no_space" or "cannot_write" or "not_whole" ? forcedDiskError
                 : null;
-            if (code == null)
+            _writing.Add(id);
+            return new Writing { Info = info, Data = data, Named = named, Target = named ? place.Name : Back, Agreed = place?.Agreed, Participant = _participant, Instance = _instance, Moves = !info.Begun && !_workshop && info.G == _g, Code = code };
+        }
+
+        /// <summary>
+        /// Puts it in its place, and moves the point to return to. It is parsed, written out, read again and digested here, which takes long enough on
+        /// a headset to be seen: so nobody calls this with a lock that the picture waits for.
+        /// </summary>
+        public void Write(Writing file)
+        {
+            if (file.Code != null) return;
+            lock (_files)
             {
-                if (info.Begun) target += " (unfinished)";
-                else if (named && _disk.Hash(target) != place.Agreed)
+                Announced info = file.Info;
+                if (info.Begun) file.Target += " (unfinished)";
+                else if (file.Named && _disk.Hash(file.Target) != file.Agreed)
                 {
-                    for (int n = 2; n < 99; n++)
-                    {
-                        string candidate = target + " " + n;
-                        if (_disk.Hash(candidate) == null) { target = candidate; break; }
-                    }
+                    string first = file.Target;
+                    for (int n = 2; _disk.Hash(file.Target = first + " " + n) != null; n++) { }
                 }
-                string written = _disk.WriteSnapshot(target, data, info.Sha256, !named, info.Begun);
-                if (written != null) code = written;
-                else if (!info.Begun && !_workshop) AdvancePoint(target, info.G, info.Rev, info.Sha256);
+                try { file.Code = _disk.WriteSnapshot(file.Target, file.Data, info.Sha256, !file.Named, info.Begun); }
+                catch (Exception e)
+                {
+                    SessionLog.Write("hosted_save", "what", "write_failed", "error", e.GetType().Name);
+                    file.Code = "cannot_write";
+                }
+                if (file.Code == null && file.Moves) AdvancePoint(file.Participant, file.Instance, file.Target, info.G, info.Rev, info.Sha256);
             }
-            if (named) Notices.Enqueue((target, code ?? "saved"));
+        }
+
+        /// <summary>It is over, and is said. What was written for a game that somebody else has the seat of by now is said to nobody.</summary>
+        public void Written(Writing file)
+        {
+            (Announced info, string code, string id) = (file.Info, file.Code, file.Info.Id);
+            if (file.Named) Notices.Enqueue((file.Target, code ?? "saved"));
+            if (file.Participant != _participant || file.Instance != _instance) return;
+            _writing.Remove(id);
             if (code == null)
             {
                 LastError = null;
@@ -300,14 +345,14 @@ namespace ImagineVR
             Orders.Enqueue(new Dictionary<string, object>(reply));
         }
 
-        void AdvancePoint(string name, long g, long rev, string sha256)
+        /// <summary>With the lock on the files.</summary>
+        void AdvancePoint(string participant, string instance, string name, long g, long rev, string sha256)
         {
-            if (g != _g) return;
-            if (_point != null && _point.Participant == _participant && _point.Instance == _instance &&
+            if (_point != null && _point.Participant == participant && _point.Instance == instance &&
                 (g < _point.G || g == _point.G && rev <= _point.Rev)) return;
             var next = new ReturnPoint
             {
-                Instance = _instance, Participant = _participant, G = g, Rev = rev,
+                Instance = instance, Participant = participant, G = g, Rev = rev,
                 File = name, DisplayName = name, Sha256 = sha256, SavedUtc = _utc()
             };
             if (_disk.KeepPoint(next)) _point = next;
@@ -372,7 +417,7 @@ namespace ImagineVR
             if (code == null && g.HasValue)
             {
                 _g = Math.Max(_g, g.Value);
-                AdvancePoint(done.Name, g.Value, 0, done.Sha256);
+                lock (_files) AdvancePoint(_participant, _instance, done.Name, g.Value, 0, done.Sha256);
                 LastError = null;
             }
             else if (code != null) LastError = code;
@@ -386,10 +431,19 @@ namespace ImagineVR
         const string BackFile = "_hosted_back.ndjson", ReturnFile = "hosted-return.json";
         static readonly Encoding Utf8 = new UTF8Encoding(false);
 
-        readonly string _folder;
+        /// <summary>What a save may be at most: all that one of the Mac's may hold, and the line that is written before it.</summary>
+        const int Most = Saves.MaxBytes * 8;
+
+        readonly string _folder, _catalog;
         public Action<string, string> Step;
 
-        public HostedSaveDisk(string folder) { _folder = folder; }
+        /// <summary>On the main thread, since Unity is asked for the catalog. All else here is done on any.</summary>
+        public HostedSaveDisk(string folder)
+        {
+            _folder = folder;
+            TextAsset catalog = Resources.Load<TextAsset>("CatalogVersion");
+            _catalog = catalog != null ? catalog.text.Trim() : "";
+        }
 
         public string PathOf(string name)
         {
@@ -402,12 +456,12 @@ namespace ImagineVR
         {
             string path = PathOf(name);
             try { return File.Exists(path) ? Crypto.Hex(Crypto.Sha256(File.ReadAllBytes(path))) : null; }
-            catch (Exception) { return null; }
+            catch (Exception) { return ""; }       // something is there, and it is not known what: nothing goes over it
         }
 
         public string WriteSnapshot(string name, byte[] data, string sha256, bool isBack, bool begun)
         {
-            if (data == null || data.Length == 0 || data.Length > Saves.MaxBytes * 8) return "not_whole";
+            if (data == null || data.Length == 0 || data.Length > Most) return "not_whole";
             if (sha256 != null && Crypto.Hex(Crypto.Sha256(data)) != sha256) return "not_whole";
             string text;
             try { text = Utf8.GetString(data); }
@@ -468,14 +522,12 @@ namespace ImagineVR
                 }
                 else placeLines.Add(line);
             }
-            TextAsset catalogAsset = Resources.Load<TextAsset>("CatalogVersion");
-            string catalog = catalogAsset != null ? catalogAsset.text.Trim() : "";
             string HeaderLine(int count) => MiniJson.Serialize(new Dictionary<string, object>
             {
                 ["op"] = "snapshot", ["v"] = 1.0, ["g"] = (double)g, ["rev"] = 0.0, ["tick"] = (double)tick,
-                ["catalog"] = catalog, ["language"] = (double)Statement.Language, ["lines"] = (double)count
+                ["catalog"] = _catalog, ["language"] = (double)Statement.Language, ["lines"] = (double)count
             });
-            int limit = 4 * 1024 * 1024 - Utf8.GetByteCount(HeaderLine(placeLines.Count + stateLines.Count)) - 2;
+            int limit = Most - Utf8.GetByteCount(HeaderLine(placeLines.Count + stateLines.Count)) - 2;
             Saves.FitLines(placeLines, stateLines, limit);
             var sb = new StringBuilder();
             sb.Append(HeaderLine(placeLines.Count + stateLines.Count)).Append('\n');

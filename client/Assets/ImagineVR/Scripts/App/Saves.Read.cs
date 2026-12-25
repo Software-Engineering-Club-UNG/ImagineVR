@@ -48,11 +48,11 @@ namespace ImagineVR
             Guard("read", () =>
             {
                 var info = new FileInfo(file);
-                if (!info.Exists || info.Length > MaxBytes * 2) return;
+                if (!info.Exists || info.Length > Longest) return;
                 string[] lines = File.ReadAllText(file, Utf8).Split('\n');
                 int expected = -1, read = 0;
                 bool hurt = false;
-                for (int i = 0; i < lines.Length && reading.Place < Ledger.MaxEntries * 2; i++)
+                for (int i = 0; i < lines.Length && i < MostLines + 2; i++)
                 {
                     if (lines[i].Trim().Length == 0) continue;
                     var fields = MiniJson.ParseObject(lines[i].Trim());

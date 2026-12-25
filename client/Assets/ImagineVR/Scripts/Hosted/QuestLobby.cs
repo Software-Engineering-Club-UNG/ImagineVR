@@ -43,7 +43,13 @@ namespace ImagineVR
             ("liked", "Something I liked"), ("other", "Other")
         };
         string _scanNotice, _saveNotice, _feedbackNotice;
+        float _saveNoticeEnds;
         double _scanEnds;
+        int _first;      // the first choice that is on show, of more than there are rows
+        bool _looked;    // at the disk, since the panel turned to what it shows
+        IReadOnlyList<(string Path, string Name)> _saves;
+        ReturnPoint _point, _older;
+        string _pointFile, _olderFile;
         bool _hadSession, _feedbackFromMenu;
         Page _savesFrom;
 
@@ -86,10 +92,25 @@ namespace ImagineVR
 
         void OnSaveChanged(string name, string code)
         {
-            _saveNotice = HostedPlay.SaveMessage(name, code);
+            Notice(HostedPlay.SaveMessage(name, code));
+            _looked = false;
             if (_link != null && _link.State == LinkState.Playing && _play.Follower.World != null && !_menu)
                 _play.SaveNote(name, code);
         }
+
+        void Notice(string text) { _saveNotice = text; _saveNoticeEnds = Time.unscaledTime + 10f; }
+
+        /// <summary>What there is of saves, looked up when the panel turns to something else: every one of them is opened for its name, which no frame has the time for.</summary>
+        void LookAtDisk()
+        {
+            if (_looked && _point?.SavedUtc == _link.LastSavedUtc) return;
+            _looked = true;
+            _saves = _link.ListSoloSaves();
+            _pointFile = _link.PathOf(_point = _link.ReturnPoint);
+            _olderFile = _link.PathOf(_older = _link.LastFromAMac);
+        }
+
+        static string NameOf(ReturnPoint point) => point.File == HostedShelf.Back ? "the world from your Mac" : point.DisplayName;
 
         void Place()
         {
@@ -112,7 +133,7 @@ namespace ImagineVR
             LinkState state = _link.State;
             World world = _play.Follower.World;
             if (state != LinkState.Playing) _menu = _reset = _workshopDoneOpen = false;
-            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = _workshopDoneOpen = false; }
+            else if (world != null && _focused && !_paused && _rig.MenuPressed) { _menu = !_menu; _reset = _workshopDoneOpen = _looked = false; }
             // in the world the panel is only there when they want it
             _play.Workshop = _link.Workshop;
             _play.WatchLabel = _link.WatchLabel;
@@ -145,6 +166,8 @@ namespace ImagineVR
                 if (_leaving && state == LinkState.Idle && !_hadSession) Go(Page.Home);
                 _last = state;
                 _selected = 0;
+                _looked = false;
+                if (state == LinkState.Lobby) _saveNotice = null;       // it was of another game
             }
             Trouble trouble = _link.Trouble;
             if (_trouble != trouble)
@@ -153,6 +176,8 @@ namespace ImagineVR
                 _trouble = trouble;
             }
             _options.Clear();
+            if (!plays) LookAtDisk();
+            if (_saveNotice != null && Time.unscaledTime > _saveNoticeEnds) _saveNotice = null;
             string title, text;
             if (_page == Page.Connecting) Connected(state, out title, out text);
             else Choices(out title, out text);
@@ -169,17 +194,20 @@ namespace ImagineVR
 
         void Draw(LinkState state)
         {
+            // what is chosen is always on show, however many there are
+            _first = Mathf.Clamp(Mathf.Clamp(_first, _selected - Rows + 1, _selected), 0, Mathf.Max(0, _options.Count - Rows));
             for (int i = 0; i < Rows; i++)
             {
-                string text = i < _options.Count ? (i == _selected ? "›  " : "   ") + _options[i].Label : "";
+                int at = _first + i;
+                string text = at < _options.Count ? (at == _selected ? "›  " : "   ") + _options[at].Label : "";
                 if (_labels[i].text != text) _labels[i].text = text;
-                _labels[i].color = i == _selected ? HostLook.Accent : HostLook.Bright;
+                _labels[i].color = at == _selected ? HostLook.Accent : HostLook.Bright;
             }
             _focus.gameObject.SetActive(_options.Count > 0);
-            HostLook.Move(_focus.rectTransform, 40f, 258f + _selected * 48f, 820f, 43f);
+            HostLook.Move(_focus.rectTransform, 40f, 258f + (_selected - _first) * 48f, 820f, 43f);
             _foot.text = state == LinkState.WantsCode && _page == Page.Connecting
                 ? $"{Controls.StickR.Name(true)} edit · {Controls.Talk.Name(true)} submit · {Controls.Alt.Name(true)} back"
-                : $"{Controls.StickR.Name(true)} select · {Controls.Talk.Name(true)} choose · {Controls.Alt.Name(true)} back · {Controls.Fold.Name(true)} recenter";
+                : (_options.Count > Rows ? $"{_selected + 1} of {_options.Count} · " : "") + $"{Controls.StickR.Name(true)} select · {Controls.Talk.Name(true)} choose · {Controls.Alt.Name(true)} back · {Controls.Fold.Name(true)} recenter";
         }
 
         void Choices(out string title, out string text)
@@ -204,13 +232,12 @@ namespace ImagineVR
                     break;
                 case Page.Saves:
                     title = "Bring a saved world";
-                    var saves = _link.ListSoloSaves();
-                    text = saves.Count == 0 ? "No saved worlds are on this headset yet." : "Choose a world to send to the Mac. Only the selected world is sent.";
-                    List(saves, save => save.Name, save =>
+                    text = _saves.Count == 0 ? "No saved worlds are on this headset yet." : "Choose a world to send to the Mac. Only the selected world is sent.";
+                    List(_saves, save => save.Name, save =>
                     {
                         if (_link.BringWorld(save.Name) != null)
                         {
-                            _saveNotice = "Sending \"" + save.Name + "\" to the Mac…";
+                            Notice("Sending \"" + save.Name + "\" to the Mac…");
                             Go(_savesFrom);
                             if (_savesFrom == Page.Connecting && _link.State == LinkState.Playing) _menu = false;
                         }
@@ -249,6 +276,8 @@ namespace ImagineVR
                     Option("Scan desktop QR", () => Go(Page.Scan));
                     if (_link.Known.Count > 0) Option("Remembered Macs", () => Go(Page.Known));
                     Option("Play standalone", Standalone);
+                    // the app may have been closed, or the Mac gone, before they could say what is to become of it
+                    if (_olderFile != null) Option("Last world from a Mac · saved " + When(_older.SavedUtc), () => Standalone(_olderFile, NameOf(_older)));
                     break;
             }
         }
@@ -277,7 +306,7 @@ namespace ImagineVR
                     if (_saveNotice != null) text = _saveNotice;
                     Option("Enter world", _link.Enter);
                     Option("Try local workshop", () => { _wantWorkshop = true; _link.Enter(); });
-                    if (_link.ListSoloSaves().Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
+                    if (_saves.Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
                     Option(_link.WatchEnabled ? "Watch on Mac: On" : "Watch on Mac: Off", () => _link.SetWatch(!_link.WatchEnabled, _link.WatchEnabled && _link.HelpEnabled, _link.WatchEnabled && _link.MischiefEnabled));
                     if (_link.WatchEnabled)
                     {
@@ -346,7 +375,7 @@ namespace ImagineVR
                                 if (_link.StartWorkshop() != null) _menu = false;
                             });
                             Option("Save world", SaveCurrent);
-                            if (_link.ListSoloSaves().Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
+                            if (_saves.Count > 0) Option("Bring a saved world", () => OpenSaves(Page.Connecting));
                             Option(_link.ResearchEnabled ? "Research recording: On" : "Research recording: Off", () => _link.SetResearch(!_link.ResearchEnabled));
                             Option("Start over…", () => { _reset = true; _selected = 0; });
                         }
@@ -382,9 +411,7 @@ namespace ImagineVR
 
         void Recovery()
         {
-            string returnPath = _hadSession ? _link.PathOfReturnPoint() : null;
-            if (returnPath != null && (System.IO.File.Exists(returnPath) || System.IO.File.Exists(returnPath + ".bak")))
-                Option("Go on alone with that world", () => Standalone(returnPath, _link.ReturnPoint.DisplayName));
+            if (_hadSession && _pointFile != null) Option("Go on alone with that world", () => Standalone(_pointFile, NameOf(_point)));
             if (_hadSession) Option("Your own world", () => Standalone(null, null));
             if (_trouble == null) return;
             foreach (NextStep step in _trouble.Steps)
@@ -409,7 +436,7 @@ namespace ImagineVR
         void SaveCurrent()
         {
             string name = "Hosted " + DateTime.Now.ToString("yyyy-MM-dd HH-mm");
-            if (_link.SaveWorld(name) != null) _saveNotice = "Saving \"" + name + "\" on this headset…";
+            if (_link.SaveWorld(name) != null) Notice("Saving \"" + name + "\" on this headset…");
         }
 
         string SavedStatusText()
@@ -417,8 +444,14 @@ namespace ImagineVR
             if (_saveNotice != null) return _saveNotice;
             if (_link.SavingNow) return "Saving on this headset…";
             if (_link.SaveError != null) return HostedPlay.SaveMessage("world", _link.SaveError);
-            if (_link.LastSavedUtc is DateTime saved) return "Saved at " + saved.ToLocalTime().ToString("HH:mm") + ".";
+            if (_link.LastSavedUtc is DateTime saved) return "Saved at " + When(saved) + ".";
             return "No save of this hosted world yet.";
+        }
+
+        static string When(DateTime utc)
+        {
+            DateTime then = utc.ToLocalTime();
+            return then.Date == DateTime.Now.Date ? then.ToString("HH:mm") : then.ToString("d MMM, HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         string EndSummaryText(string baseText)
@@ -426,9 +459,9 @@ namespace ImagineVR
             var parts = new List<string>();
             if (!string.IsNullOrEmpty(baseText)) parts.Add(baseText);
             if (_link.LastSavedUtc is DateTime saved)
-                parts.Add("Saved at " + saved.ToLocalTime().ToString("HH:mm") + ".");
+                parts.Add("Saved at " + When(saved) + ".");
             if (_link.LastEnd is { } end && end.Unsaved)
-                parts.Add("Some recent changes after that save may be missing.");
+                parts.Add(_link.LastSavedUtc != null ? "Some recent changes after that save may be missing." : "That world was not saved on this headset.");
             return string.Join("  ", parts);
         }
 
@@ -453,7 +486,7 @@ namespace ImagineVR
         {
             Vector2 move = Stick();
             if (Mathf.Abs(move.y) > Mathf.Abs(move.x))
-                _selected = Mathf.Clamp(_selected + (move.y > 0f ? -1 : 1), 0, Mathf.Max(0, _options.Count - 1));
+                _selected = _options.Count > 0 ? (_selected + (move.y > 0f ? -1 : 1) + _options.Count) % _options.Count : 0;      // round and round: the last, which leaves, is one step up
             if (_rig.AltPressed)
             {
                 if (_menu) _menu = false;
@@ -496,7 +529,7 @@ namespace ImagineVR
             _page = page;
             _link.Nearby.Search(this, page == Page.Nearby && !_paused);
             _selected = _listPage = 0;
-            _leaving = false;
+            _leaving = _looked = false;
         }
 
         static bool SpatialAllowed()
