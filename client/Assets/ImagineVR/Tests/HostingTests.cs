@@ -52,6 +52,7 @@ namespace ImagineVR.Tests
                 Screens.Select(Screens.Order.Single(button => button.Label.text == "Pair a headset"));
                 yield return Press(Key.Enter);
                 yield return UntilRead("061729.*Pairing request from Q3S7");
+                Whole("with a code: ");
                 RawImage qr = _host.GetComponentsInChildren<RawImage>().Single();
                 Assert.AreEqual(45, qr.texture.width, "37 modules plus a four-module quiet zone on each side");
                 Screens.Select(Screens.Order.Single(button => button.Label.text == "Enlarge QR"));
@@ -120,6 +121,10 @@ namespace ImagineVR.Tests
                 yield return Press(Key.Escape);
                 Assert.AreEqual(HostPage.Home, Screens.Page);
                 Assert.IsFalse(played.Last.Told);
+                Screens.Go(HostPage.Hosting);
+                yield return UntilRead("End session.*Delete research.*Live view");
+                Whole("while somebody plays: ");
+                Screens.Go(HostPage.Home);
                 Assert.IsFalse(_host.MayClose());
                 bool ended = false;
                 played.Answers["POST /control/room/end"] = _ =>

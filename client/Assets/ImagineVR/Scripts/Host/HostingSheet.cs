@@ -299,17 +299,17 @@ namespace ImagineVR
                 _end.Label.text = "End session";
                 _close.Label.text = "Stop hosting";
                 _deleteResearch.Label.text = "Delete research";
-                Put(_end, Pad, y);
-                Put(_close, 256f, y);
-                Put(_deleteResearch, 480f, y, width: 192f);
+                Put(_end, Pad, y, width: 184f);
+                Put(_close, Pad + 196f, y, width: 194f);
+                Put(_deleteResearch, Pad + 402f, y, width: 226f);
                 y += High + 10f;
             }
             if (!_showDevices && !_ending && !_closing && !_deletingResearch && Service.Runs)
             {
-                Put(_toReview, Pad, y, width: 136f);
-                Put(_toFeedback, Pad + 148f, y, width: 148f);
-                Put(_toExport, Pad + 308f, y, width: 136f);
-                Put(_toWatch, Pad + 456f, y, width: 144f);
+                Put(_toReview, Pad, y, width: 134f);
+                Put(_toFeedback, Pad + 146f, y, width: 150f);
+                Put(_toExport, Pad + 308f, y, width: 134f);
+                Put(_toWatch, Pad + 454f, y, width: 170f);
                 y += High + 10f;
             }
             _back.Label.text = _ending || _closing || _deletingResearch ? "Cancel" : "Back";
