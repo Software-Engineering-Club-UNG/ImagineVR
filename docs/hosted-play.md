@@ -483,12 +483,12 @@ A headset may have what was said made out and shown before anything is asked or 
 
 S tells W `{"k":"wish","request":"…","to":"rosa"}`, `to` null for the builder. W puts it into the queue that it has, and asks for it when its turn has come and it holds a lease: `POST /v1/turn` with the headers of today, `X-Request-Id` the `request`, and `{"wish":true}` for a body. S puts the words, the preferences and what both H and W can play in their places.
 
-The context contract below is in progress. The Mac supplies the same context as solo play. `shared/hosted-context.json` gives an example of a request made away from the middle of the world.
+The Mac supplies the same context as solo play. `shared/hosted-context.json` gives an example of a request made away from the middle of the world.
 
 | Header | What the Mac knows |
 |---|---|
 | `X-User-Pose` | The last tracked position and facing when W receives the wish, as `x,z,yaw` in world coordinates. `home` is the unbuilt room. |
-| `X-User-State` | What the wearer holds and rides, and their surroundings when the request is sent. |
+| `X-User-State` | What the wearer holds and rides at sending, plus the room of the selected pose and the current doors. |
 | `X-Play-State` | The counters, stage and player condition at sending. |
 | `X-History` | How many changes can be undone and redone. W applies a `history` answer after finishing its wish. The resulting `world` message includes the request so the wishes still waiting can go on. |
 | `X-Outcomes` | What landed or changed from earlier numbered requests. After Stop or an answer that W had to filter against locks, W sends this with `X-Continues-Session` on restore so the builder keeps the conversation and learns how much of its answer was played. |

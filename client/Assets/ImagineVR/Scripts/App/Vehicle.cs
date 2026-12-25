@@ -75,6 +75,9 @@ namespace ImagineVR
         /// <summary>The drive model in use, or null for the old way of riding (`simple`, rails).</summary>
         public DriveModel Model => _model;
 
+        /// <summary>Changes that invalidate a queued builder pose: a move by the world or a ride change.</summary>
+        internal uint PlacementRevision { get; private set; }
+
         /// <summary>`player`: jumping, flying, walking speed.</summary>
         public void Abilities(Statement s)
         {
@@ -304,6 +307,7 @@ namespace ImagineVR
 
         void Mount(AssetDef def, Color tint, float speed, string drive = null, Vector3? seatOverride = null, int hostedNumber = 0)
         {
+            PlacementRevision++;
             walker.enabled = false;
             Dismount();
             if (_rig.Remote) HostedNumber = hostedNumber > 0 ? hostedNumber : Rules.NextNumber();
@@ -343,6 +347,7 @@ namespace ImagineVR
         /// </summary>
         public void Dismount(bool park = false)
         {
+            if (Riding) PlacementRevision++;
             if (park && _visual != null && _def != null && _world != null && _world.Objects != null)
             {
                 Transform rig = _rig.transform;
@@ -385,6 +390,7 @@ namespace ImagineVR
         /// </summary>
         public void Home()
         {
+            PlacementRevision++;
             if (walker != null) walker.enabled = false;
             if (!Riding) Halt();
             Transform rig = _rig.transform, head = _rig.Head;
@@ -734,6 +740,7 @@ namespace ImagineVR
 
         public void PlaceAt(Vector3 feet, float yaw)
         {
+            PlacementRevision++;
             grappleUntil = 0;
             if (walker != null) walker.enabled = false;
             Dismount();

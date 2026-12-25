@@ -179,7 +179,7 @@ namespace ImagineVR.Tests
             public bool Listens(string id) => id != Gone;
             public BuilderContext Current = new BuilderContext(null, null, null, true);
             public BuilderPosition Place;
-            public BuilderContext Context() => Current;
+            public BuilderContext Context(BuilderPosition place = default) => Current;
             public BuilderPosition Position() => Place;
             public string Statements() => "{\"op\":\"sky\",\"time\":\"day\"}\n";
             public void Holding(long? left, long? right) { Held = (left, right); for (int i = 0; i < Commits; i++) Changes(); }

@@ -429,7 +429,7 @@ namespace ImagineVR.Tests
             public WorldWishQueue.Applied Play(Statement s, string request, int line) => new WorldWishQueue.Applied(false, false, Generation, Revision);
             public void Ends() { }
             public void Retrace(Statement history, string request) { }
-            public BuilderContext Context() => new BuilderContext(null, null, null, false);
+            public BuilderContext Context(BuilderPosition place = default) => new BuilderContext(null, null, null, false);
             public BuilderPosition Position() => default;
             public string Statements() => "";
             public bool Listens(string id) => true;
@@ -453,7 +453,7 @@ namespace ImagineVR.Tests
             public WorldWishQueue.Applied Play(Statement s, string request, int line) => new WorldWishQueue.Applied(false, false, Generation, 0);
             public void Ends() { }
             public void Retrace(Statement history, string request) { }
-            public BuilderContext Context() => new BuilderContext(null, null, null, false);
+            public BuilderContext Context(BuilderPosition place = default) => new BuilderContext(null, null, null, false);
             public BuilderPosition Position() => default;
             public string Statements() => "";
             public bool Listens(string id) => true;

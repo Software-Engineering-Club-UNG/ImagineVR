@@ -28,7 +28,7 @@ namespace ImagineVR
         bool Listens(string id);
         /// <summary>The place as statements, for a builder that has forgotten it.</summary>
         string Statements();
-        BuilderContext Context();
+        BuilderContext Context(BuilderPosition place = default);
         BuilderPosition Position();
         /// <summary>How whoever wears the headset is now, and when that was by its clock, in ms.</summary>
         void Posed(in Wearer wearer, long t);
@@ -651,7 +651,8 @@ namespace ImagineVR
             var answer = _answer = new Answer { Wish = wish, Heard = _clock(), Turn = ++_turn };
             HttpRequestMessage request = Asks("/v1/turn", wish, Session, new StringContent("{\"wish\":true}", Encoding.UTF8, "application/json"));
             request.Headers.Add("X-Request-Attempt", wish.Attempt.ToString());
-            _world.Context().Write(request.Headers.Add, _world.Position().For(wish.Position), answer.Turn, Session);
+            BuilderPosition place = _world.Position().For(wish.Position);
+            _world.Context(place).Write(request.Headers.Add, place.Header, answer.Turn, Session);
             Task.Run(() => Reads(answer, request));
         }
 

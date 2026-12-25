@@ -44,17 +44,18 @@ namespace ImagineVR
         }
 
         /// <summary>World metres and heading. A lost head supplies no position.</summary>
-        public static string Where(World world, Rig rig)
+        public static BuilderPosition Where(World world, Rig rig, long generation = 0, long ride = 0, uint cut = 0)
         {
-            if (world.Unbuilt) return "home";
-            if (!world.Player.Here) return null;
+            if (world.Unbuilt) return new BuilderPosition("home", generation, ride, cut);
+            if (!world.Player.Here) return new BuilderPosition(null, generation, ride, cut);
             Vector3 p = world.Player.Eyes, look = world.Player.Look;
             look.y = 0f;
             float yaw = look.sqrMagnitude > 0.01f ? Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg : rig.transform.eulerAngles.y;
-            return string.Format(CultureInfo.InvariantCulture, "{0:0.00},{1:0.00},{2:0.0}", p.x, p.z, yaw);
+            string pose = string.Format(CultureInfo.InvariantCulture, "{0:0.00},{1:0.00},{2:0.0}", p.x, p.z, yaw);
+            return new BuilderPosition(pose, generation, ride, cut, world.Structures.Id, world.Structures.CurrentRoom(p));
         }
 
-        public static string State(World world, Rig rig, Saves saves)
+        public static string State(World world, Rig rig, Saves saves, BuilderPosition place)
         {
             var parts = new List<string>();
             Prop left = rig.LeftGrabber != null ? rig.LeftGrabber.Held : null, right = rig.RightGrabber != null ? rig.RightGrabber.Held : null;
@@ -66,7 +67,7 @@ namespace ImagineVR
             if (waiting.Count > 0) parts.Add("within reach, not yet taken: " + string.Join(", ", waiting));
             parts.Add(world.Vehicle != null && world.Vehicle.Riding ? "riding " + world.Vehicle.Asset : "on foot");
             if (world.Rules.Score != 0) parts.Add("score " + world.Rules.Score);
-            if (world.Player.Here && world.Structures.Context(world.Player.Eyes) is string interior && interior.Length > 0) parts.Add(interior);
+            if (place.Header != null && world.Player.Here) parts.Add(place.Interior(world.Structures, world.Player.Eyes));
             if (saves?.Summary != null) parts.Add(saves.Summary);
             if (saves?.Asking != null) parts.Add(saves.Asking);
             return string.Join("; ", parts);
@@ -76,13 +77,17 @@ namespace ImagineVR
     /// <summary>A hosted pose and the discontinuities across which it stops describing the wearer.</summary>
     public readonly struct BuilderPosition
     {
-        readonly string _pose;
+        public readonly string Header;
+        readonly string _structure, _room;
         readonly long _generation, _ride;
         readonly uint _cut;
 
-        public BuilderPosition(string pose, long generation, long ride, uint cut) => (_pose, _generation, _ride, _cut) = (pose, generation, ride, cut);
+        public BuilderPosition(string pose, long generation, long ride, uint cut, string structure = null, string room = null) =>
+            (Header, _generation, _ride, _cut, _structure, _room) = (pose, generation, ride, cut, structure, room);
 
-        public string For(BuilderPosition spoken) => _pose != null && _pose != "home" && spoken._pose != null && spoken._pose != "home" &&
-            (_generation, _ride, _cut) == (spoken._generation, spoken._ride, spoken._cut) ? spoken._pose : _pose;
+        public BuilderPosition For(BuilderPosition spoken) => Header != null && Header != "home" && spoken.Header != null && spoken.Header != "home" &&
+            (_generation, _ride, _cut) == (spoken._generation, spoken._ride, spoken._cut) ? spoken : this;
+
+        public string Interior(StructureSystem structures, Vector3 eyes) => _structure == structures.Id ? structures.ContextForRoom(_room) : structures.Context(eyes);
     }
 }

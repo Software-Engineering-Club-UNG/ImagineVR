@@ -89,8 +89,8 @@ namespace ImagineVR
             Client = gameObject.AddComponent<TurnClient>();
             Client.Settings = _settings;
             Pictures.Server = _settings;
-            Client.Pose = () => BuilderContext.Where(World, Rig);
-            Client.UserState = () => BuilderContext.State(World, Rig, Saves);
+            Client.Pose = () => BuilderContext.Where(World, Rig, cut: World.Vehicle.PlacementRevision);
+            Client.UserState = place => BuilderContext.State(World, Rig, Saves, place);
             Client.PlayState = World.Play.Header;
             Client.History = () => Saves.History();
             Client.Outcomes = World.Outcomes.Header;

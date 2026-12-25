@@ -139,6 +139,7 @@ namespace ImagineVR.Tests
             };
             bool In(string room) => _real.World.Structures.CurrentRoom(_real.Authority.Wearer.Head.position) == room;
             yield return Until(() => In("entry"), "there is nobody in the first room");
+            Vector3 entry = _rig.transform.position;
             _link.ChecksWords = true;
             _play.Say(Voice.EncodeWav(new float[16000], 1, 16000));
             yield return Until(() => _link.Draft != null, "the recording was not shown");
@@ -154,6 +155,16 @@ namespace ImagineVR.Tests
                 "the table did not reach the two worlds", 40.0);
             foreach (ImagineVR.World world in new[] { _real.World, _follower.World })
                 Assert.AreEqual("entry", world.Structures.CurrentRoom(world.Objects.Get("room_table").Items.Single().Position));
+
+            // Step back in for the picture, once the placed table has faded in.
+            _rig.transform.position = entry + new Vector3(-1.5f, 0f, -1.5f);
+            Vector3 table = _follower.World.Objects.Get("room_table").Items.Single().Position;
+            Vector3 to = table - _rig.Head.position;
+            _rig.DesktopLookAt(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, 8f);
+            _play.Terminal.SetCollapsed(true);
+            double at = Time.realtimeSinceStartupAsDouble + 1.8;
+            yield return Until(() => Time.realtimeSinceStartupAsDouble >= at, "the table was not drawn");
+            HostedPlayTests.Photo(_rig, (spare ? "spare" : "websocket") + "-room", "builder-context");
         }
     }
 }

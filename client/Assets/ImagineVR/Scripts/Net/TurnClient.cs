@@ -19,7 +19,7 @@ namespace ImagineVR
         public bool IsAudio;
         public bool IsEvent;        // asked by the world (a story's `direct`), not said by the user
         public bool FromUser;       // said or typed by the user, and so addressed to someone
-        public string PoseAtSpeech;
+        public BuilderPosition PoseAtSpeech;
         public string Recipient;    // who it was said to, fixed when it was said: a character's id, or null for the builder
         public float StartedAt;
         public string Said;         // the words, once they are known; null for a story's
@@ -70,9 +70,9 @@ namespace ImagineVR
         /// Says where the user is standing and facing, as "x,z,yaw", or "home" in the dark room.
         /// Sent with each turn so the server can have things built around the user.
         /// </summary>
-        public Func<string> Pose;
+        public Func<BuilderPosition> Pose;
         /// <summary>What the user holds and rides, as a short sentence for the model. Sent with every turn.</summary>
-        public Func<string> UserState;
+        public Func<BuilderPosition, string> UserState;
         /// <summary>The game as the headset keeps it ("score 3; stage wave_2; health 80"), for the model. Sent with every turn.</summary>
         public Func<string> PlayState;
         /// <summary>What became here of what the server sent before the request of this number, in this session, in so many letters (see Outcomes). Sent with every turn; none waits for it.</summary>
@@ -133,7 +133,7 @@ namespace ImagineVR
 
         public Turn SendText(string text)
         {
-            var turn = new Turn { Request = NewRequest(), StartedAt = Time.time, Said = text, FromUser = true, PoseAtSpeech = Pose?.Invoke(), Recipient = TalkTo?.Invoke(), Private = ImagineVR.Preferences.Spoken(text) };
+            var turn = new Turn { Request = NewRequest(), StartedAt = Time.time, Said = text, FromUser = true, PoseAtSpeech = Pose?.Invoke() ?? default, Recipient = TalkTo?.Invoke(), Private = ImagineVR.Preferences.Spoken(text) };
             byte[] body = Encoding.UTF8.GetBytes(MiniJson.Serialize(new Dictionary<string, object> { ["text"] = text }));
             StartCoroutine(Run(turn, body, "application/json"));
             return turn;
@@ -141,7 +141,7 @@ namespace ImagineVR
 
         public Turn SendAudio(byte[] wav)
         {
-            var turn = new Turn { Request = NewRequest(), StartedAt = Time.time, IsAudio = true, FromUser = true, PoseAtSpeech = Pose?.Invoke(), Recipient = TalkTo?.Invoke() };
+            var turn = new Turn { Request = NewRequest(), StartedAt = Time.time, IsAudio = true, FromUser = true, PoseAtSpeech = Pose?.Invoke() ?? default, Recipient = TalkTo?.Invoke() };
             StartCoroutine(Run(turn, wav, "audio/wav"));
             return turn;
         }
@@ -269,16 +269,15 @@ namespace ImagineVR
             using (var request = new UnityWebRequest(Url("/v1/turn"), UnityWebRequest.kHttpVerbPOST))
             {
                 var handler = new LineHandler(turn) { Number = ++_count };
-                string current = Pose?.Invoke();
-                string pose = current == null || current == "home" || turn.PoseAtSpeech == null || turn.PoseAtSpeech == "home" ? current : turn.PoseAtSpeech;
+                BuilderPosition place = (Pose?.Invoke() ?? default).For(turn.PoseAtSpeech);
                 request.uploadHandler = new UploadHandlerRaw(body) { contentType = contentType };
                 request.downloadHandler = handler;
                 Headers(request, session);
                 request.SetRequestHeader("Content-Type", contentType);
                 request.SetRequestHeader("Accept", "application/x-ndjson");
                 string preferences = Preferences?.Invoke();
-                new BuilderContext(UserState?.Invoke(), PlayState?.Invoke(), History?.Invoke(), Built?.Invoke() == true, Outcomes)
-                    .Write(request.SetRequestHeader, pose, handler.Number, session, preferences?.Length ?? 0);
+                new BuilderContext(UserState?.Invoke(place), PlayState?.Invoke(), History?.Invoke(), Built?.Invoke() == true, Outcomes)
+                    .Write(request.SetRequestHeader, place.Header, handler.Number, session, preferences?.Length ?? 0);
                 if (!string.IsNullOrEmpty(turn.Recipient)) request.SetRequestHeader("X-Talk-To", turn.Recipient);
                 if (!string.IsNullOrEmpty(preferences)) request.SetRequestHeader("X-Preferences", preferences);
                 turn.Preferred = !string.IsNullOrEmpty(preferences);

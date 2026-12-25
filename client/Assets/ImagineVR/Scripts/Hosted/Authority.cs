@@ -327,9 +327,9 @@ namespace ImagineVR
             _events.Clear();
         }
 
-        public BuilderContext Context() => new BuilderContext(BuilderContext.State(_world, Wearer, _history), _world.Play.Header(), _history.History(), _ledger.Count > 0, _world.Outcomes.Header);
+        public BuilderContext Context(BuilderPosition place = default) => new BuilderContext(BuilderContext.State(_world, Wearer, _history, place), _world.Play.Header(), _history.History(), _ledger.Count > 0, _world.Outcomes.Header);
 
-        public BuilderPosition Position() => new BuilderPosition(BuilderContext.Where(_world, Wearer), Generation, Wearer.Ride, Wearer.Repositioned);
+        public BuilderPosition Position() => BuilderContext.Where(_world, Wearer, Generation, Wearer.Ride, Wearer.Repositioned);
 
         public string Statements() => Saves.ForServer(_ledger.Lines(true));
 
