@@ -230,7 +230,8 @@
    ],
    "category": "health"
   },
-  "health": {"by": ["headset", "host", "service"], "details": ["seconds", "frames", "slow_frames", "poses", "motions", "commits", "acts", "waiting", "waiting_worst", "waited_ms", "waited_ms_worst", "late_ms", "late_ms_worst", "did"], "service_details": ["headset_queue", "world_queue"], "category": "health"},
+  "health": {"by": ["headset", "host", "service"], "details": ["seconds", "frames", "slow_frames", "poses", "motions", "commits", "acts", "waiting", "waiting_worst", "waited_ms", "waited_ms_worst", "late_ms", "late_ms_worst", "did", "answered_ms", "answered_ms_worst"], "service_details": ["headset_queue", "world_queue"], "category": "health"},
+  "sparing": {"by": ["headset", "host", "service"], "details": ["lines"], "category": "health"},
   "dropped": {
    "by": [
     "headset",

@@ -964,7 +964,8 @@ Beside the session log that there is, each of the three writes a trace of its ow
 | `first_placed`, `first_shown`, `usable` | W, H, H | |
 | `saved` | H, S | `what`: `begun`, `durable`, `failed`; with the last two `ms`, how long after `begun`. From S, for which it has begun when H is told of it and is durable when H has said so, also the `code` of why not |
 | `sample` | all, once a second | of that second: `frames`, `slow_frames`, `poses` and `motions` (how many, never where), `commits`, `acts`; `waiting` in the queue to the other end and `waited_ms`, the longest that one did; `late_ms`, the latest that the process was itself. The service records `headset_queue` and `world_queue` with UTF-8 payload bytes and oldest queued age in ms for ordered, presence and motion traffic. Transport buffers are outside these counts. What a process does not know it leaves out |
-| `health` | all, once a minute | the `sample` lines of that minute as one. `seconds`: how many there were; the sums `frames`, `slow_frames`, `poses`, `motions`, `commits`, `acts`; the middle one of `waiting`, `waited_ms`, `late_ms`, and the worst as `waiting_worst`, `waited_ms_worst`, `late_ms_worst`; of `headset_queue` and `world_queue` the worst of each number. From H (of `input`) and W (of `acted`) also `did`: how many of each `do` |
+| `health` | all, once a minute | the `sample` lines of that minute as one. `seconds`: how many there were; the sums `frames`, `slow_frames`, `poses`, `motions`, `commits`, `acts`; the middle one of `waiting`, `waited_ms`, `late_ms`, and the worst as `waiting_worst`, `waited_ms_worst`, `late_ms_worst`; of `headset_queue` and `world_queue` the worst of each number. From H (of `input`) and W (of `acted`) also `did`: how many of each `do`. From H also `answered_ms` and `answered_ms_worst`: the middle and the worst of the time from an `input` to its `confirmed`, over every one answered in that time |
+| `sparing` | all | `lines`: the budget, which is spent. From here on this game's file tells less of what came before trouble |
 | `dropped` | all | `count`, `why`: `unknown_event`, `unknown_field`, `bad_value`, `busy` (the disk did not keep up; samples go first), `storage`, `full` |
 
 `code`, `do`, `outcome`, `state`, `way`, `what`, `who` and `why` are codes: 1 to 24 of `a-z 0-9 _`. `to` is 16 hex and all others are numbers. Anything else is left out and counted, also when the other end has sent it. `events` in `shared/hosted-trace.json` is this table.
@@ -993,6 +994,18 @@ A line is written only if it helps to say what broke, for whom, how badly, or wh
 | `effect` with a `code`; `dropped` | `sample` with `late_ms` 100, `waited_ms` 250 or `slow_frames` 8, or more |
 
 At trouble, and at a mark, what is held of the last 60 s is written, the oldest first and before the line that was the trouble, and for 15 s from then nothing is held. S also tells the other two, `{"k":"keep"}` (at most once in 5 s), and they do the same from when they hear it: S hears of refused actions and lost lines, and of the marks that are made at the Mac.
+
+**The budget.** Trouble every minute would bring everything out again, so each writer has, for each game, 600 held lines that trouble brings out in full: those from before it and those of its 15 s. When a trouble would take more than is left, the newest that fit are written; when they are spent, or too many are asked for at once, a `sparing` line is written (its `monotonic_ms` is that moment) and the writer is sparing for the rest of the game:
+
+- trouble brings out what is held of the 5 s before it, the newest 20 at most, and nothing after it (the rest stays held);
+- that is written at once if the last time something was brought out is a minute old or more; else it is put by, the newest 20, and written when the writer is closed, so that the first trouble and the last are both told;
+- the line of a trouble of a held kind (a bad `sample`, a late `confirmed`, an `input` without an answer) is written once in 10 s for each event, `do` and `code`; further ones are put by with the rest.
+
+Lines that are written at once are written as ever.
+
+**Memory.** A writer holds at most 600 lines and 500,000 bytes (each as long as it would be written); the oldest goes first. It remembers at most 256 inputs without an answer, saves without an end and requests, the oldest forgotten.
+
+**When time is looked at.** Before anything a writer is told (a line, a mark, `keep`, a tick, closing) it does what is due at that moment's `monotonic_ms`, in this order: the refusals whose 10 s are over, the inputs without an answer for 5 s, the saves not ended for 10 s, the `health` whose first sample is 60 s old. A writer also gets a tick about once a second, so that a silent game is looked at too. Of two middle values, the lower is the middle.
 
 **The same refusal again.** `acted`, `confirmed` or `effect` with the same `do` or `what` and the same `code` within 10 s of one that was written is counted and not written. When the 10 s are over (or the writer is closed) the last of them is written once, with `times`: how many it stands for.
 
