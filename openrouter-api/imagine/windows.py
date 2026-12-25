@@ -229,6 +229,12 @@ class MarkerWindows:
             return False
 
 
+def order(line: dict) -> tuple:
+    """Where a line stands among those of its process. Since version 2 a line that was held is written late, and its number is that of the writing."""
+    at = line.get("monotonic_ms") if line.get("schema_version") == 2 else None
+    return (at if isinstance(at, (int, float)) else 0, line.get("sequence", 0))
+
+
 def coalesce_spans(spans: list[tuple[float, float]]) -> list[list[float]]:
     """Merge overlapping or touching [start_ms, end_ms] spans into sorted intervals."""
     merged: list[list[float]] = []
@@ -273,6 +279,6 @@ def recovered(records: list[dict]) -> dict:
             marker["dropped"] = marker["dropped"] + int(record.get("dropped", 0))
         elif isinstance(record.get("event_id"), str) and isinstance(record.get("monotonic_ms"), (int, float)):
             events.setdefault(record["event_id"], record)
-    ordered_events = sorted(events.values(), key=lambda item: (item.get("session_id", ""), item.get("process_id", ""), item.get("sequence", 0)))
+    ordered_events = sorted(events.values(), key=lambda item: (item.get("session_id", ""), item.get("process_id", ""), order(item)))
     spans = coalesce_spans([(m["start_ms"], m["end_ms"]) for m in markers.values() if isinstance(m["start_ms"], (int, float)) and isinstance(m["end_ms"], (int, float))])
     return {"markers": list(markers.values()), "spans": spans, "events": ordered_events}

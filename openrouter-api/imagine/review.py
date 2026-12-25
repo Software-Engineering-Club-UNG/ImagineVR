@@ -66,11 +66,11 @@ def _unknown_versions(texts: list[str], session_id: str) -> Counter:
     found: Counter = Counter()
     for text in texts:
         for raw in text.splitlines():
-            if '"schema_version":1,' in raw:
+            if '"schema_version":1,' in raw or '"schema_version":2,' in raw:
                 continue
             try:
                 e = json.loads(raw)
-                if e["session_id"] == session_id and type(version := e["schema_version"]) is int and version != 1:
+                if e["session_id"] == session_id and type(version := e["schema_version"]) is int and version not in (1, 2):
                     found[str(version)[:9]] += 1
             except (ValueError, KeyError, TypeError, RecursionError):
                 pass
@@ -286,12 +286,38 @@ def _first_use(s: _Session) -> dict:
 
 
 def _actions(s: _Session) -> tuple[dict, dict]:
+    """Since version 2 an action is only written around trouble: how many there were is counted in `health`, and a refusal that came again
+    and again is one line that says how many times."""
     done = s.report["actions"]
     known = bool(s.roles & {"headset", "host"})
-    refused = [a["code"] for a in done if a["code"] not in (None, "done")]
-    unknown = sum(1 for a in done if a["code"] is None)
-    return ({"total": len(done) if known else None, "by_do": _by(a["do"] for a in done)},
-            {**_count(len(refused) if known else None, len(done), unknown), "by_code": _by(refused)})
+    role, outcome = ("headset", "confirmed") if "headset" in s.roles else ("host", "acted")
+    theirs = [e for e in s.order if e["device_role"] == role]
+    by_do = Counter(a["do"] or "no_code" for a in done)
+    counted: Counter = Counter()
+    for e in theirs:
+        if e["event"] == "health" and isinstance(did := e["details"].get("did"), dict):
+            counted.update({_word(do): n for do, n in did.items() if type(n) is int and n > 0})
+    for do, n in counted.items():
+        by_do[do] = max(by_do[do], n)
+    total = sum(by_do.values())
+    refused, folded = [a["code"] for a in done if a["code"] not in (None, "done")], 0
+    if any(e["schema_version"] == 2 for e in theirs):
+        lines = [(_word(e["details"].get("code")), e["details"].get("times")) for e in theirs if e["event"] == outcome and e["details"].get("code") not in (None, "done")]
+        refused = [code for code, times in lines for _ in range(times if type(times) is int and 0 < times <= 100_000 else 1)]
+        folded = len(refused) - len(lines)
+    unknown = max(0, sum(1 for a in done if a["code"] is None) - folded)
+    return ({"total": total if known else None, "by_do": dict(by_do)},
+            {**_count(len(refused) if known else None, total, unknown), "by_code": _by(refused)})
+
+
+def _answered(s: _Session) -> dict:
+    """From the wearer's hand to the answer. Since version 2 each minute says its middle and its worst: the middle here is that of the minutes."""
+    theirs = [e for e in s.order if e["device_role"] == "headset"]
+    minutes = [e["details"] for e in theirs if e["event"] == "health" and _number(e["details"].get("answered_ms")) and _number(e["details"].get("answered_ms_worst"))]
+    if minutes:
+        return {"median_ms": _middle([each["answered_ms"] for each in minutes]), "worst_ms": max(each["answered_ms_worst"] for each in minutes)}
+    found = [] if any(e["schema_version"] == 2 for e in theirs) else [a["input_to_confirmed_ms"] for a in s.report["actions"] if a["input_to_confirmed_ms"] is not None]
+    return {"median_ms": _middle(found) if found else None, "worst_ms": max(found) if found else None}
 
 
 def _saves(s: _Session) -> dict:
@@ -355,7 +381,7 @@ def _overview(s: _Session) -> dict:
         "session_id": s.id, "began_utc_ms": None if utc is None else round(utc), "ms": round(sum(spans.values()), 1) if spans else None,
         "sources": {role: sum(1 for one in s.report["processes"] if one["role"] == role) for role in ROLES}, "events": len(s.order),
         "setup": setup, "pairing": pairing, "wishes": _wishes(s), "generation": _generation(s), "corrections": _corrections(s), "retries": _retries(s),
-        "first_use": _first_use(s), "stops": ended("stopped"), "failures": ended("failed"), "actions": actions, "refused_actions": refused,
+        "first_use": _first_use(s), "stops": ended("stopped"), "failures": ended("failed"), "actions": actions, "answered": _answered(s), "refused_actions": refused,
         "saves": _saves(s), "breaks": _breaks(s), "feedback": _feedback(s), "costs": _costs(s), "missing": _missing(s),
     }
 
@@ -401,7 +427,7 @@ def _slow(s: _Session) -> set[str]:
         elif kind == "saved":
             if said.get("what") == "begun":
                 begun[process] = e
-            elif over(begun.pop(process, None), e, SLOW_SAVE):
+            elif over(begun.pop(process, None), e, SLOW_SAVE) or _number(said.get("ms")) and said["ms"] > SLOW_SAVE:      # one that says how long it took
                 slow.add(e["event_id"])
     for at in s.wishes.values():
         for a, b, most in (("dispatched", "first_token", SLOW_FIRST_TOKEN), ("asked", "first_shown", SLOW_SHOWN), ("asked", "usable", SLOW_USABLE)):

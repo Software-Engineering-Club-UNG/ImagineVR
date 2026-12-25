@@ -26,7 +26,7 @@ from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIO
 from . import keeping, prefs, spare, stt, wire
 from .devices import Devices
 from .doors import Listener
-from .effects import Effects
+from .effects import KINDS, Effects
 from .fix import name_of
 from .gate import Gate, Strangers, before
 from .identity import Identity
@@ -53,6 +53,8 @@ SYSTEM_BYTES = 131_072      # and what the system may hold: enough for 850 KB a 
 LOOKS = 0.1                 # so often the clock is looked at
 HELLO = 5.0                 # so long the first message may take
 MOST_WAITING, MOST_WAITING_BYTES = 256, 1_048_576       # of what is ordered, for a headset
+KEEP_EVERY = 5          # seconds between two that tell the others to write what they hold (#323)
+FAULTS = ("wrong_scope", "stale_grant", "replayed", "bad_effect")       # refusals of an effect that point to a fault
 MOST_UNANSWERED = 32
 MOST_SNAPSHOT, MOST_LINES = 4_194_304, 20_000
 MOST_SOUND, MOST_TYPED, MOST_FEEDBACK = 1_100_000, 4096, 8192
@@ -234,6 +236,7 @@ class Hosting:
         self.markers = MarkerStore(data, self.clock.now)
         self._counts: Counter = Counter()       # since the last sample
         self._late, self._looked, self._sampled = 0.0, self.clock.awake(), self.clock.now()
+        self._kept = -KEEP_EVERY
         self._secret = secret.encode()
         self._ends: set[End] = set()
         self._spares: dict[str, Spare] = {}
@@ -266,6 +269,11 @@ class Hosting:
                           headset_queue=line.pressure() if line else None, world_queue=self.world.line.pressure() if self.world else None)
         self.traces.tell_lost(room.trace)
         self.traces.tick()
+        if now - self._kept >= KEEP_EVERY and self.traces.troubled(room.trace):
+            self._kept = now        # the other two write what they hold of the moment before
+            for end in (room.conn, self.world):
+                if end is not None:
+                    end.line.say({"k": "keep"}, room.epoch)
 
     # ---- what the room has to say
 
@@ -794,6 +802,9 @@ class Hosting:
         self.flush()        # what is over is over before it is counted
         found = self.effects.ask(_id(said, "id"), said, trace=room.trace, g=room.g, playing=room.state == "active", now=self.clock.now())
         if found["k"] == "effect_no":
+            if found["code"] in FAULTS:     # the Mac's world asked for what it should have known not to; the other refusals are play
+                kind = said.get("kind")
+                self.traces.write(room.trace, "effect", epoch=room.epoch, what=kind if isinstance(kind, str) and kind in KINDS else None, code=found["code"])
             end.line.say(found, room.e)
             return
         self.traces.write(room.trace, "effect", epoch=room.epoch, what=found["kind"])
@@ -993,6 +1004,8 @@ class Hosting:
         elif kind == "outcome" and room.state == "active" and room.conn is not None:
             room.conn.unanswered.discard(wire.whole(said, "a", 1))
             room.conn.line.pass_on("outcome", wire.body(said), room.epoch)
+            if said.get("code") != "done":
+                self.traces.keep(room.trace)
 
     def _committed(self, said: dict) -> None:
         room, text = self.room, wire.body(said)

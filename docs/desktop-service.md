@@ -236,7 +236,8 @@ Made of what is on the disk of this Mac: the traces (`docs/hosted-play.md`, "Tra
 | `retries` | `asked_again`: the world asked for its turn once more. `provider_again`: within one turn a provider was asked once more for the same job. Not told of shapes, voices and pictures (`craft`, `voice`, `picture`): a turn asks for several of them |
 | `first_use` | `first_action_ms`, `first_usable_ms`: from first standing in the world |
 | `stops`, `failures` | counts of wishes, with `by_code`; `no_code` is one that has none (the wearer's own stop) |
-| `actions`, `refused_actions` | `total` and `by_do`, so that `undo`, `redo` and `reset` are each under their own name; those that were not done, `by_code` |
+| `actions`, `refused_actions` | `total` and `by_do`, so that `undo`, `redo` and `reset` are each under their own name; those that were not done, `by_code`. Since traces of version 2 an action is written only around trouble (`docs/hosted-play.md`, "What is written"): the total is what each minute counted, and `unavailable` is of the actions that are written |
+| `answered` | from the wearer's hand to the answer, at the headset: `median_ms`, `worst_ms`. Of version 2 the middle is that of the minutes' middles. Null where nothing says |
 | `saves` | `n`, `durable`, `failed`, `unknown`, `durable_ms` |
 | `breaks` | `n`, `recovered`, `ended`, `open`, `why`, `recovery_ms` |
 | `feedback` | `markers`, `by_category`, `by_source`, `rated`, `ratings` (how many gave which number: only the wearer's own), `notes` (how many have one, not what it says), `partial` (markers around which not all is there) |

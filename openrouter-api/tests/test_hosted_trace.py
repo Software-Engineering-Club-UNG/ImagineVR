@@ -199,7 +199,7 @@ def test_the_page_the_file_and_the_service_name_the_same_events():
     assert set(EVENTS) == set(mine) and all(EVENTS[name][0] == one["category"] and set(EVENTS[name][1]) <= set(details(one)) for name, one in mine.items())
     names = {each for one in SAID["events"].values() for each in details(one)}
     assert not set(NUMBERS) & set(SAID["codes"]) and {each for _, some in EVENTS.values() for each in some} <= set(NUMBERS) | set(SAID["codes"]) | set(SAID["objects"])
-    assert all(set(allowed) == traces._PRESSURE for allowed in SAID["objects"].values())
+    assert all(set(allowed) == traces._PRESSURE for name, allowed in SAID["objects"].items() if name != "did")
     page = (ROOT / "docs" / "hosted-play.md").read_text(encoding="utf-8")
     page = page[page.index("## Traces"):page.index("**Joining them.**")]
     for name in [*SAID["events"], *names]:
@@ -237,7 +237,7 @@ def test_what_has_no_name_here_is_left_out_and_counted(tmp_path):
     it.tell_lost(GAME)
     it.close()
     first, second, third, *lost = lines(tmp_path)
-    assert first == {"schema_version": 1, "build_id": "1.0.0-test", "session_id": GAME, "device_role": "service", "process_id": "1" * 16, "sequence": 1, "event_id": f"{GAME}-{'1' * 16}-1", "timestamp_utc": "2026-12-23T04:26:40.500Z",
+    assert first == {"schema_version": 2, "build_id": "1.0.0-test", "session_id": GAME, "device_role": "service", "process_id": "1" * 16, "sequence": 1, "event_id": f"{GAME}-{'1' * 16}-1", "timestamp_utc": "2026-12-23T04:26:40.500Z",
                      "monotonic_ms": 1_000_000.0, "epoch": 1, "world_generation": 3, "revision": 0, "category": "session", "event": "room", "severity": "info", "details": {"state": "active", "why": None}}
     assert second["details"] == {} and third["details"] == {"outcome": "heard"} and "request_id" not in third
     assert {each["details"]["why"]: each["details"]["count"] for each in lost} == {"unknown_field": 1, "bad_value": 4, "unknown_event": 1}
@@ -255,8 +255,11 @@ def test_a_disk_that_does_not_keep_up_holds_up_nobody(tmp_path, monkeypatch):
     monkeypatch.setattr(traces.os, "write", write)
 
     def plays_on():
-        for _ in range(600):
-            it.write(GAME, "sample", poses=30)
+        for _ in range(500):
+            it.write(GAME, "link", what="open")
+        for _ in range(100):
+            it.write(GAME, "sample", poses=30)          # held, and then all brought out at once
+        it.keep(GAME)
         for _ in range(600):
             it.write(GAME, "link", what="open")
     game = threading.Thread(target=plays_on, daemon=True)
@@ -270,9 +273,9 @@ def test_a_disk_that_does_not_keep_up_holds_up_nobody(tmp_path, monkeypatch):
         time.sleep(0.005)
     it.tell_lost(GAME)
     it.close()
-    *written, last = lines(tmp_path)
+    *written, last = [each for each in lines(tmp_path) if each["event"] != "health"]       # the samples that were held are also told as one
     kinds = [each["event"] for each in written]
-    assert 510 <= kinds.count("sample") <= 515 and 505 <= kinds.count("link") <= 515, "samples are the first to go"
+    assert 10 <= kinds.count("sample") <= 15 and 1005 <= kinds.count("link") <= 1015, "samples are the first to go"
     assert (last["event"], last["details"]) == ("dropped", {"count": 1200 - len(written), "why": "busy"}) and last["sequence"] == 1201
 
 
@@ -380,7 +383,7 @@ def test_a_game_from_the_code_to_the_last_word(tmp_path):
         assert not [each for each in never if each in text]
         [game] = hosted_trace.join([text])["games"]
         assert game["game"] == again["trace"] and game["processes"][0]["missing"] == 0
-        story = [(e["event"], *(value for name, value in e["details"].items() if name in ("state", "why", "what", "way", "code") and value)) for e in map(json.loads, text.splitlines()) if e["event"] != "sample"]
+        story = [(e["event"], *(value for name, value in e["details"].items() if name in ("state", "why", "what", "way", "code") and value)) for e in map(json.loads, text.splitlines()) if e["event"] not in ("sample", "health")]
         assert story == [("paired", "qr"), ("link", "open"), ("room", "connected"), ("room", "active"), ("link", "closed"), ("room", "suspended", "closed"), ("paired", "device"), ("link", "open"), ("room", "recovering"), ("room", "ending", "ended"), ("link", "closed", "ended")]
         assert game["away"] == [{"why": "closed", "until": "ending", "ms": 3000.0}]
         samples = [e["details"] for e in map(json.loads, text.splitlines()) if e["event"] == "sample"]

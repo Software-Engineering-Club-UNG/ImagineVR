@@ -21,6 +21,7 @@ from collections import Counter
 from pathlib import Path
 
 from . import private, retention, review
+from .windows import order
 from .joined import clean_details
 
 _ID = re.compile(r"[0-9a-f]{16}")
@@ -187,9 +188,9 @@ def _process_coverage(events: list[dict]) -> list[dict]:
             grouped.setdefault(proc, []).append(event)
     coverage: list[dict] = []
     for proc, items in sorted(grouped.items()):
-        items.sort(key=lambda e: e.get("sequence", 0) if type(e.get("sequence")) is int else 0)
+        items.sort(key=order)
         seqs = [e["sequence"] for e in items if type(e.get("sequence")) is int and e["sequence"] > 0]
-        missing = (seqs[-1] - len(set(seqs))) if seqs else 0
+        missing = (max(seqs) - len(set(seqs))) if seqs else 0
         dropped: Counter = Counter()
         for item in items:
             if item.get("event") == "dropped" and isinstance(item.get("details"), dict):
@@ -295,8 +296,8 @@ def export(
             members[f"research/research-{session_id}.ndjson"] = _ndjson_bytes(rows)
             research_included = True
 
-    ordered = sorted(all_events.values(), key=lambda e: (e.get("session_id", ""), e.get("process_id", ""), e.get("sequence", 0) if type(e.get("sequence")) is int else 0))
-    samples = [event for event in ordered if event.get("event") == "sample"]
+    ordered = sorted(all_events.values(), key=lambda e: (e.get("session_id", ""), e.get("process_id", ""), order(e)))
+    samples = [event for event in ordered if event.get("event") in ("sample", "health")]
     coverage = _process_coverage(ordered)
     usage_data = _clean_usage(usage)
 
