@@ -156,12 +156,23 @@ namespace ImagineVR
             arrow.localScale = Vector3.one * (_reach * ArrowSize / Em);
         }
 
-        /// <summary>How far that way nothing is in between, up to `far`. What they hold is not in between: it goes by.</summary>
-        static float Clear(Vector3 from, Vector3 way, float far)
+        static readonly RaycastHit[] Between = new RaycastHit[32];
+
+        /// <summary>
+        /// How far that way nothing is in between, up to `far`. Their own hands, what they hold and what they ride go along with them and are not in between: a mark before the
+        /// windscreen would be seen double by eyes that look at what is far off.
+        /// </summary>
+        float Clear(Vector3 from, Vector3 way, float far)
         {
-            if (!Physics.Raycast(from, way, out RaycastHit hit, far, ~0, QueryTriggerInteraction.Ignore)) return far;
-            Prop prop = hit.collider.GetComponentInParent<Prop>();
-            return prop != null && prop.Held ? far : hit.distance - 0.15f;
+            float clear = far;
+            for (int n = Physics.RaycastNonAlloc(from, way, Between, far, ~0, QueryTriggerInteraction.Ignore); n-- > 0;)
+            {
+                Collider it = Between[n].collider;
+                if (Between[n].distance - 0.15f >= clear || it.transform.IsChildOf(_rig.transform)) continue;
+                Prop prop = it.GetComponentInParent<Prop>();
+                if (prop == null || !prop.Held) clear = Between[n].distance - 0.15f;
+            }
+            return clear;
         }
 
         const float Em = 0.1f;      // the height of the type as it is made

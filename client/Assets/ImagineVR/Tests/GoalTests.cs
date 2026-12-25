@@ -268,6 +268,24 @@ namespace ImagineVR.Tests
             PlayAlongTests.Photo("9-in-a-plane", _world, eyes, eyes + _rig.Head.forward, 84f, 1280, 1100, "goal");
         }
 
+        /// <summary>The one that is meant is in their hand: neither the zone of its name nor what is named after it takes the mark. Of several it is the next.</summary>
+        [UnityTest]
+        public IEnumerator WhatIsInTheirHandIsNotLookedForElsewhere()
+        {
+            yield return Built("{'op':'spawn','id':'ball','asset':'ball','at':[0,0.3,1],'physics':true}", "{'op':'spawn','id':'ball_spare','asset':'ball','at':[4,0.3,9],'physics':true}",
+                "{'op':'zone','id':'ball','at':[0,0,14],'radius':2}", "{'op':'hud','objective':'Pick up the ball','at':'ball'}");
+            Prop ball = _world.Props.All.Single(p => p.GroupId == "ball");
+            Assert.IsTrue(_world.Play.Goal.Find(out Bounds at) && Vector3.Distance(at.center, ball.transform.position) < 0.3f, "the ball");
+            _right.Put(ball.transform.position, Quaternion.identity);
+            yield return Seconds(0.1f);
+            Grip(true);
+            yield return Seconds(0.6f);
+            Assert.IsTrue(ball.Held);
+            Assert.IsFalse(_world.Play.Goal.Find(out _), "they have it");
+            Play("{'op':'zone','id':'ball','remove':true}", "{'op':'hud','objective':'Collect the balls','at':'ball_spare'}");
+            Assert.IsTrue(_world.Play.Goal.Find(out at) && Mathf.Abs(at.center.x - 4f) < 0.5f);
+        }
+
         /// <summary>One of several is taken: the next is marked in the same moment, and nothing blinks.</summary>
         [UnityTest]
         public IEnumerator OfSeveralTheNextIsMarkedAtOnce()

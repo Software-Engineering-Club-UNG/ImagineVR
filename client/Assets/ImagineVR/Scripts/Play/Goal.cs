@@ -18,6 +18,7 @@ namespace ImagineVR
         string _name;
         int _number;
         float _looked = float.MinValue;
+        bool _had;
 
         internal Goal(World world, PlaySystem play) { (_world, _play, _finder) = (world, play, new Hat.Finder(world)); }
 
@@ -28,12 +29,13 @@ namespace ImagineVR
         public bool Find(out Bounds at)
         {
             at = default;
-            if (_play.Mark != _name) (_name, _number, Zone, _looked) = (_play.Mark, 0, false, float.MinValue);
+            if (_play.Mark != _name) (_name, _number, Zone, _looked, _had) = (_play.Mark, 0, false, float.MinValue, false);
             if (_name == null) return false;
             bool found = Followed(out at);
-            if (Time.time - _looked < Again) return found;
+            // (taken just now, the next of several is looked for at once, or the mark would blink)
+            if (found == _had && Time.time - _looked < Again) return found;
             Look(found, at);
-            return Followed(out at);
+            return _had = Followed(out at);
         }
 
         bool Followed(out Bounds at)
@@ -45,12 +47,12 @@ namespace ImagineVR
         void Look(bool had, Bounds was)
         {
             _looked = Time.time;
-            Rules.Subject thing = _world.Rules.NearestThing(_name, out bool found, false, out int number);
-            bool zone = !(found && thing.Group == _name) && _play.ZoneCentre(_name, out _);
+            int number = _world.Rules.NearestMarked(_name, out bool its);
+            bool zone = !its && _play.ZoneCentre(_name, out _);
             Vector3 eyes = _world.Player.Eyes;
-            if (had && !zone && !Zone && found && number != _number && _finder.Find(number, out Hat.Thing other) && Of(other, out Bounds there)
+            if (had && !zone && !Zone && number != 0 && number != _number && _finder.Find(number, out Hat.Thing other) && Of(other, out Bounds there)
                 && Vector3.Distance(there.ClosestPoint(eyes), eyes) > Nearer * Vector3.Distance(was.ClosestPoint(eyes), eyes)) return;
-            (Zone, _number) = (zone, zone || !found ? 0 : number);
+            (Zone, _number) = (zone, zone ? 0 : number);
         }
 
         static bool Of(in Hat.Thing thing, out Bounds at)

@@ -59,6 +59,8 @@ namespace ImagineVR
         readonly List<Rule> _rules = new List<Rule>();
         readonly List<Pending> _pending = new List<Pending>();      // by when it is due, and as it was put off where that is the same
         int _spawned;
+        /// <summary>What a rule makes without a name is called this and a number.</summary>
+        const string Nameless = "rule_spawn";
         // rules and stages can set themselves off (a stage that goes to itself, a `hurt` rule that hurts):
         // only so deep and so many at once, the rest waits for the next frame, and only so much can wait
         const int MaxDepth = 6, MaxAtOnce = 200, MaxPending = 256;
@@ -205,12 +207,7 @@ namespace ImagineVR
             if (string.IsNullOrEmpty(target) || target == "any") return true;
             if (target == "player") return subject.Player;
             if (subject.Player) return subject.On != null && Names(target, new Subject { Asset = subject.On, Group = subject.On });
-            if (target == subject.Group || target == subject.Asset) return true;
-            if (subject.Group != null && subject.Group.Length > target.Length && subject.Group.StartsWith(target, System.StringComparison.Ordinal))
-            {
-                char after = subject.Group[target.Length];
-                if (after == '.' || after == '_') return true;      // `pins` names pins_1 and pins_2; `robot` names robot.head
-            }
+            if (target == subject.Asset || Goes(target, subject.Group)) return true;
             // The name of one thing is not what another is called: "bullseye_far" is one target, and a bullseye any of them.
             // (What a rule has made has no name of its own, and goes by what it is.)
             PlaySystem play = World.Instance != null ? World.Instance.Play : null;
@@ -219,6 +216,18 @@ namespace ImagineVR
             AssetDef named = Named(target);
             return named != null && Library.Answers(named, subject.Asset) || subject.Asset != null && subject.Asset.Contains(target);
         }
+
+        /// <summary>Is it called that, or one of several that are: `pins` names pins_1 and pins_2, `robot` names robot.head.</summary>
+        static bool Goes(string by, string id) =>
+            id != null && id.StartsWith(by, System.StringComparison.Ordinal) && (id.Length == by.Length || id[by.Length] == '.' || id[by.Length] == '_');
+
+        /// <summary>
+        /// Is it what an objective marks by this name? That is narrower than `Names`: when the key has been taken, the mark isn't to go over to the cellar's key. Only what a
+        /// rule has made without giving it a name goes by what it is. It follows from the thing alone, so that every app that shows this world finds the same.
+        /// </summary>
+        static bool Marks(string name, in Subject thing) =>
+            Goes(name, thing.Group) || thing.Group != null && thing.Group.StartsWith(Nameless + "_", System.StringComparison.Ordinal) &&
+            (name == thing.Asset || Named(name) is AssetDef named && Library.Answers(named, thing.Asset));
 
         // What asset a rule's target names, remembered for a few seconds. Looking a name up is a
         // search of the whole library by spelling, and a `near` rule asks it of everything in the
@@ -503,10 +512,18 @@ namespace ImagineVR
         /// zone's place must not be looked for in the places of zones: one fixed to itself, or two to
         /// each other, would never stop looking.
         /// </summary>
-        public Subject NearestThing(string target, out bool found, bool any = false) => NearestThing(target, out found, any, out _);
+        public Subject NearestThing(string target, out bool found, bool any = false) => NearestThing(target, out found, any, false, out _, out _);
 
-        /// <param name="number">Which one it is of all there are, scenery as well.</param>
-        internal Subject NearestThing(string target, out bool found, bool any, out int number)
+        /// <summary>The nearest of what an objective marks by this name (`Marks`), but for what they hold: that they have already.</summary>
+        /// <param name="its">The thing of that very id is there, if only in their hand.</param>
+        /// <returns>Which one it is of all there are, scenery as well. 0: there is none.</returns>
+        internal int NearestMarked(string name, out bool its)
+        {
+            NearestThing(name, out bool found, false, true, out int number, out its);
+            return found ? number : 0;
+        }
+
+        Subject NearestThing(string target, out bool found, bool any, bool marks, out int number, out bool called)
         {
             Vector3 user = _world.Player.Eyes;
             Subject best = default;
@@ -515,12 +532,14 @@ namespace ImagineVR
             Group standing = null;      // the scenery it is, when it is that, and which of it
             int which = -1;
             number = 0;
+            called = false;
             if (target == "player") { found = _world.Player.Here; return OfPlayer(); }
             void Offer(in Subject s)
             {
                 bool its = !any && s.Group == target;
-                if (!its && (own || !Names(target, s))) return;
+                if (!its && (own || !(marks ? Marks(target, s) : Names(target, s)))) return;
                 if (its && !own) { own = true; bestD = float.MaxValue; }
+                if (marks && s.Prop != null && s.Prop.Held) return;
                 float d = Across(s.Position, user);
                 if (d < bestD) { bestD = d; best = s; }
             }
@@ -530,7 +549,8 @@ namespace ImagineVR
             {
                 if (g.Items.Count == 0) return;
                 bool its = !any && g.Id == target;
-                if (!its && (own || !Names(target, new Subject { Asset = g.Asset, Group = g.Id }))) return;
+                var all = new Subject { Asset = g.Asset, Group = g.Id };
+                if (!its && (own || !(marks ? Marks(target, all) : Names(target, all)))) return;
                 if (its && !own) { own = true; bestD = float.MaxValue; }
                 for (int i = 0; i < g.Items.Count; i++)
                 {
@@ -554,6 +574,7 @@ namespace ImagineVR
             }
             else number = World.NumberOf(best);
             found = bestD < float.MaxValue;
+            called = own;
             return best;
         }
 
@@ -900,7 +921,7 @@ namespace ImagineVR
                 else if (count > 1) { Vector2 off = Random.insideUnitCircle * ring; p += new Vector3(off.x, 0f, off.y); }
                 bool loose = a.Flag("physics");
                 float ground = _world.SurfaceHeight(p.x, p.z);
-                string name = id != null && count == 1 ? id : (id ?? "rule_spawn") + "_" + (_spawned++ % 24);
+                string name = id != null && count == 1 ? id : (id ?? Nameless) + "_" + (_spawned++ % 24);
                 Statement s = Statement.Make("spawn", "id", name, "asset", a.Str("asset", "cube"),
                     "at", new List<object> { (double)p.x, (double)(loose ? Mathf.Max(over ?? p.y - ground, 0.2f) : over ?? 0f), (double)p.z });
                 foreach (string key in new[] { "scale", "behavior", "tint", "health", "team", "speed", "damage", "sight", "finish", "pattern", "pattern_color", "pattern_scale" })

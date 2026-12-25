@@ -123,6 +123,15 @@ def test_a_mark_on_what_is_there_or_comes_later_in_the_turn_is_no_fault(stmt, th
     assert game(stmt, there)[0].faults() == []
 
 
+def test_a_mark_goes_by_the_name_a_thing_was_given_and_only_what_has_none_by_what_it_is():
+    """As the headset looks for it (`Rules.Marks`): what would show no mark there is said here, to whoever wrote it."""
+    tower, coins = {**HUD, "at": "tower"}, {**HUD, "at": "coins"}
+    comes = {"op": "when", "id": "comes", "event": "start", "do": [{"act": "spawn", "asset": "tower", "at": [0, 0, 12]}]}
+    named = {**comes, "do": [{**comes["do"][0], "id": "keep"}]}
+    assert [fault.name for fault in game(THERE, tower)[0].faults()] == ["tower"] == [fault.name for fault in game(named, tower)[0].faults()]
+    assert game(comes, tower)[0].faults() == [] == game({**THERE, "id": "coins_1", "asset": "coin"}, coins)[0].faults()
+
+
 def test_what_was_taken_away_on_purpose_or_was_wrong_before_is_not_asked_about_again():
     assert game({"op": "remove", "id": "lighthouse"}, before=[THERE, HUD])[0].faults() == []
     assert game(STAGE, {"op": "remove", "id": "lighthouse"}, before=[THERE])[0].faults() == [], "marked and then taken away, in one turn"
