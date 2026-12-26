@@ -161,7 +161,8 @@ def read_apk(apk: Path) -> dict:
     first = {tag: facts for tag, facts in reversed(found)}
     return {"package": first.get("manifest", {}).get("package"), "version": str(first.get("manifest", {}).get("versionName")), "code": first.get("manifest", {}).get("versionCode"),
             "minimum_android": first.get("uses-sdk", {}).get("minSdkVersion"), "target_android": first.get("uses-sdk", {}).get("targetSdkVersion"),
-            "permissions": sorted(facts.get("name", "") for tag, facts in found if tag == "uses-permission"), "libraries": sorted(libraries), "wrong_libraries": other,
+            "permissions": sorted(facts.get("name", "") for tag, facts in found if tag == "uses-permission"),
+            "needs": sorted(facts.get("name", "") for tag, facts in found if tag == "uses-feature" and facts.get("required", True)), "libraries": sorted(libraries), "wrong_libraries": other,
             "stamp": stamp, "signed": signed(apk)}
 
 
@@ -199,6 +200,8 @@ def apk_faults(apk: Path, facts: dict, of: dict, version: str) -> list[str]:
     if facts["minimum_android"] != ANDROID:
         faults.append(f"{where}: it asks for Android {facts['minimum_android']} at the least, and not {ANDROID}")
     faults += [f"{where}: it does not ask for {each}" for each in PERMISSIONS if each not in facts["permissions"]]
+    # Unity asks for the eyes of whoever wears it as soon as the Quest Pro is among the headsets that it builds for: a Quest 3S can't see them
+    faults += [f"{where}: it cannot do without {each}, which a Quest 3S has not" for each in facts["needs"] if "eye_tracking" in each]
     faults += [f"{where}: wrong architecture: {each} is not for arm64-v8a" for each in facts["wrong_libraries"]]
     faults += [f"{where}: a dependency is missing: lib/arm64-v8a/{each}" for each in LIBRARIES if each not in facts["libraries"]]
     if not facts["signed"]:

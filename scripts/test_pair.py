@@ -40,7 +40,7 @@ SERVICE = test_pack.PLAYED.replace("#!/usr/bin/perl\n", "#!/usr/bin/perl\nif (@A
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 
 
-def manifest(package=pairing.QUEST, version="1.0", least=32, permissions=pairing.PERMISSIONS, utf8=True) -> bytes:
+def manifest(package=pairing.QUEST, version="1.0", least=32, permissions=pairing.PERMISSIONS, utf8=True, features=()) -> bytes:
     """A binary AndroidManifest.xml, as aapt2 writes one."""
     words = ["versionCode", "versionName", "minSdkVersion", "name", "manifest", "uses-sdk", "uses-permission", "package", ANDROID_NS]
     ids = [0x0101021B, 0x0101021C, 0x0101020C, 0x01010003]
@@ -60,6 +60,7 @@ def manifest(package=pairing.QUEST, version="1.0", least=32, permissions=pairing
 
     found = element("manifest", ("versionCode", 1), ("versionName", version), ("package", package)) + element("uses-sdk", ("minSdkVersion", least))
     found += b"".join(element("uses-permission", ("name", each)) for each in permissions)
+    found += b"".join(element("uses-feature", ("name", each), ("required", needed)) for each, needed in features)
     data, offsets = b"", []
     for word in words:
         offsets.append(len(data))
@@ -252,6 +253,7 @@ class PairTest(unittest.TestCase):
             ("it is version 0.9", dict(stamp=good, xml=manifest(version="0.9"))),
             ("Android 29", dict(stamp=good, xml=manifest(least=29))),
             ("does not ask for android.permission.RECORD_AUDIO", dict(stamp=good, xml=manifest(permissions=pairing.PERMISSIONS[:1]))),
+            ("it cannot do without oculus.software.eye_tracking", dict(stamp=good, xml=manifest(features=[("android.hardware.microphone", 0), ("oculus.software.eye_tracking", 1)]))),
             ("wrong architecture: lib/armeabi-v7a/libunity.so", dict(stamp=good, abi="armeabi-v7a")),
             ("wrong architecture: lib/arm64-v8a/libunity.so", dict(stamp=good, machine=62)),
             ("a dependency is missing: lib/arm64-v8a/libopenxr_loader.so", dict(stamp=good, libraries=pairing.LIBRARIES[:2])),
