@@ -422,7 +422,7 @@ namespace ImagineVR.Tests
         {
             string seen = Path.Combine(_folder, "seen");
             var process = new ServiceProcess(Program(
-                "read -r hello\necho \"$#\" > \"" + seen + "\"; env >> \"" + seen + "\"; ps -o command= -p $$ >> \"" + seen + "\"\n" +
+                "read -r hello\necho \"$#\" > \"" + seen + "\"; env >> \"" + seen + "\"; ps -o command= -p $$ >> \"" + seen + "\"; echo \"in $(pwd -P).\" >> \"" + seen + "\"\n" +
                 "echo \"{\\\"event\\\":\\\"listening\\\",\\\"heard\\\":${#hello}}\"\n" +
                 "head -c 300000 /dev/zero\n" +           // more than a pipe holds, where nothing should be
                 "cat > /dev/null; exit 3"), "{\"secret\":\"marker-of-a-secret-é\"}");
@@ -431,6 +431,7 @@ namespace ImagineVR.Tests
             string about = File.ReadAllText(seen);
             StringAssert.StartsWith("0\n", about);
             StringAssert.DoesNotContain("marker-of-a-secret", about);
+            StringAssert.Contains("\nin /.\n", about, "it is in a folder that the Mac may ask about");
             Assert.IsNull(process.Ended, "it lives as long as its input is open");
             process.LetGo();
             yield return Until(() => process.Ended != null);

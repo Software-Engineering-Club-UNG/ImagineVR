@@ -83,7 +83,8 @@ namespace ImagineVR
             try
             {
                 if (_letGo) { _never = true; return; }
-                var process = new Process { StartInfo = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true } };
+                // Not in the folder that the app lies in, where Unity is: of the Desktop, Documents and Downloads the Mac first asks whoever sits there, and the service would hang on its first step until they answer
+                var process = new Process { StartInfo = new ProcessStartInfo(program) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, WorkingDirectory = "/" } };
                 process.Start();
                 output = process.StandardOutput.BaseStream;
                 _process = process;
